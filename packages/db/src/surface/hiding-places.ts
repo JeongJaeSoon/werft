@@ -125,9 +125,15 @@ async function placeOfSession(
   const [row] = rowsOf<PlaceRow>(
     await db.execute(sql`
       SELECT * FROM (
-        SELECT 0 AS near, ct.created_at AS at, tp.id::text AS topic_id,
+        -- A thread's own work, which a turn of the talk beside it opened.
+        SELECT -1 AS near, tp.created_at AS at, tp.id::text AS topic_id,
           tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
           tp.slack_thread_ts AS thread_ts
+        FROM conversation_topics tp
+        WHERE tp.session_id = ${sessionId}::uuid
+        UNION ALL
+        SELECT 0, ct.created_at, tp.id::text, tp.slack_team_id,
+          tp.slack_channel_id, tp.slack_thread_ts
         FROM conversation_turn_sessions ts
         JOIN conversation_turns ct ON ct.id = ts.turn_id
         JOIN conversation_topics tp ON tp.id = ct.topic_id
@@ -205,6 +211,16 @@ async function placeOfMessage(
         WHERE m.workspace_id = ${workspaceId}::uuid
           AND m.slack_channel_id = ${ref.channelId}
           AND m.slack_ts = ${ref.ts}
+        UNION ALL
+        -- A post of the talk itself, which has no input row and no thread.
+        SELECT 4, tp.created_at, tp.id::text, tp.slack_team_id,
+          tp.slack_channel_id, tp.slack_thread_ts, NULL
+        FROM conversation_engagements e
+        JOIN conversation_turns ct ON ct.id = e.conversation_turn_id
+        JOIN conversation_topics tp ON tp.id = ct.topic_id
+        WHERE e.workspace_id = ${workspaceId}::uuid
+          AND e.channel_id = ${ref.channelId} AND e.ts = ${ref.ts}
+          AND tp.floor
       ) found
       ORDER BY near, at DESC LIMIT 1`),
   );
@@ -309,11 +325,18 @@ export const topicsWithCodeChannelsAt = (place: HidingPlace): SQL => sql`
 
 const linkMade = sessionMadeUnderLinkKey("l");
 
-/** The sessions the turns of `topics` opened, and those they handed work to. */
+/**
+ * The sessions the turns of `topics` opened, and those they handed work to. One
+ * a turn of the talk opened in a thread is that thread's, not the talk's.
+ */
 const sessionsOfTopics = (topics: SQL): SQL => sql`
   SELECT ts.session_id AS id FROM conversation_turns ct
     JOIN conversation_turn_sessions ts ON ts.turn_id = ct.id
     WHERE ct.topic_id IN (${topics})
+      AND NOT EXISTS (SELECT 1 FROM conversation_topics own
+        WHERE own.session_id = ts.session_id)
+  UNION SELECT tp.session_id FROM conversation_topics tp
+    WHERE tp.id IN (${topics}) AND tp.session_id IS NOT NULL
   UNION SELECT h.receiver_session_id FROM agent_handoffs h
     WHERE h.giver_topic_id IN (${topics})
       AND h.receiver_session_id IS NOT NULL`;

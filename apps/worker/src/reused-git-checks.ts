@@ -1,14 +1,19 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { askOriginForMissing, mayLackContents } from "./promisor-remotes.ts";
 import { PREVIOUS_CONFIG } from "./reused-git-directory.ts";
 import { check, type Git } from "./workspace.ts";
 
 /**
  * Writes back which branch of origin each branch of the volume followed, from
- * the config the new one replaced, and nothing else of it.
+ * the config the new one replaced and nothing else of it, and that origin has
+ * the contents the volume may lack.
  */
-export async function restoreUpstreams(git: Git, root: string): Promise<void> {
+export async function restoreTracking(git: Git, root: string): Promise<void> {
   const previous = join(root, ".git", PREVIOUS_CONFIG);
+  if (await mayLackContents(join(root, ".git"))) {
+    await askOriginForMissing((args) => check(git(args), "config"));
+  }
   // Exit 1 is no match, or no such file.
   const listed = await git([
     "config",

@@ -74,6 +74,7 @@ const REFUSALS = {
   private_channel: "sessionCarry.refused.place",
   nothing_said: "sessionCarry.refused.nothingSaid",
   not_private: "sessionCarry.refused.notPrivate",
+  stays_private: "sessionCarry.refused.staysPrivate",
   no_team: "sessionCarry.refused.noTeam",
   not_in_team: "sessionCarry.refused.notInTeam",
 } as const satisfies Record<Refusal, MessageKey>;
@@ -84,6 +85,7 @@ const NEVER: ReadonlySet<Refusal | null> = new Set<Refusal>([
   "handed_work",
   "preview",
   "private_channel",
+  "stays_private",
 ]);
 
 export interface SessionCarrySearch {

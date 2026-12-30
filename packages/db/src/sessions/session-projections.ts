@@ -146,14 +146,19 @@ export const repositoryColumns = (
         branch: repository.branch,
       };
 
-/** The columns a new session keeps of the channels it is told of. */
+/** The columns a new session keeps of what it is told and may not tell on. */
 export const toldColumns = ({
   closedToGuests: told,
   foundBySearch,
-}: Pick<AcceptSessionInput, "closedToGuests" | "foundBySearch">) => ({
+  staysPrivate,
+}: Pick<
+  AcceptSessionInput,
+  "closedToGuests" | "foundBySearch" | "staysPrivate"
+>) => ({
   closedToGuests: told !== undefined,
   toldChannelIds: told?.channels?.slice() ?? null,
   foundBySearch: foundBySearch ?? null,
+  staysPrivate: staysPrivate === true,
 });
 
 /**

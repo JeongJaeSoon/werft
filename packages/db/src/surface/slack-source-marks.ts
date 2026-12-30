@@ -8,6 +8,7 @@ import {
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
   dropFollowUpsOfSource,
+  dropTopicSummariesOfSource,
   dropUnansweredInputsOf,
   editBufferedMessage,
   JUDGMENT_BUFFER_TTL_MS,
@@ -206,6 +207,7 @@ export function createPostgresSlackSourceMarkStore(
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
         await dropChannelSummaryLinesOf(tx, mark);
+        await dropTopicSummariesOfSource(tx, mark);
         await dropSlackPostAuthors(tx, mark, [mark.ts]);
         // Ahead of its lifetime: a deleted message leaves no buffered row.
         await dropBufferedMessage(tx, mark);
@@ -283,11 +285,10 @@ export function createPostgresSlackSourceMarkStore(
         const [stored] = rowsOf<{ edited_at: Date | string; latest: boolean }>(
           written,
         );
-        await dropChannelSummaryLinesOf(
-          tx,
-          mark,
-          stored === undefined ? undefined : new Date(stored.edited_at),
-        );
+        const editedAt =
+          stored === undefined ? undefined : new Date(stored.edited_at);
+        await dropChannelSummaryLinesOf(tx, mark, editedAt);
+        await dropTopicSummariesOfSource(tx, mark, editedAt);
         // A buffered message is judged by its latest text, its own row's; an
         // edit Slack gave with no text leaves none to judge.
         if (stored !== undefined) {

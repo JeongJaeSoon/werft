@@ -865,6 +865,8 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
     "git ls-files in the temporary repositories it captures and restores",
   "apps/worker/src/checkpoint-restore.test.ts":
     "git ls-files in the repositories it restores into",
+  "apps/worker/src/contents-on-demand.test.ts":
+    "git ls-files in the temporary workspaces it clones and restores",
   "apps/worker/src/conversation/topic-sessions.test.ts":
     "readdir of its own topic root; isDirectory is about what the code made",
   "apps/worker/src/conversation/turn-runner.integration.test.ts":

@@ -26,6 +26,7 @@ import type {
   SurfacePendingPrompt,
 } from "../surface/ports/surface-pending-prompt.ts";
 import type {
+  SurfaceFootLine,
   SurfacePostFoot,
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
@@ -453,25 +454,16 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   held_from_ts?: string;
   held_turns?: number;
   held_kind?: "hidden" | "bot_talk";
-  /**
-   * On a `notice`: a line its person must read either way, posted in the
-   * thread when Slack will not show it to them alone.
-   */
+  /** On a `notice`: in the thread when Slack will not show it to its person alone. */
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;
+  /** Of a DM's own talk, at the top of the DM: every other row is refused there. */
+  in_talk?: true;
   /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
   by_dm?: true;
-  /**
-   * What the one grey Werft line under the post says of the work, as escaped
-   * mrkdwn; `for_members` as above, for the line alone.
-   */
-  foot?: {
-    text: string;
-    for_members?: string;
-    /** After the words, a way to another post of this channel's. */
-    link?: { url: string; label: string };
-  };
+  /** The one grey Werft line under the post; `for_members` as above. */
+  foot?: SurfaceFootLine;
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session
@@ -510,6 +502,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
    * written once the post has its ts; `text` is the agent's words above them.
    */
   proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
+  /**
+   * On a `taskLate` line: the asks it names, each with when it was written and
+   * the link to its post.
+   */
+  not_started?: { at: string; url: string }[];
   /** On a `channel_introduction`: the line the card ends with, if it owes one. */
   notice?: string;
   /**
@@ -737,10 +734,11 @@ export type SurfaceAiLabel = {
  * row: the ts of the post its update edits, null when it posts, and whether
  * the message was already put up again once. `aiLabel`: absent while the
  * rollout is `off` or `shadow`. `text`: what goes out in place of the row's
- * own, whose words no longer hold.
+ * own, whose words no longer hold. `alsoInTalk`: the DM shows it once as well.
  */
 export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
   text?: string;
+  alsoInTalk?: true;
   progress?: { ts: string | null; reposted: boolean };
   aiLabel?: SurfaceAiLabel;
 };

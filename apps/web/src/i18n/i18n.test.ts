@@ -117,6 +117,7 @@ import {
   conversationRuntimesKo,
 } from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "./dm-talk.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -986,6 +987,7 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        dmTalkKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -1080,6 +1082,7 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        dmTalkJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1174,6 +1177,7 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        dmTalkEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,

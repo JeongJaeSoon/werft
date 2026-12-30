@@ -29,6 +29,11 @@ export type StoredWork = FoundWork & {
   sources: readonly unknown[];
   /** The Slack channels its words were said in; null when not known. */
   channels: readonly string[] | null;
+  /**
+   * What it says stays its person's, whoever they show the rest to: it may
+   * come from the agent's notes of their talk, or from memory not known.
+   */
+  staysPrivate: boolean;
 };
 
 /** One work as it is read in detail. */
@@ -61,7 +66,10 @@ export interface WorkStore {
 }
 
 /** A work as it is kept that someone was told of it. */
-type ToldWork = Pick<StoredWork, "id" | "channels" | "sources">;
+type ToldWork = Pick<
+  StoredWork,
+  "id" | "channels" | "sources" | "staysPrivate"
+>;
 
 /** Who reads where work is asked for, and what they were told of it. */
 export interface WorkReadStore {

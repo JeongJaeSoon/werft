@@ -34,6 +34,7 @@ describe("what an agent was told of its other work", () => {
     id: randomUUID(),
     channels,
     sources: [],
+    staysPrivate: false,
     ...over,
   });
 
@@ -159,6 +160,26 @@ describe("what an agent was told of its other work", () => {
     // Once not all are known, one more that is does not make them so.
     await store().keepForSession(own, [told(["C3"])]);
     expect(await channelsOf(own.sessionId)).toEqual([true, null]);
+  });
+
+  test("[보안] a session told of work that stays its person's stays theirs too", async () => {
+    const stays = async (sessionId: string) => {
+      const [row] = await db
+        .select({ staysPrivate: schema.sessions.staysPrivate })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId));
+      return row?.staysPrivate;
+    };
+    const call = await running();
+    await store().keepForSession(call, [told([])]);
+    expect(await stays(call.sessionId)).toBe(false);
+    await store().keepForSession(call, [
+      told([]),
+      told([], { staysPrivate: true }),
+    ]);
+    expect(await stays(call.sessionId)).toBe(true);
+    await store().keepForSession(call, [told([])]);
+    expect(await stays(call.sessionId)).toBe(true);
   });
 
   test("[보안] nothing is kept, and no call told of, for a turn that is over, stopped or another attempt's", async () => {

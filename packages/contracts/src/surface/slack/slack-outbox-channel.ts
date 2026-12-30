@@ -46,18 +46,21 @@ const DM_TOP_LEVEL_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A row for a direct message (`D…`) with no thread: every answer, progress
- * message and report in a DM goes in the thread of the person's DM post as
- * Slack shows and streams a bot's DM answers there alone.
+ * A row for a direct message (`D…`) with no thread: work's answers, progress
+ * messages and reports in a DM go in the thread of the person's DM post, as
+ * Slack shows and streams a bot's DM answers there alone. A line of the talk
+ * itself (`in_talk`) is of no thread, and says so.
  */
 export function slackOutboxDmThreadRefused(row: {
   kind: string;
   channelId: string;
   threadTs: string;
+  body: { in_talk?: true };
 }): boolean {
   return (
     row.channelId.startsWith("D") &&
     row.threadTs === "" &&
+    row.body.in_talk !== true &&
     !DM_TOP_LEVEL_KINDS.has(row.kind)
   );
 }

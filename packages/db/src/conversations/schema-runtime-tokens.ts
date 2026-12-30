@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   integer,
   pgTable,
@@ -9,6 +10,27 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { bytea } from "../schema-shared.ts";
+
+/**
+ * What the conversation runtime last said asking any API process for a turn:
+ * one row (id always true), overwritten as its id changes with each start.
+ */
+export const conversationRuntimeReports = pgTable(
+  "conversation_runtime_reports",
+  {
+    id: boolean().primaryKey().default(true),
+    /** Null when the runtime is older than saying it. */
+    turnsAtOnce: integer("turns_at_once"),
+    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("conversation_runtime_reports_single_row_check", sql`${table.id}`),
+    check(
+      "conversation_runtime_reports_turns_at_once_check",
+      sql`${table.turnsAtOnce} >= 1`,
+    ),
+  ],
+);
 
 /**
  * The bearers conversation runtimes ask for turns with, each held by one

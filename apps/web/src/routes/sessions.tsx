@@ -5,12 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  useLocation,
-  useNavigate,
-  useParams,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -25,11 +20,10 @@ import {
   readOnceMore,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import { useSession, useWerft } from "@werft-ai/react";
-import {
-  type SessionActionProps,
-  SessionDetail,
-  type SessionDetailTab,
+import { useWerft } from "@werft-ai/react";
+import type {
+  SessionActionProps,
+  SessionDetailTab,
 } from "@werft-ai/react/blocks";
 import { piledCountText } from "@werft-ai/react/components";
 import {
@@ -49,12 +43,7 @@ import {
 import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
-import {
-  budgetZeroRefusal,
-  useBudgetZeroOnSession,
-} from "../components/budget-zero.tsx";
-import { DockerGuide } from "../components/docker-guide.tsx";
+import { useHasPermission, useScopeReason } from "../auth/guard.tsx";
 import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
   COUNT_STOPS,
@@ -67,44 +56,15 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
-import {
-  HiddenSession,
-  SessionHideRequest,
-  useSessionHideMenu,
-} from "../components/own-conversation-hiding.tsx";
-import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
-import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
-import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { ToastProvider } from "../components/toast.tsx";
-import { useOpened } from "../components/window-steps.tsx";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { scheduleText } from "./agent-detail/routines.tsx";
-import { SessionAddressAsk } from "./session-address-ask.tsx";
-import { AdminStopNotice } from "./session-admin-stop.tsx";
-import {
-  useAgentStopOnSession,
-  useControlReason,
-} from "./session-agent-stop.tsx";
-import { CarryFoot, carryOnItem } from "./session-carry.tsx";
-import {
-  StopSessionById,
-  useSessionEmergencyStop,
-} from "./session-emergency-stop.tsx";
-import { SessionOutputsPanel } from "./session-outputs.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { StopSessionById } from "./session-emergency-stop.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
-import { SessionShareAction } from "./session-share-change.tsx";
-import {
-  SessionTaskClosed,
-  SessionTaskNotice,
-  SessionTaskRules,
-} from "./session-task.tsx";
-import { useSessionWatching } from "./session-watching.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -803,157 +763,4 @@ export function useUnavailable(): SessionActionProps["unavailable"] {
     ...(control ? { control } : {}),
     ...(send ? { send } : {}),
   };
-}
-
-const SESSION_REFUSALS = {
-  terminated: "session.adminStop.refused",
-  agent_deleted: "session.agentDeleted",
-  restricted_by_policy: "guard.restricted",
-  share_view_only: "session.viewOnly.send",
-} as const;
-
-export function SessionDetailScreen() {
-  const { t } = useI18n();
-  return (
-    // The screen fills the shell's main area, so the chat reaches the bottom.
-    <div className="flex flex-1 flex-col">
-      <ToastProvider dismissLabel={t("common.dismiss")}>
-        <OpenSession />
-      </ToastProvider>
-    </div>
-  );
-}
-
-function OpenSession() {
-  const { t, locale } = useI18n();
-  const { id } = useParams({ from: "/authed/sessions/$id" });
-  const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
-  const navigate = useNavigate({ from: "/sessions/$id" });
-  const unavailable = useUnavailable();
-  const agentStop = useAgentStopOnSession(id);
-  const budgetZero = useBudgetZeroOnSession(id);
-  const watching = useSessionWatching(id);
-  // Interrupting is not among them: whoever may write may also stop a turn.
-  const session = useSession(id).data;
-  const control = useControlReason(session);
-  const viewOnly =
-    session?.view_only === true ? t("session.viewOnly.control") : undefined;
-  const why = viewOnly ?? control;
-  const withheld: SessionActionProps["unavailable"] = {
-    ...(session?.controllable === false && why
-      ? { pause: why, resume: why, restart: why, terminate: why, recover: why }
-      : {}),
-    // Whoever started it still stops it, and does nothing more.
-    ...(viewOnly && {
-      send: t("session.viewOnly.send"),
-      resume: viewOnly,
-      restart: viewOnly,
-      recover: viewOnly,
-    }),
-    ...(viewOnly && session?.controllable === false && { interrupt: viewOnly }),
-  };
-  const principal = useMe()?.principal;
-  const phoneHeaderSlot = usePhoneHeaderSlot();
-  const longAway = useBackAfterLong(id);
-  // What a link to one of the session's requests carries after `#request=`.
-  const requestId = useLocation({
-    select: ({ hash }) =>
-      new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
-  });
-  const info = useOpened("panel");
-  const hiding = useSessionHideMenu(id);
-  const stop = useSessionEmergencyStop(session);
-  return (
-    <>
-      <SessionDetail
-        id={id}
-        routineSchedule={({ schedule, time_zone }) =>
-          scheduleText(t, locale, schedule, time_zone)
-        }
-        budgetLink={budgetZero.link}
-        setsBudget={budgetZero.sets}
-        budgetZeroSaid={budgetZero.said}
-        longAway={longAway}
-        requestId={requestId}
-        phoneHeaderSlot={phoneHeaderSlot}
-        viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-        tab={tab}
-        onTabChange={(next) =>
-          void navigate({
-            search: (rest) => ({ ...rest, tab: next }),
-            replace: true,
-          })
-        }
-        loading={<StatusScreen kind="loading" />}
-        renderError={loadError}
-        panelOpen={info.open}
-        onPanelOpenChange={info.setOpen}
-        panel={(session, report) => (
-          <SessionOutputsPanel session={session} onSummary={report} />
-        )}
-        notice={(session) => (
-          <>
-            {session ? stop.notice : null}
-            {agentStop.notice}
-            {budgetZero.notice}
-            {session ? <AdminStopNotice session={session} /> : null}
-            {session ? <SessionTaskNotice session={session} /> : null}
-            {session ? <SessionHideRequest sessionId={id} /> : null}
-          </>
-        )}
-        menu={{
-          beforeEnd: carryOnItem(session),
-          items: hiding.items,
-          adminItems:
-            hiding.adminItems || stop.item
-              ? (close) => (
-                  <>
-                    {hiding.adminItems?.(close)}
-                    {stop.item?.(close)}
-                  </>
-                )
-              : undefined,
-        }}
-        hidden={(notFound) => (
-          <HiddenSession sessionId={id} notFound={notFound} />
-        )}
-        info={(session) => <SessionTaskRules session={session} />}
-        finishedNote={(session) => <SessionTaskClosed session={session} />}
-        watching={watching}
-        shareAction={(session, share) => (
-          <SessionShareAction session={session} share={share} />
-        )}
-        carryOn={(session) => <CarryFoot session={session} />}
-        dockerGuide={<DockerGuide />}
-        noApproverAction={(session) =>
-          session.agent ? (
-            <NoApproverAdminsLink agentId={session.agent.id} />
-          ) : null
-        }
-        addressAsk={(ask) =>
-          session?.agent ? (
-            <SessionAddressAsk
-              agentId={session.agent.id}
-              ask={ask}
-              over={session.admission_state === "closed"}
-            />
-          ) : null
-        }
-        unavailable={{
-          ...budgetZero.unavailable,
-          ...agentStop.unavailable,
-          ...stop.unavailable,
-          ...withheld,
-          ...unavailable,
-        }}
-        refusal={(error) =>
-          reasonCode(error) === "agent_budget_zero"
-            ? budgetZeroRefusal(t)
-            : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
-        }
-      />
-      {hiding.dialog}
-      {stop.dialog}
-    </>
-  );
 }

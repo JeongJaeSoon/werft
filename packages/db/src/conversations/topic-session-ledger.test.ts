@@ -143,6 +143,7 @@ describe("the topic session ledger in the database", () => {
           sources: { keys: [{ inputId: null, place }], overflow: false },
           instructionsLeftOut: false,
           internal: true,
+          dm: null,
         }),
       },
       turns: { previousTurn: async () => null },

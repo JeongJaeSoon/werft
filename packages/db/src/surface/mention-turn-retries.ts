@@ -343,7 +343,8 @@ export function createPostgresMentionTurnRetries(
           SELECT t.workspace_id, t.agent_id, t.sources,
             t.slack_installation_id AS installation_id,
             tp.slack_channel_id AS channel_id,
-            tp.slack_thread_ts AS thread_ts,
+            CASE WHEN tp.floor THEN '' ELSE tp.slack_thread_ts END
+              AS thread_ts,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
@@ -423,7 +424,7 @@ export function createPostgresMentionTurnRetries(
         turn.installation_id === null ||
         turn.slack_app_id === null ||
         turn.channel_id === null ||
-        !turn.thread_ts ||
+        turn.thread_ts === null ||
         (!last && turn.input_id === null)
       ) {
         return "no_thread";
@@ -580,6 +581,7 @@ export function createPostgresMentionTurnRetries(
           lift?.liftsOn,
         ),
         locale,
+        ...(thread_ts === "" && { in_talk: true as const }),
         ...(line === "agent_inactive" && { under_stop: "only" as const }),
         ...(forMembers !== null && {
           for_members: slackNoticeText(locale, { message: forMembers }),

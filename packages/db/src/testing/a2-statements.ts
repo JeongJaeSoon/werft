@@ -280,6 +280,7 @@ export async function a2Statements(
       agentId,
       conversationId: dm as ConversationId,
       topicId: randomUUID() as ConversationTopicId,
+      floor: false,
       sessionId,
       thread: {
         installationId,
@@ -296,6 +297,7 @@ export async function a2Statements(
       dm: { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
       stopped: false,
+      late: false,
     };
   };
 
@@ -930,9 +932,13 @@ export async function a2Statements(
         agentId,
         conversationId: dm,
         installationId,
-        place: { kind: "dm", personUserId: person },
+        place: {
+          kind: "dm",
+          personUserId: person,
+          channel: { teamId: TEAM, channelId: DM_CHANNEL },
+        },
         requester: { kind: "user", id: person },
-        thread: { channelId: DM_CHANNEL },
+        thread: null,
       } as never,
       viewer: null,
       limit: 10,

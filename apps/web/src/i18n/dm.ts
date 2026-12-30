@@ -2,34 +2,14 @@
 export const dmKo = {
   "dm.title": "대화",
   "dm.about": "에이전트 정보",
-  "dm.panel.label": "세션, 주제, 기억",
-  "dm.panel.open": "세션, 주제, 기억 열기",
-  "dm.panel.close": "세션, 주제, 기억 닫기",
   "dm.newSession": "이 에이전트와 새 세션",
   "dm.sessions.open": "끝나지 않은 세션",
   "dm.sessions.ended": "끝난 세션",
   "dm.sessions.none": "없음",
-  "dm.session.started": "{agent} 에이전트가 세션을 시작했습니다",
-  "dm.session.open": "세션 열기",
-  "dm.session.files": "만든 파일 {count}개",
-  "dm.session.files.one": "만든 파일 1개",
-  "dm.topics.title": "주제",
-  "dm.topics.empty": "아직 나눈 대화가 없습니다.",
-  "dm.topics.more": "주제 더 보기",
-  "dm.topics.stale":
-    "아래는 앞서 받은 주제 목록입니다. 지금과 다를 수 있습니다.",
-  "dm.topic.noMessage": "글이 없는 주제",
-  "dm.topic.fromSlack": "Slack에서 시작한 주제",
-  "dm.topic.webUnavailable": "남아 있지 않은 글",
-  "dm.topic.other": "다른 주제",
-  "dm.topic.whole": "전체 대화 보기",
-  "dm.topics.new": "새 주제",
-  "dm.composer.newTopic": "다음 글은 새 주제로 보냅니다.",
-  "dm.composer.newTopicCancel": "새 주제 취소",
   "dm.composer.stopped":
     "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 오너가 풀면 이어서 쓸 수 있습니다.",
   "dm.composer.label": "에이전트에게 보낼 글",
-  "dm.composer.placeholder": "메시지 쓰기",
+  "dm.composer.placeholder": "{name}에게 쓰기",
   "dm.composer.send": "보내기",
   "dm.composer.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
   "dm.composer.tooLong": "글은 {max}자까지 보낼 수 있습니다. 글을 줄이세요.",
@@ -75,6 +55,8 @@ export const dmKo = {
     "긴급 정지되어 일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있습니다.",
   "dm.taskRefused.failed":
     "일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 다시 부탁해 보십시오.",
+  "dm.taskRefused.late":
+    "시작하기로 한 지 24시간이 지나 일을 시작하지 않았습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 아직 필요하면 다시 부탁해 주십시오.",
   "dm.taskRefused.unclear":
     "할 일이 분명하지 않아 아직 시작하지 않았습니다. 무엇을 할지 한 문장으로 적어 주십시오.",
   "dm.draft.title": "할 일을 이렇게 정리했습니다. 이대로 시작할까요?",
@@ -134,42 +116,19 @@ export const dmKo = {
   "dm.notFound.agentTitle": "이 에이전트를 찾을 수 없습니다",
   "dm.notFound.agentBody":
     "삭제되었거나 볼 수 없는 에이전트입니다. 에이전트 목록에서 다시 고르십시오.",
-  "dm.notFound.topicTitle": "이 주제를 찾을 수 없습니다",
-  "dm.notFound.topicBody":
-    "내 대화에 없는 주제입니다. 주제 목록에서 다시 고르십시오.",
 };
 
 export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.title": "Conversations",
   "dm.about": "About this agent",
-  "dm.panel.label": "Sessions, topics and memory",
-  "dm.panel.open": "Open sessions, topics and memory",
-  "dm.panel.close": "Close sessions, topics and memory",
   "dm.newSession": "New session with this agent",
   "dm.sessions.open": "Unfinished sessions",
   "dm.sessions.ended": "Finished sessions",
   "dm.sessions.none": "None",
-  "dm.session.started": "{agent} started a session",
-  "dm.session.open": "Open session",
-  "dm.session.files": "{count} files made",
-  "dm.session.files.one": "1 file made",
-  "dm.topics.title": "Topics",
-  "dm.topics.empty": "No messages yet.",
-  "dm.topics.more": "More topics",
-  "dm.topics.stale":
-    "The topics below are from an earlier read and may have changed.",
-  "dm.topic.noMessage": "Topic with no messages",
-  "dm.topic.fromSlack": "Topic started in Slack",
-  "dm.topic.webUnavailable": "Message no longer kept",
-  "dm.topic.other": "Another topic",
-  "dm.topic.whole": "Show the whole conversation",
-  "dm.topics.new": "New topic",
-  "dm.composer.newTopic": "Your next message starts a new topic.",
-  "dm.composer.newTopicCancel": "Cancel the new topic",
   "dm.composer.stopped":
     "This agent is emergency-stopped and takes no new messages. You can write again once an agent manager or an owner lifts the stop.",
   "dm.composer.label": "Message to the agent",
-  "dm.composer.placeholder": "Write a message",
+  "dm.composer.placeholder": "Write to {name}",
   "dm.composer.send": "Send",
   "dm.composer.hint": "Enter sends; Shift+Enter starts a new line.",
   "dm.composer.tooLong":
@@ -218,6 +177,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
     "The work did not start: an emergency stop is on. Your message and files are still in this conversation.",
   "dm.taskRefused.failed":
     "The work did not start. Your message and files are still in this conversation, so you can ask again.",
+  "dm.taskRefused.late":
+    "The work was not started: more than 24 hours had passed since it was taken on. Your message and files are still in this conversation, so ask again if you still need it.",
   "dm.taskRefused.unclear":
     "Not started yet: it is not clear what to do. Write what you want done in one sentence.",
   "dm.draft.title": "This is what I understood. Start it as it is?",
@@ -279,42 +240,19 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.notFound.agentTitle": "This agent cannot be found",
   "dm.notFound.agentBody":
     "It was deleted or you cannot see it. Choose again from the agents.",
-  "dm.notFound.topicTitle": "This topic cannot be found",
-  "dm.notFound.topicBody":
-    "It is not in your conversation. Choose again from the topics.",
 };
 
 export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.title": "会話",
   "dm.about": "エージェント情報",
-  "dm.panel.label": "セッション、トピック、メモリ",
-  "dm.panel.open": "セッション、トピック、メモリを開く",
-  "dm.panel.close": "セッション、トピック、メモリを閉じる",
   "dm.newSession": "このエージェントで新しいセッション",
   "dm.sessions.open": "終了していないセッション",
   "dm.sessions.ended": "完了したセッション",
   "dm.sessions.none": "なし",
-  "dm.session.started": "{agent}がセッションを開始しました",
-  "dm.session.open": "セッションを開く",
-  "dm.session.files": "作成したファイル{count}件",
-  "dm.session.files.one": "作成したファイル1件",
-  "dm.topics.title": "トピック",
-  "dm.topics.empty": "まだ会話はありません。",
-  "dm.topics.more": "トピックをさらに表示",
-  "dm.topics.stale":
-    "以下は先に受け取ったトピック一覧です。現在と異なる場合があります。",
-  "dm.topic.noMessage": "メッセージのないトピック",
-  "dm.topic.fromSlack": "Slackで始まったトピック",
-  "dm.topic.webUnavailable": "残っていないメッセージ",
-  "dm.topic.other": "別のトピック",
-  "dm.topic.whole": "会話全体を見る",
-  "dm.topics.new": "新しいトピック",
-  "dm.composer.newTopic": "次のメッセージは新しいトピックとして送ります。",
-  "dm.composer.newTopicCancel": "新しいトピックをやめる",
   "dm.composer.stopped":
     "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者かオーナーが解除すると再び書けます。",
   "dm.composer.label": "エージェントへのメッセージ",
-  "dm.composer.placeholder": "メッセージを書く",
+  "dm.composer.placeholder": "{name}に書く",
   "dm.composer.send": "送信",
   "dm.composer.hint": "Enterで送信、Shift+Enterで改行します。",
   "dm.composer.tooLong": "メッセージは{max}文字までです。短くしてください。",
@@ -363,6 +301,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "緊急停止中のため、作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っています。",
   "dm.taskRefused.failed":
     "作業を開始できませんでした。書いた内容と添付ファイルはこの会話に残っているので、もう一度頼んでみてください。",
+  "dm.taskRefused.late":
+    "始めると決めてから24時間が過ぎたため、作業を開始しませんでした。書いた内容と添付ファイルはこの会話に残っているので、まだ必要でしたらもう一度頼んでください。",
   "dm.taskRefused.unclear":
     "何をするのかがはっきりしないため、まだ開始していません。してほしいことを一文で書いてください。",
   "dm.draft.title": "作業内容をこのようにまとめました。このまま開始しますか？",
@@ -433,7 +373,4 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.notFound.agentTitle": "このエージェントが見つかりません",
   "dm.notFound.agentBody":
     "削除されたか、表示できないエージェントです。エージェント一覧から選び直してください。",
-  "dm.notFound.topicTitle": "このトピックが見つかりません",
-  "dm.notFound.topicBody":
-    "自分の会話にないトピックです。トピック一覧から選び直してください。",
 };

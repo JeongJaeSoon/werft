@@ -2,6 +2,7 @@ import {
   AFTER_TURN_FIELD,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  finalReplyText,
   type McpRefusal,
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -10,6 +11,7 @@ import {
   UNFINISHED_TURN_STATUSES,
   WERFT_MCP_SERVER,
   WERFT_PROGRESS_TOOL,
+  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
@@ -893,11 +895,15 @@ export async function answersSaid(db: Database, turnRowIds: number[]) {
     .innerJoin(sessions, eq(sessions.id, events.sessionId))
     .innerJoin(
       turns,
-      and(eq(turns.id, events.turnId), eq(turns.attemptId, events.attemptId)),
+      and(
+        eq(turns.id, events.turnId),
+        eq(turns.sessionId, events.sessionId),
+        eq(turns.attemptId, events.attemptId),
+      ),
     )
     .where(
       and(
-        inArray(events.turnId, turnRowIds),
+        inArray(turns.id, turnRowIds),
         inArray(events.type, ["assistant", "tool_use"]),
         // Subagent output is the subagent's, not the turn's answer.
         sql`${events.payload}->>'parent_tool_use_id' IS NULL`,
@@ -907,6 +913,26 @@ export async function answersSaid(db: Database, turnRowIds: number[]) {
       ),
     )
     .orderBy(asc(events.turnId), asc(events.sourceSequence));
+}
+
+/** What each of the turns answered last, as Slack posts it; none said nothing. */
+export async function finalAnswers(
+  db: Database,
+  turnRowIds: number[],
+): Promise<Map<number, string>> {
+  const said = await answersSaid(db, turnRowIds);
+  return new Map(
+    turnRowIds.flatMap((id) => {
+      const answer = finalReplyText(
+        said
+          .filter(({ turnId }) => turnId === id)
+          .map(({ payload, neutral }) => ({
+            payload: withStoredNeutralFields(payload, neutral),
+          })),
+      );
+      return answer === "" ? [] : [[id, answer] as const];
+    }),
+  );
 }
 
 // The newest events of one after-turn answer a follow-up reads: what counts

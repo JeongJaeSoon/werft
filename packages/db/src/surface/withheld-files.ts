@@ -274,11 +274,17 @@ export async function standingTurns(
 }
 
 /** The turns without the files, and their names, that nobody is given. */
-export async function withoutWithheldFiles<T extends TurnRecord>(
-  db: Database,
-  sessionId: string,
-  records: T[],
-): Promise<T[]> {
+export async function withoutWithheldFiles<
+  T extends Pick<
+    TurnRecord,
+    | "turn_id"
+    | "files"
+    | "unread_files"
+    | "sent_files"
+    | "unsent_files"
+    | "files_withheld"
+  >,
+>(db: Database, sessionId: string, records: T[]): Promise<T[]> {
   if (
     records.every(
       (turn) =>

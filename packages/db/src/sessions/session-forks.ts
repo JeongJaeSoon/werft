@@ -353,6 +353,7 @@ export async function lockForkSource(
       createdByUserId: sessions.createdByUserId,
       createdByApiKeyId: sessions.createdByApiKeyId,
       agentReleaseId: sessions.agentReleaseId,
+      staysPrivate: sessions.staysPrivate,
     })
     .from(sessionForks)
     .innerJoin(sessions, eq(sessions.id, sessionForks.sourceSessionId))

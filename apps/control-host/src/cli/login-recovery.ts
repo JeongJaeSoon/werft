@@ -18,7 +18,9 @@ import { asc } from "drizzle-orm";
 import {
   generatePasswordResetToken,
   hashWebSessionToken,
+  passwordResetLink,
 } from "../api/auth.ts";
+import { consoleOriginFrom } from "../api/slack-config.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -34,7 +36,7 @@ export const LOGIN_RECOVERY_EXIT = {
   unexpected: 1,
   usage: 2,
   not_found: 3,
-  not_primary_owner: 4,
+  blocked: 4,
 } as const;
 
 const USAGE = `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
@@ -46,15 +48,15 @@ const USAGE = `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
-  reset-password   prints a one-time token for a live owner (60 minutes), to set a password with
-                   (POST /v1/auth/password-reset {"token","password"}). While passwords are closed
-                   it is for the primary owner alone, who signs in with one: name them first with
-                   main.ts admin set-primary-owner --email <address>
-Environment: DATABASE_URL (required)
-Output: one line of JSON on stdout. reset-password's line carries the token; keep it out of logs.
+  reset-password   prints a one-time link (60 minutes) that a live owner opens to create a password;
+                   a new link voids the one before. Check some other way that the owner asked for
+                   it. While passwords are closed, an owner who is not the primary owner confirms
+                   it is them with this password and does not sign in with it
+Environment: DATABASE_URL (required); CONSOLE_ORIGIN (without it, the link is a path alone)
+Output: one line of JSON on stdout. reset-password's line carries the link; keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
             3 no such provider, or no live owner with that address;
-            4 passwords are closed and that owner is not the primary owner`;
+            4 passwords are closed and that owner is blocked: another owner unblocks them first`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -111,8 +113,9 @@ export type LoginRecoveryIo = DatabaseCommandIo;
 async function run(
   command: LoginRecoveryCommand,
   db: Database,
+  env: LoginRecoveryIo["env"],
 ): Promise<{ exit: number; line: Record<string, unknown> }> {
-  const { ok, not_found, not_primary_owner } = LOGIN_RECOVERY_EXIT;
+  const { ok, not_found, blocked } = LOGIN_RECOVERY_EXIT;
   switch (command.command) {
     case "status": {
       const settings = await createPostgresLoginSettingsStore(db).read();
@@ -164,6 +167,7 @@ async function run(
     }
     case "reset-password": {
       const token = generatePasswordResetToken();
+      const link = passwordResetLink(token, consoleOriginFrom(env));
       const issued = await issueOperatorPasswordReset(db, {
         id: randomUUID(),
         email: command.email,
@@ -174,12 +178,12 @@ async function run(
       if (issued.outcome === "not_found") {
         return { exit: not_found, line: { outcome: "not_found" } };
       }
-      if (issued.outcome === "not_primary_owner") {
+      if (issued.outcome === "blocked") {
         return {
-          exit: not_primary_owner,
+          exit: blocked,
           line: {
-            outcome: "not_primary_owner",
-            next: `admin set-primary-owner --email ${command.email}`,
+            outcome: "blocked",
+            next: "Another owner has to unblock them on the console's Members screen first. Then run this again.",
           },
         };
       }
@@ -188,6 +192,7 @@ async function run(
         line: {
           outcome: "issued",
           user_id: issued.userId,
+          link,
           token,
           expires_at: issued.expiresAt.toISOString(),
         },
@@ -205,7 +210,7 @@ export async function runLoginRecovery(
     name: "login-recovery",
     exit: LOGIN_RECOVERY_EXIT,
     parse: parseLoginRecoveryCommand,
-    run,
+    run: (command, db) => run(command, db, io.env),
   });
 }
 

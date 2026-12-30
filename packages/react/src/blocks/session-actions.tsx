@@ -13,7 +13,6 @@ import {
   ConfirmDialog,
   cn,
   formatTimestamp,
-  RequestPages,
   RequestStack,
   RowMenu,
   RowMenuItem,
@@ -57,16 +56,27 @@ import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { focusLost } from "./focus-lost.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
+import { listTitle, nextRequest } from "./request-focus.ts";
 import {
   type PermissionAllow,
   PermissionRow,
   QuestionRow,
 } from "./request-row.tsx";
 import {
+  type RequestView,
+  RequestViewPages,
+  useRequestView,
+} from "./request-view.tsx";
+import {
   classifierMessages,
   requestTitle,
   waitedWords,
 } from "./request-words.tsx";
+import {
+  actionsFor,
+  type ControlAction,
+  commandFor,
+} from "./session-commands.ts";
 import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
@@ -103,26 +113,6 @@ export interface SessionActionProps {
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
 
-// While another answer is on its way the buttons are off; the next card's
-// folded input still takes focus.
-function nextRequest(root: HTMLElement | null) {
-  const shown = (selector: string) =>
-    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).find(
-      (node) => node.closest("[hidden]") === null,
-    );
-  return (
-    shown("li button:not(:disabled), li input:not(:disabled)") ??
-    shown("li summary")
-  );
-}
-
-/** The title of the section the list sits in, made able to take focus. */
-function listTitle(root: HTMLElement | null) {
-  const title = root?.closest("section")?.querySelector<HTMLElement>("h2, h3");
-  if (title && !title.hasAttribute("tabindex")) title.tabIndex = -1;
-  return title ?? undefined;
-}
-
 // The run an answer started is over; "the session continues" no longer holds.
 const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "idle",
@@ -130,9 +120,22 @@ const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "stopped",
 ]);
 
-function Reason({ text }: { readonly text: string }) {
-  return <p className="m-0 text-muted-foreground text-body">{text}</p>;
+function Reason({
+  text,
+  padded = false,
+}: {
+  readonly text: string;
+  readonly padded?: boolean;
+}) {
+  return (
+    <p className={cn("m-0 text-muted-foreground text-body", padded && IN_CARD)}>
+      {text}
+    </p>
+  );
 }
+
+/** A line of its own inside the card several sessions share. */
+const IN_CARD = "px-3 not-empty:pt-2";
 
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
@@ -382,6 +385,7 @@ export function PendingAnswers({
   title,
   typed = false,
   joined = true,
+  among,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -424,15 +428,18 @@ export function PendingAnswers({
   readonly typed?: boolean;
   /** `composer`: a message box stands right under the requests. */
   readonly joined?: boolean;
+  /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
+  readonly among?: RequestView | undefined;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
-  // The one in view, of several; once it goes, the one that takes its place.
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(
-    first === undefined ? null : { id: first, at: 0 },
+  const ownView = useRequestView(
+    items.map(({ request_id }) => request_id),
+    first,
   );
+  const view = among ?? ownView;
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -488,40 +495,40 @@ export function PendingAnswers({
   // until the answer settles: a refused one is as it was left, the refusal on
   // it. Over the message box it stays in sight, its pressed button at work: a
   // button that goes from under the finger moves the page.
-  const sentRequest = useRef<{ request: PendingRequest; at: number } | null>(
-    null,
-  );
+  const sentRequest = useRef<PendingRequest | null>(null);
   const lastSent = sentRequest.current;
-  const goingId = lastSent?.request.request_id;
+  const goingId = lastSent?.request_id;
   const going =
     lastSent !== null &&
-    answer.variables?.request_id === goingId &&
-    // Refused, it stays for one render more: the list that brings it back
-    // may come a render after the refusal does.
-    (answer.isPending || answer.isError) &&
+    (stacked
+      ? view.ids.includes(lastSent.request_id)
+      : answer.variables?.request_id === goingId &&
+        // Refused, it stays for one render more: the list that brings it back
+        // may come a render after the refusal does.
+        (answer.isPending || answer.isError)) &&
     !items.some((request) => request.request_id === goingId)
-      ? lastSent.request
+      ? lastSent
       : null;
   const goingHidden = stacked ? null : going;
+  const { letGo } = view;
+  // After every render: an answer may settle before one shows it on its way.
   useLayoutEffect(() => {
-    if (answer.isError) sentRequest.current = null;
-  }, [answer.isError]);
-  // A hidden one goes first, where a list's dividers do not reach it.
-  const goingAt = stacked ? (lastSent?.at ?? 0) : 0;
-  const drawnItems =
-    going === null
-      ? items
-      : [...items.slice(0, goingAt), going, ...items.slice(goingAt)];
-  const viewedAt = (() => {
-    const found = drawnItems.findIndex((one) => one.request_id === viewed?.id);
-    return found >= 0
-      ? found
-      : Math.max(0, Math.min(viewed?.at ?? 0, drawnItems.length - 1));
-  })();
-  const view = (at: number) => {
-    const request = drawnItems[at];
-    if (stacked && request) setViewed({ id: request.request_id, at });
-  };
+    const id = sentRequest.current?.request_id;
+    if (id === undefined || answer.isPending) return;
+    if (stacked) letGo(id, answer.isError ? "later" : undefined);
+    else if (answer.isError) sentRequest.current = null;
+  });
+  // Gone from a shared card, it leaves nothing of its own there.
+  useLayoutEffect(
+    () => () => {
+      const id = sentRequest.current?.request_id;
+      if (id !== undefined) letGo(id);
+    },
+    [letGo],
+  );
+  // First, where a list's dividers do not reach a hidden one.
+  const drawnItems = going === null ? items : [going, ...items];
+  const inView = drawnItems.find(({ request_id }) => request_id === view.id);
   // The request whose refused answer brought its card back, and the control
   // the answer was sent from.
   const returned = useRef<{ id: string; from: Element | null } | null>(null);
@@ -532,7 +539,7 @@ export function PendingAnswers({
     const id = answered.current;
     if (
       id === null ||
-      (stacked && goingId === id && busyId === id) ||
+      (stacked && going?.request_id === id) ||
       items.some((request) => request.request_id === id)
     ) {
       return;
@@ -547,7 +554,8 @@ export function PendingAnswers({
     if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
     answered.current = null;
     const next =
-      nextRequest(root) ??
+      // In a shared card the next may be another session's.
+      nextRequest(root?.closest("[data-slot=request-stack]") ?? root) ??
       // The box under the requests is where the reader goes on.
       (stacked
         ? root
@@ -563,7 +571,7 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent, busyId, goingId, stacked]);
+  }, [items, announceSent, busyId, going, stacked]);
 
   // The keyboard goes back to a refused answer's card, where its refusal is.
   useLayoutEffect(() => {
@@ -617,10 +625,9 @@ export function PendingAnswers({
     // the answer's receipt comes back.
     answered.current = body.request_id;
     returned.current = null;
-    const at = items.findIndex((one) => one.request_id === body.request_id);
-    const sent = items[at];
-    sentRequest.current = sent ? { request: sent, at } : null;
-    view(at);
+    sentRequest.current =
+      items.find((request) => request.request_id === body.request_id) ?? null;
+    if (stacked) view.hold(body.request_id);
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -646,13 +653,7 @@ export function PendingAnswers({
       onError: (error) => {
         answered.current = null;
         returned.current = { id: body.request_id, from };
-        setViewed({
-          id: body.request_id,
-          at: Math.max(
-            0,
-            items.findIndex((one) => one.request_id === body.request_id),
-          ),
-        });
+        view.see(body.request_id);
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -773,6 +774,25 @@ export function PendingAnswers({
       />
     );
   };
+  const stackedInView = (
+    <>
+      {subject === undefined || inView === undefined ? null : (
+        <div className="flex min-w-0 px-3 pt-2">{subject}</div>
+      )}
+      <ul className="m-0 flex list-none flex-col p-0">
+        {inView === undefined ? null : (
+          <li key={inView.request_id} data-request={inView.request_id}>
+            {stackedRow(inView)}
+          </li>
+        )}
+      </ul>
+    </>
+  );
+  // What holds for the whole list; in a shared card, while it is in view.
+  const listNote = (text: string | undefined) =>
+    text === undefined || summary || (among && !inView) ? null : (
+      <Reason text={text} padded={among !== undefined} />
+    );
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
@@ -787,7 +807,7 @@ export function PendingAnswers({
     <div
       ref={listRef}
       data-slot="pending-answers"
-      className={cn("flex flex-col", summary ? null : "gap-2")}
+      className={cn("flex flex-col", summary || among ? null : "gap-2")}
     >
       <OutcomeLine
         ref={noticeRef}
@@ -805,9 +825,13 @@ export function PendingAnswers({
             ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
             : // The row that went says it was answered; the words are for whom
               // cannot see that, and for the keyboard when it lands here.
-              stacked && shownHere && outcome?.kind === "notice"
-              ? "not-focus:sr-only"
-              : undefined
+              cn(
+                among && IN_CARD,
+                stacked &&
+                  shownHere &&
+                  outcome?.kind === "notice" &&
+                  "not-focus:sr-only",
+              )
         }
       />
       <output className="sr-only">
@@ -815,20 +839,18 @@ export function PendingAnswers({
           ? null
           : t("request.arrived", { request: requestTitle(t, arrived).text })}
       </output>
-      {reason === undefined || summary ? null : <Reason text={reason} />}
-      {parkedUntil === undefined || summary ? null : (
-        <Reason
-          text={
-            parkHeld
-              ? t("session.pending.parkedHeld", {
-                  at: formatTimestamp(parkedUntil, locale),
-                })
-              : t("session.pending.parked", {
-                  at: formatTimestamp(parkedUntil, locale),
-                  continue: goOn,
-                })
-          }
-        />
+      {listNote(reason)}
+      {listNote(
+        parkedUntil === undefined
+          ? undefined
+          : parkHeld
+            ? t("session.pending.parkedHeld", {
+                at: formatTimestamp(parkedUntil, locale),
+              })
+            : t("session.pending.parked", {
+                at: formatTimestamp(parkedUntil, locale),
+                continue: goOn,
+              }),
       )}
       {items.length === 0 && showEmpty ? (
         <p className="m-0 text-muted-foreground text-body">
@@ -836,29 +858,16 @@ export function PendingAnswers({
         </p>
       ) : null}
       {drawnItems.length === 0 ? null : stacked ? (
-        <RequestStack
-          joined={joined}
-          pages={
-            drawnItems.length > 1 ? (
-              <RequestPages
-                label={t("request.waiting", { count: drawnItems.length })}
-                at={viewedAt + 1}
-                total={drawnItems.length}
-                previousLabel={t("request.previous")}
-                nextLabel={t("request.next")}
-                onMove={(at) => view(at - 1)}
-              />
-            ) : undefined
-          }
-        >
-          <ul className="m-0 flex list-none flex-col p-0">
-            {drawnItems.slice(viewedAt, viewedAt + 1).map((request) => (
-              <li key={request.request_id} data-request={request.request_id}>
-                {stackedRow(request)}
-              </li>
-            ))}
-          </ul>
-        </RequestStack>
+        among ? (
+          stackedInView
+        ) : (
+          <RequestStack
+            joined={joined}
+            pages={<RequestViewPages view={view} />}
+          >
+            {stackedInView}
+          </RequestStack>
+        )
       ) : (
         <ul
           className={cn(
@@ -982,50 +991,6 @@ export function PendingAnswers({
       {list}
     </section>
   );
-}
-
-/** The commands with a button; stopping the running turn is the composer's. */
-type ControlAction = Exclude<SessionControl["action"], "interrupt">;
-
-const CONTROL_ACTIONS = ["pause", "resume", "restart", "terminate"] as const;
-
-/** What each admission state takes, for a server that does not say. */
-const ACTIONS_BY_ADMISSION: Partial<
-  Record<SessionDetailData["admission_state"], readonly ControlAction[]>
-> = {
-  active: ["pause", "restart", "terminate"],
-  pausing: ["resume", "terminate"],
-  // A restart leaves it paused: the new context starts with the resume.
-  paused: ["resume", "restart", "terminate"],
-  resuming: ["terminate"],
-  recovery_required: ["terminate"],
-  closing: ["terminate"],
-  stopped: ["resume", "restart"],
-};
-
-/** The commands the session takes now; recovery has its own screen. */
-function actionsFor(session: SessionDetailData): readonly ControlAction[] {
-  const taken = session.available_actions;
-  if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
-  // An owner's stop is not resumed or restarted: only a new session goes on.
-  if (session.termination) return [];
-  return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
-}
-
-function commandFor(
-  action: ControlAction,
-  session: SessionDetailData,
-  // The admission a terminate's dialog was opened on, when it was.
-  decidedOn: SessionDetailData["admission_state"] = session.admission_state,
-  discardUnsaved = false,
-): SessionControl {
-  const expected_revision = session.revision;
-  if (action === "restart") return { action, discardUnsaved };
-  if (action !== "terminate") return { action, body: { expected_revision } };
-  return {
-    action,
-    body: { expected_revision, expected_admission_state: decidedOn },
-  };
 }
 
 export interface SessionControlsProps extends SessionActionProps {
@@ -1301,7 +1266,10 @@ export function SessionComposer({
   startsOver = false,
   question,
   joined = false,
+  placeholder,
 }: SessionActionProps & {
+  /** The host's words for the empty box, while no question waits. */
+  readonly placeholder?: string | undefined;
   /** The question that waits: what is typed is its answer, not a message. */
   readonly question?: Extract<PendingRequest, { kind: "question" }> | undefined;
   /** What waits for an answer stands right on the box. */
@@ -1432,13 +1400,15 @@ export function SessionComposer({
           ),
           queued: t("session.composer.queued"),
         }}
-        placeholder={t(
+        placeholder={
           waits === undefined
-            ? "session.composer.placeholder"
-            : waits.options.length === 0
-              ? "request.directOnly"
-              : "request.direct",
-        )}
+            ? (placeholder ?? t("session.composer.placeholder"))
+            : t(
+                waits.options.length === 0
+                  ? "request.directOnly"
+                  : "request.direct",
+              )
+        }
         joined={joined}
         stop={stop}
         value={draft}

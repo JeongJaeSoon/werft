@@ -38,9 +38,18 @@ import type {
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
 import type { AnswerParts, AskedWords } from "./answer-words.ts";
-import type { ChannelReadGate } from "./channel-read-gate.ts";
+import type {
+  ChannelReadGate,
+  ChannelReadStanding,
+} from "./channel-read-gate.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
+import {
+  type TalkReading,
+  type TalkToldStore,
+  talkReading,
+} from "./talk-told.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
@@ -116,6 +125,11 @@ export type PendingConversationTask = {
   shareScope: "private" | "private_channel" | null;
   /** The turn is in a DM: its refusals are told there, not by ephemeral. */
   dm: boolean;
+  /**
+   * Asked in a DM's own talk: `thread` is then the one the message opens,
+   * and the server's lines go to the talk, not into a thread of no work.
+   */
+  floor: boolean;
   releaseId: string | null;
   /** The person who asked. */
   requesterUserId: string;
@@ -129,6 +143,11 @@ export type PendingConversationTask = {
    * started, the stop over or not, and `settle` says so in the thread.
    */
   stopped: boolean;
+  /**
+   * Decided, or started from its draft, over a day ago: it is not begun, and
+   * `settle` with `taskLate` says so once for all such work of its topic.
+   */
+  late: boolean;
 };
 
 /**
@@ -141,6 +160,8 @@ export interface ConversationTaskStore {
   pending(turnId: ConversationTurnId): Promise<PendingConversationTask | null>;
   /** A message the turn read is marked deleted, or an owner hid its thread. */
   sourceDeleted(task: PendingConversationTask): Promise<boolean>;
+  /** The topic of the thread the task is opened in. */
+  threadOf(task: PendingConversationTask): Promise<ConversationTopicId>;
   /**
    * The request the turn's runtime was given, in the person's words, and what
    * the agent had asked them back about it; null once it is gone.
@@ -253,6 +274,9 @@ export async function spawnConversationTask(
     repositoriesOf: AgentRepositoriesOf;
     /** What the turn read of other channels, as its task is opened. */
     channelReads: Pick<ChannelReadGate, "standing">;
+    /** What a thread of a DM's talk starts knowing of it. */
+    talkBefore?: TalkBefore;
+    talk: TalkToldStore;
     carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
@@ -344,6 +368,7 @@ async function openPendingTask(
     return told("voided", null, "source_deleted");
   }
   if (task.stopped) return told("failed", null, "emergency_stopped");
+  if (task.late) return told("failed", "taskLate", "late");
   const { thread, subject } = task;
   if (
     subject === null ||
@@ -431,17 +456,25 @@ async function openPendingTask(
   if (request === null) {
     return told("failed", "taskFailed", "request_gone");
   }
-  const requestText = request.text;
-  // Its thread is told what it was asked. Where what the turn read may not be
-  // told now, or that is not known, that is the person's own words alone.
-  const reads = await deps.channelReads.standing(turnId);
-  if (!reads.open && (task.wokenBy !== null || requestText.trim() === "")) {
-    return told("failed", "taskFailed", "nothing_to_ask");
-  }
-  const draft: ConversationTaskDraft = reads.open
-    ? task.draft
-    : { ...task.draft, goal: requestText, doneWhen: REQUEST_DONE_WHEN };
-  const standings = await deps.carriedAuthors(task, task.sources);
+  const known: TalkReading = task.dm
+    ? await talkReading(deps, task)
+    : {
+        reads: await deps.channelReads.standing(turnId),
+        sources: task.sources,
+        staysPrivate: false,
+      };
+  const opening = await taskOpening(deps, task, {
+    request,
+    reads: known.reads,
+    readingLeftOut: () =>
+      deps.logger.info("Conversation task's reading left out: too long", ids),
+  });
+  if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
+  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
+    task.floor && task.wokenBy === null && known.reads.open ? deps : {},
+    { ...task, sources: known.sources, staysPrivate: known.staysPrivate },
+  );
+  const standings = await deps.carriedAuthors(task, sources);
 
   link ??= await deps.threads.reserveLink({
     workspaceId: task.workspaceId,
@@ -460,36 +493,12 @@ async function openPendingTask(
   }
 
   const caller = callerOf(subject.subject, task, requestId);
+  const topicId = await deps.store.threadOf(task);
   const opened = await openThreadTask(deps, caller, link, {
-    message:
-      reads.open && task.wokenBy === null
-        ? withAskedBack(
-            withReading(requestText, draft, reads.found, () =>
-              deps.logger.info(
-                "Conversation task's reading left out: too long",
-                ids,
-              ),
-            ),
-            request.askedBack,
-          )
-        : requestText,
-    titleFrom: task.wokenBy === null ? requestText : draft.goal,
+    ...opening,
     ...(task.wokenBy && { wokenBy: task.wokenBy }),
-    ...(task.draft.repository === null
-      ? {}
-      : {
-          repositoryId: await draftRepositoryId(
-            deps.repositoriesOf,
-            task,
-            task.draft.repository,
-          ),
-        }),
     shareScope: task.shareScope ?? undefined,
-    // Given the person's words alone, it is told of no channel.
-    ...(reads.elsewhere && {
-      closedToGuests: { channels: reads.open ? reads.channels : [] },
-    }),
-    ...(reads.open && reads.found && { foundBySearch: reads.found }),
+    ...(staysPrivate && { staysPrivate: true }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {
@@ -503,16 +512,22 @@ async function openPendingTask(
       {
         // The post a woken turn goes on from was taken by the turn it asked.
         ...(task.wokenBy === null && {
-          topic: { topicId: task.topicId, engagement: "mention" as const },
+          topic: { topicId, engagement: "mention" as const },
         }),
-        sources: task.sources,
+        sources,
         standings,
+        ...(talkBefore && { talkBefore }),
       },
     ),
-    task: taskTerms(task.wokenBy === null ? requestText : draft.goal, draft),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),
   });
   if (!("sessionId" in opened)) {
+    // Something said before it, not the request: the next try leaves it out.
+    if (opened.reason === "source_deleted" && sources !== task.sources) {
+      if (!(await deps.store.sourceDeleted(task))) {
+        throw new Error("A message the task was told of was deleted");
+      }
+    }
     return told(opened.effect, opened.line, opened.reason);
   }
   await deps.store.settle(
@@ -525,6 +540,70 @@ async function openPendingTask(
     session_id: opened.sessionId,
   });
   return "opened";
+}
+
+/**
+ * What a task's session starts with: its first message, what it was asked and
+ * where it works. The work is told what it was asked. Where what the turn read
+ * may not be told now, or that is not known, that is the person's own words
+ * alone; null when there are none.
+ */
+export async function taskOpening(
+  deps: { repositoriesOf: AgentRepositoriesOf },
+  asked: {
+    workspaceId: string;
+    agentId: string;
+    draft: ConversationTaskDraft;
+    wokenBy?: WokenBy | null;
+  },
+  given: {
+    request: AskedWords;
+    reads: ChannelReadStanding;
+    /** Its reading was too long to go with the person's words. */
+    readingLeftOut: () => void;
+  },
+): Promise<Pick<
+  ThreadOpening,
+  | "message"
+  | "titleFrom"
+  | "repositoryId"
+  | "closedToGuests"
+  | "foundBySearch"
+  | "task"
+> | null> {
+  const { reads, request } = given;
+  const { text } = request;
+  const woken = asked.wokenBy != null;
+  if (!reads.open && (woken || text.trim() === "")) return null;
+  const draft: ConversationTaskDraft = reads.open
+    ? asked.draft
+    : { ...asked.draft, goal: text, doneWhen: REQUEST_DONE_WHEN };
+  const askedFor = woken ? draft.goal : text;
+  return {
+    message:
+      reads.open && !woken
+        ? withAskedBack(
+            withReading(text, draft, reads.found, given.readingLeftOut),
+            request.askedBack,
+          )
+        : text,
+    titleFrom: askedFor,
+    ...(draft.repository === null
+      ? {}
+      : {
+          repositoryId: await draftRepositoryId(
+            deps.repositoriesOf,
+            asked,
+            draft.repository,
+          ),
+        }),
+    // Given the person's words alone, it is told of no channel.
+    ...(reads.elsewhere && {
+      closedToGuests: { channels: reads.open ? reads.channels : [] },
+    }),
+    ...(reads.open && reads.found && { foundBySearch: reads.found }),
+    task: taskTerms(askedFor, draft),
+  };
 }
 
 /**

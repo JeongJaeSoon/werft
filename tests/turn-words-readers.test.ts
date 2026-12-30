@@ -73,6 +73,7 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/look-around-proposals.ts#propose": "nobody",
   "packages/db/src/conversations/open-proposals-here.ts#itemProposedIn":
     "nobody",
+  "packages/db/src/conversations/talk-messages.ts#talkMessages": "another turn",
   "packages/db/src/conversations/task-proposals.ts#expireDue": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openAtomic": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openIntroductionProposals":
@@ -88,7 +89,6 @@ const READERS: Record<string, GoesTo> = {
   // and what its start may tell its thread.
   "packages/db/src/conversations/turn-words.ts#offeredByTurn": "work",
   "packages/db/src/conversations/turn-words.ts#startedProposals": "the console",
-  "packages/db/src/conversations/web-tasks.ts#pending": "work",
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationFolders": "nobody",
   // A routine's card shows the whole draft it starts from.
@@ -114,6 +114,7 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
   // And the line in the thread where one is stopped, by the same rule.
   "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
+  "packages/db/src/surface/web-tasks.ts#pending": "work",
 };
 
 /** The columns a turn's words are in, by table; `*` reads them all. */

@@ -3,12 +3,12 @@ import type {
   DmMessage,
   DmNotStartedReason,
   DmTaskRefused,
-  DmTopicItem,
+  DmThread,
   DmTurn,
   DmTurnEndReason,
 } from "@werft-ai/contracts";
 import { reasonCode } from "../components/refusal.ts";
-import type { MessageKey } from "../i18n/i18n.tsx";
+import type { MessageKey, Translate } from "../i18n/i18n.tsx";
 
 /** How often a conversation is read again while a turn waits or runs. */
 export const DM_REFETCH_MS = 3_000;
@@ -124,6 +124,7 @@ export const TASK_REFUSED: Readonly<Record<DmTaskRefused, MessageKey>> = {
   budget: "dm.taskRefused.budget",
   stopped: "dm.taskRefused.stopped",
   unclear: "dm.taskRefused.unclear",
+  late: "dm.taskRefused.late",
   failed: "dm.taskRefused.failed",
 };
 
@@ -292,12 +293,14 @@ export function mirrorPending(
   );
 }
 
-/** A topic's first line in the list. */
-export function topicTitle(
-  first: DmTopicItem["first_message"],
-): { readonly text: string } | { readonly key: MessageKey } {
-  if (first === null) return { key: "dm.topic.noMessage" };
-  if (first.source === "slack") return { key: "dm.topic.fromSlack" };
-  if (first.preview === null) return { key: "dm.topic.webUnavailable" };
-  return { text: first.preview };
+/** The work's own name, or what the thread began with while it has none. */
+export function threadTitle(
+  t: Translate,
+  thread: Pick<DmThread, "session" | "first_message">,
+): string {
+  if (thread.session?.title) return thread.session.title;
+  const first = thread.first_message;
+  if (first === null) return t("dm.talk.thread.noMessage");
+  if (first.source === "slack") return t("dm.talk.thread.fromSlack");
+  return first.preview ?? t("dm.talk.thread.notKept");
 }

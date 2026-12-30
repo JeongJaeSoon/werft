@@ -55,6 +55,7 @@ const BUILT = [
   "agentWorkspaceMcp.error.*",
   "character.color.*",
   "character.kind.*",
+  "dm.talk.ended.*",
   "error.*",
   "github.feature.*",
   "github.feature.*Hint",

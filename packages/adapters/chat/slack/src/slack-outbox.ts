@@ -179,6 +179,7 @@ function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
       foot: {
         text: foot.for_members ?? foot.text,
         ...(foot.link && { link: foot.link }),
+        ...(foot.web && { web: foot.web }),
       },
     }),
   };

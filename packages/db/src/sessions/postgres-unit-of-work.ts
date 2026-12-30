@@ -380,11 +380,13 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
-        // As a fork that never was, to someone who no longer sees its source.
+        // As a fork that never was, to one who may not see or show its source.
         if (
           forkSource !== undefined &&
-          // A fork runs its source's agent, whose use is held above.
-          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
+          ((forkSource.staysPrivate && input.shareScope !== "private") ||
+            // A fork runs its source's agent, whose use is held above.
+            (await lockSessionWriting(tx, requester, forkSource, usage)) !==
+              "ok")
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -460,7 +462,7 @@ export function createPostgresSessionUnitOfWork(
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          threadLinkId: input.threadLinkId,
+          task: input,
           from,
           readBefore,
         });
@@ -580,12 +582,10 @@ export function createPostgresSessionUnitOfWork(
         if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
-            inputId:
-              input.task.inputId ??
-              (await participation.taskInput(tx, {
-                releaseId: input.agentReleaseId,
-                from,
-              })),
+            inputId: await participation.taskInput(tx, {
+              ...taken,
+              releaseId: input.agentReleaseId,
+            }),
             text: input.task.requestText,
           });
         }
@@ -977,9 +977,9 @@ export function createPostgresSessionUnitOfWork(
           from: from.origin,
         });
         const inLine = await markInput(tx, session, {
+          ...input,
           sequence,
           takenOn: takesOn !== null,
-          foundBySearch: input.foundBySearch ?? null,
         });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };

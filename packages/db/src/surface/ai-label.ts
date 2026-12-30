@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { actorOfTurn } from "../sessions/index.ts";
+import { servedTitle } from "../conversations/index.ts";
+import { actorOfTurn, fromSessions } from "../sessions/index.ts";
 
 /**
  * The AI line of an outbox row: null unless its agent's conversation rollout
@@ -47,3 +48,25 @@ export const aiLabelOf = (alias: "o" | "st") => {
     AND (a.conversation_rollout = 'on' OR fs.found_by_search IS NOT NULL)
 )`;
 };
+
+/**
+ * Who an outbox row goes out as, beside its agent `a`. A task is a session
+ * with a Slack link: the row's own, or, for a row sent outside its thread (a
+ * direct message), an open one. Its title as a reader is served it: none once
+ * Slack deleted what it came from.
+ */
+export const postedAsOf = (row: {
+  sessionId: string | null;
+  sessionLinkId: string | null;
+}) => sql`json_build_object(
+  'agentName', a.name,
+  'taskTitle', (
+    SELECT ${servedTitle("s", "posted")} ${fromSessions("s")}
+    WHERE s.id = ${row.sessionId}::uuid AND (
+      ${row.sessionLinkId}::uuid IS NOT NULL OR EXISTS (
+        SELECT 1 FROM session_links l
+        WHERE l.session_id = s.id AND l.closed_at IS NULL
+      )
+    )
+  )
+)`;

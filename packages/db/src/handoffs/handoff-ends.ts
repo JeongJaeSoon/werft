@@ -1,12 +1,10 @@
 import {
   CLOSING_ADMISSION_STATES,
-  finalReplyText,
   type HandoffEndReason,
   type HandoffId,
   TURN_AGENT_DELETED_REASON,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
-  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
@@ -14,10 +12,10 @@ import { type SQL, sql } from "drizzle-orm";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  answersSaid,
   type BudgetEnd,
   budgetEndOfTurn,
   cancelQueuedInput,
+  finalAnswers,
   mayGoOnFromCut,
   ownTurn,
   parkStanding,
@@ -100,15 +98,8 @@ type EndedWork = {
   budget_end: BudgetEnd | null;
 };
 
-/** What the turn answered last, as Slack posts a turn's answer. */
-async function answerOf(tx: Database, turnId: number): Promise<string> {
-  const said = await answersSaid(tx, [turnId]);
-  return finalReplyText(
-    said.map(({ payload, neutral }) => ({
-      payload: withStoredNeutralFields(payload, neutral),
-    })),
-  );
-}
+const answerOf = async (tx: Database, turnId: number): Promise<string> =>
+  (await finalAnswers(tx, [turnId])).get(turnId) ?? "";
 
 /** What a session answered last, and that with its secrets hidden. */
 export type CheckedAnswer = { answer: string; masked: string };

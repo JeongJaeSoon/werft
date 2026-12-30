@@ -181,17 +181,26 @@ describe("프라이머리 오너 넘기기", () => {
   };
 
   const methodsOf =
-    (...kinds: ("password" | "oidc")[]) =>
+    (...kinds: ("password" | "oidc" | "google")[]) =>
     () =>
       json(200, {
         methods: kinds.map((kind) => ({
           id: crypto.randomUUID(),
-          kind,
+          kind: kind === "password" ? kind : "oidc",
           provider:
-            kind === "oidc"
-              ? { id: PROVIDER, display_name: "Keycloak", enabled: true }
-              : null,
-          issuer: kind === "oidc" ? "https://keycloak.test" : null,
+            kind === "password"
+              ? null
+              : {
+                  id: PROVIDER,
+                  display_name: kind === "google" ? "Google" : "Keycloak",
+                  enabled: true,
+                },
+          issuer: {
+            password: null,
+            oidc: "https://keycloak.test",
+            google: "https://accounts.google.com",
+          }[kind],
+          current: kind !== "password",
           email_at_link: null,
           created_at: "2026-10-01T03:00:00.000Z",
           last_login_at: null,
@@ -347,6 +356,31 @@ describe("프라이머리 오너 넘기기", () => {
     expect(sessionStorage.getItem(FLOW_KEY)).toBe("flow-1");
   });
 
+  test("Google로 로그인한 사람에게는 누르자마자 비밀번호를 만들 링크를 요청하라고 하고, 고를 것이 없다", async () => {
+    const { api } = renderAt(
+      PAGE,
+      ssoRoutes({ [METHODS]: methodsOf("google") }),
+    );
+    const opener = within(await zone()).getByRole("button", {
+      name: "프라이머리 오너 넘기기",
+    });
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/auth/me/login-methods"),
+      ).toBe(true),
+    );
+    const user = await setupUser();
+    await user.click(opener);
+    const said = await dialog();
+    said.getByRole("heading", { name: "먼저 비밀번호를 만들어야 합니다" });
+    said.getByText(/^Google에서는 본인인지 확인할 수 없습니다\./);
+    said.getByRole("link", { name: /^링크를 만드는 방법/ });
+    expect(said.queryByRole("combobox") === null).toBe(true);
+    await user.click(said.getByRole("button", { name: "닫기" }));
+    await gone();
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  });
+
   test("다시 로그인을 시작하지 못하면 까닭을 말하고, 비밀번호가 생겼으면 비밀번호 칸을 낸다", async () => {
     let methods = methodsOf("oidc");
     renderAt(
@@ -417,13 +451,13 @@ describe("프라이머리 오너 넘기기", () => {
     test.each([
       [
         refused(403, "FORBIDDEN", "login_time_missing"),
-        "로그인 서비스가 방금 다시 로그인했는지",
+        "Keycloak에서는 본인인지 확인할 수 없습니다.",
         true,
       ],
       [
         refused(403, "FORBIDDEN", "login_time_stale"),
-        "로그인 서비스가 방금 다시 로그인했는지",
-        true,
+        "Keycloak에 다시 로그인하지 않고 돌아왔습니다. Keycloak에서 로그아웃한 뒤 다시 해 보세요.",
+        false,
       ],
       [
         refused(403, "FORBIDDEN", "other_account"),
@@ -454,16 +488,20 @@ describe("프라이머리 오너 넘기기", () => {
       [refused(404, "NOT_FOUND"), "이 공급자는 지금 쓸 수 없습니다.", false],
     ])(
       "[보안] 넘기지 못했으면 까닭을 대화 상자로 말하고, 닫으면 초점이 구역에 있다 (%#)",
-      async (answer, text, docs) => {
+      async (answer, text, passwordFirst) => {
         const { history } = back("?code=c1&state=flow-1", {
           [CALLBACK]: () => answer.clone(),
         });
         const said = await dialog();
-        said.getByRole("heading", { name: "넘기지 못했습니다" });
+        said.getByRole("heading", {
+          name: passwordFirst
+            ? "먼저 비밀번호를 만들어야 합니다"
+            : "넘기지 못했습니다",
+        });
         said.getByText(text, { exact: false });
         expect(
-          said.queryByRole("link", { name: /운영자 명령 문서/ }) !== null,
-        ).toBe(docs);
+          said.queryByRole("link", { name: /링크를 만드는 방법/ }) !== null,
+        ).toBe(passwordFirst);
         const user = await setupUser();
         await user.click(said.getByRole("button", { name: "닫기" }));
         await gone();

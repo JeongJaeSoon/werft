@@ -50,7 +50,8 @@ export type SlackWerftWord =
   | "answeredBy"
   | "unreadFiles"
   | "seeProgress"
-  | "seeQuestion";
+  | "seeQuestion"
+  | "openWeb";
 
 const ko = {
   queued: "곧 시작",
@@ -102,6 +103,7 @@ const ko = {
   unreadFiles: "파일 {count}개를 읽지 못함",
   seeProgress: "진행 글 보기",
   seeQuestion: "질문 보기",
+  openWeb: "웹에서 열기",
 } as const satisfies Record<SlackWerftWord, string>;
 
 export const SLACK_WERFT_LINE: Readonly<
@@ -154,6 +156,7 @@ export const SLACK_WERFT_LINE: Readonly<
     unreadFiles: "読めなかったファイル {count} 件",
     seeProgress: "進行状況を見る",
     seeQuestion: "質問を見る",
+    openWeb: "Webで開く",
   },
   en: {
     queued: "Starting soon",
@@ -201,6 +204,7 @@ export const SLACK_WERFT_LINE: Readonly<
     unreadFiles: "Files it couldn't read: {count}",
     seeProgress: "See progress",
     seeQuestion: "See the question",
+    openWeb: "Open on the web",
   },
 };
 

@@ -610,7 +610,7 @@ if [ -n "$FROM_RELEASE" ]; then
   # again when a rollout ends its Pod. Each turn is 8 s in the fake model, so
   # some are running whenever a runtime goes.
   send_dms() {
-    local n=0 pid="" tries body sent
+    local n=0 pid="" tries body sent topic=""
     console_port=$((API_PORT + 1))
     trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
     trap 'exit 1' TERM
@@ -621,7 +621,10 @@ if [ -n "$FROM_RELEASE" ]; then
         continue
       fi
       n=$((n + 1))
-      body="$(jq -nc --arg n "$n" '{topic_id: null, client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
+      # The first one begins the conversation the topics are of.
+      [ "$n" = 1 ] || topic="$(kind_dm_thread)" ||
+        { echo "DM ${n} got no topic" >"$work/dm-failed"; return; }
+      body="$(jq -nc --arg n "$n" --arg topic "$topic" '{topic_id: (if $topic == "" then null else $topic end), client_message_id: "upgrade-\($n)", body: ("GATE-SPEC " + ({id: "upgrade-dm-\($n)", steps: [{delayMs: 8000, tool: "mcp__conversation__reply", input: {body: "answer \($n)", reason: "asked"}}], final: "done"} | tojson))}')"
       tries=0
       # The same key sends it once, however often the answer was lost.
       until sent="$(console POST "/v1/agents/${agent}/dm/messages" "$body" 2>/dev/null)"; do

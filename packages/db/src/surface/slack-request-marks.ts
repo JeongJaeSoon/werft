@@ -99,7 +99,9 @@ export const askedSession = (installationId: SQL) => sql`COALESCE(e.session_id,
     JOIN conversation_turns ot ON ot.id = e.conversation_turn_id
     JOIN conversation_topics otp ON otp.id = ot.topic_id
     WHERE ol.installation_id = ${installationId}
-      AND ol.surface_ref = e.channel_id || ':' || otp.slack_thread_ts
+      -- A message of a DM's talk opens the thread under itself.
+      AND ol.surface_ref = e.channel_id || ':'
+        || coalesce(otp.slack_thread_ts, e.ts)
       AND ol.opened_by_ts = e.ts AND ol.session_id IS NOT NULL
     LIMIT 1))`;
 

@@ -259,21 +259,27 @@ export function sessionAtWork(
     await at()
       .db.delete(queueMessages)
       .where(eq(queueMessages.turnId, turn.id));
+    const [saved] = await at()
+      .db.select({ revision: sessions.checkpointRevision })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    const before = saved?.revision ?? null;
+    const revision = (before ?? -1) + 1;
     await at().db.execute(sql`SET session_replication_role = replica`);
     await at()
       .db.insert(checkpoints)
       .values({
         sessionId: worker.sessionId,
-        revision: 0,
-        manifestRef: `manifests/${worker.sessionId}/0`,
+        revision,
+        manifestRef: `manifests/${worker.sessionId}/${revision}`,
         manifestSha256: "c".repeat(64),
-        parentRevision: null,
+        parentRevision: before,
         turnId: turn.id,
       });
     await at().db.execute(sql`SET session_replication_role = origin`);
     await at()
       .db.update(sessions)
-      .set({ checkpointRevision: 0 })
+      .set({ checkpointRevision: revision })
       .where(eq(sessions.id, worker.sessionId));
   }
 

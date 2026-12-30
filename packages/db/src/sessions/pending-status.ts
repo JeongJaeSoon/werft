@@ -243,7 +243,7 @@ export function awaitingOfSession(db: Database) {
 
 /** What a session's row says it is doing, given the kinds of request it waits on. */
 export function sessionStanding(
-  row: typeof sessions.$inferSelect,
+  row: Pick<typeof sessions.$inferSelect, "status" | "pauseReason">,
   awaiting: NonNullable<SessionSummary["awaiting"]>,
 ) {
   const status = publicStatus(row.status, awaiting.length > 0);
