@@ -206,6 +206,7 @@ describe("database schema", () => {
       "github_webhook_deliveries",
       "github_webhook_mismatches",
       "github_webhook_settings",
+      "github_work",
       "github_workflow_dispatches",
       "github_workspace_settings",
       "handoff_lines",

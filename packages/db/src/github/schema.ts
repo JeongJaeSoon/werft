@@ -7,6 +7,14 @@ import {
   type GitHubPackagesAllowEntry,
   type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
+import {
+  GITHUB_WORK_ENDS,
+  GITHUB_WORK_ROLES,
+  GITHUB_WORK_STARTS,
+  type GitHubWorkEnd,
+  type GitHubWorkRole,
+  type GitHubWorkStart,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -65,6 +73,8 @@ export const githubApps = pgTable(
     role: text().$type<GitHubAppRole>().notNull().default("author"),
     /** `GET /app`'s permissions as last read; null until the first read. */
     permissions: jsonb().$type<Record<string, string>>(),
+    /** The events it subscribes to, read beside them; null until then. */
+    events: jsonb().$type<string[]>(),
     permissionsCheckedAt: timestamp("permissions_checked_at", {
       withTimezone: true,
     }),
@@ -396,6 +406,101 @@ export const agentPushedBranches = pgTable(
       name: "agent_pushed_branches_pkey",
       columns: [table.githubRepositoryId, table.branch],
     }),
+  ],
+);
+
+/**
+ * Which session a pull request is the work of. One open row at most holds a
+ * pull request, and what comes in for it goes to that session alone. A row
+ * begins as the session opens the pull request or takes it over, and ends as
+ * the pull request or the session does, or as another session takes it over.
+ * How the session waits for what comes in is its `agent_waits` row.
+ */
+export const githubWork = pgTable(
+  "github_work",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** GitHub's own number, which a rename or a new registration keeps. */
+    githubRepositoryId: bigint("github_repository_id", {
+      mode: "number",
+    }).notNull(),
+    /** The repository as the catalog has it, which the waits name it by. */
+    repositoryId: text("repository_id").notNull(),
+    pullRequestNumber: integer("pull_request_number").notNull(),
+    role: text().$type<GitHubWorkRole>().notNull().default("holder"),
+    startedBy: text("started_by").$type<GitHubWorkStart>().notNull(),
+    /** The turn whose request the work carries on. */
+    turnSequence: integer("turn_sequence").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /**
+     * When its wait is armed if nothing has by then: set with the row, so a
+     * server that stops in between leaves no pull request unwatched.
+     */
+    armAt: timestamp("arm_at", { withTimezone: true }),
+    /** When a person turned off going on by itself. */
+    repliesOffAt: timestamp("replies_off_at", { withTimezone: true }),
+    /** When the read under way began, and the last one that ended. */
+    readingSince: timestamp("reading_since", { withTimezone: true }),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    /** When GitHub last said something new is there. */
+    signalledAt: timestamp("signalled_at", { withTimezone: true }),
+    /**
+     * Commits pushed for a failure that failed again, in a row; the last
+     * failure counted, by commit and runs, and when; and when the third of
+     * them stopped it.
+     */
+    fixesFailed: integer("fixes_failed").notNull().default(0),
+    failedChecks: bigint("failed_checks", { mode: "number" }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    ciStoppedAt: timestamp("ci_stopped_at", { withTimezone: true }),
+    /** When the pull request is told of the stop; null once it was. */
+    ciTellAt: timestamp("ci_tell_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endReason: text("end_reason").$type<GitHubWorkEnd>(),
+  },
+  (table) => [
+    foreignKey({
+      name: "github_work_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    uniqueIndex("github_work_holder_uniq")
+      .on(table.githubRepositoryId, table.pullRequestNumber)
+      .where(sql`${table.endedAt} IS NULL AND ${table.role} = 'holder'`),
+    uniqueIndex("github_work_agent_uniq")
+      .on(table.githubRepositoryId, table.pullRequestNumber, table.agentId)
+      .where(sql`${table.endedAt} IS NULL`),
+    index("github_work_session_idx").on(table.sessionId),
+    index("github_work_arm_idx")
+      .on(table.armAt)
+      .where(sql`${table.armAt} IS NOT NULL AND ${table.endedAt} IS NULL`),
+    index("github_work_tell_idx")
+      .on(table.ciTellAt)
+      .where(sql`${table.ciTellAt} IS NOT NULL`),
+    check(
+      "github_work_role_check",
+      sql`${table.role} IN (${sqlLiterals(GITHUB_WORK_ROLES)})`,
+    ),
+    check(
+      "github_work_started_by_check",
+      sql`${table.startedBy} IN (${sqlLiterals(GITHUB_WORK_STARTS)})`,
+    ),
+    check(
+      "github_work_end_check",
+      sql`(${table.endedAt} IS NULL) = (${table.endReason} IS NULL)
+        AND (${table.endReason} IS NULL OR ${table.endReason} IN (${sqlLiterals(GITHUB_WORK_ENDS)}))`,
+    ),
+    check(
+      "github_work_numbers_check",
+      sql`${table.githubRepositoryId} > 0 AND ${table.pullRequestNumber} > 0 AND ${table.fixesFailed} >= 0`,
+    ),
   ],
 );
 

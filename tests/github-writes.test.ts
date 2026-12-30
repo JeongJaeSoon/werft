@@ -56,6 +56,7 @@ function services(authorization: AuthorizationPolicy) {
         throw new Reached();
       },
       redact: (line) => line,
+      lineOf: past,
     }),
     pushes: {
       judge: createSessionPushPolicy({

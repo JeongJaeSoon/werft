@@ -358,6 +358,7 @@ export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";
 export * from "./github/ports/github-packages.ts";
 export * from "./github/ports/github-settings.ts";
+export * from "./github/ports/github-work.ts";
 export * from "./access-control/ports/identity-store.ts";
 export * from "./settings/ports/installation-settings-store.ts";
 export * from "./access-control/ports/linked-account-store.ts";

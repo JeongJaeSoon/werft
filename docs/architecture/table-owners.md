@@ -126,6 +126,7 @@
 | `github_webhook_deliveries` | `github` | 걸침. 서명이 맞은 전달. 정리 회차가 7일과 워크스페이스마다 1,000줄로 줄인다 |
 | `github_webhook_mismatches` | `github` | 걸침. 서명이 틀린 요청의 수. 연결마다 한 줄 |
 | `github_webhook_settings` | `github` | 걸침 |
+| `github_work` | `github` | 걸침. PR 하나를 맡은 세션 한 줄. 저장소는 GitHub의 번호로 적어 이름이 바뀌어도 그대로다. 열린 줄은 PR마다 하나이고, PR이 닫히거나 세션이 끝나거나 다른 세션이 넘겨받으면 끝난다. 기다리는 일은 `agent_waits`가 맡는다 |
 | `github_workflow_dispatches` | `github` | 걸침 |
 | `github_workspace_settings` | `github` | 걸침 |
 | `agent_budget_alerts` | `limits` | Kiel. 에이전트 계정의 달마다 80%·100% 선에 처음 닿거나 그 앞에서 한 번 부르기에 모자라 처음 막힐 때(`short`) 한 줄씩, 그 예약의 트랜잭션이 쓴다 |
