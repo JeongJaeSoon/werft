@@ -1156,7 +1156,7 @@ describe("the new account of a member, at a service that vouches for no address"
     },
   );
 
-  const alone = async (_d: Followed): Promise<unknown> => {};
+  const alone = async () => {};
   test.each<
     [string, () => string | null, boolean, (d: Followed) => Promise<unknown>]
   >([
