@@ -115,7 +115,6 @@ import {
   quarantineLaunch,
 } from "../scheduler/index.ts";
 import {
-  achievementJudgments,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -144,7 +143,6 @@ import {
 } from "./attempt-stream.ts";
 import {
   backgroundStopAsked,
-  REFUSED_WHEN_QUIET,
   settleBackgroundStops,
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
@@ -152,6 +150,7 @@ import { turnEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
+  outputsAreEvidence,
   parentRevisionOf,
   warnNearTranscriptLimit,
 } from "./checkpoint-changes.ts";
@@ -524,49 +523,6 @@ async function probeFinalize(
  * warning threshold says so on the event stream, once.
  */
 const OUTPUT_ROWS_PER_INSERT = 5_000;
-
-/**
- * Whether this checkpoint's out/ list is new evidence: it differs from the
- * parent revision's, path by path, or the session's latest judgment could not
- * read out/ and gave up.
- */
-async function outputsAreEvidence(
-  tx: Database,
-  sessionId: string,
-  parentRevision: number | null,
-  digest: string | null,
-): Promise<boolean> {
-  const [parent] =
-    parentRevision === null
-      ? []
-      : await tx
-          .select({
-            digest: checkpoints.outputsDigest,
-            recorded: checkpoints.outputsRecorded,
-          })
-          .from(checkpoints)
-          .where(
-            and(
-              eq(checkpoints.sessionId, sessionId),
-              eq(checkpoints.revision, parentRevision),
-            ),
-          );
-  // A parent that recorded no list is read as differing.
-  if (parent !== undefined && !parent.recorded) return true;
-  if ((parent?.digest ?? null) !== digest) return true;
-  const [latest] = await tx
-    .select({
-      status: achievementJudgments.status,
-      errorCode: achievementJudgments.errorCode,
-    })
-    .from(achievementJudgments)
-    .where(eq(achievementJudgments.sessionId, sessionId))
-    .orderBy(desc(achievementJudgments.createdAt))
-    .limit(1);
-  return (
-    latest?.status === "failed" && latest.errorCode === "outputs_unavailable"
-  );
-}
 
 export async function advanceCheckpointPointer(
   tx: Database,
@@ -2946,19 +2902,9 @@ export function createPostgresWorkerUnitOfWork(
           pendingReason = input.pendingReason;
           const refused = { ...input, pendingReason };
           expectFenced(
-            await recordPendingReason(tx, notices, fenced, refused),
+            await recordPendingReason(tx, notices, sources, fenced, refused),
             "session pending reason",
           );
-          if (REFUSED_WHEN_QUIET.includes(pendingReason)) {
-            await settleBackgroundStops(tx, sources, {
-              attemptId: fence.attemptId,
-              at: input.now,
-            });
-          }
-          // Whether work runs behind the turn changed, with no event of it.
-          if (pendingReason !== fenced.session.checkpointPendingReason) {
-            await notifyAfterCommit(tx, "session_events", fence.sessionId);
-          }
         }
         return {
           outcome: "ok",
