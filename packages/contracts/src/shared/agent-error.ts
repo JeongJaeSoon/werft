@@ -5,13 +5,18 @@
  */
 import {
   AGENT_NEXT_VALUES,
-  AGENT_WHERE,
   AGENT_WHO,
   type AgentNext,
   type AgentTelling,
-  type AgentWhere,
   type AgentWho,
 } from "./agent-error-rows.ts";
+import {
+  AGENT_WHERE,
+  type AgentPlace,
+  type AgentWhere,
+  agentMenuOf,
+  agentWhereOf,
+} from "./agent-screens.ts";
 import {
   type AgentErrorCode,
   type AgentErrorRows,
@@ -19,7 +24,13 @@ import {
   isAgentErrorCode,
 } from "./error-definitions.ts";
 
-export { AGENT_WHERE, type AgentWhere, type AgentWho };
+export {
+  AGENT_WHERE,
+  type AgentPlace,
+  type AgentWhere,
+  type AgentWho,
+  agentMenuOf,
+};
 
 export type AgentError = {
   /** The table's code in lower case. */
@@ -58,9 +69,6 @@ export const isPlainAgentErrorCode = (
 ): code is PlainAgentErrorCode =>
   isAgentErrorCode(code) && !agentTellingOf(code).message.includes("{");
 
-/** What an error's `where` is told with; absent, the way there in words. */
-export type AgentPlace = { consoleOrigin: string | null; agentId?: string };
-
 type Options<Code extends AgentErrorCode> = {
   /** One the row allows. */
   next?: AgentErrorRows[Code]["next"][number];
@@ -82,19 +90,6 @@ type Args<Code extends AgentErrorCode> = [SlotsOf<Code>] extends [never]
 
 /** Who can change something, in the words an agent reads. */
 export const agentWhoOf = (who: AgentWho): string => AGENT_WHO[who];
-
-/** Where a console screen is: its address, or the way there in words. */
-export function agentWhereOf(
-  where: AgentWhere,
-  { consoleOrigin, agentId }: AgentPlace = { consoleOrigin: null },
-): string {
-  const { path, menu } = AGENT_WHERE[where];
-  if (consoleOrigin === null) return `Werft console: ${menu}`;
-  if (path.includes("{agent}") && agentId === undefined) {
-    return `Werft console: ${menu}`;
-  }
-  return `${consoleOrigin.replace(/\/+$/, "")}${path.replace("{agent}", encodeURIComponent(agentId ?? ""))}`;
-}
 
 /** As many characters of a record's id as an agent is given. */
 export const AGENT_ERROR_ID_LENGTH = 8;

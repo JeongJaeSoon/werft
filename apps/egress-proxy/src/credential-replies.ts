@@ -216,8 +216,15 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       // 409 it reports as a failed fetch.
       registry === "rubygems" ? 409 : 403,
     );
-    // Bun prints no refusal's body, and its headers under --verbose.
-    refused.headers.set("x-werft-refusal", agentErrorJson(error));
+    // Bun prints no refusal's body, and its headers under --verbose. A header
+    // holds ASCII alone, and the screens' names are in other scripts too.
+    refused.headers.set(
+      "x-werft-refusal",
+      agentErrorJson(error).replace(
+        /[^ -~]/g,
+        (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+      ),
+    );
     return refused;
   }
 

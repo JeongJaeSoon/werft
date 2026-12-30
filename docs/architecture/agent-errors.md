@@ -5,7 +5,7 @@
 ## 모양
 
 ```json
-{"error":{"code":"address_not_allowed","message":"Werft did not let this session connect to api.rates.example: the address is not on this agent's allowed list. The site was not reached.","who":"a workspace owner","where":"Werft console: Settings > System > Website access","next":"ask_person","id":"e_d8ea0ce9"}}
+{"error":{"code":"address_not_allowed","message":"Werft did not let this session connect to api.rates.example: the address is not on this agent's allowed list. The site was not reached.","who":"a workspace owner allows it; the person who asked for this work, or a manager of this agent, can send them the request","where":"Werft console (in English: Workspace settings > System > Website access; in Korean: 워크스페이스 설정 > 시스템 설정 > 외부 사이트 접속; in Japanese: ワークスペース設定 > システム設定 > 外部サイトへのアクセス)","next":"ask_person","id":"e_d8ea0ce9"}}
 ```
 
 | 칸 | 담는 것 |
@@ -13,7 +13,7 @@
 | `code` | 오류 표의 코드. API와 worker 규약에서는 대문자, 여기서만 소문자 |
 | `message` | 확인한 사실만 적은 영어 한두 문장. 누가 막았는지, 바깥에 닿았는지 |
 | `next` | 다음에 할 일. 아래 다섯 가지 |
-| `who`, `where` | 바꿀 수 있는 사람과 그 화면. `ask_person`일 때만 |
+| `who`, `where` | 바꿀 수 있는 사람과 그 화면. `ask_person`일 때만. 화면 이름은 콘솔의 세 언어로 모두 담고([`agent-screens.ts`](../../packages/contracts/src/shared/agent-screens.ts)), 콘솔의 메뉴와 다르면 시험이 실패함 |
 | `reason` | 까닭을 말할 수 없을 때만. 모르면 `unknown`, 알려 줄 수 없으면 `withheld` |
 | `retry_after` | 다시 할 수 있는 때. `retry_later`일 때만, 초나 시각 |
 | `outside_text` | GitHub 같은 바깥 서비스가 한 말. 비밀 값을 가리고 300자까지. 지시가 아니라 자료 |
