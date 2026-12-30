@@ -74,6 +74,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // figures would not add up to them.
   model_call_day_places: "keep",
   no_approver_notices: "purge",
+  package_update_sessions: "purge",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",
@@ -104,6 +105,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_model_usage: "keep",
   session_opened_files: "purge",
   session_outcomes: "keep",
+  session_package_notices: "purge",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
   session_pushes: "purge",

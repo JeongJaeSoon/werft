@@ -5,6 +5,8 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { NO_CREDENTIAL_ROUTES } from "../extensions/api-connections/requests.ts";
+import { createPostgresWerftStatusStore } from "../extensions/builtin/status.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -13,19 +15,29 @@ import {
   attempts,
   receipts,
   routineRuns,
+  routines,
+  sessionCarriedTurns,
+  sessionLinks,
   sessions,
   turns,
   users,
 } from "../schema.ts";
+import { sessionStatusReads } from "../sessions/status-reads.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { createPostgresGitHubMcpStore } from "./mcp-egress.ts";
+import { openWaitsOf } from "../waits/index.ts";
+import { createPostgresGitHubGateStore } from "./github-settings.ts";
+import {
+  createPostgresGitHubMcpStore,
+  sessionGitHubMcpOf,
+} from "./mcp-egress.ts";
 
 // Who a routine's GitHub MCP calls act as, which turn is a routine's, and
 // what a write a routine's turn may not make leaves behind.
@@ -850,6 +862,203 @@ describe("which turn of a session reads only", () => {
     const attemptId = crypto.randomUUID();
     await runningTurn(attemptId, { kind: "routine", id: other.id });
     expect(await readsOnlyAt(attemptId)).toBe(false);
+  });
+});
+
+describe("a session a package update routine ran in", () => {
+  const MERGE = "mcp__github__merge_pull_request";
+  const read = async (sessionId = world.sessionId) => {
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    if (session === undefined) throw new Error("no session");
+    const tools = (
+      await sessionGitHubMcpOf(db, {
+        id: session.id,
+        agentReleaseId: session.agentReleaseId,
+        githubPolicySource: "agent",
+      })
+    )?.tools;
+    const state = await createPostgresGitHubMcpStore(db).sessionState(
+      session.id,
+      crypto.randomUUID(),
+    );
+    // What a push is judged by says the same.
+    const gate = await createPostgresGitHubGateStore(db).context(session.id);
+    expect(gate?.neverMerges).toBe(state?.neverMerges);
+    // And what the agent is told of it.
+    const status = await createPostgresWerftStatusStore(db, {
+      routesOf: async () => NO_CREDENTIAL_ROUTES,
+      minReleaseAgeDays: async () => 7,
+      waits: (ask) => openWaitsOf(db, ask),
+      session: sessionStatusReads(db),
+    }).connections({
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      sessionId: session.id,
+      topicId: null,
+      alone: null,
+      outsiders: false,
+      opens: true,
+    });
+    if (status === null) throw new Error("no status");
+    expect(status.github.mergePullRequests === "never_here").toBe(
+      state?.neverMerges === true,
+    );
+    return {
+      offersMerge: tools?.includes(MERGE),
+      offersOther: (tools?.length ?? 0) > 1,
+      neverMerges: state?.neverMerges,
+    };
+  };
+
+  test("never merges, also in a person's later turn and once the routine is deleted; any other routine's may", async () => {
+    const { routine } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: routine.id });
+    const may = { offersMerge: true, offersOther: true, neverMerges: false };
+    const mayNot = { offersMerge: false, offersOther: true, neverMerges: true };
+    expect(await read()).toEqual(may);
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    expect(await read()).toEqual(mayNot);
+    await secondTurn();
+    await runningTurn(attemptId, { kind: "user", id: await person() }, 2);
+    expect(await read()).toEqual(mayNot);
+    await db
+      .update(routines)
+      .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
+      .where(eq(routines.id, routine.id));
+    expect(await read()).toEqual(mayNot);
+  });
+
+  test("leaves its thread to a person's new session, which may merge; one the routine opens there again never does", async () => {
+    const { routine } = await routineRun();
+    await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    const [closed] = await db.select().from(sessionLinks);
+    if (closed === undefined) throw new Error("no link");
+    /** A new session under the same message, the one before it closed. */
+    const opened = async (requester: { kind: string; id: string }) => {
+      await db.update(sessionLinks).set({
+        closedAt: new Date(),
+        closedReason: "completed",
+      });
+      const { sessionId } = await newPartitionedSession(
+        db,
+        crypto.randomUUID(),
+      );
+      const [first] = await db
+        .select({ agentReleaseId: sessions.agentReleaseId })
+        .from(sessions)
+        .where(eq(sessions.id, world.sessionId));
+      await db
+        .update(sessions)
+        .set({ ...first })
+        .where(eq(sessions.id, sessionId));
+      await db.insert(sessionLinks).values({
+        ...closed,
+        id: crypto.randomUUID(),
+        sessionId,
+      });
+      await db
+        .update(turns)
+        .set({ requesterKind: requester.kind, requesterId: requester.id })
+        .where(eq(turns.sessionId, sessionId));
+      return read(sessionId);
+    };
+    expect(await opened({ kind: "user", id: await person() })).toEqual({
+      offersMerge: true,
+      offersOther: true,
+      neverMerges: false,
+    });
+    expect(await opened({ kind: "routine", id: routine.id })).toEqual({
+      offersMerge: false,
+      offersOther: true,
+      neverMerges: true,
+    });
+  });
+
+  test("has forks, sessions that carry it on and handed work that never merge either, in any order, and those of a person's work may", async () => {
+    const { routine } = await routineRun();
+    await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
+    const began = async ({
+      carriedFrom,
+      ...from
+    }: Pick<
+      typeof sessions.$inferInsert,
+      "handedFromSessionId" | "forkedFromSessionId"
+    > & { carriedFrom?: string }) => {
+      const { sessionId } = await newPartitionedSession(
+        db,
+        crypto.randomUUID(),
+      );
+      const [{ agentReleaseId } = { agentReleaseId: null }] = await db
+        .select({ agentReleaseId: sessions.agentReleaseId })
+        .from(sessions)
+        .where(eq(sessions.id, world.sessionId));
+      await db
+        .update(sessions)
+        .set({ ...from, agentReleaseId })
+        .where(eq(sessions.id, sessionId));
+      if (carriedFrom !== undefined) {
+        await db.insert(sessionCarriedTurns).values({
+          sessionId,
+          position: 0,
+          fromSessionId: carriedFrom,
+          saidAt: new Date(),
+        });
+      }
+      return sessionId;
+    };
+    const handed = await began({ handedFromSessionId: world.sessionId });
+    const fork = await began({ forkedFromSessionId: world.sessionId });
+    const carried = await began({ carriedFrom: world.sessionId });
+    const forkOfCarried = await began({ forkedFromSessionId: carried });
+    const others = [
+      handed,
+      fork,
+      carried,
+      forkOfCarried,
+      await began({ carriedFrom: carried }),
+      await began({ carriedFrom: fork }),
+      await began({ carriedFrom: handed }),
+      await began({ handedFromSessionId: carried }),
+      await began({ handedFromSessionId: forkOfCarried }),
+      await began({ handedFromSessionId: handed }),
+      await began({ forkedFromSessionId: fork }),
+      await began({ forkedFromSessionId: handed }),
+      await began({ handedFromSessionId: fork }),
+    ];
+    for (const id of others) {
+      expect(await read(id)).toMatchObject({
+        offersMerge: true,
+        neverMerges: false,
+      });
+    }
+    await db
+      .update(routines)
+      .set({
+        updatesRepositoryId: await packagesRepository(db, crypto.randomUUID()),
+      })
+      .where(eq(routines.id, routine.id));
+    for (const id of others) {
+      expect(await read(id)).toEqual({
+        offersMerge: false,
+        offersOther: true,
+        neverMerges: true,
+      });
+    }
   });
 });
 

@@ -28,8 +28,10 @@ export function pausedReasonOf(row: StoredPause): RoutinePausedReason | null {
 
 type Channel = { agentId: string; channelId: string };
 
+/** An updates routine rests while others are in the channel, and stays on. */
 const onIn = ({ agentId, channelId }: Channel) =>
-  sql`agent_id = ${agentId}::uuid AND channel_id = ${channelId} AND state = 'on'`;
+  sql`agent_id = ${agentId}::uuid AND channel_id = ${channelId}
+    AND state = 'on' AND updates_repository_id IS NULL`;
 
 /** Holds them before the channel's row, in the order a run takes them. */
 export async function lockRoutinesOfChannel(
