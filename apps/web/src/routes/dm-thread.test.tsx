@@ -321,23 +321,20 @@ describe("열린 스레드", () => {
   );
 
   test.each([
-    ["승인", { status: "needs_input", awaiting: ["permission"] }],
-    ["이어 갈지 정하기", { admission_state: "recovery_required" }],
+    ["승인", { status: "needs_input", awaiting: ["permission"] }, {}],
+    ["이어 갈지 정하기", { admission_state: "recovery_required" }, {}],
     ["PR 검사", {}, { "GET /v1/watches": watchServer([wait()]) }],
-  ])(
-    "%s를 기다리는 일은 끝난 것이 아니다",
-    async (_name, over, watches = {}) => {
-      const work = thread("결제 테스트 고치기");
-      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
-        ...server([work]),
-        ...workOf(work, { turns: ["고쳐 주세요"], frames: NOTED, over }),
-        ...watches,
-      });
-      const side = await besideTalk();
-      await within(side).findByRole("list", { name: "남은 단계" });
-      within(side).getByRole("button", { name: "끝난 단계 1개" });
-    },
-  );
+  ])("%s를 기다리는 일은 끝난 것이 아니다", async (_name, over, watches) => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, { turns: ["고쳐 주세요"], frames: NOTED, over }),
+      ...watches,
+    });
+    const side = await besideTalk();
+    await within(side).findByRole("list", { name: "남은 단계" });
+    within(side).getByRole("button", { name: "끝난 단계 1개" });
+  });
 
   test("하고 있는 단계, 대화에서 전달된 말, 옮겨진 말, 되돌리라고 전한 줄을 보인다", async () => {
     const [passed, moved] = [
