@@ -332,31 +332,15 @@ export function ownPaths(file: string, text: string) {
   return result;
 }
 
-/**
- * What a job's files reach: relative imports, CSS @import and @source, the
- * workspace packages they import (as each package.json), and relative path
- * strings such as "../../docs/openapi.json" (and with `rootStrings`, ones from
- * the repository root such as "infra/compose.yml"), and the paths a module
- * names from its own place (ownPaths). Not followed: paths built from pieces,
- * which a reviewer of the job's own files has to catch.
- */
-export function reach(
-  entries: string[],
-  {
-    rootStrings = false,
-    precision = "package",
-  }: { rootStrings?: boolean; precision?: ReachPrecision } = {},
-) {
-  if (precision !== "package" && precision !== "file") {
-    throw new Error(`unknown reach precision: ${precision}`);
-  }
-  // name -> the package's directory, its exports, and the directory an
-  // importer reaches by package: src/ when every export points there, else
-  // the whole package.
-  const workspaces = new Map<
-    string,
-    { root: string; dir: string; exports: unknown }
-  >();
+type Workspace = { root: string; dir: string; exports: unknown };
+
+// name -> the package's directory, its exports, and the directory an importer
+// reaches by package: src/ when every export points there, else the whole
+// package.
+let knownWorkspaces: Map<string, Workspace> | undefined;
+function workspaceMap() {
+  if (knownWorkspaces) return knownWorkspaces;
+  const workspaces = new Map<string, Workspace>();
   for (const pattern of JSON.parse(
     readFileSync(join(repo, "package.json"), "utf8"),
   ).workspaces as string[]) {
@@ -384,124 +368,178 @@ export function reach(
       });
     }
   }
-  // The file a package's exports name for a specifier's subpath ("" or
-  // "/settings"), if it is one.
-  const exported = (
-    { root, exports }: { root: string; exports: unknown },
-    subpath: string,
-  ) => {
-    const key = `.${subpath}`;
-    const target =
-      typeof exports === "string"
-        ? key === "."
-          ? exports
-          : undefined
-        : (exports as Record<string, unknown> | null)?.[key];
-    if (typeof target !== "string") return undefined;
-    const path = normalize(join(root, target));
-    return isFile(path) ? path : undefined;
+  knownWorkspaces = workspaces;
+  return workspaces;
+}
+
+// The file a package's exports name for a specifier's subpath ("" or
+// "/settings"), if it is one.
+const exported = ({ root, exports }: Workspace, subpath: string) => {
+  const key = `.${subpath}`;
+  const target =
+    typeof exports === "string"
+      ? key === "."
+        ? exports
+        : undefined
+      : (exports as Record<string, unknown> | null)?.[key];
+  if (typeof target !== "string") return undefined;
+  const path = normalize(join(root, target));
+  return isFile(path) ? path : undefined;
+};
+
+/**
+ * What one file adds to a reach: paths taken as they are, and files to follow
+ * (`dir` stands for every source file of a package). `asTest` says whether
+ * strings from the repository root count in this file.
+ */
+type Edges = { reached: string[]; follow: (string | { dir: string })[] };
+
+// A file's edges do not depend on which reach asks, and hundreds of test files
+// reach most of the same modules: each is worked out once a process.
+const known = new Map<string, Edges>();
+function edgesOf(
+  file: string,
+  rootStrings: boolean,
+  precision: ReachPrecision,
+  asTest: boolean,
+) {
+  const key = `${precision} ${rootStrings} ${asTest} ${file}`;
+  let edges = known.get(key);
+  if (edges) return edges;
+  edges = { reached: [], follow: [] };
+  known.set(key, edges);
+  const { reached, follow } = edges;
+  // A compose file a test names starts containers whose commands run files.
+  const leaf = (path: string) => {
+    if (rootStrings && /\.ya?ml$/.test(path)) follow.push(path);
+    else reached.push(path);
   };
-  // Listing a package's files is most of a reach, and many modules import the
-  // same package.
+  if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) return edges;
+  const text = read(file);
+  // A container that mounts the repository at /app imports or runs a file
+  // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
+  if (rootStrings && text.includes("/app/"))
+    for (const [, path = ""] of text.matchAll(
+      /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
+    )) {
+      if (isFile(path)) follow.push(path);
+      else if (kind(path) === "dir")
+        reached.push(`${path.replace(/\/$/, "")}/`);
+    }
+  if (/\.(sh|bash)$/.test(file)) {
+    // A script names what it reads from the repository root.
+    for (const path of repoPaths(text)) reached.push(path);
+    return edges;
+  }
+  if (!/\.(m?[jt]sx?|css)$/.test(file)) return edges;
+  const resolve = (spec: string) => normalize(join(dirname(file), spec));
+  const specs =
+    precision === "file" && !file.endsWith(".css")
+      ? valueSpecs(file, text)
+      : Array.from(text.matchAll(importSpec), ([, spec = ""]) => spec);
+  for (const spec of specs) {
+    if (spec.startsWith(".")) {
+      const base = resolve(spec);
+      const found = [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}/index.ts`,
+        `${base}/index.tsx`,
+        base.replace(/\.js$/, ".ts"),
+        base.replace(/\.js$/, ".tsx"),
+      ].find(isFile);
+      if (found) follow.push(found);
+      else reached.push(`${base}/`);
+    } else {
+      const parts = spec.split("/");
+      const name = spec.startsWith("@")
+        ? parts.slice(0, 2).join("/")
+        : parts[0];
+      const pkg = workspaceMap().get(name ?? "");
+      if (!pkg) continue;
+      follow.push(`${pkg.root}/package.json`);
+      const entry =
+        precision === "file"
+          ? exported(pkg, spec.slice((name ?? "").length))
+          : undefined;
+      // Else all of what it exports, and through it what that imports in
+      // turn.
+      follow.push(entry ?? { dir: pkg.dir });
+    }
+  }
+  for (const path of ownPaths(file, text).paths)
+    if (path.endsWith("/")) reached.push(path);
+    else leaf(path);
+  // Such a string may be relative to a root the file names (join(ROOT,
+  // "../../LICENSE")), not to the file: every ancestor's reading that exists
+  // counts, and with none the file's own reading must match.
+  for (const [, spec = ""] of text.matchAll(
+    /["'`]((?:\.\.\/)+[^"'`$]+)["'`]/g,
+  )) {
+    const readings: string[] = [];
+    for (let dir = dirname(file); dir !== "."; dir = dirname(dir))
+      readings.push(normalize(join(dir, spec)));
+    const existing = readings.filter((path) => kind(path) !== undefined);
+    for (const path of existing.length > 0 ? existing : [resolve(spec)])
+      if (isFile(path)) leaf(path);
+      else reached.push(`${path.replace(/\/$/, "")}/`);
+  }
+  // Test code reads repository files by such strings; elsewhere they are
+  // mostly names in messages.
+  if (!asTest) return edges;
+  for (const [, spec = ""] of text.matchAll(
+    /["']((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^"'$\s]*)["']/g,
+  )) {
+    const path = spec.replace(/\/$/, "");
+    if (isFile(path)) leaf(path);
+    else if (kind(path) === "dir") reached.push(`${path}/`);
+  }
+  return edges;
+}
+
+const packageFiles = new Map<string, string[]>();
+
+/**
+ * What a job's files reach: relative imports, CSS @import and @source, the
+ * workspace packages they import (as each package.json), and relative path
+ * strings such as "../../docs/openapi.json" (and with `rootStrings`, ones from
+ * the repository root such as "infra/compose.yml"), and the paths a module
+ * names from its own place (ownPaths). Not followed: paths built from pieces,
+ * which a reviewer of the job's own files has to catch.
+ */
+export function reach(
+  entries: string[],
+  {
+    rootStrings = false,
+    precision = "package",
+  }: { rootStrings?: boolean; precision?: ReachPrecision } = {},
+) {
+  if (precision !== "package" && precision !== "file") {
+    throw new Error(`unknown reach precision: ${precision}`);
+  }
+  const named = new Set(entries);
   const listed = new Set<string>();
   const seen = new Set<string>();
   const reached = new Set<string>();
   const stack = [...entries];
-  // A compose file a test names starts containers whose commands run files.
-  const leaf = (path: string) => {
-    if (rootStrings && /\.ya?ml$/.test(path)) stack.push(path);
-    else reached.add(path);
-  };
   while (stack.length > 0) {
     const file = stack.pop() ?? "";
     if (seen.has(file)) continue;
     seen.add(file);
     reached.add(file);
-    if (!/\.(sh|bash|ya?ml|m?[jt]sx?|css)$/.test(file)) continue;
-    const text = read(file);
-    // A container that mounts the repository at /app imports or runs a file
-    // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
-    if (rootStrings && text.includes("/app/"))
-      for (const [, path = ""] of text.matchAll(
-        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
-      )) {
-        if (isFile(path)) stack.push(path);
-        else if (kind(path) === "dir")
-          reached.add(`${path.replace(/\/$/, "")}/`);
+    const asTest =
+      rootStrings && (named.has(file) || file.startsWith("tests/"));
+    const edges = edgesOf(file, rootStrings, precision, asTest);
+    for (const path of edges.reached) reached.add(path);
+    for (const next of edges.follow) {
+      if (typeof next === "string") stack.push(next);
+      else if (!listed.has(next.dir)) {
+        listed.add(next.dir);
+        const files = packageFiles.get(next.dir) ?? source(next.dir);
+        packageFiles.set(next.dir, files);
+        for (const one of files) stack.push(one);
       }
-    if (/\.(sh|bash)$/.test(file)) {
-      // A script names what it reads from the repository root.
-      for (const path of repoPaths(text)) reached.add(path);
-      continue;
-    }
-    if (!/\.(m?[jt]sx?|css)$/.test(file)) continue;
-    const resolve = (spec: string) => normalize(join(dirname(file), spec));
-    const specs =
-      precision === "file" && !file.endsWith(".css")
-        ? valueSpecs(file, text)
-        : Array.from(text.matchAll(importSpec), ([, spec = ""]) => spec);
-    for (const spec of specs) {
-      if (spec.startsWith(".")) {
-        const base = resolve(spec);
-        const found = [
-          base,
-          `${base}.ts`,
-          `${base}.tsx`,
-          `${base}/index.ts`,
-          `${base}/index.tsx`,
-          base.replace(/\.js$/, ".ts"),
-          base.replace(/\.js$/, ".tsx"),
-        ].find(isFile);
-        if (found) stack.push(found);
-        else reached.add(`${base}/`);
-      } else {
-        const parts = spec.split("/");
-        const name = spec.startsWith("@")
-          ? parts.slice(0, 2).join("/")
-          : parts[0];
-        const pkg = workspaces.get(name ?? "");
-        if (!pkg) continue;
-        stack.push(`${pkg.root}/package.json`);
-        const entry =
-          precision === "file"
-            ? exported(pkg, spec.slice((name ?? "").length))
-            : undefined;
-        // Else all of what it exports, and through it what that imports in
-        // turn.
-        if (entry) stack.push(entry);
-        else if (!listed.has(pkg.dir)) {
-          listed.add(pkg.dir);
-          stack.push(...source(pkg.dir));
-        }
-      }
-    }
-    for (const path of ownPaths(file, text).paths)
-      if (path.endsWith("/")) reached.add(path);
-      else leaf(path);
-    // Such a string may be relative to a root the file names (join(ROOT,
-    // "../../LICENSE")), not to the file: every ancestor's reading that exists
-    // counts, and with none the file's own reading must match.
-    for (const [, spec = ""] of text.matchAll(
-      /["'`]((?:\.\.\/)+[^"'`$]+)["'`]/g,
-    )) {
-      const readings: string[] = [];
-      for (let dir = dirname(file); dir !== "."; dir = dirname(dir))
-        readings.push(normalize(join(dir, spec)));
-      const existing = readings.filter((path) => kind(path) !== undefined);
-      for (const path of existing.length > 0 ? existing : [resolve(spec)])
-        if (isFile(path)) leaf(path);
-        else reached.add(`${path.replace(/\/$/, "")}/`);
-    }
-    // Test code reads repository files by such strings; elsewhere they are
-    // mostly names in messages.
-    if (!rootStrings || !(entries.includes(file) || file.startsWith("tests/")))
-      continue;
-    for (const [, spec = ""] of text.matchAll(
-      /["']((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^"'$\s]*)["']/g,
-    )) {
-      const path = spec.replace(/\/$/, "");
-      if (isFile(path)) leaf(path);
-      else if (kind(path) === "dir") reached.add(`${path}/`);
     }
   }
   return [...reached].filter((path) => !path.startsWith(".."));
