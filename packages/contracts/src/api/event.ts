@@ -553,6 +553,10 @@ export const consoleEventSchema = z.discriminatedUnion("event", [
     event: z.literal("sessions"),
     data: z.object({ items: z.array(consoleSessionChangeSchema).min(1) }),
   }),
+  z.object({
+    event: z.literal("talk"),
+    data: z.object({ agent_id: z.uuid() }),
+  }),
   z.object({ event: z.literal("resync"), data: z.object({}) }),
 ]);
 

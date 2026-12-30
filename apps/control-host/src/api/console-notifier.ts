@@ -97,6 +97,20 @@ export class ConsoleNotifier {
       }
       return;
     }
+    if (id?.startsWith("talk:")) {
+      const [, workspaceId, userId, agentId = ""] = id.split(":");
+      for (const subscriber of this.#subscribers) {
+        const { ownerId, actor } = subscriber.caller;
+        // A key acts for who made it, and reads none of their DMs.
+        if (
+          ownerId === workspaceId &&
+          actor?.principal.kind === "user" &&
+          actor.userId === userId
+        )
+          subscriber.send({ event: "talk", data: { agent_id: agentId } });
+      }
+      return;
+    }
     if (this.#subscribers.size === 0) return;
     if (id === null) this.#resync = true;
     else this.#pending.add(id.toLowerCase());

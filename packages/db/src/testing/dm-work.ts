@@ -310,6 +310,24 @@ export function dmWork(db: Database, world: World) {
         UPDATE sessions SET status = 'idle' WHERE id = ${sessionId}::uuid`);
     },
 
+    /** What the engine said on its own after the turn `ended`; null: nothing. */
+    async saidAfter(sessionId: string, turn: number, words: string | null) {
+      for (const [type, neutral] of [
+        ...(words === null ? [] : [["assistant", { text: words }] as const]),
+        ["result", {}] as const,
+      ]) {
+        await db.execute(sql`
+          INSERT INTO events (session_id, type, payload, neutral, turn_id,
+            attempt_id, source_sequence)
+          SELECT t.session_id, ${type}, '{}'::jsonb,
+            ${JSON.stringify({ ...neutral, after_turn: true })}::jsonb, t.id,
+            t.attempt_id, (SELECT max(e.source_sequence) + 1 FROM events e
+              WHERE e.attempt_id = t.attempt_id)
+          FROM turns t
+          WHERE t.session_id = ${sessionId}::uuid AND t.sequence = ${turn}`);
+      }
+    },
+
     /**
      * The talk's last answer, `words`, was given from the agent's notes of it,
      * and the notes are gone since: the post they rested on was deleted.

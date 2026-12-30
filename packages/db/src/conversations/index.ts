@@ -220,6 +220,7 @@ export {
   ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,

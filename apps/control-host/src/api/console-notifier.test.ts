@@ -96,6 +96,31 @@ describe("the console notifier", () => {
     expect(theirs).toEqual([]);
     expect(reads).toEqual([]);
   });
+  test("[보안] word of a DM goes to its person's own sign-ins alone, in every tab, and to no key they made", async () => {
+    const { feed, listen, notifier, reads } = harness();
+    const [workspace, person, agent] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const as = (kind: string, ownerId: string, userId: string) =>
+      listen({
+        ownerId,
+        actor: { userId, principal: { kind } },
+      } as unknown as Caller);
+    const tabs = [as("user", workspace, person), as("user", workspace, person)];
+    const others = [
+      as("user", workspace, randomUUID()),
+      as("user", randomUUID(), person),
+      as("api_key", workspace, person),
+    ];
+    feed.tell(`talk:${workspace}:${person}:${agent}`);
+    await notifier.settled();
+    const word = [{ event: "talk", data: { agent_id: agent } }] as const;
+    expect(tabs).toEqual([[...word], [...word]]);
+    expect(others).toEqual([[], [], []]);
+    expect(reads).toEqual([]);
+  });
   test("the first change after a quiet spell goes out at once", async () => {
     const { feed, owners, notifier, listen, reads } = harness();
     const session = randomUUID();
