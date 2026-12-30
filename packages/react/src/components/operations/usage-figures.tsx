@@ -96,7 +96,8 @@ export function UsageFigure({
           <span className="block w-22 min-w-0 max-md:hidden">{chart}</span>
         ) : null}
       </span>
-      <span className="text-description text-subtle-foreground leading-5">
+      {/* Its line is kept while the note is read. */}
+      <span className="min-h-5 text-description text-subtle-foreground leading-5">
         {note}
       </span>
     </Card>

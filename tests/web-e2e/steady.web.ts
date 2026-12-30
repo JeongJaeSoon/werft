@@ -327,6 +327,104 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       }, 30_000);
 });
 
+describe("a choice pressed stays where it was, while it is read and after", () => {
+  const CEILING = "**/v1/workspaces/*/memory-ceiling";
+  const TEAM = "/members/teams/00000000-0000-4000-8000-000300000001";
+  for (const [name, path, press] of [
+    ["the language", "/account", /^English$/],
+    ["memory off", "/settings/workspace", /^끄기$/],
+    ["memory read only", "/settings/workspace", /^읽기 전용$/],
+    ["the calls' period", "/operations/model-calls", /^7일$/],
+    ["the calls' result", "/operations/model-calls", /^성공/],
+    ["a team's person", TEAM, /님 고르기$/],
+  ] as const)
+    for (const width of [1440, 390])
+      test(`${name} at ${width}`, async () => {
+        const page = await open(linked, path, width);
+        try {
+          await page.route(CEILING, (route) =>
+            route.fulfill({
+              json: route.request().postDataJSON() ?? {
+                access_ceiling: "read_write",
+              },
+            }),
+          );
+          await page.reload();
+          // Itself, not what else has its name once it is pressed.
+          const choice = await page
+            .locator("main")
+            .getByRole(path === TEAM ? "checkbox" : "button", { name: press })
+            .first()
+            .elementHandle();
+          if (!choice) throw new Error("nothing to press");
+          await page.waitForTimeout(500);
+          await choice.scrollIntoViewIfNeeded();
+          // With those it stands among: a wider one moves its neighbours.
+          const places = () =>
+            choice.evaluate((element) =>
+              [...(element.parentElement?.children ?? [])].map((one) => {
+                const { x, y, width, height } = one.getBoundingClientRect();
+                return [x, y, width, height].map(Math.round);
+              }),
+            );
+          const before = await places();
+          const held: Route[] = [];
+          await page.route("**/v1/**", (route) => void held.push(route));
+          await choice.click();
+          await page.waitForTimeout(AT_WORK);
+          expect(await places()).toEqual(before);
+          await page.unroute("**/v1/**");
+          for (const route of held) await route.fallback();
+          await page.waitForTimeout(AT_WORK);
+          expect(await places()).toEqual(before);
+        } finally {
+          await page.context().close();
+        }
+      }, 30_000);
+});
+
+for (const width of [1440, 390])
+  test(`[다시 설치] comes back from every refusal and failure, at ${width}`, async () => {
+    const page = await open(linked, `/agents/${AGENT}?tab=slack`, width);
+    try {
+      const press = page.getByRole("button", { name: "다시 설치" });
+      await press.waitFor();
+      await page.waitForTimeout(500);
+      // Slack may take its time over the channels: the install waits for none.
+      await page.route("**/slack/channels*", () => {});
+      let asked = 0;
+      await page.route("**/slack/install/start", (route) => {
+        asked += 1;
+        if (asked % 2 === 0) return apiError(route, 403, "FORBIDDEN");
+        return asked % 4 === 1
+          ? apiError(route, 503, "BACKEND_UNAVAILABLE")
+          : route.abort();
+      });
+      for (let turn = 1; turn <= 40; turn += 1) {
+        const start = page.waitForRequest("**/slack/install/start");
+        await press.click();
+        await start;
+        await page
+          .locator("button:not([aria-disabled], :disabled)")
+          .filter({ hasText: /^다시 설치$/ })
+          .waitFor();
+        await note(page).waitFor();
+        expect(asked).toBe(turn);
+      }
+      const said = await note(page).boundingBox();
+      const from = await press.boundingBox();
+      if (!said || !from) throw new Error("nothing to see");
+      const gap = Math.max(
+        said.y - (from.y + from.height),
+        from.y - (said.y + said.height),
+      );
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(from.height);
+    } finally {
+      await page.context().close();
+    }
+  }, 60_000);
+
 describe("what is wrong with one field is said over that field, and moves nothing", () => {
   for (const width of [1440, 390])
     test(`a team's name already taken, at ${width}`, async () => {
