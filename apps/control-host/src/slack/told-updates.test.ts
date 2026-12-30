@@ -424,6 +424,7 @@ test("[보안] a routine proposed by a turn told of an update is there for membe
     },
     channelNames: async () => new Set<string>(),
     threads: { find: unused },
+    budgets: { get: async () => null },
     sharingOf: async () => "internal",
     guestsIn: async () => "absent",
     watchChannel: unused,

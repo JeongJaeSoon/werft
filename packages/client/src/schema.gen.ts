@@ -30386,8 +30386,8 @@ export interface components {
                  */
                 state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
-                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
-                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                /** @description Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed" | "budget_refused" | "budget_zero") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
                 created_by_user_id: string | null;

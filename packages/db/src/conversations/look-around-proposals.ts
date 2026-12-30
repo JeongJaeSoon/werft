@@ -49,7 +49,11 @@ import {
   turns,
 } from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
+import {
+  closedTaskReasonOf,
+  latestTurnSources,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
 import {

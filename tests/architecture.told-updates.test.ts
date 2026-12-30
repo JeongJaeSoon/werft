@@ -64,6 +64,10 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
     2,
     "the caller's own words",
   ],
+  "apps/control-host/src/wiring/slack-run-continue.ts": [
+    1,
+    "the session goes on with its own work",
+  ],
 };
 
 const sources = async () => {
