@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   type AgentWorkspaceMcpServer,
   GOOGLE_DRIVE_MCP,
+  type McpFolder,
   SERVICE_ACCOUNT_KEY_FILE_MAX,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -386,6 +387,44 @@ describe("Google Drive의 워크스페이스 계정", () => {
     ).toBeTruthy();
   });
 
+  test("without slides tools it says which two APIs to turn on, and with them nothing", async () => {
+    const tool = (name: string): Server["tools"][number] => ({
+      name,
+      description: null,
+      read_only: true,
+      choice: null,
+      allowed: true,
+    });
+    for (const [names, says] of [
+      [["search_files"], true],
+      [["search_files", "read_presentation"], false],
+    ] as const) {
+      const { api } = renderAt(`${PAGE}/${DRIVE}`, {
+        ...workspace(() => [drive({ tools: names.map(tool) }, withKey)]),
+        [`GET ${LIST}/${DRIVE}/default-folder`]: () =>
+          json(200, { folder: null }),
+        [`POST ${LIST}/${DRIVE}/tools/refresh`]: () =>
+          json(200, alone(drive({}, withKey))),
+      });
+      const main = await page();
+      const line = within(main).queryByText("발표 자료를 쓰려면");
+      expect(line !== null).toBe(says);
+      if (says) {
+        const link = within(main).getByRole("link", { name: /API 켜기/ });
+        expect(new URL(link.getAttribute("href") ?? "").search).toBe(
+          "?apiid=slidesmcp.googleapis.com,slides.googleapis.com",
+        );
+        await press(main, /도구 다시 읽기/);
+        await waitFor(() =>
+          expect(writes(api.calls).map(({ path }) => path)).toEqual([
+            `${LIST}/${DRIVE}/tools/refresh`,
+          ]),
+        );
+      }
+      cleanup();
+    }
+  });
+
   test("a stopped account says who can bring it back, and no other takes its place", async () => {
     renderAt(
       `${PAGE}/${DRIVE}`,
@@ -399,6 +438,160 @@ describe("Google Drive의 워크스페이스 계정", () => {
     expect((await page()).textContent).toContain(
       "오너가 다시 연결할 때까지 이 계정을 쓰던 채널에서 Drive를 쓰지 못합니다.",
     );
+  });
+});
+
+const folderOf = (name: string, over: Partial<McpFolder> = {}): McpFolder => ({
+  id: `folder-${name}`,
+  name,
+  shared_drive: true,
+  writable: true,
+  readers: { anyone: false, domains: [], groups: [], people: 24 },
+  ...over,
+});
+
+describe("기본 저장 폴더", () => {
+  const FOLDER = `${LIST}/${DRIVE}/default-folder`;
+  const CHOICES = `${LIST}/${DRIVE}/folder-choices`;
+  const SALES = folderOf("영업");
+  const ALL = folderOf("전사", {
+    readers: {
+      anyone: true,
+      domains: ["example.com"],
+      groups: ["기획"],
+      people: 0,
+    },
+  });
+  const UNREAD = folderOf("모름", { shared_drive: false, readers: null });
+  const served = (
+    folder: () => McpFolder | null,
+    over: Record<string, () => Response> = {},
+  ) => ({
+    ...workspace(() => [drive({}, withKey)]),
+    [`GET ${FOLDER}`]: () => json(200, { folder: folder() }),
+    [`GET ${CHOICES}`]: () =>
+      json(200, { folders: [SALES, ALL, UNREAD], more: true }),
+    ...over,
+  });
+  const opened = async (button: RegExp) => {
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: button }).hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    await press(screen.getByRole("main"), button);
+    return dialog("기본 저장 폴더");
+  };
+
+  test("each choice says who can see it, and picking one saves it over none", async () => {
+    let folder: McpFolder | null = null;
+    const { api } = renderAt(
+      `${PAGE}/${DRIVE}`,
+      served(() => folder, {
+        [`PUT ${FOLDER}`]: () => {
+          folder = SALES;
+          return json(200, { folder, receipt_id: randomUUID() });
+        },
+      }),
+    );
+    const main = await page();
+    expect(
+      await within(main).findByText(
+        "정하지 않았습니다. 표나 발표 자료를 부탁하면 파일로 줍니다.",
+      ),
+    ).toBeTruthy();
+    const pick = await opened(/폴더 고르기/);
+    const sales = await within(pick).findByRole("radio", { name: "영업" });
+    for (const says of [
+      "공유 드라이브 · 볼 수 있는 사람: 따로 추가한 24명(이 계정 포함)",
+      "볼 수 있는 사람: 링크가 있는 누구나, example.com 모두, 기획 그룹",
+      "누가 볼 수 있는지 읽지 못했습니다.",
+      "폴더가 더 있습니다. 이름으로 찾으세요.",
+    ])
+      expect(pick.textContent).toContain(says);
+    await (await setupUser()).click(sales);
+    await press(pick, "저장");
+    expect(
+      await screen.findByText("영업 폴더를 기본 저장 폴더로 정했습니다."),
+    ).toBeTruthy();
+    expect(main.textContent).toContain(
+      "영업. 공개 채널에서 부탁한 표, 문서, 발표 자료를 여기에 만듭니다.",
+    );
+    expect(main.textContent).toContain("따로 추가한 24명");
+    expect(writes(api.calls).map(({ body }) => body)).toEqual([
+      { folder_id: SALES.id, expected_folder_id: null },
+    ]);
+  });
+
+  test("a search asks Google by name and keeps the one chosen in sight", async () => {
+    const { api } = renderAt(
+      `${PAGE}/${DRIVE}`,
+      served(() => SALES, {
+        [`GET ${CHOICES}`]: () => json(200, { folders: [], more: false }),
+      }),
+    );
+    await page();
+    const pick = await opened(/기본 저장 폴더: 변경/);
+    await (await setupUser()).type(within(pick).getByRole("searchbox"), "회의");
+    expect(
+      await within(pick).findByText(/이 이름으로 새 파일을 만들 수 있는/),
+    ).toBeTruthy();
+    expect(
+      api.calls
+        .filter(({ path }) => path === CHOICES)
+        .map(({ search }) => new URLSearchParams(search).get("name")),
+    ).toEqual([null, "회의"]);
+    expect(within(pick).getByRole("radio", { name: "영업" })).toBeTruthy();
+  });
+
+  test("changed by someone else since, it saves nothing and shows theirs", async () => {
+    let folder: McpFolder | null = SALES;
+    const { api } = renderAt(
+      `${PAGE}/${DRIVE}`,
+      served(() => folder, {
+        [`PUT ${FOLDER}`]: () => {
+          folder = ALL;
+          return apiError(412, "VERSION_MISMATCH", "changed since");
+        },
+      }),
+    );
+    await page();
+    const pick = await opened(/기본 저장 폴더: 변경/);
+    const user = await setupUser();
+    await user.click(within(pick).getByRole("radio", { name: "정하지 않음" }));
+    await press(pick, "저장");
+    expect((await refusalNote()).textContent).toContain("다른 사람이");
+    await waitFor(() =>
+      expect(
+        within(pick)
+          .getByRole("radio", { name: "전사" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(writes(api.calls).map(({ body }) => body)).toEqual([
+      { folder_id: null, expected_folder_id: SALES.id },
+    ]);
+  });
+
+  test("a folder the account lost, and one Google says nothing of, are told as that", async () => {
+    for (const [folder, says] of [
+      [
+        folderOf("영업", { writable: false }),
+        "이 계정으로는 이 폴더에 만들 수 없어 파일로 줍니다.",
+      ],
+      [
+        folderOf("영업", { writable: null, readers: null }),
+        "누가 볼 수 있는지 읽지 못했습니다.",
+      ],
+    ] as const) {
+      renderAt(
+        `${PAGE}/${DRIVE}`,
+        served(() => folder),
+      );
+      const main = await page();
+      await waitFor(() => expect(main.textContent).toContain(says));
+      cleanup();
+    }
   });
 });
 
@@ -499,6 +692,50 @@ describe("에이전트의 Google Drive 계정", () => {
     expect(said).toContain("에이전트 계정으로 연결됨");
     expect(said).not.toContain("알려 주지 않음");
     expect(said).not.toContain("Google 로그인");
+  });
+
+  test("its manager picks the agent account's own folder, and nobody else is shown one", async () => {
+    const own = line({
+      state: "active",
+      auth_kind: "oauth",
+      connected_at: AT,
+      account: { email: EMAIL, service_account: true },
+    });
+    const folder = folderOf("배포");
+    const base = `${SERVERS}/${DRIVE}`;
+    const { api } = renderAt(TAB, {
+      ...agent(() => [own]),
+      [`GET ${base}/default-folder`]: () => json(200, { folder: null }),
+      [`GET ${base}/folder-choices`]: () =>
+        json(200, { folders: [folder], more: false }),
+      [`PUT ${base}/default-folder`]: () =>
+        json(200, { folder, receipt_id: randomUUID() }),
+    });
+    const section = await opened();
+    await within(section).findByText(/^정하지 않았습니다/);
+    await press(section, /폴더 고르기/);
+    const pick = await dialog("기본 저장 폴더");
+    await (await setupUser()).click(
+      await within(pick).findByRole("radio", { name: "배포" }),
+    );
+    await press(pick, "저장");
+    await waitFor(() =>
+      expect(writes(api.calls).map(({ path }) => path)).toEqual([
+        `${base}/default-folder`,
+      ]),
+    );
+    cleanup();
+
+    const { api: others } = renderAt(TAB, {
+      ...agentServer({ actions: [] }).routes,
+      [`GET ${SERVERS}`]: () => json(200, { items: [own] }),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    expect((await opened()).textContent).not.toContain("기본 저장 폴더");
+    expect(
+      others.calls.filter(({ path }) => path.endsWith("/default-folder")),
+    ).toEqual([]);
   });
 
   test("a key connects the agent's own, apart from the workspace's", async () => {
