@@ -34,6 +34,25 @@ afterAll(async () => {
   await Promise.all([site?.close(), longNames?.close()]);
 });
 
+/**
+ * What a screen draws once an answer comes, with no placeholder until then:
+ * nothing else on the page says it is still to come.
+ */
+const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
+  // The teams to filter by.
+  [/^\/agents$/, ['main [data-slot="native-select"] >> nth=1']],
+  // Who may use it, with the teams to choose from.
+  [/\?tab=permissions$/, ['main [data-slot="checkbox"] >> nth=2']],
+  [/^\/my-sessions/, ['main button[aria-label*="끄기 ("] >> nth=1']],
+  [
+    /^\/my-sessions\?session=/,
+    [
+      '[data-slot="my-session-panel"] [data-slot="copy-button"]',
+      '[data-slot="my-session-panel"] button:has-text("이름 바꾸기")',
+    ],
+  ],
+];
+
 async function open(
   path: string,
   width: number,
@@ -48,8 +67,12 @@ async function open(
   });
   await page.goto(`${on.url}${path}`);
   await page.locator("h1").first().waitFor();
+  for (const [screen, parts] of COMES_LATE)
+    if (screen.test(path))
+      for (const part of parts) await page.locator(part).waitFor();
+  // A window stands outside main.
   await page.waitForFunction(
-    () => !document.querySelector('main [aria-busy="true"]'),
+    () => !document.querySelector('[aria-busy="true"]'),
   );
   return page;
 }
