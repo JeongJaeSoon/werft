@@ -8,7 +8,7 @@ import {
   createWaitReadPass,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
@@ -18,7 +18,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentWaits, turns } from "../schema.ts";
+import { agentWaits, githubWork, inboundEvents, turns } from "../schema.ts";
 import { signalWork } from "../surface/github-work.ts";
 import { sendInput } from "../testing/sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
@@ -43,14 +43,17 @@ const REPOSITORY = "acme/api";
 const GITHUB_REPOSITORY = 77;
 /** About what one answer of GitHub's takes. */
 const GITHUB_ANSWERS_MS = 100;
+const PERSON = { login: "mina", isBot: false };
+/** As which every agent of the workspace writes. */
+const THE_APP = { login: "acme[bot]", isBot: true };
 
 let client: PGlite;
 let db: Database;
 let world: WaitWorld;
 let pass: ReturnType<ReturnType<typeof createWaitReadPass>["start"]>;
 const secret = randomBytes(24).toString("hex");
-/** Of each pull request, the ids of its reviews. */
-const reviews = new Map<number, number[]>();
+/** Of each pull request, its reviews. */
+const reviews = new Map<number, { id: number; author: typeof PERSON }[]>();
 let answers = 0;
 
 const answered = async <T>(value: T): Promise<T> => {
@@ -70,16 +73,23 @@ const api = {
     }),
   listPullRequestReviews: (number: number) =>
     answered({
-      reviews: (reviews.get(number) ?? []).map((id) => ({
+      reviews: (reviews.get(number) ?? []).map(({ id, author }) => ({
         id,
-        author: { login: "mina", isBot: false },
+        author,
         state: "COMMENTED",
         submittedAt: new Date(Date.UTC(2100, 0, 1) + id),
         hasBody: true,
       })),
       more: false,
     }),
-  listPullRequestComments: () => answered({ comments: [], more: false }),
+  // A comment of the App's own beside them.
+  listPullRequestComments: () =>
+    answered({
+      comments: [
+        { id: 1, author: THE_APP, createdAt: new Date(Date.UTC(2100, 0, 1)) },
+      ],
+      more: false,
+    }),
   getRepositoryPermission: () => answered("write"),
   getCommitCi: () =>
     answered({ checkRuns: [], workflowRuns: [], truncated: false }),
@@ -100,14 +110,16 @@ const deliveries = createGitHubWebhookDeliveries({
 });
 
 function deliver(number: number) {
+  const byBot = reviews.get(number)?.at(-1)?.author.isBot === true;
+  const user = { type: byBot ? "Bot" : "User" };
   const body = new TextEncoder().encode(
     JSON.stringify({
       action: "submitted",
       installation: { id: 60 },
       repository: { id: GITHUB_REPOSITORY },
       pull_request: { number },
-      review: { user: { type: "User" } },
-      sender: { type: "User" },
+      review: { user },
+      sender: user,
     }),
   );
   return deliveries.receive({
@@ -207,12 +219,19 @@ const queued = async (sessionIds: SessionId[]) =>
       )
   ).length;
 
-/** Whether nothing of the session's is due to be read. */
+/** Whether nothing of the session's is read now or due to be. */
 const rests = async (sessionId: SessionId) =>
   (
     await db
       .select({ id: agentWaits.id })
       .from(agentWaits)
+      .innerJoin(
+        githubWork,
+        and(
+          eq(githubWork.sessionId, agentWaits.sessionId),
+          isNull(githubWork.readingSince),
+        ),
+      )
       .where(
         and(
           eq(agentWaits.sessionId, sessionId),
@@ -232,11 +251,11 @@ async function took(done: () => Promise<boolean>, within: number) {
   return performance.now() - from;
 }
 
-const reviewed = (number: number) =>
-  reviews.set(number, [
-    ...(reviews.get(number) ?? []),
-    (reviews.get(number)?.at(-1) ?? 0) + randomInt(1, 1_000),
-  ]);
+function reviewed(number: number, author = PERSON) {
+  const before = reviews.get(number) ?? [];
+  const id = (before.at(-1)?.id ?? 0) + randomInt(1, 1_000);
+  reviews.set(number, [...before, { id, author }]);
+}
 
 test("a review is a turn in the queue within 5 seconds of its delivery, 20 times of 20", async () => {
   const { sessionId } = world;
@@ -263,6 +282,42 @@ test("a review is a turn in the queue within 5 seconds of its delivery, 20 times
     `delivery to queued turn: median ${times[10]?.toFixed(0)} ms, 19th of 20 ${times[18]?.toFixed(0)} ms, slowest ${times[19]?.toFixed(0)} ms`,
   );
   expect(times).toHaveLength(20);
+}, 60_000);
+
+test("two agents writing on one pull request wake neither: what the App or a bot wrote is no one's to answer", async () => {
+  const { sessionId } = world;
+  const releaseId = await makeFixtureRelease(db, {
+    workspaceId: world.workspaceId,
+  });
+  const other = await waitSession(db, { asker: world.asker, releaseId });
+  await opened(sessionId, 7);
+  await opened(other, 8);
+  for (const number of [7, 8]) {
+    reviewed(number, THE_APP);
+    expect(await deliver(number)).toBe("accepted");
+  }
+  // And read all the same, in case no delivery had it read.
+  await db.update(agentWaits).set({ nextCheckAt: sql`now()` });
+  pass.wake();
+  await took(
+    async () => (await rests(sessionId)) && (await rests(other)),
+    10_000,
+  );
+  expect(answers).toBeGreaterThan(0);
+  await runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+  expect(await queued([sessionId, other])).toBe(0);
+  expect(
+    (await db.select().from(inboundEvents)).filter(
+      ({ state }) => state !== "dropped",
+    ),
+  ).toEqual([]);
+
+  reviewed(8);
+  await deliver(8);
+  await took(async () => (await queued([other])) === 1, 5_000);
+  expect(await queued([sessionId])).toBe(0);
 }, 60_000);
 
 test("1,000 deliveries at once for one repository are all taken, and another agent's turn is queued within a minute", async () => {

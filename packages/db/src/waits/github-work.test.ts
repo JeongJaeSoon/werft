@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
 import type {
@@ -18,6 +20,7 @@ import {
   createPostgresWaitReadStore,
   runWaitWakes,
 } from "../index.ts";
+import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -33,6 +36,7 @@ import {
   slackOutbox,
   turns,
 } from "../schema.ts";
+import { closeSessionRow } from "../sessions/recovery-control.ts";
 import {
   createPostgresCiStopStore,
   createPostgresWorkTakeOver,
@@ -55,6 +59,10 @@ import {
  * come to: the turn of that session, and of no other.
  */
 
+const UPGRADE = readFileSync(
+  join(MIGRATIONS_FOLDER, "20261230173513_github_work.sql"),
+  "utf8",
+);
 const REPOSITORY = "acme/api";
 const GITHUB_REPOSITORY = 77;
 const MINUTE = 60_000;
@@ -357,15 +365,22 @@ describe("what is new on it", () => {
     await ends(first);
     // Read again once that turn ended: it may have dealt with it.
     await wake();
-    await read(() => seen([review(5), comment(8), comment(9), review(6)]));
+    const reviews = [5, 11, 12, 13, 14, 15, 16, 17];
+    await read(() =>
+      seen([
+        ...reviews.slice(0, 4).map((id) => review(id)),
+        comment(8),
+        comment(9),
+        ...reviews.slice(4).map((id) => review(id)),
+      ]),
+    );
     expect((await wake()).woken).toBe(1);
     const [turn, ...more] = await wokenTurns(first);
     expect(more).toEqual([]);
     for (const id of [
-      '"review_id":5',
-      '"comment_id":8',
-      '"comment_id":9',
-      '"review_id":6',
+      ...reviews.map((review) => `"review_id":${review},`),
+      '"comment_id":8,',
+      '"comment_id":9,',
     ]) {
       expect(turn?.message.split(id)).toHaveLength(2);
     }
@@ -430,6 +445,23 @@ describe("a turn in line for it does not start", () => {
     await settleWork(db);
     await reads().armLeftOver();
     expect((await waitOf(first))?.state).toBe("ended");
+  });
+
+  test("once its session is closed", async () => {
+    await inLine();
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, first));
+    if (session === undefined) throw new Error("no session");
+    await db.transaction((tx) => closeSessionRow(tx, session, new Date()));
+    expect(await itsTurn()).toBe("cancelled");
+    await settleWork(db);
+    await wake();
+    await read(() => seen([review(6)]));
+    await wake();
+    expect(await wokenTurns(first)).toHaveLength(1);
+    expect(await workNow()).toBeUndefined();
   });
 });
 
@@ -621,6 +653,87 @@ describe("a server that stopped", () => {
     await signal();
     await wake();
     expect(await wokenTurns(first)).toHaveLength(1);
+  });
+});
+
+describe("an upgrade", () => {
+  const inCatalog = (githubRepositoryId: number | null) =>
+    db.insert(catalogRepositories).values({
+      id: REPOSITORY,
+      owner: "acme",
+      name: "api",
+      url: "https://github.com/acme/api",
+      branch: "main",
+      source: "seed",
+      githubRepositoryId,
+    });
+  /** What the release before kept: the waits, and nothing of whose work. */
+  const upgraded = async () => {
+    await db.delete(githubWork);
+    await client.exec(UPGRADE);
+    // Run again after a failure part way, it adds nothing twice.
+    await client.exec(UPGRADE);
+  };
+
+  test("goes on with the reviews followed before, and leaves off those a person turned off", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await opened(second, 8);
+    const off = await waitOf(second);
+    if (off === undefined) throw new Error("no wait");
+    await createPostgresWaitListStore(db).cancelAudited(
+      { workspaceId: world.workspaceId, id: off.id },
+      { principal: world.asker, receiptId: randomUUID() },
+    );
+    const before = await db.select().from(agentWaits).orderBy(agentWaits.id);
+    await upgraded();
+    expect(await db.select().from(agentWaits).orderBy(agentWaits.id)).toEqual(
+      before,
+    );
+    expect(await workNow(7)).toMatchObject({
+      sessionId: first,
+      startedBy: "opened",
+      repliesOffAt: null,
+    });
+    expect(await workNow(8)).toMatchObject({
+      sessionId: second,
+      repliesOffAt: expect.any(Date),
+    });
+    await settleWork(db);
+    await reads().armLeftOver();
+    await read((number) => seen([review(number)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await wokenTurns(first)).toHaveLength(1);
+    expect(await wokenTurns(second)).toEqual([]);
+  });
+
+  test("makes no work of a pull request already over or of a closed session", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await opened(second, 8);
+    await db
+      .update(agentWaits)
+      .set({ state: "ended", endReason: "done", endedAt: sql`now()` })
+      .where(eq(agentWaits.sessionId, first));
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, second));
+    await upgraded();
+    expect(await works()).toEqual([]);
+  });
+
+  test("notes the work at the next read where the repository had no number of GitHub's yet", async () => {
+    await inCatalog(null);
+    await opened(first, 7);
+    await upgraded();
+    expect(await works()).toEqual([]);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await workNow()).toMatchObject({
+      sessionId: first,
+      githubRepositoryId: GITHUB_REPOSITORY,
+    });
   });
 });
 
