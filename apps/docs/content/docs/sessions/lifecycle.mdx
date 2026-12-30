@@ -116,7 +116,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `limit`, `cursor` | 페이지 크기와 다음 페이지 커서(`next_cursor`) |
 | `status` | 세션 상태로 필터링 |
 | `relation` | `all`(기본), `started`(내가 시작), `shared`(지정 공유), `assigned`(관리 에이전트) |
-| `q` | 제목 부분 일치(대소문자 무시) 또는 세션 ID 접두사 검색 |
+| `q` | 제목 부분 일치(대소문자 무시), 세션 ID 접두사, 또는 그 세션이 연 PR의 번호(`42`, `#42`)나 주소 검색 |
 | `agent_id` | 특정 에이전트의 세션만 필터링 |
 | `last_turn_cut_off` | `status=idle`과 함께 쓰면 lease 유실 중단 세션(`true`)·정상 대기(`false`) 구분 |
 | `finished_since`, `failed_since` | 마지막 턴이 이 시각 뒤에 끝까지 갔거나(`finished_since`) 실패한(`failed_since`) 세션. [현황](/sessions/start#overview)의 숫자와 같은 규칙 |

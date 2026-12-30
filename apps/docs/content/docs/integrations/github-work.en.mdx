@@ -38,6 +38,8 @@ Reference: [`POST …/pull-requests/{number}/comments`](/reference/http-api/push
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and words that would close an issue in another repository. `Fixes #1` for the same repository works. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
+The pull request bodies, comments, reviews and replies to line comments an agent writes start with a line of the agent's face, its name and a **View session** link. Werft adds that line, so it stays the same whatever name the agent writes. The picture is on Werft's public documentation site, and its address holds only the name of the picture, such as `crab-orange`. On GitHub Enterprise Server the line has the name and no picture. The link is there when the server has `CONSOLE_ORIGIN`, and only people who can see that session see anything behind it.
+
 ## Move a task to a code channel [#code-channel]
 
 A task that grows long can go on in a Slack code channel instead of its thread. Press **Move to a code channel** on the progress message, or call the agent and ask it to move. The agent never moves a task by itself and never asks whether to. A task you do not move finishes in its thread.
@@ -154,7 +156,7 @@ The server checks four things.
 - There is no fixed limit on the size of a push or its number of branches. When the disk the server holds pushes on (up to `8` GiB for all of them together) has too little room left, the push is refused and says so. Pushes that overlap wait their turn, and only one that gets no further for `5` minutes is cut off. Git LFS files cannot be uploaded.
 - A push goes out only while a turn runs.
 - The session, turn, requester, branch or tag, and the commits before and after are recorded before anything is sent. When they cannot be recorded, nothing is sent. The record shows in the session's outputs and in `GET /v1/sessions/{id}/pushes`, and a `push` receipt is left at the end. When the connection broke off and the result is unknown, the record says so. The agent then looks at the branch on GitHub to see whether the push arrived. From a few minutes on, the server asks GitHub too and ends the record by what it finds. If that does not settle it, someone who may write in the session looks at GitHub and presses **Pushed** or **Not pushed** in the session's outputs.
-- Commits get an `Agent-Session:` line and the requester's `Co-authored-by:` line by themselves. A push is not refused because a line is missing or the author is someone else.
+- Commits get an `Agent:` line with the agent's name, an `Agent-Session:` line and the requester's `Co-authored-by:` line by themselves. A push is not refused because a line is missing or the author is someone else.
 
 ### Secret check [#secret-check]
 
