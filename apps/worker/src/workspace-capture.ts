@@ -392,8 +392,8 @@ type WorkspaceCaptureInput = {
   /** The way to the repository the claim gave the session. */
   origin?: RepositoryAccess;
   /**
-   * Answer a bundle that needs contents the workspace lacks as one over the
-   * limit, where the caller has another way that does without them.
+   * Refuse a bundle that needs contents the workspace lacks (`lacking`), where
+   * the caller has another way that does without them.
    */
   withoutDownload?: boolean;
   /**
@@ -638,11 +638,12 @@ async function captureWorkspaceOnce(
           { judging, maxBytes: gitLimits.fileSizeBytes },
         )
       : undefined;
+    let lacking = 0;
     // False where they are wanted and not to be downloaded.
     const hasAll = async (missing: readonly string[] = []) => {
-      if (missing.length > 0 && input.withoutDownload === true) return false;
-      await contents?.download(missing);
-      return true;
+      if (input.withoutDownload === true) lacking = missing.length;
+      else await contents?.download(missing);
+      return lacking === 0;
     };
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
@@ -822,7 +823,7 @@ async function captureWorkspaceOnce(
     // Written to disk under a file size limit one byte past the bundle's,
     // so an oversized history costs that much disk and is stopped there
     // (Linux; elsewhere it is measured once written). Undefined when it
-    // came out over `maxBytes`.
+    // came out over `maxBytes`, or with `lacking` set.
     const bundleOnto = async (
       names: readonly string[],
       negatives: readonly string[],
@@ -1066,6 +1067,11 @@ async function captureWorkspaceOnce(
     let built = input.fingerprintOnly
       ? { bytes: 0, sha256: "", tips: [], incremental: false }
       : await build();
+    // Nothing is known of the size of one that was not built for that.
+    if (built === undefined && lacking > 0) {
+      const reason = `the workspace lacks ${lacking} contents its bundle needs`;
+      return { ...refused(reason), lacking: true };
+    }
     const overLimit = built === undefined ? stashes.commits.length : 0;
     // A stash must not stop a checkpoint that fits without it.
     if (overLimit > 0) {

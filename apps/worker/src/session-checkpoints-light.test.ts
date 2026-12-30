@@ -29,6 +29,7 @@ import type {
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
+  type CheckpointAttachedBase,
   type CheckpointManifest,
   type CheckpointMergedCommit,
   type CheckpointPreparation,
@@ -2638,16 +2639,21 @@ describe("captureOntoChain", () => {
     }) as unknown as WorkspaceCaptureResult;
 
   async function asked(
-    previous: typeof chain & { carried?: string[]; needs?: string[] },
+    previous:
+      | (typeof chain & { carried?: string[]; needs?: string[] })
+      | undefined,
     answers: WorkspaceCaptureResult[],
     options: {
       unsure?: string;
+      attached?: CheckpointAttachedBase[];
+      /** What the save is to come to. */
+      result?: WorkspaceCaptureResult;
       fits?: (capture: WorkspaceCapture) => boolean;
     } = {},
   ) {
     const inputs: unknown[] = [];
-    const { unsure, fits } = options;
-    await captureOntoChain(
+    const { unsure, fits, attached, result } = options;
+    const kept = await captureOntoChain(
       async (input) => {
         inputs.push(input);
         return answers.shift() as WorkspaceCaptureResult;
@@ -2657,8 +2663,10 @@ describe("captureOntoChain", () => {
         previous,
         maxBundleBytes: 100,
         ...(fits !== undefined && { fits }),
+        ...(attached !== undefined && { attached }),
       },
     );
+    if (result !== undefined) expect(kept).toBe(result);
     return inputs;
   }
 
@@ -2684,11 +2692,39 @@ describe("captureOntoChain", () => {
   // without where a whole one can not.
   const withoutDownload = true;
 
-  test("downloads no old contents for a whole chain where the light bundle itself was too large", async () => {
+  const lacking: WorkspaceCaptureResult = {
+    status: "refused",
+    reason: "the workspace lacks 1 contents the bundle needs",
+    lacking: true,
+  };
+
+  test("downloads no old contents for a whole bundle that stands alone where the light one itself was too large", async () => {
     const measured = { ...tooLarge, measured: true as const };
-    expect(await asked(chain, [measured, tooLarge])).toEqual([
-      { remoteBase: { commits: ["c"] } },
+    const light = { remoteBase: { commits: ["c"] } };
+    expect(
+      await asked(undefined, [measured, lacking], { result: measured }),
+    ).toEqual([light, { withoutDownload }]);
+    // One onto a whole chain holds less, so it may fit with them.
+    const onto = captured(false, true);
+    expect(await asked(chain, [measured, onto], { result: onto })).toEqual([
+      light,
+      { base },
+    ]);
+  });
+
+  test("downloads for the light bundle what a whole one lacks", async () => {
+    const light = captured(true, false);
+    const options = { unsure: "main", result: light };
+    expect(await asked(chain, [lacking, light], options)).toEqual([
       { base, withoutDownload },
+      { remoteBase: told },
+    ]);
+    const attached = [{ repositoryId: "library", commits: ["a"] }];
+    expect(
+      await asked(chain, [lacking, light], { ...options, attached }),
+    ).toEqual([
+      { remoteBase: { commits: [], attached }, withoutDownload },
+      { remoteBase: { ...told, attached } },
     ]);
   });
 

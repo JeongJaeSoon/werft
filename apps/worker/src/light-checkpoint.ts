@@ -318,6 +318,9 @@ export const overLimit = (
     ? !fits(result.capture)
     : result.overLimit === true;
 
+const lacks = (result: WorkspaceCaptureResult): boolean =>
+  result.status === "refused" && result.lacking === true;
+
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
  * chain of its own kind: a light bundle builds only on light ones and a whole
@@ -419,9 +422,13 @@ export async function captureOntoChain(
   ) => {
     if (light.status === "refused") {
       if (!light.overLimit) return light;
-      // A whole one holds all that light one did, so old contents downloaded
-      // for it would be for nothing.
-      return whole(light.measured ? { withoutDownload: true } : how);
+      // One that stands alone holds all that light one did, so old contents
+      // downloaded for it would be for nothing.
+      if (!light.measured || (chain && carried === undefined)) {
+        return whole(how);
+      }
+      const kept = await whole({ withoutDownload: true });
+      return lacks(kept) ? light : kept;
     }
     // The workspace no longer holds any of the commits, so the bundle came out
     // whole, which cannot build on a light chain.
@@ -452,9 +459,10 @@ export async function captureOntoChain(
     ) {
       kept = await capture(how);
     }
-    if (kept.status === "captured" ? fits(kept.capture) : !kept.overLimit) {
-      return kept;
-    }
+    // What it lacks the light one downloads, where it needs that at all.
+    const settled =
+      kept.status === "captured" ? fits(kept.capture) : !kept.overLimit;
+    if (settled && !lacks(kept)) return kept;
   }
   const named =
     unsure === undefined

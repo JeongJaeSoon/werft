@@ -683,6 +683,27 @@ describe("a session in a repository cloned without old contents", () => {
       await expect(second.save()).rejects.toThrow("over the 100 bytes");
     });
 
+    test("keeps a stash that alone needs contents it never read, once it goes on from a whole checkpoint", async () => {
+      const whole = await (await another(true)).save();
+      expect(whole.manifest.workspace.remoteBase).toBeUndefined();
+      await git(other, "push", "--quiet", origin, "main");
+      const third = await next(whole);
+      await pushTwoVersions(origin, "feature");
+      await inWorkspace("fetch", "--quiet", "--filter=blob:none", "origin");
+      await inWorkspace("checkout", "--quiet", "--detach", "origin/feature");
+      await writeFile(join(workspace, "changed.txt"), "put aside\n");
+      await inWorkspace("stash", "push", "--quiet");
+      await inWorkspace("checkout", "--quiet", "main");
+      expect(await missing()).toHaveLength(1);
+      const stash = () => inWorkspace("stash", "list", "-p", "--format=%H %gs");
+      const before = await stash();
+      expect(before).toContain("+put aside");
+
+      const saved = await savedAndOpened(third);
+      expect(await stash()).toBe(before);
+      expect(saved.manifest.workspace.remoteBase).toBeDefined();
+    });
+
     test("leaves the old contents to the repository while the branch is there", async () => {
       const second = await another(false);
       await pullTwoVersions();

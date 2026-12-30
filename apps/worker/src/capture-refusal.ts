@@ -39,6 +39,11 @@ export type CaptureRefused = Refusal & {
   overLimit?: true;
   /** Set with it when a light bundle that builds on none came out too large. */
   measured?: true;
+  /**
+   * Set when the bundle needs contents the workspace lacks and the capture was
+   * not to download them. It says nothing of the size.
+   */
+  lacking?: true;
 };
 
 /** A bare reason is one with no words for people: its cause is unknown. */
