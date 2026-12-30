@@ -636,7 +636,8 @@ export async function sessionLifecycle(client: PGlite) {
           "completed",
       restore_failed:
         hasRestorePoint(row) &&
-        row.restoreFailureCount >= RESTORE_FAILURE_LIMIT,
+        (row.restoreFailureCount >= RESTORE_FAILURE_LIMIT ||
+          (unknown === undefined && !contextGap(row, coverage))),
       last_try:
         row.admissionState === "resuming"
           ? (await resumeLaunchesSpent(tx, sessionId)) >= RESUME_LAUNCH_LIMIT
