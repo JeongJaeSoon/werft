@@ -154,6 +154,8 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "session_allow.tool_name",
     "token_revocations.server_name",
     "tools.name",
+    "tools_off.name",
+    "turnOnPersonalMcpTools.name",
   ],
   "a skill or what holds one": [
     "deleteAgentSkillAttachment.name",
