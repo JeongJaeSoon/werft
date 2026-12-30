@@ -109,7 +109,7 @@ export function App({ services: given, history, locale }: AppProps) {
     const created = createAppRouter(services, history);
     services.onUnauthorized = () => {
       const { pathname, href } = created.state.location;
-      if (["/login", "/bootstrap", "/password"].includes(pathname)) return;
+      if (pathname === "/login" || pathname === "/bootstrap") return;
       services.queryClient.clear();
       void created.navigate({ to: "/login", search: { redirect: href } });
     };

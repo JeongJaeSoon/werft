@@ -475,10 +475,12 @@ describe("한 대화와 삭제", () => {
     delete_after: LATER,
     restorable: false,
   };
-  const methodsOf = (kind: "password" | "oidc" | "google") => () =>
-    json(200, {
-      methods: [
-        {
+  /** The person's methods; they signed in with the first. */
+  const methodsOf =
+    (...kinds: ("password" | "oidc" | "google")[]) =>
+    () =>
+      json(200, {
+        methods: kinds.map((kind, at) => ({
           id: crypto.randomUUID(),
           kind: kind === "password" ? kind : "oidc",
           provider:
@@ -494,16 +496,15 @@ describe("한 대화와 삭제", () => {
             oidc: "https://keycloak.test",
             google: "https://accounts.google.com",
           }[kind],
-          current: true,
+          current: at === 0,
           email_at_link: null,
           created_at: AT,
           last_login_at: null,
           usable: true,
-        },
-      ],
-      linkable: [],
-      can_change: true,
-    });
+        })),
+        linkable: [],
+        can_change: true,
+      });
   const oneServer = (
     self: Routes,
     now: () => HiddenConversationView,
@@ -799,7 +800,8 @@ describe("한 대화와 삭제", () => {
     let now = row;
     const app = renderAt(`${one}/delete`, {
       ...oneServer(PRIMARY, () => now),
-      [METHODS]: methodsOf("password"),
+      // As after the operator's link: still signed in with Google.
+      [METHODS]: methodsOf("google", "password"),
       [`POST ${DELETION}`]: async (request) => {
         const body = (await request.json()) as { current_password: string };
         if (body.current_password !== right)

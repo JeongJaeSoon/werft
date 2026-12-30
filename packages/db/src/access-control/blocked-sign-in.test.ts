@@ -257,7 +257,7 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     expect(await signsIn(holder)).toBe(true);
   });
 
-  test("passwords closed, gets no operator's link and uses none unless they are the primary owner, until they are unblocked", async () => {
+  test("passwords closed, an owner who is not the primary owner gets no operator's link and uses none until they are unblocked", async () => {
     await db
       .update(users)
       .set({ passwordHash: null })
@@ -291,7 +291,8 @@ describe("[보안] an owner blocked as Slack deactivated their account", () => {
     expect((await issue()).outcome).toBe("issued");
   });
 
-  test("is let back in once they set a password through the operator's link, for good, without their keys", async () => {
+  test("the primary owner is let back in, passwords closed too, once they set a password through the operator's link, for good, without their keys", async () => {
+    await closePasswords(idOf(await person(db, workspaceId, "owner")));
     expect(await makesKey(owner)).toBe("issued");
     await slackSays(true);
     const made = link();
