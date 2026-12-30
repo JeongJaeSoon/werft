@@ -144,7 +144,13 @@ test("[보안] one that stays its person's is not carried on with the team, nor 
     return {
       sessionId,
       turns: [
-        { turn: 1, asked: "asked", askedBy: "Someone", answered: "answered" },
+        {
+          turn: 1,
+          asked: "asked",
+          askedBy: "Someone",
+          answered: "answered",
+          answerLost: false,
+        },
       ],
     };
   };

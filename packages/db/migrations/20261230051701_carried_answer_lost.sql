@@ -1,0 +1,1 @@
+ALTER TABLE "session_carried_turns" ADD COLUMN "answer_lost" boolean DEFAULT false NOT NULL;
