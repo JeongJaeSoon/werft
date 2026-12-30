@@ -15,7 +15,6 @@ import {
 } from "@werft-ai/contracts";
 import type { ClaimedOutcome, SessionOutcomeStore } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { insertPullRequestOutcome } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -182,55 +181,6 @@ export function createPostgresSessionOutcomes(
   }
 
   return {
-    async fillMissing(limit) {
-      // pull_requests rows a push request opened with no outcome yet.
-      const rows = rowsOf<{
-        owner_id: string;
-        session_id: string;
-        url: string;
-        repository_id: string;
-        number: number;
-        head: string;
-        base: string;
-        receipt_id: string;
-        created_at: Date | string | null;
-      }>(
-        await db.execute(sql`
-        SELECT pr.owner_id, pr.session_id, pr.url, pr.repository_id, pr.number,
-               pr.head, pr.base, pr.receipt_id, pr.created_at
-        FROM pull_requests pr
-        WHERE pr.push_request_id IS NOT NULL
-          AND pr.owner_id IS NOT NULL AND pr.repository_id IS NOT NULL
-          AND pr.number IS NOT NULL AND pr.head IS NOT NULL
-          AND pr.base IS NOT NULL AND pr.receipt_id IS NOT NULL
-          AND NOT EXISTS (
-            SELECT 1 FROM session_outcomes o
-            WHERE o.session_id = pr.session_id
-              AND o.type = 'github_pull_request' AND o.url = pr.url)
-        ORDER BY pr.created_at
-        LIMIT ${limit}`),
-      );
-      for (const row of rows) {
-        await db.transaction((tx) =>
-          insertPullRequestOutcome(tx, {
-            ownerId: row.owner_id,
-            sessionId: row.session_id,
-            url: row.url,
-            repositoryId: row.repository_id,
-            number: row.number,
-            title: null,
-            head: row.head,
-            base: row.base,
-            adopted: null,
-            receiptId: row.receipt_id,
-            createdAt:
-              row.created_at === null ? new Date() : new Date(row.created_at),
-          }),
-        );
-      }
-      return rows.length;
-    },
-
     async dueRepositories() {
       const rows = await db
         .selectDistinct({ repositoryId: sessionOutcomes.repositoryId })

@@ -9,6 +9,7 @@ import {
   turnFileIdSchema,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
   CheckpointObjectStore,
   WorkerGatewayClient,
@@ -222,9 +223,14 @@ export function sessionTurnFiles(options: {
         ),
       ]);
       if (reason === undefined || reason === "deleted") return null;
-      return reason === "slow"
-        ? "The file is still being read. Call this tool again in a moment."
-        : `The file was not opened: ${UNREAD[reason]}.`;
+      return agentErrorJson(
+        reason === "slow"
+          ? agentError("FILE_STILL_READ")
+          : agentError("FILE_NOT_OPENED", {
+              fill: { why: UNREAD[reason] },
+              next: reason === "failed" ? "retry_later" : "ask_person",
+            }),
+      );
     },
   };
 }

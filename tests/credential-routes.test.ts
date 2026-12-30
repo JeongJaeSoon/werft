@@ -972,9 +972,9 @@ describe("credential routes end to end", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(metadata.status).toBe(403);
-    expect(await metadata.text()).toContain(
-      "egress denied: 10.20.30.40 is private, not public",
-    );
+    const said = await metadata.text();
+    expect(said).toContain("address_reserved");
+    expect(said).not.toContain("10.20.30.40");
     const publish = await fetch(`${credentialUrl}/packages/npm/left-pad`, {
       method: "PUT",
       headers: { authorization: `Bearer ${token}` },
@@ -1682,9 +1682,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(marked.status).toBe(403);
     // The authorizer's own host is the installation's: the mark opens only
     // what is none of it.
-    expect(await marked.text()).toContain(
-      "a registered private upstream may not be this address",
-    );
+    expect(await marked.text()).toContain("mcp_server_unavailable");
     expect(relay.grants.map((grant) => grant.upstream.allow)).toEqual([
       "private",
     ]);
@@ -1721,7 +1719,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     // It resolves the name and refuses the private answer, rather than its
     // lists refusing the name.
     expect(relay.resolved).toContain(OUTSIDE_HOST);
-    expect(refusal).toContain("is private, not public");
+    expect(refusal).toContain("mcp_server_unavailable");
     expect(await refusals()).toEqual([]);
     expect(mcp?.workspaceCalls().static.authorization_sha256).toEqual([]);
   }, 30_000);
@@ -1735,9 +1733,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     relay.outside = [NIC];
     const response = await call("outside");
     expect(response.status).toBe(403);
-    expect(await response.text()).toContain(
-      "the destination is one of the installation's own",
-    );
+    expect(await response.text()).toContain("mcp_server_unavailable");
     expect(
       relay.sent[0]?.split(",").map((feature) => feature.trim()),
     ).toContain("registered-public-deny");
@@ -1752,7 +1748,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     relay.outside = ["10.0.0.5"];
     const before = await call("outside");
     expect(before.status).toBe(403);
-    expect(await before.text()).toContain("is private, not public");
+    expect(await before.text()).toContain("mcp_server_unavailable");
     expect(relay.grants[1]?.upstream).toMatchObject({ allow: "public_https" });
     expect(relay.grants[1]?.upstream).not.toHaveProperty("deny");
   }, 30_000);

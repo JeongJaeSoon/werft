@@ -325,24 +325,95 @@ async function serversOnFor(
 }
 
 /**
- * The servers on for the release's agent that `nextTurn` has no account for
- * and that take one of a person's own.
+ * Whose accounts of a server `turn` would use, were they connected now, in
+ * the order it would: by the server's id, none for one that is not on for the
+ * agent. The place and the person are judged as for a call (`listedToAccounts`),
+ * but guests nobody has heard of lately do not rule the agent's out: Slack is
+ * asked of them before a call.
  */
-export async function ownAccountOnlyServers(
+export async function accountsUsedIn(
+  db: Database,
+  releaseId: string,
+  allowed: readonly string[] | null,
+  turn: SessionMcpTurn,
+): Promise<ReadonlyMap<string, readonly ("own" | "agent" | "workspace")[]>> {
+  const rows = await serversOnFor(db, releaseId, allowed, false);
+  const [some] = rows;
+  if (some === undefined) return new Map();
+  const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
+  const heard = await turn.placeOf(agent);
+  const place: McpAccountPlace =
+    "guests" in heard && heard.guests === "unknown"
+      ? { ...heard, guests: "absent" }
+      : heard;
+  const uses = (account: "agent" | "workspace") =>
+    chooseMcpAccount({
+      place,
+      personalChosen: false,
+      connections: {
+        user: null,
+        agent: account === "agent" ? (agent.agentId as AgentId) : null,
+        workspace: account === "workspace",
+      },
+    }).outcome === "use";
+  const shared = (["agent", "workspace"] as const).filter(uses);
+  const own =
+    place.kind === "personal"
+      ? await turn.ownAccountOn(agent, rows.filter(takesOwnAccount))
+      : [];
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      [
+        ...(own.includes(row.id) ? (["own"] as const) : []),
+        ...shared.filter(
+          (account) => row.connectionLayers?.includes(account) ?? true,
+        ),
+      ],
+    ]),
+  );
+}
+
+/**
+ * The servers on for the release's agent that `nextTurn` has no account for.
+ * `takesOwn`: it takes one of a person's own; `signInAgain`: the holder's own
+ * would be used in that turn, were it signed in to again; `agentAccountOff`:
+ * the agent's is there, and only another session would use it.
+ */
+export async function serversWithoutAccount(
   db: Database,
   releaseId: string,
   allowed: readonly string[] | null,
   nextTurn: SessionMcpTurn,
-): Promise<{ id: string; name: string }[]> {
+): Promise<
+  {
+    id: string;
+    name: string;
+    takesOwn: boolean;
+    signInAgain: boolean;
+    agentAccountOff: boolean;
+  }[]
+> {
   const rows = await serversOnFor(db, releaseId, allowed, false);
   const [some] = rows;
   if (some === undefined) return [];
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed } = await listedToAccounts(db, agent, rows, nextTurn);
+  const { listed, signInAgain, agentAccountOff } = await listedToAccounts(
+    db,
+    agent,
+    rows,
+    nextTurn,
+  );
   const usable = new Set(listed.map(({ id }) => id));
   return rows
-    .filter((row) => !usable.has(row.id) && takesOwnAccount(row))
-    .map(({ id, name }) => ({ id, name }));
+    .filter((row) => !usable.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      takesOwn: takesOwnAccount(row),
+      signInAgain: signInAgain.some(({ id }) => id === row.id),
+      agentAccountOff: agentAccountOff.some(({ id }) => id === row.id),
+    }));
 }
 
 /**

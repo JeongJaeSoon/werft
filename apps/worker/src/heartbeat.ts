@@ -10,6 +10,7 @@ import {
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { EngineNotes } from "./engine-notes.ts";
 import { messageOf } from "./message-of.ts";
 
 /**
@@ -119,6 +120,8 @@ export type HeartbeatOptions = {
  * gateway call is otherwise due.
  */
 export class Heartbeat {
+  /** What the answers had for the engine to read. */
+  readonly notes = new EngineNotes();
   private readonly options: HeartbeatOptions;
   private readonly clock: () => number;
   private readonly schedule: HeartbeatTimer;
@@ -416,6 +419,7 @@ export class Heartbeat {
     }
     if (transcript?.mirror_error != null) this.mirrorErrorAnswered = true;
     if (response.control_pending) this.options.onControlPending?.();
+    this.notes.hear(response.notes ?? []);
   }
 
   private refused(error: unknown, sentAt: number): void {

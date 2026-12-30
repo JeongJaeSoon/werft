@@ -106,6 +106,7 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
 | 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
+| 패키지 보안의 상태(`package_allowances`·`package_alerts`·`repository_lockfiles`·`repository_vulnerable_packages`·`package_update_sessions`·`session_package_notices`) | PostgreSQL | 허용한 버전과 설치 뒤에 악성으로 확인된 버전은 무기한. 저장소마다 기본 브랜치 lockfile에 든 버전과 그 가운데 취약한 버전은 마지막으로 읽은 것만. 세션마다 맡은 업데이트와 에이전트에게 알린 버전 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때 | 없음 |
 | [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
@@ -119,6 +120,8 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 글만 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
+| 에이전트가 찾아 받은 자기 작업(`agent_work_reads`, 번호와 채널 id만) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
+| Werft가 막은 것을 세션의 에이전트에게 말한 글(`told_errors`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
 | 대화 스레드의 엔진 장부(`conversation_topic_sessions`) | PostgreSQL | 스레드의 마지막 턴 뒤 `10`분. 턴과 런타임의 id, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각을 두고 글은 두지 않는다 | reconciler·대화 삭제 | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 비운 세션의 안내 가운데 Slack에서 지우거나 고칠 글의 위치와 대신 넣을 정해진 문구(`slack_post_removals`, 세션의 내용 없음) | PostgreSQL | 지우거나 고칠 때까지, 최대 `30`일 | slack 역할 | 없음 |

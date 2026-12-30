@@ -40,6 +40,7 @@ export {
   decidedTransaction,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { openToChannel } from "./channel-audience.ts";
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
@@ -76,6 +77,7 @@ export {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+export { memberSignsIn } from "./member-blocks.ts";
 export {
   hearsMemoryFolder,
   memoryFolderReadBy,
@@ -111,6 +113,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { conversationToldTo, sessionToldTo } from "./place-readers.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
 export {

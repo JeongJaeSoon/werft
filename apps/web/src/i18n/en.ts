@@ -57,6 +57,7 @@ import { modelsEn } from "./models.ts";
 import { monitoringEn } from "./monitoring.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { packageSecurityEn } from "./package-security.ts";
 import { permissionsEn } from "./permissions.ts";
 import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
@@ -527,6 +528,7 @@ export const en: Record<MessageKey, string> = {
   ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
+  ...packageSecurityEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,

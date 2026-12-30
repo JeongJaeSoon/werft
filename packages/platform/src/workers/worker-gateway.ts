@@ -33,13 +33,9 @@ import type {
   RepositoryAttachOrder,
   RepositoryPinsRequest,
   RepositoryPinsResponse,
-  RequestParkRequest,
-  RequestParkResponse,
   RestorePlanRequest,
   RestorePlanResponse,
   RuntimeConfig,
-  SessionAllowRequest,
-  SessionAllowResponse,
   SessionId,
   WorkerEvent,
   WorkerReadyRequest,
@@ -59,6 +55,7 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
@@ -196,6 +193,7 @@ import {
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   type ConnectedToolsRefusal,
+  gitHubPackageRefused,
   githubRefused,
   requireConnectedTools,
 } from "./github-refusals.ts";
@@ -566,7 +564,7 @@ export function createWorkerGateway(
     // Absent, the catalog is taken as it is.
     settingsCaughtUp?: () => Promise<void>;
     restorableRuntimes?: Parameters<typeof restorablePlan>[0];
-    // Absent, `/session-allow` stands for nothing and every call is asked.
+    // Absent, `/allow-check` allows nothing and every call is asked.
     authorization?: AuthorizationPolicy;
     // Absent, events are stored without the engine-neutral fields beside them.
     neutralize?: NeutralizeEvent;
@@ -1422,7 +1420,7 @@ export function createWorkerGateway(
         "The turn this token's attempt was running was stopped",
         undefined,
         EGRESS_TURN_STOPPED_REASON,
-      );
+      ).tells(agentError("SESSION_STOPPED"));
     }
     if (result.outcome !== "ok") {
       const stopped = result.outcome === "workspace_stopped";
@@ -1434,7 +1432,7 @@ export function createWorkerGateway(
           : "The attempt this token belongs to no longer owns its session",
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
-      );
+      ).tells(agentError(stopped ? "WORKSPACE_STOPPED" : "STALE_EPOCH"));
     }
     return result;
   }
@@ -1498,13 +1496,10 @@ export function createWorkerGateway(
   async function judgeAllow(
     principal: WorkerPrincipal,
     request: AllowCheckRequest,
-    olderWorker = false,
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
-      requirePending().sessionAllowAtomic(
-        allowCheckInputOf(fence, request, olderWorker),
-      );
+      requirePending().sessionAllowAtomic(allowCheckInputOf(fence, request));
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
@@ -2038,13 +2033,7 @@ export function createWorkerGateway(
           regrant: request.regrant === true,
         });
         if (decision.kind === "refused") {
-          throw new WorkerGatewayError(
-            403,
-            "FORBIDDEN",
-            `GitHub Packages request refused: ${decision.reason}`,
-            decision.receiptId ?? undefined,
-            decision.reason,
-          );
+          throw gitHubPackageRefused(decision.reason, decision.receiptId);
         }
         return {
           session_id: result.sessionId,
@@ -2782,21 +2771,6 @@ export function createWorkerGateway(
       return { invalidated: result.invalidated };
     },
 
-    // A worker that does not ask `/allow-check` hears a caller limit's
-    // refusal as a plain no: the call goes to a person.
-    async sessionAllow(
-      principal: WorkerPrincipal,
-      request: SessionAllowRequest,
-    ): Promise<SessionAllowResponse> {
-      const { grant_request_id: requestId, ...call } = request;
-      const judged = await judgeAllow(
-        principal,
-        { ...call, allow: "session", request_id: requestId },
-        true,
-      );
-      return { allowed: judged.allowed };
-    },
-
     allowCheck(
       principal: WorkerPrincipal,
       request: AllowCheckRequest,
@@ -2815,35 +2789,6 @@ export function createWorkerGateway(
       });
       if (result.outcome !== "ok") return rejected(result);
       return { reverted: result.reverted };
-    },
-
-    async requestPark(
-      principal: WorkerPrincipal,
-      request: RequestParkRequest,
-    ): Promise<RequestParkResponse> {
-      const fence = requireScope(principal, request);
-      const result = await requirePending().requestParkAtomic({
-        fence,
-        turnId: request.turn_id,
-      });
-      switch (result.outcome) {
-        case "ok":
-          return { pause_control_id: result.pauseControlId };
-        case "not_found":
-          throw new WorkerGatewayError(
-            404,
-            "NOT_FOUND",
-            "Unknown turn_id, or the turn is not running on this attempt",
-          );
-        case "refused":
-          throw new WorkerGatewayError(
-            409,
-            "REQUEST_STALE",
-            `The turn cannot be parked: ${result.reason}`,
-          );
-        default:
-          return rejected(result);
-      }
     },
 
     async finalize(

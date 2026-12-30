@@ -8,7 +8,7 @@ import {
   parseWorkspaceId,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
@@ -297,20 +297,23 @@ describe("MCP account questions as the database keeps them", () => {
     ]);
   });
 
-  test("a question past its time reads expired by the database's clock and takes no choice", async () => {
+  test("past its day by the database's clock, one that waits for an account takes no choice, and one to use it still does", async () => {
     const store = createPostgresMcpAccountAskStore(db);
-    const id = await asked(await world());
+    const waits = await asked(await world(), ["decline"]);
+    const asks = await asked(await world());
     await db
       .update(mcpAccountAsks)
       .set({
         openedAt: sql`clock_timestamp() - interval '2 days'`,
         expiresAt: sql`clock_timestamp() - interval '1 second'`,
       })
-      .where(eq(mcpAccountAsks.id, id));
+      .where(inArray(mcpAccountAsks.id, [waits, asks]));
 
-    expect((await store.forPress(id))?.standing).toBe("expired");
-    expect(await store.choose({ id, choice: "allow" })).toBe(false);
-    expect((await store.forPress(id))?.standing).toBe("expired");
+    expect((await store.forPress(waits))?.standing).toBe("expired");
+    expect(await store.choose({ id: waits, choice: "decline" })).toBe(false);
+    expect((await store.forPress(waits))?.standing).toBe("expired");
+    expect((await store.forPress(asks))?.standing).toBe("open");
+    expect(await store.choose({ id: asks, choice: "allow" })).toBe(true);
   });
 
   test("the table refuses an offer outside its choices, an empty one, and a choice the state does not say", async () => {

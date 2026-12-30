@@ -84,7 +84,7 @@ function turnOf(topicId = scope.topic_id): ConversationRuntimeTurn {
 }
 
 /** A turn told all of the tasks around it. */
-const ALL: TurnProgress = { threadOnly: false, leftOut: [], unseen: [] };
+const ALL: TurnProgress = { threadOnly: false, unseen: [] };
 
 /** Contexts whose sources and deleted places the test sets as it goes. */
 function contexts() {
@@ -163,6 +163,7 @@ function setup(
   const told = {
     now: ALL as TurnProgress | "throw",
     since: [] as Date[],
+    outsiders: false as boolean | "throw",
   };
   const warned: Record<string, unknown>[] = [];
   const moves = { count: 0 };
@@ -199,6 +200,10 @@ function setup(
       if (told.now === "throw") throw new Error("database down");
       return told.now;
     },
+    async outsidersRead() {
+      if (told.outsiders === "throw") throw new Error("Slack down");
+      return told.outsiders;
+    },
     async instructions() {
       if (agent.instructions === "throw") throw new Error("database down");
       return agent.instructions;
@@ -223,6 +228,7 @@ function setup(
       sources: [],
       overflow: false,
       readInternal: false,
+      toldWork: false,
     });
   return {
     ...c,
@@ -350,11 +356,7 @@ export function topicSessionChecksContract(
 
     describe("a topic session that may have read how a task goes", () => {
       const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
-      const LESS: TurnProgress = {
-        threadOnly: true,
-        leftOut: ["read_task_progress"],
-        unseen: [],
-      };
+      const LESS: TurnProgress = { threadOnly: true, unseen: [] };
       /** A turn some of whose people may not see these tasks. */
       const hidden = (...tasks: [sessionId: string, createdAt: number][]) => ({
         ...ALL,
@@ -422,17 +424,12 @@ export function topicSessionChecksContract(
         expect((anew?.getTime() ?? 0) - (first?.getTime() ?? 0)).toBe(180_000);
       });
 
-      test("a turn told only what its thread shows starts anew after one told more, without the tools; its like go on in it, and so does one told more", async () => {
+      test("a turn told only what its thread shows starts anew after one told more; its like go on in it, and so does one told more", async () => {
         const s = setup();
-        const more = await s.serve();
-        expect(more).not.toHaveProperty("left_out_tools");
+        await s.serve();
         expect((await s.serve()).topic_session).toBe("keep");
         s.told.now = LESS;
-        const less = await s.serve();
-        expect(less).toMatchObject({
-          topic_session: "drop",
-          left_out_tools: ["read_task_progress"],
-        });
+        expect((await s.serve()).topic_session).toBe("drop");
         expect((await s.serve()).topic_session).toBe("keep");
         s.told.now = ALL;
         expect((await s.serve()).topic_session).toBe("keep");
@@ -452,20 +449,32 @@ export function topicSessionChecksContract(
         const s = setup();
         await s.serve();
         s.told.now = "throw";
-        expect(await s.serve()).toMatchObject({
-          topic_session: "drop",
-          left_out_tools: ["list_open_tasks", "read_task_progress"],
-        });
+        expect((await s.serve()).topic_session).toBe("drop");
         expect(s.state.threadOnly.at(-1)).toBe(true);
       });
 
-      test("a turn whose context cannot be assembled still leaves its tools out, and the next told less starts anew only after one told more", async () => {
+      test("one told of the agent's other work, by any of its turns, goes on only while nobody from outside reads there", async () => {
+        for (const outsiders of [true, "throw"] as const) {
+          const s = setup();
+          await s.serve();
+          s.told.outsiders = outsiders;
+          expect((await s.serve()).topic_session).toBe("keep");
+          s.told.outsiders = false;
+          const last = s.rows.at(-1);
+          if (last !== undefined) last.toldWork = true;
+          expect((await s.serve()).topic_session).toBe("keep");
+          s.told.outsiders = outsiders;
+          expect((await s.serve()).topic_session).toBe("drop");
+          // The new one was told of none.
+          expect((await s.serve()).topic_session).toBe("keep");
+        }
+      });
+
+      test("after a turn whose context could not be assembled, the next told less starts anew only after one told more", async () => {
         const s = setup();
         s.told.now = LESS;
         s.state.result = "throw";
-        expect((await s.serve()).left_out_tools).toEqual([
-          "read_task_progress",
-        ]);
+        await s.serve();
         s.state.result = null;
         s.told.now = ALL;
         await s.serve();
@@ -958,6 +967,7 @@ export function topicSessionChecksContract(
           );
           const checks = createTopicSessionChecks({
             progress: async () => ALL,
+            outsidersRead: async () => false,
             contexts,
             ledger: subject.ledger,
             turns: { previousTurn: async () => last },
@@ -973,6 +983,7 @@ export function topicSessionChecksContract(
               sources: [],
               overflow: false,
               readInternal: false,
+              toldWork: false,
             };
             const tools = createConversationReadTools({
               contexts,

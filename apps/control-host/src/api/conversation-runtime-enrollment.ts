@@ -116,6 +116,7 @@ export function startConversationRuntimeEnrollment(deps: {
   open: boolean;
   authorization: AuthorizationPolicy;
   guard: AmbiguousPathGuard;
+  consoleOrigin: string | null;
   /** The listeners' logger, and what else the internal app is built with. */
   listener: Parameters<typeof conversationRuntimeEnrollmentSocketApp>[1] & {
     logger: StructuredLogger;
@@ -187,6 +188,7 @@ export function startConversationRuntimeEnrollment(deps: {
         waitTool: reads.waitTool,
         scheduledWorkTool: reads.scheduledWorkTool,
         handoffTools: reads.handoffTools,
+        consoleOrigin: deps.consoleOrigin,
         enrollment: doors,
       }),
     /** What the API closes as it stops: the enrolment socket. */

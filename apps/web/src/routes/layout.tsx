@@ -349,7 +349,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
 // Their buttons stand at the screen's foot, where the tabs would be.

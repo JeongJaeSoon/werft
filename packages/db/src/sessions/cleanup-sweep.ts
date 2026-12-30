@@ -10,7 +10,6 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { pushRequestUndecided } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -82,23 +81,6 @@ export type SessionCleanupNotices = {
    * go for any other reason, null while it still may.
    */
   outcome(noticeId: SQL): SQL;
-};
-
-/** For an installation no surface takes part in: no thread to tell. */
-export const cleanupWithoutSurface: SessionCleanupNotices = {
-  async held() {
-    return false;
-  },
-  async tell() {
-    return false;
-  },
-  async deferred() {
-    return false;
-  },
-  async deleted() {},
-  outcome() {
-    return sql`'failed'`;
-  },
 };
 
 // The sessions one run reads for a notice due, and the notices not yet due it
@@ -184,12 +166,11 @@ const oneSession = (sessionId: string) => sql`s.id = ${sessionId}::uuid`;
 
 /**
  * The decision still open that puts session `s` back when its restore days
- * run out, as SQL naming a reason, the first that holds; null for none.
- * Other keeps end by themselves and are waited on; a task waiting on a
- * recovery decision is closed by its time rules.
+ * run out, as SQL naming its reason; null for none. Other keeps end by
+ * themselves and are waited on; a task waiting on a recovery decision is
+ * closed by its time rules.
  */
 const deferReason = sql`CASE
-  WHEN ${pushRequestUndecided(sql`s.id`)} THEN 'push_request_undecided'
   WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
     THEN 'recovery_required'
   END`;

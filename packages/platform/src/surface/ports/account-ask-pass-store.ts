@@ -7,7 +7,7 @@ import type { StoredSourceSet } from "../../conversations/index.ts";
 import type { SurfaceConversationScope } from "../../ports/surface-outbox-store.ts";
 
 /** Where a need or question is, and whose it is. */
-type AskPlace = {
+export type AccountAskPlace = {
   id: string;
   workspaceId: string;
   agentId: string;
@@ -25,7 +25,7 @@ type AskPlace = {
  * A turn that ended saying it needs its requester's own account of a server,
  * whose answer is in the thread or not coming.
  */
-export type AccountAskDue = AskPlace & {
+export type AccountAskDue = AccountAskPlace & {
   serverId: string;
   sessionId: string;
   sessionLinkId: string;
@@ -37,6 +37,11 @@ export type AccountAskDue = AskPlace & {
   locale: UserLocale | null;
   /** Since the turn said it. */
   waitedMs: number;
+  /**
+   * They were asked to connect the account and since have: only whether to
+   * use it is left to ask.
+   */
+  connectedSince: boolean;
 };
 
 /** What decides which card is shown, or none, read as it is decided. */
@@ -55,12 +60,12 @@ export type AccountAskStanding = {
 };
 
 /** A question answered, for doing what was chosen. */
-export type AccountAskChosen = AskPlace & {
+export type AccountAskChosen = AccountAskPlace & {
   choice: McpAskChoice;
   appId: string;
   /** What a new session of the agent's runs; null when it has none. */
   releaseId: string | null;
-  /** The person's own post, which the turn was asked with. */
+  /** The post the work was asked with: another's, where the person had it continued. */
   message: SlackMessageRef;
   /** Since it was chosen. */
   waitedMs: number;
@@ -76,7 +81,7 @@ export type AccountAskChosen = AskPlace & {
  * person so.
  */
 export type AttachedTurnUnposted = Pick<
-  AskPlace,
+  AccountAskPlace,
   | "workspaceId"
   | "agentId"
   | "requesterSlackUserId"
@@ -103,7 +108,10 @@ export type AccountAskPassStore = {
   unposted(limit: number): Promise<AttachedTurnUnposted[]>;
   due(limit: number): Promise<AccountAskDue[]>;
   standing(due: AccountAskDue): Promise<AccountAskStanding>;
-  /** The need becomes a question its card asks; false when it is none now. */
+  /**
+   * The need, or a question that waited for an account, becomes the question
+   * its card asks; false when it is neither now.
+   */
   opened(id: string, offered: readonly McpAskChoice[]): Promise<boolean>;
   /** As if chosen again what the person chose here before, with no card. */
   asBefore(

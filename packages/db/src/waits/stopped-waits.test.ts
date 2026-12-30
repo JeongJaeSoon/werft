@@ -25,10 +25,9 @@ import {
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
-  askedPush,
+  pushWait,
   WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitPastEnd,
@@ -291,31 +290,11 @@ test("a held one that goes on, and an ended one armed again on the same pull req
 });
 
 test("one whose pull request never opened is listed with no number, until its branch is waited on again", async () => {
-  const waitOnPush = async (branch?: string) => {
-    const push = await askedPush(db, world.sessionId, { branch });
-    return armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber: null,
-        push,
-      },
-    });
-  };
-  const late = await waitOnPush();
+  const late = await pushWait(db, world);
   await end(late, "expired", 10);
   expect(await listOf()).toMatchObject([{ id: late, pullRequestNumber: null }]);
-  await waitOnPush(`agent/${world.sessionId}-docs`);
+  await pushWait(db, world, { branch: `agent/${world.sessionId}-docs` });
   expect(await ids()).toEqual([late]);
-  await sendInput(db, world.asker, world.sessionId, "push it again");
-  const { branch } = await askedPush(db, world.sessionId, { turn: 2 });
-  await armedWait(db, world, {
-    target: {
-      kind: "pr_review",
-      repositoryId: "acme/api",
-      pullRequestNumber: 7,
-      push: { intentId: randomUUID(), branch },
-    },
-  });
+  await pushWait(db, world, { pullRequestNumber: 7 });
   expect(await ids()).toEqual([]);
 });

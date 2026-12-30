@@ -134,7 +134,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests/7/comments" \
 | このセッションが開いていない PR のクローズ | `close_other_pull_request` |
 | レビュー | `submit_review` |
 | workflow の実行、再実行 | `dispatch_workflow`、`rerun_workflow` |
-| レビュー承認、workflow の実行、PR のマージがいまオンかどうかの確認 | `check_github_switches` |
+| レビュー承認、workflow の実行、PR のマージがいまオンかどうかの確認 | `get_status`(`werft` サーバー) |
 | リポジトリの一覧、添付 | `list_repositories`、`attach_repository` |
 
 - `git push` と `gh api` はシェル（Bash）で動く。Bash を使えないエージェントは push できず、そのため PR も開けず、CI の結果の一覧も読めない。

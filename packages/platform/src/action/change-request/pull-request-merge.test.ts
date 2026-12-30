@@ -3,7 +3,11 @@ import type {
   MergePullRequestRequest,
   PullRequestMergeMethod,
 } from "@werft-ai/contracts";
-import { GitHubCallError } from "../../github/ports/github-gate.ts";
+import {
+  GitHubCallError,
+  GitHubGateError,
+  MERGE_RESULT_READ,
+} from "../../github/ports/github-gate.ts";
 import {
   actor,
   type ChangedFile,
@@ -20,6 +24,8 @@ import {
   SHOWN,
 } from "../../testing/pull-request-world.ts";
 import { fakeRepositoryReads } from "../../testing/repository-tree-fake.ts";
+import { ForgeCredentialError } from "../ports/forge.ts";
+import { toolErrorOf } from "../tools/tool-error.ts";
 
 /** A session that pushed `HEAD` and opened #7 from it. */
 const opened = (options: PullRequestWorldOptions = {}) => {
@@ -423,6 +429,58 @@ describe("what GitHub says", () => {
         method: null,
       });
     }
+  });
+
+  describe("one sent whose result could not be read is not known, and is looked at first", () => {
+    const soon = new Date(Date.now() + 60_000);
+    const call = (what: string, status: number | null, retryAt?: Date) =>
+      new GitHubCallError(what, status, null, null, retryAt ?? null);
+    const isNotKnown = async (world: PullRequestWorld) => {
+      const error = await merge(world).catch((thrown: unknown) => thrown);
+      expect(toolErrorOf(error, { consoleOrigin: null })).toMatchObject({
+        code: "github_unavailable",
+        next: "check_first",
+      });
+      expect(world.receipts.at(-1)?.result).toMatchObject({
+        refusal: "forge_failed",
+        unanswered: true,
+      });
+    };
+
+    test.each<[string, Error]>([
+      ["a rate limit", call("pull request read", 403, soon)],
+      ["a refusal", call("pull request read", 403)],
+      ["one not found", call("pull request read", 404)],
+      ["no answer", call("pull request read", null)],
+      ["no token", new ForgeCredentialError("no token")],
+      ["the gate", new GitHubGateError("github_disabled", null)],
+      ["a fault of the server", new Error("down")],
+    ])("read after the answer: %s", async (_, failure) => {
+      for (const answer of [
+        { merged: false, sha: null },
+        { merged: true, sha: null, already: true as const },
+      ]) {
+        const world = opened();
+        world.onMerge = () => {
+          world.readError = failure;
+          return answer;
+        };
+        await isNotKnown(world);
+      }
+    });
+
+    test.each<[string, number | null, Date | undefined]>([
+      ["a rate limit", 429, soon],
+      ["a refusal", 403, undefined],
+      ["one not found", 404, undefined],
+    ])("read while it was queued: %s", async (_, status, retryAt) => {
+      const world = opened();
+      world.onMerge = () => {
+        throw call(MERGE_RESULT_READ, status, retryAt);
+      };
+      await isNotKnown(world);
+      expect(world.merges.at(-1)).toBe("end 1 develop true");
+    });
   });
 
   test("one merged by someone between the read and the request is answered as found", async () => {

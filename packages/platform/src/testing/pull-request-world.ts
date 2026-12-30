@@ -234,6 +234,8 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     /** Whether what fails may have been done. */
     unanswered: false,
     readStatus: null as number | null,
+    /** What reading a pull request throws in place of a status. */
+    readError: null as Error | null,
     files: [{ filename: "src/a.ts" }] as ChangedFile[],
     /** How many files GitHub says there are, when not as many as it lists. */
     fileCount: undefined as number | null | undefined,
@@ -457,6 +459,7 @@ export function pullRequestWorld(options: PullRequestWorldOptions = {}) {
     },
     getPullRequest: async (number) => {
       world.calls.push(`read ${number}`);
+      if (world.readError !== null) throw world.readError;
       const pull = world.pulls.get(number);
       const status = world.readStatus ?? (pull === undefined ? 404 : null);
       if (status !== null || pull === undefined) {

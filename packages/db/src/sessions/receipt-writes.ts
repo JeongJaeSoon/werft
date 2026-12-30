@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   parseRequestId,
   type ReceiptOperation,
@@ -162,6 +163,55 @@ export function insertPrincipalReceipt(
   values: PrincipalValues,
 ) {
   return insertReceipt(tx, principalReceipt(principal, values));
+}
+
+/**
+ * The receipt of what an agent did for the person who asked, where it works.
+ * One whose Slack account nobody linked is no user of Werft: named in the
+ * result, with no actor.
+ */
+export function insertAgentActReceipt(
+  tx: Database,
+  act: {
+    operation: Extract<ReceiptOperation, "arm_wait" | "hand_off_work">;
+    workspaceId: string;
+    agentId: string;
+    askedBy: { kind: "user" | "slack_user"; id: string };
+    at:
+      | { sessionId: string; turnSequence: number }
+      | { conversationId: string };
+    result: Record<string, unknown>;
+  },
+) {
+  const { operation, workspaceId, agentId, askedBy, at } = act;
+  const { kind, id } = askedBy;
+  return insertUnlinkedReceipt(tx, {
+    id: randomUUID(),
+    ownerId: workspaceId,
+    operation,
+    targetRef:
+      "sessionId" in at
+        ? {
+            session_id: at.sessionId,
+            turn_id: String(at.turnSequence),
+            request_id: null,
+          }
+        : {
+            resource: { kind: "conversation", id: at.conversationId },
+            workspace_id: workspaceId,
+          },
+    status: "succeeded",
+    result: {
+      agent_id: agentId,
+      ...(kind === "slack_user" ? { slack_user_id: id } : {}),
+      ...act.result,
+    },
+    actor:
+      kind === "user"
+        ? { principal: { kind, id }, actor_user_id: id, agent_id: null }
+        : null,
+    requestId: null,
+  });
 }
 
 /**

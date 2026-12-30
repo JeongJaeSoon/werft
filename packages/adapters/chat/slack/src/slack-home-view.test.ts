@@ -408,6 +408,81 @@ describe("the Home tab of a confirmed person", () => {
     expect(words(all).at(-1)).toBe("25 more. See them all on the web.");
   });
 
+  const account: Extract<HomeWaiting, { kind: "account" }> = {
+    kind: "account",
+    id: T2,
+    need: "choose",
+    answers: ["use", "decline"],
+    serverName: "Linear <!here>",
+    sessionId: S1 as never,
+    askedAt: ASKED,
+    place: { kind: "channel", channelId: "C0PAY" },
+    connectUrl: "https://console.example.test/account",
+  };
+  type Buttons = { elements: { action_id: string; value?: string }[] };
+
+  test.each(LOCALES)(
+    "%s: an account the work stopped for is answered, or connected, or only read of by one who cannot",
+    (locale) => {
+      const drawnOf = (over: Partial<typeof account>) =>
+        blocksOf(
+          view(
+            {
+              kind: "confirmed",
+              work: { ...NO_WORK, waiting: [{ ...account, ...over }] },
+              accounts: accountsOf(null),
+            },
+            { locale },
+          ),
+        ).slice(1);
+      const [asks, answers] = drawnOf({ connectUrl: null });
+      expect(asks?.text?.text).toContain("Linear &lt;!here&gt;");
+      expect(asks?.accessory).toBeUndefined();
+      expect(
+        (answers as unknown as Buttons).elements.map(({ action_id, value }) => [
+          action_id,
+          JSON.parse(value ?? ""),
+        ]),
+      ).toEqual([
+        ["mcp_ask.review", { a: T2, c: "review" }],
+        ["mcp_ask.decline", { a: T2, c: "decline" }],
+      ]);
+      // One of their own to connect may be declined too.
+      const [, both] = drawnOf({ need: "connect", answers: ["decline"] });
+      expect(
+        (both as unknown as Buttons).elements.map((one) => one.action_id),
+      ).toEqual(["home.link", "mcp_ask.decline"]);
+      const [again] = drawnOf({ need: "reconnect", answers: [] });
+      expect(again?.accessory).toMatchObject({
+        action_id: "home.link",
+        url: account.connectUrl as string,
+      });
+      const [others, next] = drawnOf({
+        need: "reconnect",
+        answers: [],
+        connectUrl: null,
+      });
+      expect(others?.accessory).toBeUndefined();
+      expect(next?.type).toBe("divider");
+      expect(
+        new Set([asks, again].map((block) => block?.text?.text)).size,
+      ).toBe(2);
+    },
+  );
+
+  test("rows with answers below them keep a window within what Slack takes, none cut in two", () => {
+    const all = slackHomeListView({
+      locale: "en",
+      list: "waiting",
+      work: { ...NO_WORK, waiting: Array.from({ length: 60 }, () => account) },
+      webUrl: null,
+      now: NOW,
+    });
+    expect(blocksOf(all).length).toBeLessThanOrEqual(100);
+    expect(blocksOf(all).at(-2)?.type).toBe("actions");
+    expect(words(all).at(-1)).toBe("13 more. See them all on the web.");
+  });
+
   test("a request with no card in Slack is opened on the web, and what one may not stop has no button", () => {
     const drawn = view({
       kind: "confirmed",

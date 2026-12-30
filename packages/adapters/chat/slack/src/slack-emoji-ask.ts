@@ -5,9 +5,9 @@ import {
   messageTextSchema,
   SLACK_EMOJI_ASK_NOTES,
   SLACK_EMOJI_ASK_SIGNS,
-  SLACK_EMOJI_ASK_VALUES,
   SLACK_EMOJI_ASK_WORDS,
   SLACK_EMOJI_PICK_QUESTION,
+  SLACK_EPHEMERAL_UNREACHABLE,
   SLACK_INTERACTION_ACTIONS,
   type SlackEmojiAsk,
   type SlackEmojiPickValue,
@@ -16,7 +16,6 @@ import {
   slackTsSchema,
   slackUserKindOf,
   type UserLocale,
-  userLocaleSchema,
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
@@ -41,14 +40,11 @@ import {
   type SlackInboundHandler,
   type SlackInboxLogger,
 } from "./slack-inbox.ts";
+import type { slackReactedSchema } from "./slack-message-place.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { SlackPostFile } from "./slack-post-files.ts";
 import { button } from "./slack-prompts.ts";
-import {
-  EPHEMERAL_UNREACHABLE,
-  slackNamedPost,
-  slackPostSender,
-} from "./slack-sender-name.ts";
+import { slackNamedPost, slackPostSender } from "./slack-sender-name.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
 /** An agent an emoji in a channel could be for. */
@@ -110,22 +106,6 @@ const reactionSchema = z.object({
   picked: z.literal(true).optional(),
 });
 
-/** The message an emoji asked about, as the synthetic mention carries it. */
-export const slackReactedSchema = z.object({
-  ask: z.enum(SLACK_EMOJI_ASK_VALUES),
-  ts: slackTsSchema,
-  /** Whether its thread has replies, so a line said there is seen. */
-  threaded: z.boolean(),
-  user: z.string().min(1),
-  text: z.string(),
-  /** Whose answer to it, asked for by no one, its thread already holds. */
-  answered_by: z.enum(["self", "other"]).optional(),
-  /** Of who asked; not in one taken in by a version before. */
-  locale: userLocaleSchema.optional(),
-  files: z
-    .array(z.object({ id: z.string(), name: z.string().nullable() }))
-    .optional(),
-});
 export type SlackReacted = Omit<z.infer<typeof slackReactedSchema>, "files"> & {
   files?: SlackPostFile[] | undefined;
 };
@@ -389,7 +369,7 @@ export function createSlackReactionHandler(deps: {
           });
           const body = sent.body as { ok?: unknown; error?: unknown } | null;
           const shown = sent.httpStatus === 200 && body?.ok === true;
-          if (!shown && !EPHEMERAL_UNREACHABLE.has(String(body?.error))) {
+          if (!shown && !SLACK_EPHEMERAL_UNREACHABLE.has(String(body?.error))) {
             throw new Error(
               `Slack did not show the question: ${String(body?.error ?? sent.httpStatus)}`,
             );

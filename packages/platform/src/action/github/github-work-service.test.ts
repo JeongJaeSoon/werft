@@ -943,7 +943,7 @@ describe("reading a job's log", () => {
         ),
       ).toEqual({
         code: "NOT_FOUND",
-        details: { hint: expect.stringContaining("no log for it") },
+        details: { reason_code: "ci_log_gone" },
       });
     },
   );
@@ -958,7 +958,7 @@ describe("reading a job's log", () => {
       await refusal(service.readCiLog(actor, SESSION, { run_id: 7 }, 20)),
     ).toEqual({
       code: "BACKEND_UNAVAILABLE",
-      details: { hint: expect.stringContaining("did not arrive") },
+      details: { reason_code: "ci_log_late" },
     });
   });
 });

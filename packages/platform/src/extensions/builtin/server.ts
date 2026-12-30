@@ -1,12 +1,14 @@
 import { isRecord, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { checkedAside } from "@werft-ai/system";
 import { maskSecretsIn } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
-import type {
-  WerftMcpCall,
-  WerftMcpPart,
-  WerftMcpPrompt,
-  WerftMcpTool,
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpPrompt,
+  type WerftMcpTool,
 } from "./part.ts";
 
 /**
@@ -29,10 +31,6 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
  * run until they allow it. Read when an engine starts, never again by it.
  */
 export const USER_INTERACTION_MARK = "anthropic/requiresUserInteraction";
-
-/** Of a tool that writes: what failed may be the answer alone. */
-const MAY_BE_DONE =
-  "The Werft server could not answer this call, and what you asked for may be done already. Check whether it is before you call this again.";
 
 // JSON-RPC and MCP error codes.
 const INVALID_REQUEST = -32600;
@@ -255,17 +253,13 @@ export function createWerftMcpServer(deps: {
           return await answer(await tool.call(params.arguments, call));
         } catch (error) {
           fault(tool.name, error);
-          return answer({
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: tool.writes
-                  ? MAY_BE_DONE
-                  : "The Werft server could not answer this call. Try it again.",
-              },
-            ],
-          });
+          return answer(
+            errorResult(
+              agentError("INTERNAL_ERROR", {
+                next: tool.writes ? "check_first" : "retry_later",
+              }),
+            ),
+          );
         }
       }
       case "resources/list":

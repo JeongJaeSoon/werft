@@ -37,7 +37,11 @@ import {
 } from "../schema.ts";
 import { actionableOfSession, sessionCleanedUp } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import type { HandoffMessageRow, HandoffRow } from "./handoff-rows.ts";
+import {
+  endReasonOf,
+  type HandoffMessageRow,
+  type HandoffRow,
+} from "./handoff-rows.ts";
 
 // The one line a thread has for the work a turn handed on: what it says, and
 // whose words may be in it. Where it stands and how it gets there is the
@@ -326,7 +330,7 @@ export async function lineContent(
       messages: said,
       standing: handoffStanding({
         state: handoff.state,
-        endReason: handoff.endReason,
+        endReason: endReasonOf(handoff),
         awaitsApproval: row.awaitsApproval,
         questionOnItsWay: question?.deliveredAt === null,
         giverAtWork: row.giverAtWork || waking,
@@ -383,7 +387,7 @@ export const lineShown = (
       standing,
       readable,
       title: readable && title !== null ? maskSecrets(title) : null,
-      failure: handoffFailure(handoff.endReason),
+      failure: handoffFailure(endReasonOf(handoff)),
       sessionId: readable ? receiverSessionId : null,
       messages: messages.map(({ kind, body }) => ({
         kind,

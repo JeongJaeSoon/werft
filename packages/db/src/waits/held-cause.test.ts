@@ -44,7 +44,8 @@ type How =
   | { session_limit: string }
   | "failed"
   | "worked"
-  | "over the session's limit";
+  | "over the session's limit"
+  | "ended by a budget, its events gone";
 
 let next = 2;
 async function woken(how: How, sessionId = world.sessionId, method = "wait") {
@@ -57,7 +58,10 @@ async function woken(how: How, sessionId = world.sessionId, method = "wait") {
       message: "go on",
       status: how === "worked" ? "completed" : "failed",
       terminalReason:
-        how === "over the session's limit" ? "budget_exceeded" : null,
+        how === "over the session's limit" ||
+        how === "ended by a budget, its events gone"
+          ? "budget_exceeded"
+          : null,
       requesterKind: "agent",
       requesterId: world.agentId,
       requesterAuth: { method } as never,
@@ -65,6 +69,9 @@ async function woken(how: How, sessionId = world.sessionId, method = "wait") {
     .returning({ id: turns.id });
   const turnId = turn?.id as number;
   if (typeof how !== "string") await refused(turnId, how, sessionId);
+  if (how === "over the session's limit") {
+    await refused(turnId, {}, sessionId, "text");
+  }
   return turnId;
 }
 
@@ -118,6 +125,15 @@ test.each<[string, How[], string | null]>([
     "a turn that ran into the session's limit by itself",
     [LIMIT, "over the session's limit", LIMIT],
     "session_limit",
+  ],
+  [
+    "turns nothing says the limit of",
+    [
+      "ended by a budget, its events gone",
+      "ended by a budget, its events gone",
+      "ended by a budget, its events gone",
+    ],
+    "limits",
   ],
   ["a model of unknown price", [PRICE, PRICE, PRICE], "unknown_price"],
   ["two of them", [BUDGET, LIMIT, BUDGET], "limits"],

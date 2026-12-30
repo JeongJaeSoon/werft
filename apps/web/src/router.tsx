@@ -104,6 +104,11 @@ import {
   operationsUsageSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
+import {
+  PackageBlocksScreen,
+  PackageInstallsScreen,
+  PackageUpdatesScreen,
+} from "./routes/package-security.tsx";
 import { PasswordLinkScreen } from "./routes/password-link.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
 import {
@@ -623,6 +628,24 @@ const auditView = createRoute({
   component: AuditViewScreen,
 });
 
+const packageUpdates = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security",
+  component: PackageUpdatesScreen,
+});
+
+const packageBlocks = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/blocked",
+  component: PackageBlocksScreen,
+});
+
+const packageInstalls = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/installed",
+  component: PackageInstallsScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -886,6 +909,9 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
+    packageUpdates,
+    packageBlocks,
+    packageInstalls,
     agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,

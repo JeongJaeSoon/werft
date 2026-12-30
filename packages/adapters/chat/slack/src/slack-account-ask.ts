@@ -67,6 +67,17 @@ export const mcpAskOffered = (
 ): Exclude<McpAskChoice, "allow">[] =>
   kind === "connect" ? ["decline"] : ["review", "decline"];
 
+export const mcpAskButton = (
+  locale: UserLocale,
+  askId: string,
+  choice: Exclude<McpAskChoice, "allow">,
+) =>
+  button(
+    slackOwnAccountText(locale, choice === "review" ? "use" : "decline"),
+    CHOICE_ACTIONS[choice],
+    JSON.stringify({ a: askId, c: choice }),
+  );
+
 /** The card a turn's requester alone is shown about their account of a server. */
 export function slackMcpAskCard(input: {
   locale: UserLocale;
@@ -116,14 +127,7 @@ export function slackMcpAskCard(input: {
         elements: [
           ...connect,
           ...mcpAskOffered(kind).map((choice) =>
-            button(
-              slackOwnAccountText(
-                locale,
-                choice === "review" ? "use" : "decline",
-              ),
-              CHOICE_ACTIONS[choice],
-              JSON.stringify({ a: input.askId, c: choice }),
-            ),
+            mcpAskButton(locale, input.askId, choice),
           ),
         ],
       },
@@ -144,6 +148,8 @@ export type McpAskPress =
       askId: string;
       choice: McpAskChoice;
       serverName: string;
+      /** The channel it was asked in. */
+      channelId: string;
     }
   | { result: McpAskRefusal };
 
@@ -164,7 +170,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * A press of one of the card's buttons, judged against the stored question
  * alone: the value names it and the choice, nothing else. Taken once, from
  * the person the question was asked of, who asked the turn, in the channel
- * it was asked in, for a choice the card offered, before it ran out.
+ * it was asked in or their own direct messages, for a choice the card offered,
+ * before it ran out.
  */
 export async function judgeMcpAskPress(
   deps: {
@@ -196,7 +203,8 @@ export async function judgeMcpAskPress(
     !same(ask.workspaceId, press.workspaceId) ||
     !same(ask.agentId, press.agentId) ||
     ask.slack.teamId !== press.teamId ||
-    ask.slack.channelId !== press.channelId
+    (ask.slack.channelId !== press.channelId &&
+      !press.channelId.startsWith("D"))
   ) {
     return { result: "changed" };
   }
@@ -221,7 +229,9 @@ export async function judgeMcpAskPress(
   if (ask.standing === "chosen") return { result: "already" };
   if (ask.standing === "expired") return { result: "expired" };
   if (await deps.asks.choose({ id: askId, choice })) {
-    return { result: "chosen", askId, choice, serverName: ask.serverName };
+    const { serverName, slack } = ask;
+    const { channelId } = slack;
+    return { result: "chosen", askId, choice, serverName, channelId };
   }
   const now = await deps.asks.forPress(askId);
   return { result: now?.standing === "expired" ? "expired" : "already" };

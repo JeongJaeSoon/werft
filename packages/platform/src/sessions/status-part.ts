@@ -1,0 +1,90 @@
+import {
+  type StatusToolDeps,
+  statusTool,
+  type WerftMcpCall,
+  type WerftMcpPart,
+} from "../extensions/index.ts";
+import type { MemoryAudience } from "../memory/index.ts";
+import { outsidersRead, personViewer } from "./find-work-part.ts";
+import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
+import type { WorkReadStore } from "./ports/work-store.ts";
+
+/** Who asked, when they alone read what is said there; null otherwise. */
+export function aloneThere(
+  audiences: readonly MemoryAudience[],
+  askers: readonly string[],
+): string | null {
+  const [asker, ...others] = new Set(askers.map((id) => id.toLowerCase()));
+  return asker !== undefined &&
+    others.length === 0 &&
+    audiences.length > 0 &&
+    audiences.every(
+      (audience) =>
+        audience.kind === "person" && audience.userId.toLowerCase() === asker,
+    )
+    ? asker
+    : null;
+}
+
+/** `get_status` in a session, of the session itself. */
+export function sessionStatusPart(
+  deps: Omit<StatusToolDeps<WerftMcpCall>, "askOf"> & {
+    reads: Pick<WorkReadStore, "callingTurn" | "openTo">;
+    readers: SessionPlaceReaders;
+  },
+): WerftMcpPart {
+  /** Whoever reads the session in itself has opened it; the rest are asked of. */
+  async function opensTo(
+    sessionId: string,
+    {
+      workspaceId,
+      agentId,
+      elsewhere,
+      askers,
+    }: NonNullable<Awaited<ReturnType<WorkReadStore["callingTurn"]>>>,
+  ): Promise<boolean> {
+    if (elsewhere.length === 0) return true;
+    const people = new Set(
+      [
+        ...askers,
+        ...elsewhere.flatMap((audience) =>
+          audience.kind === "person" ? [audience.userId] : [],
+        ),
+      ].map((id) => id.toLowerCase()),
+    );
+    const viewers = await Promise.all(
+      [...people].map((userId) =>
+        personViewer(deps.authorization, workspaceId, userId),
+      ),
+    );
+    return deps.reads.openTo(
+      { workspaceId, agentId, audiences: elsewhere, viewers },
+      sessionId,
+    );
+  }
+
+  return {
+    tools: [
+      statusTool<WerftMcpCall>({
+        ...deps,
+        async askOf(call) {
+          await deps.readers.settle({ sessionId: call.sessionId });
+          const turn = await deps.reads.callingTurn(call);
+          if (turn === null) return null;
+          const { workspaceId, agentId, audiences, askers, handed } = turn;
+          const outsiders = outsidersRead(audiences);
+          return {
+            workspaceId,
+            agentId,
+            sessionId: call.sessionId,
+            topicId: null,
+            // The agent that handed the work on reads its answers too.
+            alone: handed ? null : aloneThere(audiences, askers),
+            outsiders,
+            opens: !outsiders && (await opensTo(call.sessionId, turn)),
+          };
+        },
+      }),
+    ],
+  };
+}

@@ -6,7 +6,8 @@ import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import { fixtureSessionThread } from "./session-thread.ts";
-import { newPartitionedSession } from "./sessions.ts";
+import { newPartitionedSession, partitionedSession } from "./sessions.ts";
+import { fixtureRelease } from "./spec-pins.ts";
 
 export type RoutineWorld = {
   workspaceId: string;
@@ -15,9 +16,23 @@ export type RoutineWorld = {
   sessionId: string;
 };
 
-/** An agent with a Slack install, and a session in one of its threads. */
-export async function routineWorld(db: Database): Promise<RoutineWorld> {
-  const { sessionId } = await newPartitionedSession(db, "routines");
+/**
+ * An agent with a Slack install, and a session in one of its threads; of the
+ * shared fixture workspace unless `workspaceId` names a new one.
+ */
+export async function routineWorld(
+  db: Database,
+  workspaceId?: string,
+): Promise<RoutineWorld> {
+  const { sessionId } =
+    workspaceId === undefined
+      ? await newPartitionedSession(db, "routines")
+      : {
+          sessionId: await partitionedSession(db, `routines-${workspaceId}`, {
+            principal: { ownerId: workspaceId },
+            agentReleaseId: await fixtureRelease(db, workspaceId),
+          }),
+        };
   const { linkId } = await fixtureSessionThread(db, sessionId);
   const [link] = await db
     .select({

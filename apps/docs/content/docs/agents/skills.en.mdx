@@ -37,6 +37,8 @@ Workspace owners and the agent's managers attach or block skills for each agent.
 
 Sessions get the agent's skills the same way whether they start from the web, Slack or the API.
 
+Attach only the skills the agent needs. Every attached skill adds its name and description to each session, and with very many the descriptions of the least used ones are dropped, which makes them harder for the agent to find.
+
 ## Attach an MCP server to an agent [#attach-mcp-servers]
 
 You do not add MCP servers to each agent. The agents share the servers connected to the workspace, and you turn each one on or off per agent. To attach an MCP server to an agent:

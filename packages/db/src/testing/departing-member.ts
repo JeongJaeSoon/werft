@@ -10,6 +10,7 @@ import {
   type WorkspaceMcpSubject,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { insertConnectionWait } from "../extensions/index.ts";
 import { createPostgresWorkspaceMcpStore } from "../extensions/mcp/workspace-mcp.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -268,6 +269,15 @@ export async function departingMember(db: Database, box: SecretBox) {
     asker: member,
     sessionId: shared,
   } as never);
+  // Work of theirs in it that stopped for want of the server's account.
+  await insertConnectionWait(db, {
+    serverId,
+    sessionId: shared,
+    asked: 1,
+    requesterUserId: userId,
+    account: "own",
+    outside: false,
+  });
 
   // In a thread: a turn that runs for them, and one to come back to them.
   const topicId = await followUpThread(db, world, "1700000000.000100");
@@ -338,6 +348,8 @@ export async function standingOf(
         WHERE workspace_id = ${ws}) AS conversation_turns,
       (SELECT string_agg(state, ',') FROM agent_waits
         WHERE workspace_id = ${ws}) AS waits,
+      (SELECT string_agg(state, ',') FROM mcp_connection_waits
+        WHERE requester_user_id = ${id}) AS connection_waits,
       (SELECT string_agg(state, ',') FROM conversation_follow_ups
         WHERE workspace_id = ${ws}) AS follow_ups,
       (SELECT count(*)::int FROM egress_allow_request_agents a

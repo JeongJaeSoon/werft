@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_DM_THREAD_REQUIRED_CODE,
+  SLACK_EPHEMERAL_UNREACHABLE,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
   type SlackSaid,
@@ -22,6 +23,7 @@ import type {
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
   asWerftNotice,
+  connectPathOf,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
@@ -36,6 +38,7 @@ import {
   type SlackSendResponse,
 } from "./slack-config-api.ts";
 import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
+import { slackDmFoot } from "./slack-dm-foot.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
@@ -57,7 +60,6 @@ import {
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
 import {
-  EPHEMERAL_UNREACHABLE,
   missingScope,
   slackNamedPost,
   slackPostSender,
@@ -675,7 +677,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
     const iconUrl = await senderImage(botToken, claim);
     const under = await footOf(botToken, claim);
-    const foot = under?.foot ?? null;
+    const foot = under?.foot ?? slackDmFoot(claim);
     const place = await placeOf(botToken, claim);
     const begun = await input.begin();
     if (begun === false) return { kind: "lease_lost" };
@@ -716,13 +718,19 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const { docker_agent_id: dockerAgent, channels_agent_id: channelsAgent } =
       claim.body;
     const settingsAgent = dockerAgent ?? channelsAgent;
+    const { connects } = claim.body;
     const link =
-      settingsAgent !== undefined && deps.consoleOrigin !== null
+      connects !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "runtime"}`,
+            connectPathOf(connects.account, claim.agentId),
             deps.consoleOrigin,
           ).toString()
-        : modelLink;
+        : settingsAgent !== undefined && deps.consoleOrigin !== null
+          ? new URL(
+              `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "runtime"}`,
+              deps.consoleOrigin,
+            ).toString()
+          : modelLink;
     const body = {
       ...claim.body,
       ...(link === undefined ? {} : { link_url: link }),
@@ -766,7 +774,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         return claim.body.thread_if_refused === true &&
           (settled.status === "failed" ||
             (settled.status === "pending" &&
-              EPHEMERAL_UNREACHABLE.has(settled.errorCode)))
+              SLACK_EPHEMERAL_UNREACHABLE.has(settled.errorCode)))
           ? postMessage(botToken, going, text, iconUrl, guard, postedAs, label)
           : alone;
       }
