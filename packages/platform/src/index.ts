@@ -61,6 +61,7 @@ export * from "./limits/model-prices.ts";
 export * from "./limits/provider-call-grade.ts";
 export * from "./limits/provider-line.ts";
 export * from "./limits/reservations.ts";
+export * from "./access-control/ports/address-dm-to.ts";
 export * from "./access-control/agent-admin-service.ts";
 export * from "./access-control/managing-team-service.ts";
 export * from "./access-control/agent-caller-limits-service.ts";

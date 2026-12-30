@@ -899,10 +899,10 @@ describe("the last notice of an app taken out", () => {
 });
 
 describe("a request to hide a conversation, once settled", () => {
-  const over = (state: "hidden" | "refused" | "cancelled" | null) => ({
+  const over = (state: "hidden" | "refused" | "cancelled") => ({
     workspaceName: "Acme",
     kind: "conversation_hide_asked" as const,
-    settled: state && { state, requester_name: "Kim" },
+    settled: { state, requester_name: "Kim" },
   });
 
   test.each([
@@ -921,7 +921,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim 님이 대화를 숨겨 달라는 부탁을 취소했습니다. 하실 일은 없습니다.",
     ],
-    ["ko", null, "하실 일은 없습니다."],
     [
       "en",
       "hidden",
@@ -937,7 +936,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim withdrew the request to hide a conversation. There is nothing to do.",
     ],
-    ["en", null, "There is nothing to do."],
     [
       "ja",
       "hidden",
@@ -953,7 +951,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim さんが会話を非表示にする依頼を取り消しました。必要な操作はありません。",
     ],
-    ["ja", null, "必要な操作はありません。"],
   ] as const)(
     "in %s, %s: says so with nothing to open",
     (locale, state, body) => {

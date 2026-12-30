@@ -11,6 +11,7 @@ import {
   type DeletionSettled,
   type HideAskSettled,
   MEMBER_NOTICE_KINDS,
+  MEMBER_NOTICE_TO,
   MEMBER_NOTICE_WINDOW_MS,
   type MemberNotice,
   type MemberNoticeClaim,
@@ -20,6 +21,7 @@ import {
   type MemberNoticeSettle,
   type MemberNoticeSkip,
   type MemberNoticeStore,
+  type MemberNoticeTo,
 } from "@werft-ai/platform";
 import { and, eq, lt, type SQL, sql } from "drizzle-orm";
 import {
@@ -48,12 +50,13 @@ export const HIDE_REQUEST_KEY = "hide_request:";
 const SEND_LOST_AFTER_MS = 5 * 60_000;
 
 // Of person `u` and the app's install `i`: whether they are an active member
-// of its workspace, and the account they have linked in its Slack team now.
+// of its workspace who may sign in, and the account they have linked in its
+// Slack team now.
 export const memberNoticeRecipient = sql`
   (u.disabled_at IS NULL AND EXISTS (
     SELECT 1 FROM memberships m
     WHERE m.workspace_id = i.workspace_id AND m.user_id = u.id
-      AND m.disabled_at IS NULL)) AS member,
+      AND m.disabled_at IS NULL AND m.blocked_at IS NULL)) AS member,
   (SELECT la.external_user_id FROM linked_accounts la
    WHERE la.workspace_id = i.workspace_id AND la.user_id = u.id
      AND la.provider = 'slack' AND la.status = 'active'
@@ -61,14 +64,40 @@ export const memberNoticeRecipient = sql`
      AND la.external_user_id ~ '^[UW][A-Z0-9]+$') AS linked_id`;
 type Recipient = { member: boolean; linked_id: string | null };
 
-/** The kinds that go only to who is an owner as they are sent. */
-const TO_OWNERS: ReadonlySet<string> = new Set<MemberNotice["kind"]>([
-  "admin_added",
-  "malicious_package_found",
-  "member_access_ended",
-  "company_accounts_off",
-  "company_accounts_unread",
-]);
+/** What a person is in the workspace of notice `n`, now. */
+const noticeStanding = sql`
+  (SELECT m.role FROM memberships m
+   WHERE m.workspace_id = n.workspace_id AND m.user_id = n.user_id) AS role,
+  (w.primary_owner_user_id = n.user_id) IS TRUE AS primary`;
+type Standing = { role: WorkspaceRole | null; primary: boolean };
+
+/**
+ * Why the notice may not go to its person, or be edited, now. Whoever tells or
+ * edits one asks this; what an approver may approve is counted besides.
+ */
+function keptFrom(
+  kind: MemberNotice["kind"],
+  to: Recipient & Standing & { slack_user_id: string },
+): MemberNoticeSkip | null {
+  const skip = unreachable(to) ?? misses(MEMBER_NOTICE_TO[kind], to);
+  if (skip !== null) return skip;
+  return to.linked_id === to.slack_user_id ? null : "account_changed";
+}
+
+function misses(
+  needed: MemberNoticeTo,
+  { role, primary }: Standing,
+): MemberNoticeSkip | null {
+  switch (needed) {
+    case "owner":
+      return relationHolds("workspace", role, "owner") ? null : "not_an_admin";
+    case "primary_owner":
+      return primary ? null : "not_primary_owner";
+    case "self":
+    case "approver":
+      return null;
+  }
+}
 
 const HIDE_ASK = "conversation_hide_asked" satisfies MemberNotice["kind"];
 const DELETION =
@@ -257,6 +286,7 @@ export async function takeLastNotice(
     to.user_id === null ||
     to.user_id === input.actorUserId ||
     to.by_name === null ||
+    // It is read as the primary owner's (`MEMBER_NOTICE_TO`), and goes at once.
     !to.member ||
     to.linked_id === null
   ) {
@@ -464,31 +494,29 @@ export function createPostgresMemberNoticeStore(
           );
         for (;;) {
           const [row] = rowsOf<
-            Recipient & {
-              id: string;
-              workspace_id: string;
-              workspace_name: string;
-              slack_app_id: string;
-              slack_user_id: string;
-              user_id: string;
-              role: WorkspaceRole | null;
-              over: boolean;
-              notice:
-                | Exclude<MemberNotice, { kind: "slack_apps_to_approve" }>
-                | {
-                    kind: "slack_apps_to_approve";
-                    facts: { scopes: string[] };
-                  };
-              locale: UserLocale | null;
-              connected: boolean;
-            }
+            Recipient &
+              Standing & {
+                id: string;
+                workspace_id: string;
+                workspace_name: string;
+                slack_app_id: string;
+                slack_user_id: string;
+                user_id: string;
+                over: boolean;
+                notice:
+                  | Exclude<MemberNotice, { kind: "slack_apps_to_approve" }>
+                  | {
+                      kind: "slack_apps_to_approve";
+                      facts: { scopes: string[] };
+                    };
+                locale: UserLocale | null;
+                connected: boolean;
+              }
           >(
             await tx.execute(sql`
               SELECT n.id, n.workspace_id, w.name AS workspace_name,
                      n.slack_app_id, n.slack_user_id, n.user_id, u.locale,
-                     (SELECT m.role FROM memberships m
-                      WHERE m.workspace_id = n.workspace_id
-                        AND m.user_id = n.user_id) AS role,
+                     ${noticeStanding},
                      jsonb_build_object('kind', n.kind, 'facts',
                        CASE WHEN n.facts ? 'agent_name'
                            AND ${agentShown} IS NOT TRUE
@@ -519,14 +547,8 @@ export function createPostgresMemberNoticeStore(
             await close(row.id, "failed", "app_disconnected");
             continue;
           }
-          const skip =
-            unreachable(row) ??
-            // For who is an owner as it is sent, not as it was queued.
-            (TO_OWNERS.has(row.notice.kind) &&
-            !relationHolds("workspace", row.role, "owner")
-              ? "not_an_admin"
-              : null) ??
-            (row.linked_id === row.slack_user_id ? null : "account_changed");
+          // What they are as it is sent, not as it was queued.
+          const skip = keptFrom(row.notice.kind, row);
           if (skip !== null) {
             await close(row.id, "skipped", skip);
             continue;
@@ -615,43 +637,40 @@ export function createPostgresMemberNoticeStore(
 
     claimOver: () =>
       db.transaction(async (tx) => {
-        const [row] = rowsOf<
-          Omit<MemberNoticeOver, "locale" | "attempts" | "settled" | "kind"> & {
-            locale: UserLocale | null;
-            told: boolean;
-            role: WorkspaceRole | null;
-            primary: boolean;
-          } & (
-              | {
-                  kind: typeof HIDE_ASK;
-                  state: HideAskSettled["state"];
-                  name: string;
-                }
-              | {
-                  kind: typeof DELETION;
-                  state: DeletionSettled["state"];
-                  name: string | null;
-                }
-            )
-        >(
-          await tx.execute(sql`
+        for (;;) {
+          const [row] = rowsOf<
+            Omit<
+              MemberNoticeOver,
+              "locale" | "attempts" | "settled" | "kind"
+            > & {
+              locale: UserLocale | null;
+              to: Recipient & Standing & { slack_user_id: string };
+            } & (
+                | {
+                    kind: typeof HIDE_ASK;
+                    state: HideAskSettled["state"];
+                    name: string;
+                  }
+                | {
+                    kind: typeof DELETION;
+                    state: DeletionSettled["state"];
+                    name: string | null;
+                  }
+              )
+          >(
+            await tx.execute(sql`
             SELECT n.id, n.workspace_id AS "workspaceId",
                    w.name AS "workspaceName", n.slack_app_id AS "slackAppId",
                    n.standing_channel_id AS "channelId", n.slack_ts AS "slackTs",
-                   u.locale, n.kind, over.state, over.name,
-                   (w.primary_owner_user_id = n.user_id) IS TRUE AS primary,
-                   (to_.member AND to_.linked_id = n.slack_user_id
-) IS TRUE AS told,
-                   (SELECT m.role FROM memberships m
-                    WHERE m.workspace_id = n.workspace_id
-                      AND m.user_id = n.user_id) AS role
+                   u.locale, n.kind, over.state, over.name, to_jsonb(to_) AS to
             FROM slack_member_notices n
             CROSS JOIN LATERAL (${settledOf}) over
             JOIN workspaces w ON w.id = n.workspace_id
             JOIN slack_apps a ON a.id = n.slack_app_id
             JOIN slack_installations i ON i.id = n.installation_id
             JOIN users u ON u.id = n.user_id
-            CROSS JOIN LATERAL (SELECT ${memberNoticeRecipient}) to_
+            CROSS JOIN LATERAL (SELECT ${memberNoticeRecipient},
+              ${noticeStanding}, n.slack_user_id) to_
             WHERE n.status = 'sent'
               AND n.standing_channel_id IS NOT NULL
               AND n.next_attempt_at <= clock_timestamp()
@@ -659,34 +678,36 @@ export function createPostgresMemberNoticeStore(
             ORDER BY n.next_attempt_at, n.id
             LIMIT 1
             FOR UPDATE OF n SKIP LOCKED`),
-        );
-        if (row === undefined) return null;
-        const [taken] = await tx
-          .update(slackMemberNotices)
-          .set({
-            attempts: sql`${slackMemberNotices.attempts} + 1`,
-            nextAttemptAt: fromDbNow(SEND_LOST_AFTER_MS),
-          })
-          .where(eq(slackMemberNotices.id, row.id))
-          .returning({ attempts: slackMemberNotices.attempts });
-        if (!taken) throw new Error(`member notice ${row.id} vanished`);
-        const { told, role, primary, locale, name, kind, state, ...over } = row;
-        const base = {
-          ...over,
-          locale: locale ?? DEFAULT_USER_LOCALE,
-          attempts: taken.attempts,
-        };
-        if (kind === HIDE_ASK) {
-          const may = told && relationHolds("workspace", role, "owner");
-          return {
-            ...base,
-            kind,
-            settled: may ? { state, requester_name: name } : null,
+          );
+          if (row === undefined) return null;
+          const { to, locale, name, kind, state, ...over } = row;
+          if (keptFrom(kind, to) !== null) {
+            await tx
+              .update(slackMemberNotices)
+              .set({ standingChannelId: null })
+              .where(eq(slackMemberNotices.id, row.id));
+            continue;
+          }
+          const [taken] = await tx
+            .update(slackMemberNotices)
+            .set({
+              attempts: sql`${slackMemberNotices.attempts} + 1`,
+              nextAttemptAt: fromDbNow(SEND_LOST_AFTER_MS),
+            })
+            .where(eq(slackMemberNotices.id, row.id))
+            .returning({ attempts: slackMemberNotices.attempts });
+          if (!taken) throw new Error(`member notice ${row.id} vanished`);
+          const base = {
+            ...over,
+            locale: locale ?? DEFAULT_USER_LOCALE,
+            attempts: taken.attempts,
           };
+          if (kind === HIDE_ASK) {
+            return { ...base, kind, settled: { state, requester_name: name } };
+          }
+          const settled = name === null ? null : { state, short_id: name };
+          return { ...base, kind, settled };
         }
-        const settled =
-          told && primary && name !== null ? { state, short_id: name } : null;
-        return { ...base, kind, settled };
       }),
 
     async settleOver({ id, attempts }, retryInMs) {
