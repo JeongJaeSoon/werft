@@ -29,7 +29,10 @@ import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { goesOnFromUpdate } from "../sessions/index.ts";
+import {
+  goesOnFromUpdate,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -836,6 +839,11 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         closedToGuests: true,
         channels: startedWith === null ? null : [...startedWith],
       });
+      // Whoever is told of the proposal is told what the update says.
+      const { rows: judged } = (await db.execute(
+        sql`SELECT ${updateWorkClosedToGuests(sql`${id}::uuid`)} AS closed`,
+      )) as unknown as { rows: unknown[] };
+      expect(judged).toEqual([{ closed: true }]);
       // The task its [Start] opened goes by the same words.
       const task = await newPartitionedSession(db, "task");
       await client.query(

@@ -289,6 +289,94 @@ test("[보안] a list of titles and states closes what is made of it, and is no 
   expect(await wordsOf(both)).toBe(true);
 });
 
+describe("[보안] what a read was of", () => {
+  const reads = () => createPostgresWorkReadStore(db);
+  const told = (id: string, statusOnly?: true) => ({
+    id,
+    channels: [],
+    sources: [],
+    staysPrivate: false,
+    ...(statusOnly && { statusOnly }),
+  });
+  const other = async () =>
+    (await (await world.person()).writeInSlack("go on")).turnId;
+  /** Whether each read of the turn is of an update, and in its words. */
+  const kept = (turnId: ConversationTurnId) =>
+    db
+      .select({
+        ofUpdate: schema.agentWorkReads.ofUpdate,
+        words: schema.agentWorkReads.toldWords,
+      })
+      .from(schema.agentWorkReads)
+      .where(eq(schema.agentWorkReads.turnId, turnId));
+
+  test("stays as it was kept, and goes on so to whoever takes it, once the work no longer tells", async () => {
+    const { sessionId } = await threadWork(false, [], true);
+    const [first, next] = [await other(), await other()];
+    await db.insert(schema.agentWorkReads).values({
+      turnId: first,
+      workId: sessionId,
+      channelIds: [],
+      ofUpdate: true,
+    });
+    await takeWords(db, { turnId: next }, { sessions: [], turns: [first] });
+    expect(await kept(next)).toEqual([{ ofUpdate: true, words: true }]);
+    await reads().keepForTurn(next, [told(sessionId, true)]);
+    expect(await kept(next)).toEqual([{ ofUpdate: true, words: true }]);
+  });
+
+  test("is an update from when the work held one, whose words are those told since", async () => {
+    const { sessionId } = await threadWork(false, [], true);
+    const turnId = await other();
+    await reads().keepForTurn(turnId, [told(sessionId)]);
+    expect(await kept(turnId)).toEqual([{ ofUpdate: false, words: true }]);
+    await updates(sessionId);
+    await reads().keepForTurn(turnId, [told(sessionId, true)]);
+    expect(await kept(turnId)).toEqual([{ ofUpdate: true, words: false }]);
+  });
+
+  test("holds no words of an update the work itself has only seen listed", async () => {
+    const update = await threadWork(true, [], true);
+    const { sessionId } = await threadWork(false, [], true);
+    await db.insert(schema.agentWorkReads).values({
+      sessionId: sessionId as SessionId,
+      workId: update.sessionId,
+      channelIds: [],
+      ofUpdate: true,
+      toldWords: false,
+    });
+    const turnId = await other();
+    await reads().keepForTurn(turnId, [told(sessionId)]);
+    expect(await kept(turnId)).toEqual([{ ofUpdate: true, words: false }]);
+  });
+
+  test("is of channels not all known once one it was taken from is not", async () => {
+    const { sessionId } = await threadWork(true, [], true);
+    const [known, unknown, next] = [
+      await other(),
+      await other(),
+      await other(),
+    ];
+    for (const [turnId, channelIds] of [
+      [known, ["C0KNOWN"]],
+      [unknown, null],
+    ] as const) {
+      await db.insert(schema.agentWorkReads).values({
+        turnId,
+        workId: sessionId,
+        channelIds: channelIds && [...channelIds],
+        ofUpdate: true,
+      });
+    }
+    await takeWords(
+      db,
+      { turnId: next },
+      { sessions: [], turns: [known, unknown] },
+    );
+    expect(await updatesToldTo(db, next)).toEqual({ channels: null });
+  });
+});
+
 describe("[보안] a turn of a topic holds what an earlier one of it was told", () => {
   test("whatever becomes of the update since, and none that came before or of another topic", async () => {
     const { sessionId } = await threadWork();

@@ -270,24 +270,19 @@ describe("[보안] work the talk opens stays its person's own", () => {
   );
 });
 
-test("[보안] an answer made of the agent's work in another channel, or closed to guests, stays in the talk, and is judged with the thread opened after it", async () => {
-  for (const [channels, closed, goes] of [
+test("[보안] an answer made of the agent's work in another channel, or of a package update, stays in the talk, and is judged with the thread opened after it", async () => {
+  for (const [channels, ofUpdate, goes] of [
     ["{}", false, true],
     ["{}", true, false],
     ["{C0ELSEWHERE}", false, false],
     [null, false, false],
   ] as const) {
     const dm = await world.person({ linked: false });
-    const told = await work.askedFor(dm, "look into it");
-    await client.query(
-      "UPDATE sessions SET closed_to_guests = $2, told_channel_ids = '{}' WHERE id = $1",
-      [told.sessionId, closed],
-    );
     const { turnId } = await dm.writeOnWeb("what did you do?");
     await client.query(
-      `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
-       VALUES ($1, $2, $3)`,
-      [turnId, told.sessionId, channels],
+      `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, of_update)
+       VALUES ($1, gen_random_uuid(), $2, $3)`,
+      [turnId, channels, ofUpdate],
     );
     await dm.decided(turnId, "the merger plan");
     const next = await work.askedFor(dm, "go ahead with it");
