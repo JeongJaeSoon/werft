@@ -15,6 +15,7 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { messageInputSchema } from "../shared/message-text.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
 import { sessionTitleSchema } from "./session.ts";
 
 // Routines from the console: an agent's task on a schedule, in a Slack
@@ -77,10 +78,19 @@ export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
 
 export const setRoutineChannelsRequestSchema = z
   .object({
-    /** Every public channel the runs read, whole: one left out is dropped. */
-    channel_ids: z.array(slackChannelIdSchema),
+    add_channel_ids: z.array(slackChannelIdSchema).optional(),
+    remove_channel_ids: z.array(slackChannelIdSchema).optional(),
+    channel_ids: z.array(slackChannelIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("channel_ids", "add_channel_ids", "remove_channel_ids"),
+    LIST_OR_CHANGE,
+  );
 export type SetRoutineChannelsRequest = z.infer<
   typeof setRoutineChannelsRequestSchema
 >;

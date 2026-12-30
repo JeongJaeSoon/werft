@@ -1300,7 +1300,7 @@ describe("둘러보기가 보는 채널", () => {
     },
   );
 
-  test("picking: only a public channel the agent is on in can be ticked, the others say why; joining is said before saving, and the whole list is saved", async () => {
+  test("picking: only a public channel the agent is on in can be ticked, the others say why; joining is said before saving, and what was changed is saved", async () => {
     const line = watcher([SUPPORT]);
     const off = { ...BINDING, id: crypto.randomUUID(), home: false };
     const PUT = `/v1/routines/${line.id}/channels`;
@@ -1358,7 +1358,8 @@ describe("둘러보기가 보는 채널", () => {
     saving.resolve();
     expect(await screen.findByText("볼 채널을 저장했습니다.")).toBeDefined();
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: [SUPPORT, "C0PRODUCT"],
+      add_channel_ids: ["C0PRODUCT"],
+      remove_channel_ids: [],
     });
     expect(screen.queryByRole("dialog") === null).toBe(true);
   });
@@ -1441,7 +1442,8 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("볼 채널을 저장했습니다.");
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: ["C0PRODUCT"],
+      add_channel_ids: ["C0PRODUCT"],
+      remove_channel_ids: [SUPPORT],
     });
     await user.click(edit);
     await user.click(await screen.findByRole("button", { name: "취소" }));
@@ -1698,7 +1700,8 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("볼 채널을 저장했습니다.");
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: [],
+      add_channel_ids: [],
+      remove_channel_ids: ["C0CLOSED"],
     });
   });
 });

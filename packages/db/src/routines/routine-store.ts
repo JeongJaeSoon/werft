@@ -14,6 +14,7 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  changedList,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStanding,
@@ -81,6 +82,7 @@ import {
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
 import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
+import { requireRights } from "./routine-rights.ts";
 import type { StoredPausedReason } from "./schema.ts";
 import { pausedReasonOf, type StoredPause } from "./shared-channel-routines.ts";
 import {
@@ -1062,6 +1064,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             receiptId: existing.receiptId,
           };
         }
+        await requireRights(tx, audit, input.agentId);
         if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
           return { outcome: "team_changed" as const };
         }
@@ -1118,6 +1121,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return { routine: before, receiptId: null };
         }
+        await requireRights(tx, audit, before.agentId);
         if (
           move.to === "on" &&
           !(await lockedTeamStands(tx, before.agentId, move.teamChangedAt))
@@ -1144,7 +1148,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         return { routine, receiptId };
       }),
 
-    setChannelsAudited: (workspaceId, routineId, channelIds, audit) =>
+    setChannelsAudited: (workspaceId, routineId, change, audit) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
@@ -1155,9 +1159,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             FOR UPDATE`),
         );
         if (row === undefined) return null;
+        await requireRights(tx, audit, routineOf(row).agentId);
         const sources = row.sources ?? [];
         const before = watchedChannels(sources);
-        const after = [...new Set(channelIds)];
+        const after = changedList(
+          before.map((held) => held.channelId),
+          change,
+        );
+        if (after === null) return "list_changed" as const;
         if (
           before.length === after.length &&
           after.every((id) => before.some((held) => held.channelId === id))
@@ -1203,6 +1212,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (save.revision !== undefined && save.revision !== before.revision) {
           return "moved" as const;
         }
+        await requireRights(tx, audit, before.agentId);
         if (
           !(await lockedTeamStands(tx, before.agentId, audit.teamChangedAt))
         ) {
@@ -1246,6 +1256,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const routine = await heldToRun(tx, workspaceId, routineId);
         if (routine === null) return null;
+        await requireRights(tx, audit, routine.agentId);
         if (
           !(await lockedTeamStands(tx, routine.agentId, audit.teamChangedAt))
         ) {

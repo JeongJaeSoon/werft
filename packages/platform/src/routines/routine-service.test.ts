@@ -21,14 +21,17 @@ import {
 } from "../access-control/policy.ts";
 import type { AgentBudgetRead } from "../agents/ports/agent-budget-store.ts";
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
+import { changedList } from "../list-change.ts";
 import type {
   AnswerMembership,
   ChannelMemberQuestion,
 } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
+import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
+  RoutineAudit,
   RoutineRecord,
   RoutineRunRead,
   RoutineSave,
@@ -212,6 +215,8 @@ function world(
   const named = new Set<string>(["C-gone", "C2"]);
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
+  /** The rights each change was handed to the store with. */
+  const rights: RoutineAudit["rights"][] = [];
   const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
   const summedSince: string[] = [];
@@ -292,6 +297,7 @@ function world(
     },
     teamChangedAt: async (id) => teams.get(id)?.changedAt ?? null,
     createAudited: async (input, teamChangedAt, audit) => {
+      rights.push(audit.rights);
       if (audit.idempotencyKey === "used") return { outcome: "conflict" };
       if (teamChangedAt !== (stored.get(input.agentId) ?? null)) {
         return { outcome: "team_changed" };
@@ -307,6 +313,7 @@ function world(
         agentDeleted: false,
       },
     moveAudited: async (_workspaceId, id, move, audit) => {
+      rights.push(audit.rights);
       if (move.to === "on" && move.teamChangedAt !== (stored.get(id) ?? null)) {
         return "team_changed";
       }
@@ -319,11 +326,17 @@ function world(
         receiptId: audit.receiptId,
       };
     },
-    setChannelsAudited: async (_workspaceId, id, channelIds, audit) => {
-      channelSets.push([...channelIds]);
+    setChannelsAudited: async (_workspaceId, id, change, audit) => {
+      rights.push(audit.rights);
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;
-      const sources = channelIds.map((channelId) => ({
+      const after = changedList(
+        watchedChannels(found.sources).map(({ channelId }) => channelId),
+        change,
+      );
+      if (after === null) return "list_changed";
+      channelSets.push(after);
+      const sources = after.map((channelId) => ({
         id: crypto.randomUUID(),
         kind: "channel" as const,
         channelId,
@@ -335,6 +348,7 @@ function world(
     },
     holdOf: async (id) => holds.get(id) ?? null,
     saveAudited: async (_workspaceId, id, save, audit) => {
+      rights.push(audit.rights);
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;
       if (save.revision !== undefined && save.revision !== found.revision) {
@@ -354,6 +368,7 @@ function world(
       };
     },
     runNowAudited: async (_workspaceId, id, way, audit) => {
+      rights.push(audit.rights);
       if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
         return "team_changed";
       }
@@ -465,6 +480,7 @@ function world(
     asked,
     created,
     moves,
+    rights,
     checks,
     saves,
     saved,
@@ -723,6 +739,7 @@ describe("a routine that updates a repository's packages", () => {
     expect([maker.created, admin.created]).toEqual([[], []]);
     expect(await make(admin)).toBe("ok");
     expect(admin.created).toMatchObject([{ updatesRepositoryId: REPO }]);
+    expect(admin.rights).toEqual([["session.submit", "workspace.manage"]]);
   });
 
   test("is made in no channel with a guest, someone of another organization, or where that is not known", async () => {
@@ -1268,7 +1285,7 @@ describe("the channels a look-around routine watches", () => {
     );
     const setBy = (who: string) =>
       outcome(
-        service.setChannels(person(who), made.id, { channel_ids: ["C9"] }),
+        service.setChannels(person(who), made.id, { add_channel_ids: ["C9"] }),
       );
     expect([
       await setBy(MAKER),
@@ -1297,7 +1314,9 @@ describe("the channels a look-around routine watches", () => {
       return [
         seen.allowed?.set_channels,
         await outcome(
-          service.setChannels(person(who), made.id, { channel_ids: ["C9"] }),
+          service.setChannels(person(who), made.id, {
+            add_channel_ids: ["C9"],
+          }),
         ),
       ];
     };
@@ -1307,7 +1326,7 @@ describe("the channels a look-around routine watches", () => {
     const { service: unseen } = world([pauseAgent(MAKER)], [made]);
     expect(
       await outcome(
-        unseen.setChannels(person(MAKER), made.id, { channel_ids: ["C9"] }),
+        unseen.setChannels(person(MAKER), made.id, { add_channel_ids: ["C9"] }),
       ),
     ).toBe("NOT_FOUND");
     expect(
@@ -1322,7 +1341,7 @@ describe("the channels a look-around routine watches", () => {
       [made],
     );
     const set = await service.setChannels(person(MANAGER), made.id, {
-      channel_ids: ["COFF", "C9", "CSHARED", "C9"],
+      add_channel_ids: ["COFF", "C9", "CSHARED", "C9"],
     });
     expect(set.refused).toEqual([
       { channel_id: "CSHARED", reason: "external_shared" },
@@ -1330,7 +1349,27 @@ describe("the channels a look-around routine watches", () => {
     expect(watchAsks).toEqual(
       ["C9", "CSHARED"].map((id) => `${AGENT} ${INSTALL} ${id}`),
     );
-    expect(channelSets).toEqual([["COFF", "C9", "C9"]]);
+    expect(channelSets).toEqual([["COFF", "C9"]]);
+  });
+
+  test("a whole list that is not the saved one is 409 with no channel asked about; the saved one changes nothing", async () => {
+    const made = watching("COFF", "C8");
+    const { service, watchAsks, channelSets } = world(
+      [manageAgent(MANAGER), readAgent(MANAGER)],
+      [made],
+    );
+    const send = (...channel_ids: string[]) =>
+      outcome(service.setChannels(person(MANAGER), made.id, { channel_ids }));
+    expect([
+      await send("COFF"),
+      await send("COFF", "C8", "C9"),
+      await send("C8", "COFF"),
+    ]).toEqual([
+      "REVISION_CONFLICT list_changed",
+      "REVISION_CONFLICT list_changed",
+      "ok",
+    ]);
+    expect([watchAsks, channelSets]).toEqual([[], [["COFF", "C8"]]]);
   });
 
   test("a task routine watches none", async () => {
@@ -1338,7 +1377,9 @@ describe("the channels a look-around routine watches", () => {
     const { service, channelSets } = world([manageAgent(MANAGER)], [made]);
     expect(
       await outcome(
-        service.setChannels(person(MANAGER), made.id, { channel_ids: ["C9"] }),
+        service.setChannels(person(MANAGER), made.id, {
+          add_channel_ids: ["C9"],
+        }),
       ),
     ).toBe("BAD_REQUEST sources_not_look_around");
     expect(channelSets).toEqual([]);
@@ -1424,7 +1465,7 @@ describe("a routine in a private channel", () => {
       run: await outcome(service.runNow(who, made.id)),
       resume: await outcome(service.resume(who, made.id)),
       channels: await outcome(
-        service.setChannels(who, made.id, { channel_ids: ["C9"] }),
+        service.setChannels(who, made.id, { add_channel_ids: ["C9"] }),
       ),
       pause: await outcome(service.pause(who, made.id)),
       delete: await outcome(service.remove(who, made.id)),
@@ -1702,6 +1743,69 @@ describe("stopping, turning on again and deleting", () => {
       "REVISION_CONFLICT",
     );
     expect(moves).toEqual([]);
+  });
+
+  test("[보안] every change is saved with the rights it was let through by, for the store to judge again", async () => {
+    const made = routine({ kind: "look_around", sources: [] });
+    const rules = [readAgent(MAKER), startIn(BINDING, MAKER)];
+    const rightsOf = async (
+      allowed: string[],
+      change: (
+        service: ReturnType<typeof world>["service"],
+      ) => Promise<unknown>,
+      stored = made,
+    ) => {
+      const { service, rights } = world(allowed, [stored]);
+      expect(await outcome(change(service))).toBe("ok");
+      return rights;
+    };
+    const maker = person(MAKER);
+    const manager = person(MANAGER);
+    const managing = [
+      readAgent(MANAGER),
+      manageAgent(MANAGER),
+      resumeAgent(MANAGER),
+    ];
+    const paused = { ...made, state: "paused" as const };
+    const channels = { add_channel_ids: ["C9"] };
+    expect([
+      await rightsOf(rules, (service) =>
+        service.create(maker, AGENT, {
+          idempotencyKey: "k",
+          body: createBody(),
+        }),
+      ),
+      await rightsOf(
+        rules,
+        (service) => service.resume(maker, made.id),
+        paused,
+      ),
+      await rightsOf(
+        managing,
+        (service) => service.resume(manager, made.id),
+        paused,
+      ),
+      await rightsOf(managing, (service) =>
+        service.edit(manager, made.id, editBody(made)),
+      ),
+      await rightsOf(managing, (service) =>
+        service.saveInstructions(manager, made.id, { instructions: "sum" }),
+      ),
+      await rightsOf(managing, (service) =>
+        service.setChannels(manager, made.id, channels),
+      ),
+      await rightsOf([...rules, pauseAgent(MAKER)], (service) =>
+        service.setChannels(maker, made.id, channels),
+      ),
+    ]).toEqual([
+      [["session.submit"]],
+      [["session.submit"]],
+      [["routine.resume"]],
+      [["routine.resume"]],
+      [["routine.resume"]],
+      [["routine.manage"]],
+      [["routine.pause"]],
+    ]);
   });
 
   test("[보안] nor does it save an edit or the instructions, or open a run now", async () => {

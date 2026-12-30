@@ -73,6 +73,10 @@ beforeAll(async () => {
     [PERSON],
   );
   await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [WORKSPACE, PERSON],
+  );
+  await client.query(
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
   );
@@ -868,6 +872,24 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     } finally {
       await client.query("DELETE FROM agent_team_changes");
     }
+  });
+
+  test("[보안] a press by a person whose account is off by the save turns nothing on and leaves it open; on again, it starts", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    await client.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
+      PERSON,
+    ]);
+    try {
+      expect(await start(id)).toBe("refused");
+      expect(await routineCount()).toBe(before);
+      expect((await stateOf(id))?.state).toBe("open");
+    } finally {
+      await client.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [
+        PERSON,
+      ]);
+    }
+    expect(await start(id)).toBe("started");
   });
 
   test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {

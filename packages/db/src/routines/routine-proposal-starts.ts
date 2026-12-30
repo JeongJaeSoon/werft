@@ -20,6 +20,7 @@ import type { Database } from "../queries.ts";
 import { agentTeamChanges } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { lostRight } from "./routine-rights.ts";
 import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
 import { lockedTeamStands } from "./team-change-routines.ts";
 
@@ -169,6 +170,16 @@ export function createPostgresRoutineProposalStarts(db: Database): {
             WHERE id = ${proposal.id}::uuid`);
           return "expired";
         }
+        const lost = await lostRight(
+          tx,
+          {
+            workspaceId: proposal.workspace_id,
+            agentId: proposal.agent_id,
+            userId: input.createdByUserId,
+          },
+          ["session.submit"],
+        );
+        if (lost !== null) return "refused";
         if (
           !(await lockedTeamStands(tx, proposal.agent_id, input.teamChangedAt))
         ) {
