@@ -27,6 +27,7 @@ const budget = (costUsd: number, agentStopped: boolean): Budget => ({
       stopped: costUsd === 0,
     },
     tokens: { spent: 0, reserved: 0 },
+    shortOfPercent: null,
   },
 });
 

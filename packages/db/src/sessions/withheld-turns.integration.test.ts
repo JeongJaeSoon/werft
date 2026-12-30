@@ -466,7 +466,7 @@ integration("turns withheld for a deleted Slack source on PostgreSQL", () => {
     const titles = async (session: { sessionId: string }) =>
       rowsOf<{ title: string | null }>(
         await db.execute(sql`
-          SELECT ${servedTitle("s")} AS title FROM sessions s
+          SELECT ${servedTitle("s", "posted")} AS title FROM sessions s
           WHERE s.id = ${session.sessionId}::uuid`),
       ).map((row) => row.title);
     expect(await titles(generated)).toEqual(["Secret ask"]);

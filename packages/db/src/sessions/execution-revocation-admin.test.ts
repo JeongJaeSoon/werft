@@ -8,7 +8,10 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -28,7 +31,6 @@ import {
   createPostgresExecutionRevocationAdmin,
   EXECUTION_RESTORED,
   EXECUTION_REVOKED,
-  restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./execution-revocation.ts";
 
@@ -218,83 +220,89 @@ for (const engine of ENGINES) {
       expect(revoked.outcome).toBe("revoked");
     };
 
-    test("an owner cannot lift the operator's revocation and writes nothing trying; the operator can", async () => {
+    test("the session says when, why and by whose kind it was stopped, until the stop is lifted", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
-      const { sessionId, workspaceId } = await workspaceSession("operator");
-      await operatorRevokes(sessionId);
-      const before = await revocationOf(sessionId);
-      expect(before).toMatchObject({
-        reason: "the operator's call",
-        by: "operator",
-      });
-      const eventsBefore = await eventIds(sessionId);
-
-      expect(await store.restore(input(workspaceId, sessionId))).toEqual({
-        outcome: "operator_revoked",
-      });
-      expect(await revocationOf(sessionId)).toEqual(before);
-      expect(await eventIds(sessionId)).toEqual(eventsBefore);
-
-      expect(
-        await restoreExecutionAtomic(db, {
+      const { sessionId, workspaceId } = await workspaceSession("read");
+      const read = async () => {
+        const found = await createPostgresSessionReader(db).getSession(
+          workspaceId,
           sessionId,
-          reason: "the operator lifts it",
-          now: NOW,
-        }),
-      ).toMatchObject({ outcome: "restored" });
-      expect(await revocationOf(sessionId)).toMatchObject({
-        at: null,
-        reason: null,
-        by: null,
-      });
-    });
+        );
+        if (!found) throw new Error("session not read");
+        return found.execution_revocation;
+      };
+      expect(await read()).toBeNull();
 
-    test("a revocation kept before who revoked was is the operator's", async () => {
-      const store = createPostgresExecutionRevocationAdmin(db);
-      const { sessionId, workspaceId } = await workspaceSession("old row");
-      await operatorRevokes(sessionId);
+      const revoked = await store.revoke({
+        ...input(workspaceId, sessionId),
+        reason: "secret_exposed",
+      });
+      if (revoked.outcome !== "revoked") throw new Error(revoked.outcome);
+      const at = revoked.revokedAt.toISOString();
+      expect(await read()).toEqual({
+        at,
+        by: "owner",
+        reason: "secret_exposed",
+        execution_gone: true,
+      });
+      // Written by hand, before the reasons were a list and who was kept.
       await db
         .update(sessions)
-        .set({ executionRevokedBy: null })
+        .set({
+          executionRevokedReason: "suspected leak",
+          executionRevokedBy: null,
+        })
         .where(eq(sessions.id, sessionId));
-      const before = await revocationOf(sessionId);
-      expect(before?.at).not.toBeNull();
-      const eventsBefore = await eventIds(sessionId);
-
-      expect(await store.restore(input(workspaceId, sessionId))).toEqual({
-        outcome: "operator_revoked",
-      });
-      expect(await revocationOf(sessionId)).toEqual(before);
-      expect(await eventIds(sessionId)).toEqual(eventsBefore);
-    });
-
-    test("an owner lifts an owner's revocation, and so does the operator", async () => {
-      const store = createPostgresExecutionRevocationAdmin(db);
-      const { sessionId, workspaceId } = await workspaceSession("admin");
-      expect((await store.revoke(input(workspaceId, sessionId))).outcome).toBe(
-        "revoked",
-      );
-      expect((await revocationOf(sessionId))?.by).toBe("admin");
-      expect(await store.restore(input(workspaceId, sessionId))).toEqual({
-        outcome: "restored",
-      });
-      expect(await revocationOf(sessionId)).toMatchObject({
-        at: null,
+      expect(await read()).toEqual({
+        at,
         by: null,
+        reason: "suspected leak",
+        execution_gone: true,
       });
 
-      expect((await store.revoke(input(workspaceId, sessionId))).outcome).toBe(
-        "revoked",
-      );
-      expect(
-        await restoreExecutionAtomic(db, {
-          sessionId,
-          reason: "the operator lifts it",
-          now: NOW,
-        }),
-      ).toMatchObject({ outcome: "restored" });
-      expect((await revocationOf(sessionId))?.by).toBeNull();
+      await store.restore(input(workspaceId, sessionId));
+      expect(await read()).toBeNull();
     });
+
+    for (const by of ["admin", "operator", null] as const) {
+      test(`an owner of the workspace lifts a stop made by ${by ?? "no one on record"}`, async () => {
+        const store = createPostgresExecutionRevocationAdmin(db);
+        const { sessionId, workspaceId } = await workspaceSession("lift");
+        const other = await workspaceSession("other");
+        if (by === "admin") {
+          await store.revoke(input(workspaceId, sessionId));
+        } else {
+          await operatorRevokes(sessionId);
+        }
+        if (by === null) {
+          await db
+            .update(sessions)
+            .set({ executionRevokedBy: null })
+            .where(eq(sessions.id, sessionId));
+        }
+        const before = await revocationOf(sessionId);
+        expect(before).toMatchObject({ at: expect.any(Date), by });
+
+        expect(
+          await store.restore(input(other.workspaceId, sessionId)),
+        ).toEqual({ outcome: "not_found" });
+        expect(await revocationOf(sessionId)).toEqual(before);
+
+        expect(await store.restore(input(workspaceId, sessionId))).toEqual({
+          outcome: "restored",
+        });
+        expect(await revocationOf(sessionId)).toMatchObject({
+          at: null,
+          reason: null,
+          by: null,
+        });
+        const lifted = (await systemEvents(sessionId)).at(-1)?.payload;
+        expect(lifted).toMatchObject({
+          subtype: EXECUTION_RESTORED,
+          actor: { kind: "admin" },
+        });
+      });
+    }
 
     test("on a running session it fences the worker out and records the kill, accepted until the execution is seen gone", async () => {
       const store = createPostgresExecutionRevocationAdmin(db);
@@ -390,7 +398,12 @@ for (const engine of ENGINES) {
         actor: { kind: "admin" },
       });
 
-      // The same restore as the operator's: it waits for the execution.
+      const read = await createPostgresSessionReader(db).getSession(
+        workspaceId,
+        sessionId,
+      );
+      expect(read?.execution_revocation?.execution_gone).toBe(false);
+      // The stop is not lifted while the run it stopped may still go.
       expect(
         await store.restore({ workspaceId, sessionId, reason: "r", now }),
       ).toEqual({ outcome: "execution_unconfirmed", executionId });

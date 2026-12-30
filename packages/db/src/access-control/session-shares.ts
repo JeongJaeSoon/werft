@@ -58,14 +58,13 @@ import {
   users,
 } from "../schema.ts";
 import {
-  approvalPlaceOf,
   insertPrincipalReceipt,
   kindOfRequest,
+  placeRead,
   privateChannelOf,
   publicChannelOf,
   repeatKeptShares,
   requestAskedOnlyBy,
-  requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
   sessionFrozen,
@@ -1345,18 +1344,6 @@ function placeQuery(db: Database, where: SQL, turnRowId = false, asked?: SQL) {
 }
 
 const placeRows = (db: Database, where: SQL) => placeQuery(db, where).limit(1);
-
-/** The place and its people as the approver table reads them, channels aside. */
-function placeRead(row: PlaceRow): Omit<RequestPlace, "channels"> {
-  const place = approvalPlaceOf(row);
-  return {
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place,
-    requesterUserId: requesterOfPlace(row),
-    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
-  };
-}
 
 async function placeOf(
   row: PlaceRow | undefined,

@@ -7,6 +7,7 @@ export {
   waitHeldByStop,
 } from "./stop-holds.ts";
 export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
+export { cancelTimeOfThread, threadTimeOpen } from "./thread-time.ts";
 export {
   createPostgresConversationWaitStore,
   type TopicArmParts,
@@ -34,6 +35,7 @@ export {
   listOpenWaitsOfPlace,
   moveWait,
   openSessionWaits,
+  pullRequestOf,
   type SessionWait,
   type WaitArmInput,
   type WaitAsker,

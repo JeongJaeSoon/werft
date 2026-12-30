@@ -7,6 +7,12 @@ export const agentBudgetKo = {
   "agentBudget.state.ok": "여유 있음",
   "agentBudget.state.own": "스스로 하는 일 멈춤",
   "agentBudget.state.stop": "멈춤",
+  "agentBudget.why.held":
+    "쓴 금액에 진행 중인 호출이 잡아 둔 금액을 더하면 예산의 {percent}%에 닿아 멈췄습니다. 호출이 끝나 금액이 돌아오면 풀립니다.",
+  "agentBudget.why.shortOwn":
+    "남은 예산이 모델을 한 번 부르기에 모자라 스스로 하는 일을 멈췄습니다.",
+  "agentBudget.why.shortStop":
+    "남은 예산이 모델을 한 번 부르기에 모자라 멈췄습니다.",
   "agentBudget.spent": "이번 달 쓴 예산",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
   "agentBudget.stop.ask": "워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
@@ -39,6 +45,12 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.ok": "Within budget",
   "agentBudget.state.own": "Own work stopped",
   "agentBudget.state.stop": "Stopped",
+  "agentBudget.why.held":
+    "Stopped because what is spent and what running calls hold together reach {percent}% of the budget. It lifts when a call ends and gives back what it did not use.",
+  "agentBudget.why.shortOwn":
+    "The agent's own work has stopped: what is left of the budget is not enough for one model call.",
+  "agentBudget.why.shortStop":
+    "Stopped: what is left of the budget is not enough for one model call.",
   "agentBudget.spent": "Budget used this month",
   "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
   "agentBudget.stop.ask": "Ask a workspace owner to raise its monthly budget.",
@@ -72,6 +84,12 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.ok": "余裕あり",
   "agentBudget.state.own": "自発的な作業を停止",
   "agentBudget.state.stop": "停止",
+  "agentBudget.why.held":
+    "使った金額に実行中の呼び出しが確保した金額を加えると予算の{percent}%に達するため、停止しています。呼び出しが終わって金額が戻ると再開します。",
+  "agentBudget.why.shortOwn":
+    "残りの予算がモデルを1回呼び出すには足りないため、自発的な作業を停止しています。",
+  "agentBudget.why.shortStop":
+    "残りの予算がモデルを1回呼び出すには足りないため、停止しています。",
   "agentBudget.spent": "今月使った予算",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
   "agentBudget.stop.ask":

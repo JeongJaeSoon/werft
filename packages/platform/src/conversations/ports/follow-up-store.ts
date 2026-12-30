@@ -168,6 +168,8 @@ export type DueFollowUp = DueInThread & { followUp: FollowUpRecord };
 
 export type DueInThread = {
   followUp: WakingInThread;
+  /** The turn carries on what a person asked for, up to the whole budget. */
+  asked?: true;
   /** Null for a conversation that is no channel's. */
   channelId: string | null;
   /** The channel's live binding of the agent; null with none. */

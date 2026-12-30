@@ -158,6 +158,27 @@ describe("withheldEventPayload", () => {
       },
     ],
     [
+      {
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "unattended_refusal",
+          request_id: "req-2",
+          tool: "Bash",
+          reason: "Secret reason",
+        },
+      },
+      {
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "unattended_refusal",
+          request_id: "req-2",
+          tool: "Bash",
+        },
+      },
+    ],
+    [
       { event: "error", data: { message: "Secret failure", code: "X" } },
       { event: "error", data: { message: WITHHELD_ERROR_MESSAGE, code: "X" } },
     ],

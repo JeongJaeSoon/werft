@@ -22,7 +22,11 @@ import {
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
-import { useSlackBindings, useSlackChannelNames } from "./queries.ts";
+import {
+  useSlackBindings,
+  useSlackChannelNames,
+  useSlackHome,
+} from "./queries.ts";
 import {
   SECTION,
   SECTION_TARGET,
@@ -69,6 +73,7 @@ export function SlackHeader({
       })
     : [t("slack.home"), t("slack.homeUnset")];
   const homePending = bindings.isPending || (homeId && named.isPending);
+  const homeInfo = useSlackHome(agentId, home, connected);
   // The home may be one of the private channels this reader is only counted.
   const homeUntold = !home && (bindings.data?.hidden_private_channels ?? 0) > 0;
   const bindingsLost = bindings.isError && !bindings.data;
@@ -94,7 +99,7 @@ export function SlackHeader({
   const item = (label: string, value: ReactNode, first = false) => (
     <span className="inline-flex items-center gap-1.5">
       {first ? null : <span aria-hidden="true">·</span>}
-      <span>{label}</span>
+      <span className="whitespace-nowrap">{label}</span>
       <span>{value}</span>
     </span>
   );
@@ -112,7 +117,9 @@ export function SlackHeader({
               ? placeholder(!app.isPending)
               : bindingsLost || homeUntold
                 ? "—"
-                : homeText,
+                : homeInfo?.archived && homeInfo.state === "known"
+                  ? t("slack.archivedChannel", { name: homeInfo.name })
+                  : homeText,
           )
         : null}
       {connected ? (

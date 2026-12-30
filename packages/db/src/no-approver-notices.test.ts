@@ -129,11 +129,20 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
    * store over the same database, as a restarted control plane is.
    */
   async function asking(refuse: boolean) {
-    const judged = { refuse, switchedOff: null as AgentError | null };
+    const judged = {
+      refuse,
+      unattended: false,
+      switchedOff: null as AgentError | null,
+    };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
         pending: createPostgresWorkerPendingStore(db),
-        noApprover: async () => (judged.refuse ? { place: "scheduled" } : null),
+        noApprover: async () =>
+          judged.unattended
+            ? { place: "scheduled", unattended: true }
+            : judged.refuse
+              ? { place: "scheduled" }
+              : null,
         switchedOff: async () => judged.switchedOff,
       });
     const gateway = gatewayOf();
@@ -248,6 +257,57 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     ).toEqual([{ requestId: "toolu_waits" }]);
     expect(await noApproverEvents(sessionId)).toEqual([]);
     expect(await noticeRows(sessionId)).toEqual([]);
+  });
+
+  test("a routine's work is refused with the record alone: what it was, once, no one told, and one already waiting stands", async () => {
+    const { sessionId, gateway, gatewayOf, register, judged } =
+      await asking(false);
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    judged.unattended = true;
+    for (const via of [gateway, gateway, gatewayOf()]) {
+      expect(await register(via, "toolu_run")).toMatchObject({
+        status: 409,
+        code: "NO_APPROVER",
+        message: expect.stringContaining("without asking anyone"),
+      });
+    }
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    const kept = await db
+      .select({ payload: events.payload, turnId: events.turnId })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          sql`${events.payload} ->> 'subtype' = 'unattended_refusal'`,
+        ),
+      );
+    expect(kept.map((row) => row.payload)).toEqual([
+      {
+        type: "system",
+        subtype: "unattended_refusal",
+        request_id: "toolu_run",
+        tool: "Bash",
+      },
+    ]);
+    expect(kept[0]?.turnId).not.toBeNull();
+    expect(await noticeRows(sessionId)).toEqual([{ requestId: "toolu_run" }]);
+    expect(await noApproverEvents(sessionId)).toEqual([]);
+    expect(
+      await db
+        .select({ key: slackOutbox.dedupeKey })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, sessionId)),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([{ requestId: "toolu_waits" }]);
   });
 
   test("each request refused is told once of its own", async () => {

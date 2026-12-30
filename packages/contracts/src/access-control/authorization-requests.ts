@@ -194,7 +194,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "conversation.hide": new Set(["workspace"]),
   "conversation.hide_request": new Set(["workspace"]),
   "conversation.delete": new Set(["workspace"]),
-  "session.execution_revoke": new Set(["workspace"]),
+  "session.execution_revoke": new Set(["session"]),
   "session.close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),

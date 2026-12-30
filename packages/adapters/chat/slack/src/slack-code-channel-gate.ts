@@ -20,9 +20,10 @@ const LIST_IS_NOW_MS = 10_000;
 
 /**
  * `yes`: everyone in the code channel is in the channel its work came from.
- * `unknown`: Slack did not say, and a caller takes it as `no`.
+ * `unknown`: Slack did not say, `refused`: nor will it until a person puts the
+ * app right; a caller takes both as `no`.
  */
-export type CodeChannelJudged = "yes" | "no" | "unknown";
+export type CodeChannelJudged = "yes" | "no" | "unknown" | "refused";
 
 /** Whether words may pass between a code channel and where its work came from. */
 export function createCodeChannelGate(deps: {
@@ -33,6 +34,8 @@ export function createCodeChannelGate(deps: {
   lists: Pick<ChannelMemberStore, "cached" | "forget">;
   /** Reads a channel's members from Slack; settles once it did. */
   fill(ref: SlackChannelRef): Promise<void>;
+  /** Whether that read failed for what only a person can put right. */
+  refused(ref: SlackChannelRef): boolean;
   /** Has who each person in the channel is to the company known, if it can. */
   readKinds(ref: SlackChannelRef): Promise<unknown>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -64,13 +67,17 @@ export function createCodeChannelGate(deps: {
         installationId,
         channelId,
       });
-      const [here, origin] = await Promise.all([
-        known(at(audience.channelId)),
-        known(at(audience.originChannelId)),
-      ]);
-      if (!here || !origin) return "unknown";
-      await deps.readKinds(at(audience.channelId));
-      return (await deps.store.allInOrigin(audience.id)) ? "yes" : "no";
+      const channels = [
+        at(audience.channelId),
+        at(audience.originChannelId),
+      ] as const;
+      const [here, origin] = await Promise.all(channels.map(known));
+      if (!here || !origin) {
+        return channels.some(deps.refused) ? "refused" : "unknown";
+      }
+      const kinds = await deps.readKinds(channels[0]);
+      if (await deps.store.allInOrigin(audience.id)) return "yes";
+      return kinds === "unknown" ? "unknown" : "no";
     } catch (error) {
       deps.logger.warn("Not judged who is in a code channel", {
         code_channel_id: audience.id,

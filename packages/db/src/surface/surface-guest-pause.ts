@@ -27,7 +27,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { agentAccountOn } from "./channel-agent-account.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { publishedNoticeLocale } from "./notice-locale.ts";
 import { liveSlackInstallOf } from "./slack-channel-members.ts";
 import {
   bindingColumns,
@@ -115,7 +115,7 @@ export function createPostgresSurfaceGuestPauseStore(
   };
 }
 
-/** The channel's line, at its top, in the language of the agent's release. */
+/** The channel's line, at its top. */
 async function enqueueChannelLine(
   tx: Database,
   binding: PausedChannel,
@@ -123,7 +123,7 @@ async function enqueueChannelLine(
   const [to] = await tx
     .select({
       slackAppId: slackApps.id,
-      locale: noticeLocale(sql`${agents.activeReleaseId}`, sql`NULL`),
+      locale: publishedNoticeLocale(sql`${agents.activeReleaseId}`),
     })
     .from(slackInstallations)
     .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))

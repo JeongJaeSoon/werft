@@ -571,6 +571,38 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     }
   });
 
+  test("a time to look again is named by its time, not by a pull request or its last day", async () => {
+    const time = wait({
+      target: {
+        kind: "time",
+        due_at: "2026-12-20T00:00:00.000Z",
+        repository: null,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      note: "쌓인 문의를 다시 보기",
+      events: [event({ kind: "time", state: "received" })],
+    });
+    renderAt(
+      TAB,
+      adminRoutes(() => page([time])),
+    );
+    const { row, details, user } = await opened();
+    expect(row.textContent).toContain("한 번 다시 보기");
+    expect(row.textContent).toContain("다음 확인");
+    expect(details.textContent).toContain("이 세션에서 한 번 다시 보고");
+    expect(details.textContent).toContain("Werft다시 볼 때가 됨");
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("그때 다시 보지 않습니다");
+    for (const { textContent } of [row, details, dialog]) {
+      expect(textContent).not.toContain("PR");
+      expect(textContent).not.toContain("12월 21일");
+      expect(textContent).not.toContain("GitHub");
+    }
+  });
+
   test("a value a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract.
     renderAt(

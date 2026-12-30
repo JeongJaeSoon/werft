@@ -218,7 +218,9 @@ beforeEach(async () => {
           throw new Error("not used");
         },
       },
-      waitEndTextOf: async (_asker, at) => at.toISOString(),
+      waitEndTextOf: async () => "",
+      waitTimeZoneOf: async () => null,
+      waitTimeTextOf: () => "",
       waitReadErrorOf: () => null,
       consoleOrigin: null,
       logger: { warn() {} },

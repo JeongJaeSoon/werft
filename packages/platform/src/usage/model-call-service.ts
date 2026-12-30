@@ -389,9 +389,10 @@ export function createModelCallService(deps: {
 
   const namesOf = async (
     actor: Caller,
+    reader: ModelCallReader,
     rows: readonly ModelCallRow[],
   ): Promise<Map<string, ToldNames>> => {
-    const names = [...(await store.names(rows))];
+    const names = [...(await store.names(reader, rows))];
     const channels = await deps.channels(
       actor,
       names.map(([, { channel }]) => channel),
@@ -409,7 +410,7 @@ export function createModelCallService(deps: {
     reader: ModelCallReader,
     rows: readonly ModelCallRow[],
   ) => {
-    const names = await namesOf(actor, rows);
+    const names = await namesOf(actor, reader, rows);
     return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
@@ -618,7 +619,7 @@ export function createModelCallService(deps: {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),
         });
-        const names = await namesOf(actor, rows);
+        const names = await namesOf(actor, reader, rows);
         const calls = rows.map((row) => {
           const own = names.get(row.exchangeId);
           return {
@@ -684,7 +685,7 @@ export function createModelCallService(deps: {
         store.near(reader, row, NEAR),
         store.tools(reader, row),
       ]);
-      const names = await namesOf(actor, [row, ...near.rows]);
+      const names = await namesOf(actor, reader, [row, ...near.rows]);
       const own = names.get(row.exchangeId);
       const turnId = own?.conversationTurnId ?? null;
       const { traceIds } = deps;

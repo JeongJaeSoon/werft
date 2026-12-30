@@ -10,6 +10,7 @@ import {
   Button,
   Code,
   cn,
+  formatTableDateTime,
   KeyValueList,
   Link,
   type StatusDotStatus,
@@ -43,6 +44,7 @@ const TARGET_LABEL = {
   pr_review: "waits.on.pr_review",
   pr_merged: "waits.on.pr_merged",
   slack_reply: "waits.on.slack_reply",
+  time: "waits.on.time",
 } as const satisfies Record<string, MessageKey>;
 
 const STATE_LABEL = {
@@ -111,6 +113,7 @@ const REVIEW_LABEL = {
 const NEXT_LABEL = {
   waiting: "waits.next.waiting",
   waking: "waits.next.waking",
+  connection: "waits.next.connection",
   same_failure: "waits.next.same_failure",
   budget: "waits.next.budget",
   session_limit: "waits.next.session_limit",
@@ -129,6 +132,16 @@ const NEXT_LABEL = {
   refused_unknown_price: "waits.next.refused.unknown_price",
   refused_limits: "waits.next.refused.limits",
   refused_mixed: "waits.next.refused.mixed",
+} as const satisfies Record<string, MessageKey>;
+
+/** Instead of those that speak of news, for a wait for a time. */
+const TIME_NEXT_LABEL = {
+  waiting: "waits.next.time.waiting",
+  waking: "waits.next.time.waking",
+  connection: "waits.next.time.connection",
+  work_stopped: "waits.next.time.work_stopped",
+  done: "waits.next.time.done",
+  needs_person: "waits.next.time.needs_person",
 } as const satisfies Record<string, MessageKey>;
 
 export function labelOf(
@@ -150,6 +163,8 @@ export function dayOf(value: string, locale: Locale): string {
 export const onReply = ({ target }: Wait): boolean =>
   target.kind === "slack_reply";
 
+export const onTime = ({ target }: Wait): boolean => target.kind === "time";
+
 /** "PR #491", or "commit 1a2b3c4" with no pull request; null for one not opened yet. */
 export function waitSubject({
   pull_request_number: number,
@@ -162,13 +177,15 @@ export function waitSubject({
   return commit ? `commit ${commit.slice(0, 7)}` : null;
 }
 
-/** A later server's wait may be for something else than either. */
+/** A later server's wait may be for something else than these. */
 export const onPullRequest = (wait: Wait): boolean =>
-  !onReply(wait) && labelOf(TARGET_LABEL, wait.target.kind) !== null;
+  !onReply(wait) &&
+  !onTime(wait) &&
+  labelOf(TARGET_LABEL, wait.target.kind) !== null;
 
 /**
  * "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it is not
- * opened; "스레드에 답글이 오면" for a reply.
+ * opened; "스레드에 답글이 오면" for a reply, "한 번 다시 보기" for a time.
  */
 export function waitTitle(t: Translate, wait: Wait): string {
   const { state, target } = wait;
@@ -270,9 +287,20 @@ export function WaitStatus({ wait }: { readonly wait: Wait }) {
 const threadGone = (wait: Wait) =>
   wait.session_id === null && wait.end_reason === "place_gone";
 
-/** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
+/** When the session looks again; null for a wait that is for no time. */
+const dueOf = (wait: Wait, locale: Locale): string | null =>
+  wait.target.due_at
+    ? formatTableDateTime(wait.target.due_at, locale, { now: Date.now() })
+    : null;
+
+/**
+ * "12월 22일까지" while open, or "다음 확인 오후 3:00" for a time; "12월 14일 ·
+ * 기한이 지남" once ended.
+ */
 export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
   if (wait.ended_at === null) {
+    const due = dueOf(wait, locale);
+    if (due !== null) return t("agent.followUps.nextCheck", { time: due });
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
   const reason = threadGone(wait)
@@ -298,6 +326,7 @@ export function wentOnFrom(
   { target }: Wait,
   event: WaitEvent,
 ): string {
+  if (target.kind === "time") return t("waits.wentOn.time");
   const pr = waitSubject(target) ?? t("waits.wentOn.newPr");
   return t(
     pushUnknown(event)
@@ -326,6 +355,7 @@ function EventWhat({
 }) {
   const { t } = useI18n();
   if (onReply(wait)) return t("waits.event.reply");
+  if (onTime(wait)) return t("waits.event.time");
   if (pushUnknown(event)) return t("waits.event.pushUnknown");
   if (event.push_failure !== null) {
     return withNodes((vars) => t("waits.event.pushFailed", vars), {
@@ -372,6 +402,7 @@ function expiredKey(wait: Wait): MessageKey {
   // One that waited again after the stop no longer names it.
   if (wait.held_reason === "emergency_stopped")
     return "waits.next.expiredStopped";
+  if (onTime(wait)) return "waits.next.time.expired";
   if (onReply(wait)) return "waits.next.expiredReply";
   if (waitSubject(wait.target) === null && onPullRequest(wait))
     return "waits.next.notOpened";
@@ -386,14 +417,21 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
       ? wait.state
       : (wait.end_reason ??
         (wait.held_cause ? `refused_${wait.held_cause}` : wait.held_reason));
-  const key = wait.connection_refused
-    ? "waits.next.connection"
-    : at === "expired"
+  const step = wait.connection_refused ? "connection" : at;
+  const key =
+    (step && onTime(wait) && labelOf(TIME_NEXT_LABEL, step)) ||
+    (step === "expired"
       ? expiredKey(wait)
       : threadGone(wait)
         ? "waits.next.place_gone.thread"
-        : at && labelOf(NEXT_LABEL, at);
-  return key && t(key, { date: dayOf(wait.expires_at, locale) });
+        : step && labelOf(NEXT_LABEL, step));
+  return (
+    key &&
+    t(key, {
+      date: dayOf(wait.expires_at, locale),
+      due: dueOf(wait, locale) ?? "",
+    })
+  );
 }
 
 /** One width of labels for both lists, narrow enough to hold on a phone. */
@@ -476,8 +514,10 @@ export function WaitDetails({
           className={cn(DETAIL_COLUMNS, "@2xl:hidden")}
           items={[
             {
-              label: t("waits.detail.until"),
-              value: dayOf(wait.expires_at, locale),
+              label: t(
+                onTime(wait) ? "waits.detail.due" : "waits.detail.until",
+              ),
+              value: dueOf(wait, locale) ?? dayOf(wait.expires_at, locale),
             },
             ...narrowOnly,
           ]}
@@ -512,7 +552,7 @@ export function WaitDetails({
                 <span className="text-subtle-foreground">
                   {onReply(wait)
                     ? "Slack"
-                    : event.push_failure === null
+                    : event.push_failure === null && !onTime(wait)
                       ? "GitHub"
                       : "Werft"}
                 </span>

@@ -83,7 +83,7 @@ Servers and tools have no fixed count cap, but a session loads up to **2 MiB** t
 | `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
 | `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
 
-Claude engine tool search stays enabled by default so only needed tool definitions are read on demand (configurable via `ENABLE_TOOL_SEARCH`).
+A task session starts with only the names of its MCP tools and reads the definition of a tool when it needs it, with Claude Code's tool search (`ToolSearch`). When the model or its provider does not accept tool search, the session carries every definition from the start and goes on.
 
 <a id="신원-경계와-외부-slack-차단" />
 ### Identity boundary and external Slack blocking [#identity-boundary]
@@ -248,7 +248,7 @@ Putting in a token or starting a sign-in at a level that is off is refused with 
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account`, `needs_connection`, `post_to_thread`, `send_files` and `offer_address_request`. `offer_address_request` only puts up the card for a blocked address, and the request is sent when a person presses the button on it ([blocked addresses](/agents/network-access)). `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/autonomy/waiting-and-handoffs#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for`, `set_follow_up`, `propose_task`, `needs_own_account`, `needs_connection`, `post_to_thread`, `send_files` and `offer_address_request`. `offer_address_request` only puts up the card for a blocked address, and the request is sent when a person presses the button on it ([blocked addresses](/agents/network-access)). `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/autonomy/waiting-and-handoffs#waits)). It writes nothing to GitHub. `set_follow_up` writes or removes one record inside Werft, for the session to [look again once at a set time](/autonomy/waiting-and-handoffs#look-again). `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
 `needs_connection` appears only in a turn asked for in Slack that lacks the connection of a server. It notes that the work stops without that server; Werft then tells the person who asked, and [goes on once it is connected](#mcp-connection-wait).
 

@@ -37,6 +37,17 @@ export function noticeLocale(
 }
 
 /**
+ * `noticeLocale` for a notice of the agent itself, which no one's message or
+ * run asked for: the person is who published the release.
+ */
+export const publishedNoticeLocale = (release: SQL) =>
+  noticeLocale(
+    release,
+    sql`(SELECT pu.locale FROM agent_releases pr
+      JOIN users pu ON pu.id = pr.created_by WHERE pr.id = ${release})`,
+  );
+
+/**
  * What the buttons and lines of a card an agent wrote are in: the language
  * its release fixed, else the one its own words read as, else the person's.
  */

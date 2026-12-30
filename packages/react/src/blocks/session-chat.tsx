@@ -7,23 +7,18 @@ import {
   eventText,
   eventToolCall,
   eventToolResult,
-  githubActionFailureOf,
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
   pullRequestFoundOf,
-  replacedBaseOf,
   type SessionDetail,
   type SettledRequest,
-  stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   type UnconfirmedWork,
-  unrestoredPathsOf,
-  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -73,6 +68,7 @@ import { OwnAccountLines } from "./own-account-lines.tsx";
 import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
+  isSaidInChat,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -556,19 +552,9 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (
-        unrestoredPathsOf(payload.data) !== null ||
-        stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null ||
-        unsavedWorkOf(payload.data) !== null ||
-        pullRequestFoundOf(payload.data) !== null ||
-        inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null
-      ) {
+      } else if (isSaidInChat(payload.data)) {
         // The open request says it itself, with the time to answer by.
         if (inputWaitNoticeStage(payload.data) === "parked") continue;
-        // What a restore left out or a save missed is gone from disk; the
-        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,

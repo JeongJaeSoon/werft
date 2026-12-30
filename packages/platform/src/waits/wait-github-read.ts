@@ -26,7 +26,10 @@ import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts"
 import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
 
 /** What a wait on a pull request waits for. */
-export type PullRequestWaitKind = Exclude<WaitTargetKind, "slack_reply">;
+export type PullRequestWaitKind = Exclude<
+  WaitTargetKind,
+  "slack_reply" | "time"
+>;
 
 /** How often GitHub is read for a wait, by what it waits for. */
 export const WAIT_READ_EVERY_MS: Readonly<Record<PullRequestWaitKind, number>> =
@@ -86,6 +89,8 @@ export type WaitReading =
   | { kind: "over" }
   /** The push an earlier version's wait hangs on is sent by no one. */
   | { kind: "push_failed"; waitId: string; facts: WaitFacts }
+  /** The time it was set for has come: no read of GitHub's. */
+  | { kind: "due"; dueAt: Date }
   /** The agent, not a session, was refused the read: it waits in vain. */
   | { kind: "refused" };
 

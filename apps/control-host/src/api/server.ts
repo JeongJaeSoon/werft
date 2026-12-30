@@ -114,7 +114,6 @@ import {
   createMemberService,
   createOutcomeRefresher,
   createPullRequestService,
-  createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
@@ -144,7 +143,7 @@ import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
 import { wireAgentStatus, wireWorkFinding } from "../wiring/agent-status.ts";
-import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
+import { wireRepositoryAttachments } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
 import {
@@ -1470,12 +1469,10 @@ const pullRequests = pullRequestsFor(authorization);
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
-const repositoryAttachments = createRepositoryAttachmentService({
-  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
+const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
-  catalog,
 });
 const githubMcp = wireGitHubMcp({
   db,

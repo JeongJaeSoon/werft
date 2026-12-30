@@ -6,7 +6,6 @@
 
 # Run by an operator
 admin.ts
-grants.ts
 login-recovery.ts
 master-key-rewrap.ts
 settings.ts

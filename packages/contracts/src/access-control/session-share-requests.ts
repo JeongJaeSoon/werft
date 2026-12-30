@@ -166,9 +166,41 @@ export const adminClosePullRequestsRequestSchema = z
   })
   .strict();
 
-/** The reason is kept on the session and its audit event. */
-export const adminSessionExecutionRequestSchema = z
-  .object({ reason: justificationSchema })
+/**
+ * Why an owner emergency-stops one session, and why the stop is lifted, as
+ * chosen: each is kept as its value and read in the reader's language. No
+ * value is in both lists, so an audit row says which of the two it was.
+ */
+export const SESSION_STOP_REASON_VALUES = [
+  "secret_exposed",
+  "unwanted_work",
+  "stop_other",
+] as const;
+export type SessionStopReason = (typeof SESSION_STOP_REASON_VALUES)[number];
+export const SESSION_STOP_LIFT_REASON_VALUES = [
+  "resolved",
+  "not_a_problem",
+  "lift_other",
+] as const;
+export type SessionStopLiftReason =
+  (typeof SESSION_STOP_LIFT_REASON_VALUES)[number];
+
+export const adminRevokeSessionExecutionRequestSchema = z
+  .object({
+    reason: z.enum(SESSION_STOP_REASON_VALUES).meta({
+      description:
+        "Why the session is stopped: `secret_exposed` (secrets or personal data came out), `unwanted_work` (it is doing something it should not) or `stop_other`.",
+    }),
+  })
+  .strict();
+
+export const adminRestoreSessionExecutionRequestSchema = z
+  .object({
+    reason: z.enum(SESSION_STOP_LIFT_REASON_VALUES).meta({
+      description:
+        "Why the stop is lifted: `resolved` (the cause was found and fixed), `not_a_problem` or `lift_other`.",
+    }),
+  })
   .strict();
 
 export type SetSessionShareRequest = z.infer<

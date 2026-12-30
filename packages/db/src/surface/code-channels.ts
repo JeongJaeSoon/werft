@@ -331,7 +331,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
       return rowsOf<CodeChannelToOpen>(
         await db.execute(sql`
           SELECT ${place}, cc.channel_id AS "channelId", cc.attempts,
-            (SELECT ${servedTitle("s")} ${fromSessions("s")}
+            (SELECT ${servedTitle("s", "posted")} ${fromSessions("s")}
              WHERE s.id = cc.session_id) AS title
           FROM code_channels cc ${installed} WHERE ${idsIn(ids)}`),
       );

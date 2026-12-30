@@ -107,13 +107,14 @@ const keptByOthers = (reader: ModelCallReader, filter: ModelCallFilter): SQL =>
 
 /** The calls `c` the filters keep. */
 export const keptBy = (
+  db: Database,
   reader: ModelCallReader,
   filter: ModelCallFilter,
 ): SQL => {
   const wanted = wantedOf(filter);
   return wanted === undefined
     ? keptByOthers(reader, filter)
-    : sql`${keptByOthers(reader, filter)} AND ${named(reader, wanted)}`;
+    : sql`${keptByOthers(reader, filter)} AND ${named(db, reader, wanted)}`;
 };
 
 /** The calls `c` of a period with a text looked for, read from each shelf. */
@@ -125,7 +126,7 @@ const inPeriodOf = async (
 ): Promise<SQL> => {
   const wanted = wantedOf(filter);
   return sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-    AND ${and(wanted && named(reader, wanted), inPlaceOf(filter)) ?? sql`true`}`;
+    AND ${and(wanted && named(db, reader, wanted), inPlaceOf(filter)) ?? sql`true`}`;
 };
 
 /** Rows of many shelves as one's: `sums` added up by all their other columns. */
@@ -814,7 +815,7 @@ export async function modelCallPage(
   const reach = await inReach(db, reader);
   const readOf = (kept: SQL) => sql`${reach} AND ${inPeriod(period)}
     AND ${kept} AND ${placedAfter(page.sort, page.after)}`;
-  const read = readOf(keptBy(reader, filter));
+  const read = readOf(keptBy(db, reader, filter));
   const first = (rows: number) =>
     sql`ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${rows}`;
   const pageOf = async (calls: SQL, shared: boolean) =>

@@ -52,7 +52,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 routines on, about 5 runs a day",
+              "text": "Routines on for this agent: 2. Expected runs a day: 5 (once this one is started)",
               "type": "plain_text"
             }
           ],
@@ -369,7 +369,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 routines on, about 5 runs a day",
+              "text": "Routines on for this agent: 2. Expected runs a day: 5 (once this one is started)",
               "type": "plain_text"
             }
           ],
@@ -698,7 +698,7 @@
             },
             {
               "emoji": false,
-              "text": "This agent would have 2 routines on, about 5 runs a day",
+              "text": "Routines on for this agent: 2. Expected runs a day: 5 (once this one is started)",
               "type": "plain_text"
             },
             {

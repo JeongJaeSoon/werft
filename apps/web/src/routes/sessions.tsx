@@ -62,7 +62,9 @@ import { SelectFilter } from "../components/select-filter.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
+import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { StopSessionById } from "./session-emergency-stop.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
@@ -357,6 +359,7 @@ export function SessionsScreen() {
   const hidden = counts.data?.hidden?.[tab] ?? 0;
   // Everyone else's counts are of the sessions they can see.
   const countsAll = useHasPermission("session.workspace_list");
+  const stopsById = useHasPermission("session.execution_revoke");
   const [from, goTo] = useListFrom();
   // A new filter leaves `from` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
@@ -383,6 +386,13 @@ export function SessionsScreen() {
     <Page
       title={t("sessionList.adminTitle")}
       description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
+      actions={
+        stopsById ? (
+          <ToastProvider dismissLabel={t("common.dismiss")}>
+            <StopSessionById />
+          </ToastProvider>
+        ) : undefined
+      }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4">

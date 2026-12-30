@@ -83,7 +83,7 @@ description: ワークスペース MCP サーバーを登録し、ツールを�
 | `server_too_large` | 単一サーバーのツール一覧だけで 2 MiB 超過 | サーバー側の公開ツールを減らす |
 | `tools_unfinished` | 全ページのツール一覧読み込みが 20 秒を超過 | サーバー応答を確認し **ツールを再読み込み** を押す |
 
-Claude エンジンの tool search は既定で有効なため、ツールが多くても必要な定義だけを読み込む (`ENABLE_TOOL_SEARCH` で変更可)。
+作業セッションは最初に MCP ツールの名前だけを受け取り、使うツールの定義は Claude Code のツール検索 (`ToolSearch`) でそのとき読み込む。モデルやその提供元がツール検索を受け付けない場合は、すべての定義を最初から載せて続ける。
 
 <a id="신원-경계와-외부-slack-차단" />
 ### ID の境界と外部 Slack の遮断 [#identity-boundary]
@@ -248,7 +248,7 @@ Slack で頼んだ作業が、MCP サーバーの接続がないか切れてい�
 
 すべての作業セッションには導入版のドキュメントを提供する組み込み `werft` サーバー (`werft://docs/…`) が付く。Claude セッションは `plan` モード以外では `ListMcpResourcesTool`・`ReadMcpResourceTool` で人の承認なしに読める。他の MCP サーバーの resource はセッションに渡されない。
 
-このサーバーのツールは `wait_for`、`propose_task`、`needs_own_account`、`needs_connection`、`post_to_thread`、`send_files`、`offer_address_request` を除き、読むだけである。`offer_address_request` はブロックされたアドレスの許可申請カードを出すだけで、申請は人がカードのボタンを押したときに送られる ([ブロックされたアドレス](/agents/network-access))。`wait_for` は、pull request の CI、レビュー、マージを待つ記録を Werft の中に一つ書くか、取り下げる ([pull request を待って続ける](/autonomy/waiting-and-handoffs#waits))。GitHub には何も書かない。`propose_task` は見回りルーティンの回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
+このサーバーのツールは `wait_for`、`set_follow_up`、`propose_task`、`needs_own_account`、`needs_connection`、`post_to_thread`、`send_files`、`offer_address_request` を除き、読むだけである。`offer_address_request` はブロックされたアドレスの許可申請カードを出すだけで、申請は人がカードのボタンを押したときに送られる ([ブロックされたアドレス](/agents/network-access))。`wait_for` は、pull request の CI、レビュー、マージを待つ記録を Werft の中に一つ書くか、取り下げる ([pull request を待って続ける](/autonomy/waiting-and-handoffs#waits))。GitHub には何も書かない。`set_follow_up` は、そのセッションが[決めた時刻に一度だけ見直す](/autonomy/waiting-and-handoffs#look-again)記録を Werft の中に一つ書くか、取り下げる。`propose_task` は見回りルーティンの回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
 
 `needs_connection` は、Slack で頼まれたターンに接続のないサーバーがあるときだけ表示される。そのサーバーがなく作業が止まると記録すると、Werft が頼んだ人に知らせ、[接続されると続ける](#mcp-connection-wait)。
 

@@ -15,7 +15,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 **単一サーバー**は Linux 一台の Docker Compose で動かし、`scripts/test-ops.sh` で運用します。セッションごとに worker コンテナが一つ起動します。Docker 28+、Compose 2.24.6+、`prjquota` で mount した XFS ディスク、永続 AWS S3 が必要です。ほかの S3 互換 endpoint と高可用性（HA）には対応しません。[単一サーバー設置](/run-server/self-hosting/single-server)に従います。
 
-**Kubernetes** は公開 Helm chart で設置し、セッションごとに worker Pod が一つ起動します。既存のクラスター・PostgreSQL・object store がある場合や、高可用性、カスタム S3 endpoint が必要な場合に選びます。`helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16、S3 互換ストレージが必要です。[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。設置にリポジトリの checkout は不要で、運用コマンド `bun run grants:k8s` だけが設置バージョンの checkout とホスト Bun・`kubectl` を使います（[実行権限の取り消しと復元](/run-server/self-hosting/incident-response#execution-restore)）。
+**Kubernetes** は公開 Helm chart で設置し、セッションごとに worker Pod が一つ起動します。既存のクラスター・PostgreSQL・object store がある場合や、高可用性、カスタム S3 endpoint が必要な場合に選びます。`helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16、S3 互換ストレージが必要です。[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。設置にリポジトリの checkout は不要です。
 
 本番設置の前に kind や LocalStack で試すには [ローカル試用設置](/run-server/self-hosting/try-locally)を参照します。XFS ディスクと checkpoint bucket は [ストレージの準備](/run-server/self-hosting/prepare-storage)で用意し、設置から Slack の初回応答までの流れは [初回設置から Slack 応答まで](/run-server/self-hosting/first-install)で進めます。
 

@@ -5,6 +5,8 @@ import type {
   RoutineTimeZone,
 } from "@werft-ai/contracts";
 import {
+  askedChannelsOf,
+  askedChannelsOn,
   type ConversationRoutineDraft,
   routineDraftSources,
   routineProposalCard,
@@ -37,6 +39,23 @@ describe("routineDraftSources", () => {
       { serverId: "s3", name: "linear" },
     ],
   };
+
+  test("a channel is no place of the draft; named alone, it makes a look-around with none yet", () => {
+    const channel = { kind: "channel" as const, channel: "#releases" };
+    expect(
+      routineDraftSources(
+        [{ kind: "code", repository: "app" }, channel],
+        usable,
+      ),
+    ).toEqual([{ kind: "code", repositoryId: "r1", name: "acme/app" }]);
+    expect(routineDraftSources([channel], usable)).toEqual([]);
+    expect(
+      routineDraftSources(
+        [channel, { kind: "connector", server: "jira" }],
+        usable,
+      ),
+    ).toBe("unknown_server");
+  });
 
   test("finds each place by its name, and watches one named twice once", () => {
     expect(
@@ -92,6 +111,48 @@ describe("routineDraftSources", () => {
         "unknown_server",
       );
     }
+  });
+});
+
+describe("the channels a look-around was asked to watch", () => {
+  test("are kept once each as they were named, the thread's own as null", () => {
+    expect(
+      askedChannelsOf([
+        { kind: "channel" },
+        { kind: "ci" },
+        { kind: "channel", channel: " #releases " },
+        { kind: "channel", channel: "#releases" },
+        { kind: "channel", channel: " " },
+      ]),
+    ).toEqual([null, "#releases"]);
+    expect(askedChannelsOf([{ kind: "code" }])).toEqual([]);
+  });
+
+  test("[보안] on the card only its own channel is said to be private; another keeps the name it was given and nothing of what it is", () => {
+    const here = { channelId: "C0ROOM", isPrivate: true };
+    expect(
+      askedChannelsOn(
+        [
+          null,
+          "<#C0ROOM>",
+          "C0ROOM",
+          "#releases",
+          "releases",
+          "<#C0OTHER|launch>",
+          "<#C0BARE>",
+        ],
+        here,
+      ),
+    ).toEqual([
+      { here: "private" },
+      { name: "releases" },
+      { name: "launch" },
+      { name: "" },
+    ]);
+    expect(askedChannelsOn([null], { ...here, isPrivate: false })).toEqual([
+      { here: "public" },
+    ]);
+    expect(askedChannelsOn(["general"], here)).toEqual([{ name: "general" }]);
   });
 });
 

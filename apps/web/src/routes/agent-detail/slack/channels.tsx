@@ -76,12 +76,14 @@ import {
   EmergencyStopLine,
   type EmergencyStopTarget,
 } from "./emergency-stop.tsx";
+import { JoinTrouble, joinTroubleOf } from "./join-trouble.tsx";
 import {
   slackKey,
   useSlackBindings,
   useSlackChannelNames,
   useSlackChannels,
   useSlackConversation,
+  useSlackHome,
 } from "./queries.ts";
 import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
@@ -89,6 +91,7 @@ import {
   type Binding,
   type BindingChange,
   eventSubscriptionsUrl,
+  isLive,
   SECTION,
   SECTION_TARGET,
   slackFailure,
@@ -115,72 +118,6 @@ function awaitsInvite(
 
 /** Slack's error code for joining an archived channel. */
 const ARCHIVED_ERROR = "is_archived";
-
-const JOIN_TROUBLE = {
-  join_failed: {
-    badge: "slack.joinFailed",
-    variant: "red",
-    why: "slack.joinFailedWhy",
-    retry: "slack.joinFailedRetry",
-  },
-  config_error: {
-    badge: "slack.configError",
-    variant: "amber",
-    why: "slack.configErrorWhy",
-    retry: "slack.configErrorRetry",
-  },
-} as const;
-
-/**
- * A live binding whose bot Slack kept out. A channel the bot left or Slack
- * deleted already says so with its status.
- */
-function joinTroubleOf(
-  binding: Binding | undefined,
-): keyof typeof JOIN_TROUBLE | null {
-  const state = binding?.membership?.state;
-  if (binding?.status === "left" || binding?.status === "gone") return null;
-  return state === "join_failed" || state === "config_error" ? state : null;
-}
-
-/** The trouble in a badge; why, with Slack's code, and how to retry, on a press. */
-function JoinTrouble({
-  kind,
-  error,
-  name,
-}: {
-  readonly kind: keyof typeof JOIN_TROUBLE;
-  readonly error: string | null | undefined;
-  readonly name: string;
-}) {
-  const { t } = useI18n();
-  const copy = JOIN_TROUBLE[kind];
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Badge asChild variant={copy.variant}>
-          <button
-            type="button"
-            aria-label={t("slack.joinTroubleOf", {
-              state: t(copy.badge),
-              channel: name,
-            })}
-          >
-            {t(copy.badge)}
-          </button>
-        </Badge>
-      </PopoverTrigger>
-      <PopoverContent>
-        <p className="m-0 [overflow-wrap:anywhere]">
-          {error
-            ? `${t(copy.why)} ${t("slack.slackErrorCode", { code: error })}`
-            : t(copy.why)}
-        </p>
-        <p className="m-0">{t(copy.retry)}</p>
-      </PopoverContent>
-    </Popover>
-  );
-}
 
 /** Copies the `/invite` line for a channel the bot has not joined. */
 function InviteCopy({
@@ -665,7 +602,9 @@ export function SlackChannels({
                   ? "agentSlack.listen.saved"
                   : change.kind === "account"
                     ? "slack.agentAccount.saved"
-                    : "slack.saved",
+                    : change.kind === "no_home"
+                      ? "slack.homeCleared"
+                      : "slack.saved",
           ),
         );
       setPicking(false);
@@ -728,6 +667,9 @@ export function SlackChannels({
     unnamedIds,
     !manages || !channels.isPending,
   );
+  const home = rows.find((row) => row.home);
+  const homeId = home?.external_surface_id;
+  const homeInfo = useSlackHome(agentId, home, true);
   const hidden = bindings.data?.hidden_private_channels ?? 0;
   const listed = [
     ...new Map(
@@ -808,14 +750,19 @@ export function SlackChannels({
   // On again is also how a guest's pause ends.
   const changeAccount = (row: Binding, name: string, on: boolean) =>
     edit("account", row, name, { agent_account: on });
+  const homeArchived = (row: Binding) =>
+    row.home &&
+    (homeInfo?.archived === true || row.membership?.error === ARCHIVED_ERROR);
   const nameOf = (row: Binding): string => {
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = lookedUpNames.data?.items.find(
-      (item) => item.id === row.external_surface_id,
-    );
-    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const lookedUp =
+      lookedUpNames.data?.items.find(
+        (item) => item.id === row.external_surface_id,
+      ) ?? (row.home ? homeInfo : undefined);
+    const archived =
+      homeArchived(row) || row.membership?.error === ARCHIVED_ERROR;
     const name =
       known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
     if (name)
@@ -836,6 +783,7 @@ export function SlackChannels({
         </span>
       );
     if (row.emergency_stop) return <EmergencyStopLine row={row} />;
+    if (homeArchived(row)) return t("slack.homeArchivedWhy");
     const trouble = joinTroubleOf(row);
     if (trouble)
       return (
@@ -1279,6 +1227,27 @@ export function SlackChannels({
             className="max-h-80 overflow-y-auto"
             aria-busy={channels.isFetching || input.trim() !== query}
           >
+            {pickHome && homeId ? (
+              <RowList variant="joined" className="mb-2">
+                <SettingRow
+                  title={t("slack.noHome")}
+                  description={t("slack.noHomeHint")}
+                  actions={
+                    <RowAction
+                      disabled={update.isPending}
+                      onClick={() =>
+                        update.mutate({
+                          kind: "no_home",
+                          edit: { channel_id: homeId, home: false },
+                        })
+                      }
+                    >
+                      {t("slack.clearHome")}
+                    </RowAction>
+                  }
+                />
+              </RowList>
+            ) : null}
             {listed.length > 0 ? (
               <RowList variant="joined">
                 {listed.map((channel) => {
@@ -1379,7 +1348,6 @@ export function SlackChannels({
 
 // A channel that hears nothing is not in use, whatever its mode says.
 const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";
-const isLive = (row: Binding) => row.status !== "left" && row.status !== "gone";
 
 /** The `/invite` line, for any channel the bot should join. */
 function InviteRow({

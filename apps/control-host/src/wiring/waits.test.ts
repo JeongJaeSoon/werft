@@ -34,7 +34,7 @@ const SOON = new Date("2126-01-01T00:00:00.000Z");
 const LATER = new Date("2126-01-02T00:00:00.000Z");
 
 const waitFor = (
-  kind: Exclude<WaitTargetKind, "slack_reply">,
+  kind: Exclude<WaitTargetKind, "slack_reply" | "time">,
   pullRequestNumber: number,
   expiresAt = SOON,
 ) =>
