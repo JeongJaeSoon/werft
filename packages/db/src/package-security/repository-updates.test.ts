@@ -694,6 +694,54 @@ describe("a version found to be malicious after it was taken", () => {
     expect(await store.alerts(reader())).toEqual([]);
   });
 
+  test("each has the sessions that took it, asked for at once however many there are", async () => {
+    let sent = 0;
+    const counted = createPostgresPackageSecurityStore(
+      drizzle(client, {
+        schema,
+        logger: { logQuery: () => void sent++ },
+      }) as unknown as Database,
+    );
+    const read = async () => {
+      sent = 0;
+      const alerts = await counted.alerts(reader());
+      return {
+        sent,
+        alerts: Object.fromEntries(
+          alerts.map((alert) => [
+            alert.name,
+            [
+              alert.sessions.map(({ sessionId }) => sessionId),
+              alert.sessionCount,
+              alert.hiddenSessionCount,
+            ],
+          ]),
+        ),
+      };
+    };
+    const [first, second] = [await session(true), await session(true)];
+    const hidden = await session(false);
+    await take(first, "a", "b", "c");
+    await findings.raiseAlerts([{ ...BAD, name: "a" }]);
+    const one = await read();
+    expect(one.alerts).toEqual({ a: [[first.sessionId], 1, 0] });
+
+    await take(second, "b", "c");
+    await take(hidden, "c", "d");
+    await findings.raiseAlerts(
+      ["b", "c", "d"].map((name) => ({ ...BAD, name })),
+    );
+    expect(await read()).toEqual({
+      sent: one.sent,
+      alerts: {
+        a: [[first.sessionId], 1, 0],
+        b: [[second.sessionId, first.sessionId], 2, 0],
+        c: [[second.sessionId, first.sessionId], 2, 1],
+        d: [[], 0, 1],
+      },
+    });
+  });
+
   test("leaves once an owner of its workspace resolves it, and stays away", async () => {
     await take(await session(true), "foo-utils");
     await findings.raiseAlerts([BAD]);

@@ -6,9 +6,9 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
+import { readOfSession } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { CARRIED_BY_BOUNDARY_STOP } from "./boundary-stop.ts";
 import { failInputReceipts, settleCancelledTurns } from "./cancelled-turns.ts";
 import { type InputSources, readCutOff } from "./cut-off-input.ts";
@@ -159,33 +159,30 @@ export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL
  * with it until they were lost (`handedInVain`). Whether a turn ended the rest
  * is judged once a turn, not once for each input: the judgment reads them all.
  */
-export async function handedAlong(
-  db: Database,
-  sessionId: string,
-): Promise<{ input: number; turn: number }[]> {
-  const t = sql.raw("t");
-  return rowsOf(
-    await db.execute(sql`
+export const handedAlong = readOfSession<{ input: number; turn: number }>(
+  (id) => {
+    const t = sql.raw("t");
+    return sql`
       WITH aside AS MATERIALIZED (
         SELECT h.sequence AS input, took.sequence AS turn, h.ended_at AS since,
           COALESCE(took.delivery_started_at, 'infinity') AS until
         FROM turns h
         JOIN turns took ON took.session_id = h.session_id
           AND took.sequence = h.taken_along_by
-        WHERE h.session_id = ${sessionId}::uuid),
+        WHERE h.session_id = ${id}),
       word AS MATERIALIZED (
         SELECT t.sequence AS turn, t.delivery_started_at AS at
         FROM turns t
-        WHERE t.session_id = ${sessionId}::uuid
+        WHERE t.session_id = ${id}
           AND t.delivery_started_at >= (SELECT min(since) FROM aside)
           AND t.delivery_started_at < (SELECT max(until) FROM aside)
           AND ${leavesNoRest(t, sql.raw("t.delivery_started_at"))})
       SELECT input, turn FROM aside
       UNION ALL
       SELECT aside.input, word.turn FROM aside
-      JOIN word ON word.at >= aside.since AND word.at < aside.until`),
-  );
-}
+      JOIN word ON word.at >= aside.since AND word.at < aside.until`;
+  },
+);
 
 /**
  * Has a turn handed out name what it takes along among what it inherited:

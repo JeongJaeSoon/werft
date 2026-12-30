@@ -27,6 +27,7 @@ import {
   encodeMicrosCursor,
   encodeRankedCursor,
 } from "../cursors.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   actionableOfSession,
@@ -206,22 +207,25 @@ async function answersOf(
     string,
     Pick<TurnRecord, "sent_files" | "files_withheld">
   >();
-  for (const sessionId of sessionIds) {
-    const handed = rows.flatMap((row) => {
-      const sent_files = filesOfTurn(row.session_id, row.sequence);
-      return row.session_id !== sessionId ||
-        row.deleted ||
-        sent_files.length === 0
-        ? []
-        : [{ turn_id: String(row.sequence), sent_files }];
-    });
-    for (const { turn_id, ...given } of await withoutWithheldFiles<
-      Pick<TurnRecord, "turn_id" | "sent_files" | "files_withheld">
-    >(db, sessionId, handed)) {
-      const sequence = Number(turn_id);
-      files.set(turnName({ session_id: sessionId, sequence }), given);
-    }
-  }
+  const together = oneRead(db);
+  await Promise.all(
+    sessionIds.map(async (sessionId) => {
+      const handed = rows.flatMap((row) => {
+        const sent_files = filesOfTurn(row.session_id, row.sequence);
+        return row.session_id !== sessionId ||
+          row.deleted ||
+          sent_files.length === 0
+          ? []
+          : [{ turn_id: String(row.sequence), sent_files }];
+      });
+      for (const { turn_id, ...given } of await withoutWithheldFiles<
+        Pick<TurnRecord, "turn_id" | "sent_files" | "files_withheld">
+      >(together, sessionId, handed)) {
+        const sequence = Number(turn_id);
+        files.set(turnName({ session_id: sessionId, sequence }), given);
+      }
+    }),
+  );
   const said = await finalAnswers(
     db,
     rows.flatMap((row) =>
@@ -267,22 +271,22 @@ async function saidAfterTurns(
         AND ${directSourceDeletedAt(sql`et.sources`, sql`${workspaceId}::uuid`)}
           IS NULL`),
   );
-  const answers: Answers = new Map();
-  for (const row of rows) {
-    const said = rowsOf<{
-      payload: unknown;
-      neutral: Record<string, unknown> | null;
-    }>(
-      await afterTurnEvents(db, {
+  const together = oneRead(db);
+  const said = await Promise.all(
+    rows.map((row) =>
+      afterTurnEvents(together, {
         sessionId: row.session_id,
         resultId: row.id,
         previousId: row.previous_id,
         turnRowId: row.turn_id,
         attemptId: row.attempt_id,
       }),
-    ).reverse();
+    ),
+  );
+  const answers: Answers = new Map();
+  for (const [index, row] of rows.entries()) {
     const text = finalReplyText(
-      said.map(({ payload, neutral }) => ({
+      (said[index] ?? []).reverse().map(({ payload, neutral }) => ({
         payload: withStoredNeutralFields(payload, neutral),
       })),
     );

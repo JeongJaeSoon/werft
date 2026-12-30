@@ -1458,18 +1458,14 @@ export function createPostgresSlackOutboxStore(
         // What the engine said after the previous such result of the turn,
         // newest first: the text that counts comes after the last tool call,
         // so a long run is read from its end.
-        const said = rowsOf<{
-          type: string;
-          payload: unknown;
-          neutral: Record<string, unknown> | null;
-        }>(
+        const said = (
           await afterTurnEvents(db, {
             sessionId: row.session_id,
             resultId: row.result_id,
             previousId: row.previous_id,
             turnRowId: row.turn_row_id,
             attemptId: row.attempt_id,
-          }),
+          })
         ).reverse();
         replies.push({
           sessionLinkId: row.session_link_id,
