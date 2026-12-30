@@ -33,6 +33,7 @@ import {
 import {
   CONVERSATION_CI_READ_KINDS,
   CONVERSATION_READ_PERMISSIONS,
+  DEPENDABOT_ALERTS_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
   GitHubCallError,
@@ -40,6 +41,7 @@ import {
   type GitHubConfigReadGate,
   type GitHubConnections,
   type GitHubConversationReadGate,
+  type GitHubDependabotAlertsReadGate,
   type GitHubGate,
   GitHubGateError,
   type GitHubGateReceipt,
@@ -139,7 +141,8 @@ export function createGitHubGate(deps: {
   GitHubConversationReadGate &
   GitHubConfigReadGate &
   GitHubLockfileReadGate &
-  GitHubPullRequestChecksReadGate {
+  GitHubPullRequestChecksReadGate &
+  GitHubDependabotAlertsReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -157,6 +160,7 @@ export function createGitHubGate(deps: {
       | "config_read"
       | "lockfile_read"
       | "pull_request_checks_read"
+      | "dependabot_alerts_read"
       | "visibility_read",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
@@ -175,6 +179,16 @@ export function createGitHubGate(deps: {
       throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
     }
     const { connection, connectionId } = choice;
+    if (purpose === "dependabot_alerts_read") {
+      // Most Apps were made without it: asking for the token instead would
+      // log a refusal of each repository every day.
+      const granted = await connection.grantedPermissions?.(repo);
+      if (granted && granted.vulnerability_alerts === undefined) {
+        throw new GitHubPermissionError(
+          "The installation does not grant reading Dependabot alerts",
+        );
+      }
+    }
     const issued = await connection.credential(repo, permissions, purpose);
     if (issued.fresh) {
       await store.recordReceipt({
@@ -832,6 +846,14 @@ export function createGitHubGate(deps: {
         { workspaceId, repositoryId },
         "pull_request_checks_read",
         PULL_REQUEST_CHECKS_READ_PERMISSIONS,
+      );
+      return grant?.api ?? null;
+    },
+    async dependabotAlertsRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "dependabot_alerts_read",
+        DEPENDABOT_ALERTS_READ_PERMISSIONS,
       );
       return grant?.api ?? null;
     },

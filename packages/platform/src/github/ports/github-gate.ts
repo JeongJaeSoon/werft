@@ -359,6 +359,7 @@ export type GitHubTokenUse =
   | "config_read"
   | "lockfile_read"
   | "pull_request_checks_read"
+  | "dependabot_alerts_read"
   | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
@@ -434,6 +435,22 @@ export interface GitHubPullRequestChecksReadGate {
   pullRequestChecksRead(
     read: GitHubConfigRead,
   ): Promise<Pick<GitHubApi, "getPullRequest" | "getCommitCi"> | null>;
+}
+
+/** What reading a repository's Dependabot alerts and their pull requests takes. */
+export const DEPENDABOT_ALERTS_READ_PERMISSIONS: GitHubPermissions =
+  Object.freeze({ pull_requests: "read", vulnerability_alerts: "read" });
+
+export interface GitHubDependabotAlertsReadGate {
+  /**
+   * An API holding a `DEPENDABOT_ALERTS_READ_PERMISSIONS` token, asked for as
+   * a config read is: by the repository's author App. Throws
+   * GitHubPermissionError where the installation has not granted them, which
+   * no App made before they were asked for has.
+   */
+  dependabotAlertsRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getDependabotAlerts"> | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */

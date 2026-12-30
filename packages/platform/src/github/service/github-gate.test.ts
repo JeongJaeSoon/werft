@@ -137,6 +137,7 @@ function fakeApi(): GitHubApi {
     },
     listPullRequestFiles: unused,
     getMergeConditions: unused,
+    getDependabotAlerts: unused,
     listPullRequestReviews: unused,
     reviewHasComments: unused,
     replyToReviewComment: unused,
@@ -1523,6 +1524,33 @@ describe("credentials and receipts", () => {
         { actions: "read", checks: "read", pull_requests: "read" },
       ],
     ]);
+  });
+
+  test("[보안] a read of Dependabot alerts gets a token that only reads, and none is asked for where the App was not granted it", async () => {
+    const read = { workspaceId: "owner-a", repositoryId: "app" };
+    const permissions = {
+      pull_requests: "read",
+      vulnerability_alerts: "read",
+    } as const;
+    const granting = harness({
+      author: fakeConnection("author", { granted: permissions }),
+    });
+    expect(await granting.gate.dependabotAlertsRead(read)).not.toBeNull();
+    expect(
+      granting.author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([["dependabot_alerts_read", permissions]]);
+
+    const older = harness({
+      author: fakeConnection("author", {
+        granted: { contents: "write", pull_requests: "write" },
+      }),
+    });
+    await expect(older.gate.dependabotAlertsRead(read)).rejects.toBeInstanceOf(
+      GitHubPermissionError,
+    );
+    expect(older.author?.issued).toEqual([]);
+    // What the App was granted before is read as it was.
+    expect(await older.gate.lockfileRead(read)).not.toBeNull();
   });
 
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {
