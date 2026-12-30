@@ -255,6 +255,7 @@ describe("a setting in what a person or an agent writes", () => {
         for (const value of [
           hexWord(`${what} ${name}`),
           fakeRandom(`${what} ${name}`, 40),
+          fakeRandom(`${what} ${name}`, 40, "letters"),
         ]) {
           const text = form(name, value);
           const start = text.indexOf(value);

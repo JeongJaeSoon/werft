@@ -105,6 +105,7 @@ const DIGITS = "0123456789";
 // The kind of character at each place, over and over.
 const KINDS = {
   hex: ["abcdef", DIGITS],
+  letters: [CAPITALS, CAPITALS, SMALL],
   base64url: [CAPITALS, DIGITS, SMALL, CAPITALS, DIGITS, SMALL, "-_"],
 };
 
