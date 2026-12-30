@@ -588,6 +588,12 @@ export class MemoryFolder {
         if (body !== undefined) {
           this.files.set(change.path, { body, revision: answer.revision });
         }
+        if (answer.beside !== undefined && change.body !== null) {
+          this.files.set(answer.beside.path, {
+            body: change.body.toString("utf8"),
+            revision: answer.beside.revision,
+          });
+        }
       } else if (answer.outcome === "refused" && answer.current) {
         // Held apart from the other session's file, which the folder has
         // from here on: the turn's next change to it starts from that.
@@ -655,7 +661,8 @@ export class MemoryFolder {
  * names a path or a body; `notice` is what the next turn's input starts
  * with, when another session changed lines this one changed too, a file was
  * refused as merged with another session's changes or held apart from them,
- * or a file the turn deleted was kept as another session wrote it.
+ * a new file was kept beside another session's of its name, or a file the
+ * turn deleted was kept as another session wrote it.
  */
 export type MemoryHarvested = {
   changed: number;
@@ -750,6 +757,25 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
   return [
     "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:",
     ...named(paths),
+  ].join("\n");
+}
+
+/**
+ * The line a turn's input starts with after a harvest whose new file had the
+ * name of one another session made: both are in the folder, the session's own
+ * under another name than it wrote, and nothing else tells the engine so.
+ */
+export function besideInputLine(
+  files: readonly { path: string; beside: string }[],
+): string | undefined {
+  if (files.length === 0) return undefined;
+  const more = files.length - NOTICE_MAX_LINES;
+  return [
+    "Another session made a new memory file under the same name as yours, and both were kept: the name now has the other session's file, and yours is the one beside it. Read both. Where they disagree, do not pick one yourself: ask the person which is right, and settle the two files when a turn lets you write memory:",
+    ...files
+      .slice(0, NOTICE_MAX_LINES)
+      .map((file) => `- ${shown(file.path)}, and yours ${shown(file.beside)}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
   ].join("\n");
 }
 
@@ -997,6 +1023,13 @@ export function sessionMemoryFolder(
           mine.answered.flatMap((file) =>
             file.outcome === "refused" && file.current !== undefined
               ? [file.path]
+              : [],
+          ),
+        ),
+        besideInputLine(
+          mine.answered.flatMap((file) =>
+            file.outcome === "accepted" && file.beside !== undefined
+              ? [{ path: file.path, beside: file.beside.path }]
               : [],
           ),
         ),

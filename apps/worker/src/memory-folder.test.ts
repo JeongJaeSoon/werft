@@ -29,6 +29,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   apartInputLine,
+  besideInputLine,
   deferredInputLine,
   droppedInputLine,
   harvestCalls,
@@ -1069,6 +1070,50 @@ describe("the agent's memory folder on a worker", () => {
           body: "Theirs, rewritten.\n- mine\n",
         },
       ],
+    ]);
+  });
+
+  test("a new file another session's has the name of is laid out beside it, both are named to the next turn, and each is changed from its own revision", async () => {
+    const requests: MemoryHarvestRequest[] = [];
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({ folders: ["team"], index: "", files: [] }),
+      memoryHarvest: async (request) => {
+        requests.push(request);
+        return {
+          files: request.files.map((file) => ({
+            path: file.path,
+            outcome: "accepted" as const,
+            revision: 3,
+            body: "30 days\n",
+            beside: { path: "team/logs-2.md", revision: 1 },
+          })),
+        };
+      },
+    });
+    const path = join(
+      await port.mount({ ...SCOPE, turn_id: null } as never),
+      "team",
+    );
+    port.turnStarts("read_write", "team");
+    writeFileSync(join(path, "logs.md"), "90 days\n");
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 1,
+      taken: 1,
+      unread: 0,
+      notice: besideInputLine([
+        { path: "team/logs.md", beside: "team/logs-2.md" },
+      ]) as string,
+    });
+    expect(readFileSync(join(path, "logs.md"), "utf8")).toBe("30 days\n");
+    expect(readFileSync(join(path, "logs-2.md"), "utf8")).toBe("90 days\n");
+
+    port.turnStarts("read_write", "team");
+    writeFileSync(join(path, "logs.md"), "60 days\n");
+    rmSync(join(path, "logs-2.md"));
+    await port.harvest({ ...SCOPE, turn_id: "5" } as never);
+    expect(requests.slice(1).map((request) => request.files)).toEqual([
+      [{ path: "team/logs-2.md", base_revision: 1, body: null }],
+      [{ path: "team/logs.md", base_revision: 3, body: "60 days\n" }],
     ]);
   });
 
