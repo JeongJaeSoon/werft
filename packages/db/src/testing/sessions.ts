@@ -6,7 +6,6 @@ import { asc, eq } from "drizzle-orm";
 import {
   createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-  createPostgresSessionUnitOfWork as createProductUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -17,7 +16,9 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { availableActions } from "../sessions/available-actions.ts";
+import { createPostgresSessionUnitOfWork as createUnitOfWorkWith } from "../sessions/postgres-unit-of-work.ts";
 import { settleStatus } from "../sessions/session-events.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
@@ -106,17 +107,21 @@ export async function sendInput(
   message: string,
   of: { undoes?: number } = {},
 ): Promise<void> {
-  const appended = await createProductUnitOfWork(db, testBox).appendInputAtomic(
-    {
-      ...of,
-      principal,
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      message,
-      limits: LIMITS,
-    },
-  );
+  const appended = await createUnitOfWorkWith(
+    db,
+    undefined,
+    { continuedSources: async () => null, notices: slackSessionThreadNotices },
+    undefined,
+    testBox,
+  ).appendInputAtomic({
+    ...of,
+    principal,
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message,
+    limits: LIMITS,
+  });
   if (appended.outcome !== "accepted") throw new Error(appended.outcome);
 }
 
