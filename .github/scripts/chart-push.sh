@@ -13,6 +13,10 @@
 # answer is tried again, up to that many pushes, each after a pause and a new
 # look, since the push may have landed. The workflow sets it for main charts
 # alone: without it a push is tried once.
+#
+# CHART_CONFIRMED holds the lines a person confirmed for a release
+# (release-pr.ts candidate). With it, the file pushed and the file read back
+# must both be the one named there, byte for byte.
 set -euo pipefail
 
 candidate="$1"
@@ -70,6 +74,18 @@ same_files() {
   }
 }
 
+confirmed() {
+  local sum
+  # Set but empty is a release nobody confirmed.
+  [ -n "${CHART_CONFIRMED+set}" ] || return 0
+  sum="$(sha256sum "$1")"
+  grep -qxF "${base}@sha256:${sum%% *}" <<<"$CHART_CONFIRMED" || {
+    echo "::error::$1 is not the confirmed chart" >&2
+    return 1
+  }
+}
+
+confirmed "$candidate"
 printf '%s' "${REGISTRY_TOKEN:?}" |
   helm registry login "${registry%%/*}" --username "${GITHUB_ACTOR:?}" --password-stdin ${plain[@]+"${plain[@]}"}
 
@@ -108,4 +124,5 @@ if [ "$state" != found ]; then
   exit 1
 fi
 same_files "$work/after"
+confirmed "$work/after/$base"
 anonymous helm show chart "$ref" --version "$version" ${plain[@]+"${plain[@]}"}
