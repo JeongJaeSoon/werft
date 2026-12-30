@@ -1,4 +1,5 @@
 export { readAgentBudget } from "./agent-budget.ts";
+export { characterOf } from "./agent-character.ts";
 export {
   agentOf,
   audienceTeams,

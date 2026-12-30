@@ -76,6 +76,14 @@ export function claimGitOf(
   };
 }
 
+/** The claim's `git_agent`: the agent's name as one trailer line holds it. */
+export function claimGitAgentOf(
+  record: SessionAttributionRecord | null | undefined,
+): { git_agent?: string } {
+  const name = (record?.agent?.name ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return name === "" ? {} : { git_agent: name };
+}
+
 export function attributionView(
   record: SessionAttributionRecord,
   last?: {

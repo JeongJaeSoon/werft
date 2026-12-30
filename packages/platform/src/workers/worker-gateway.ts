@@ -133,6 +133,7 @@ import {
 } from "../limits/index.ts";
 import {
   appBotAuthor,
+  claimGitAgentOf,
   claimGitOf,
   coAuthorOfLink,
   type NeutralizeEvent,
@@ -1804,6 +1805,7 @@ export function createWorkerGateway(
               ? {}
               : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
+            ...claimGitAgentOf(record),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,

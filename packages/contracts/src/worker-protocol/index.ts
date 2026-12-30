@@ -608,6 +608,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // older worker's strict `git` would refuse the whole claim over a new key,
   // where an unknown top-level key is dropped.
   git_author: claimGitAuthorSchema.nullable().optional(),
+  // The agent's name, for each commit's `Agent` trailer. Top-level for the
+  // reason `git_author` is.
+  git_agent: trailerValueSchema.optional(),
   // The emails whose Co-authored-by lines the hook removes from the
   // session's commits (ENGINE_COAUTHOR_EMAILS). Sent with `git`; top-level for
   // the reason `git_author` is.
