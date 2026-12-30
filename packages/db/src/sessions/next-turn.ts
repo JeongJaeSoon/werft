@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
-import { notBeforeInput, workLeftUnsaved } from "./cut-off-input.ts";
+import { workLeftUnsaved } from "./cut-off-input.ts";
+import { notBeforeInput } from "./status-sets.ts";
 import { settleRest } from "./taken-along.ts";
 
 /**

@@ -280,7 +280,7 @@
     },
     {
       "behavior": "deny",
-      "message": "The user denied this request. Their reason: \"Not on this workspace\""
+      "message": "{\"error\":{\"code\":\"request_denied\",\"message\":\"The user denied this request. Their own words are in outside_text.\",\"next\":\"stop\",\"outside_text\":\"Not on this workspace\"}}"
     },
     {
       "behavior": "allow",

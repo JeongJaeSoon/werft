@@ -167,7 +167,9 @@ export * from "./access-control/ports/agent-caller-limits-store.ts";
 export * from "./access-control/ports/agent-usage-store.ts";
 export * from "./github/ports/agent-github-store.ts";
 export * from "./extensions/ports/account-need-store.ts";
+export * from "./extensions/ports/address-ask-store.ts";
 export * from "./extensions/ports/agent-workspace-mcp-store.ts";
+export * from "./extensions/ports/status-store.ts";
 export * from "./extensions/ports/thread-post-store.ts";
 export * from "./access-control/ports/agent-identity-store.ts";
 export * from "./agents/ports/agent-store.ts";
@@ -195,6 +197,8 @@ export * from "./conversations/conversation-turns.ts";
 export * from "./conversations/mention-turn-retry-store.ts";
 export * from "./conversations/turn-lease-order.ts";
 export * from "./conversations/topic-session-checks.ts";
+export * from "./conversations/turn-people.ts";
+export * from "./conversations/turn-work.ts";
 export * from "./conversations/topic-session-holds.ts";
 export * from "./conversations/memory-topic-session-ledger.ts";
 export * from "./conversations/channel-read-gate.ts";
@@ -312,6 +316,7 @@ export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-end.ts";
 export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
+export { waitReadError } from "./waits/wait-read-error.ts";
 export * from "./waits/wait-rules.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
@@ -406,6 +411,7 @@ export * from "./surface/agent-proactive-service.ts";
 export * from "./surface/ports/shadow-day-result-store.ts";
 export * from "./surface/shadow-day-result-service.ts";
 export * from "./access-control/ports/team-store.ts";
+export * from "./access-control/ports/told-errors.ts";
 export * from "./sessions/ports/turn-interrupts.ts";
 export * from "./sessions/ports/session-stops.ts";
 export * from "./sessions/ports/overview-store.ts";
@@ -415,6 +421,11 @@ export * from "./sessions/ports/session-cleanup-admin.ts";
 export * from "./sessions/ports/execution-revocation-admin.ts";
 export * from "./sessions/ports/session-purge.ts";
 export * from "./sessions/ports/task-closes.ts";
+export * from "./sessions/address-ask-part.ts";
+export * from "./sessions/find-work-part.ts";
+export * from "./sessions/status-part.ts";
+export * from "./sessions/ports/work-store.ts";
+export * from "./sessions/work-finder.ts";
 export * from "./limits/ports/budget-ledger.ts";
 export * from "./limits/ports/limits-reader.ts";
 export * from "./conversations/ports/conversation-call-store.ts";
@@ -523,7 +534,6 @@ export { createSessionPushPolicy } from "./action/change-request/push-policy.ts"
 export { createPushSender } from "./action/change-request/push-sender.ts";
 export {
   createSessionPush,
-  PUSH_NOT_LENT,
   type SessionGitPush,
 } from "./action/change-request/session-push.ts";
 export * from "./action/change-request/session-push-list.ts";

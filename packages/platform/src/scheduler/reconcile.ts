@@ -44,25 +44,29 @@ import type {
 import { replace, teardown } from "./replace.ts";
 import { markGiven } from "./warm-pass.ts";
 
-// The worker's error line for a claim answered with a 403 that is not the
-// gateway's. What answered follows only from a worker that relays it; an
-// older one prints the status alone.
+// The worker's error line for a claim answered with a refusal that is not the
+// gateway's. A proxy of an earlier release answers in words, which follow the
+// status only from a worker that relays them; an older one prints it alone.
 const CLAIM_REFUSED =
-  /POST \/bootstrap-claim failed with HTTP 403(?:: ([^\n]*))?/;
+  /POST \/bootstrap-claim failed with (?:HTTP 403|([a-z][a-z_]*))(?:: ([^\n]*))?/;
 const NOT_ALLOWLISTED = "egress denied: destination is not allowlisted";
 
 /**
  * Whether a worker died before its claim because the egress proxy turned its
- * gateway call away. The gateway's own refusals carry an error code, which the
- * worker prints in place of the status, so a bare 403 on the claim is the
- * proxy's. Nothing is copied from the tail, which may carry whatever the
- * worker printed.
+ * gateway call away. The worker prints an answer's error code in place of the
+ * status: the gateway's own codes are upper case and the proxy's lower case,
+ * so either of those or a bare 403 on the claim is the proxy's. Nothing is
+ * copied from the tail, which may carry whatever the worker printed.
  */
 function proxyRefusalOf(logTail: string | undefined): ProxyRefusal | undefined {
   const refused = logTail?.match(CLAIM_REFUSED);
   if (!refused) return undefined;
-  const said = refused[1];
-  if (said !== undefined && !said.startsWith(NOT_ALLOWLISTED)) {
+  const [, code, said] = refused;
+  if (
+    code === undefined
+      ? said !== undefined && !said.startsWith(NOT_ALLOWLISTED)
+      : code !== "address_not_allowed"
+  ) {
     // Another refusal of the proxy's (an address it never dials) or another
     // hop's answer: the allowlist is not the fix.
     return { kind: "unconfirmed" };

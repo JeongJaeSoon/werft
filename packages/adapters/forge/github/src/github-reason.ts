@@ -5,7 +5,7 @@ const REASON_MAX_LENGTH = 200;
  * Only the response body is read, and of it only `message` and `errors`, cut
  * short; GitHub does not echo the request's credential there. The field
  * names avoid "message": the log redaction drops keys that look like one.
- * Not for work whose request carries caller values (dispatch inputs).
+ * Never logged for work whose request carries caller values (dispatch inputs).
  */
 export function githubReason(cause: unknown): {
   github_reason?: string;

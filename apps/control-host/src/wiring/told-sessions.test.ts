@@ -707,7 +707,7 @@ describe("[보안] the card of a request, of a session told of another channel",
 
 describe("an answer made from another channel that is not posted", () => {
   const NOT_POSTED =
-    "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.";
+    "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.";
 
   /** A person's turn in a thread that read another channel, its answer queued. */
   async function answered() {

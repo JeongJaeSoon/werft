@@ -13,7 +13,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
   type SurfaceUnansweredTurn,
   WERFT_CODE_CHANNEL_TOOL,
 } from "@werft-ai/platform";
@@ -193,6 +193,64 @@ export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
       AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit'))`;
 }
 
+/** How a budget ended a turn; `no_budget` where all of it was used up. */
+export type BudgetEnd =
+  | "budget_zero"
+  | "no_budget"
+  | "budget_too_small"
+  | "budget_held"
+  | "session_limit"
+  | "unknown_price";
+
+/**
+ * Whether all the events of the turn `turn` are still here to read: a purge
+ * deletes them and an archive moves them, the refusals kept among them too.
+ */
+export function turnEventsKept(turn: "t" | "turns"): SQL {
+  const t = sql.raw(turn);
+  return sql`(EXISTS (
+      SELECT 1 FROM events e
+      WHERE e.session_id = ${t}.session_id AND e.turn_id = ${t}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM session_event_archives a
+      WHERE a.session_id = ${t}.session_id
+        AND a.last_created_at >= ${t}.created_at))`;
+}
+
+/**
+ * How a budget ended `turn`, of a turn that one did: with no refusal among
+ * its events the session's own total did. Null where those are gone, and
+ * nothing says which it was.
+ */
+export const budgetEndTold = (turn: "t" | "turns") =>
+  sql<BudgetEnd | null>`coalesce(
+    ${budgetEndOfTurn(sql`${sql.raw(turn)}.session_id`, sql`${sql.raw(turn)}.id`)},
+    CASE WHEN ${turnEventsKept(turn)} THEN 'session_limit' END)`;
+
+/**
+ * Which of a turn's budget refusals ended it, the last one kept; null where
+ * budgetRefusedOnTurn is false.
+ */
+export function budgetEndOfTurn(
+  sessionId: SQL,
+  turnRowId: SQL,
+): SQL<BudgetEnd | null> {
+  return sql<BudgetEnd | null>`(
+    SELECT CASE
+      WHEN e.payload->>'session_limit' = 'unknown_price_tokens' THEN 'unknown_price'
+      WHEN NOT e.payload ? 'budget_owner' THEN 'session_limit'
+      WHEN e.payload->>'budget_zero' = 'true' THEN 'budget_zero'
+      WHEN e.payload->>'budget_held' = 'true' THEN 'budget_held'
+      WHEN e.payload ? 'reserve_cost_usd' THEN 'budget_too_small'
+      ELSE 'no_budget' END
+    FROM events e
+    WHERE e.session_id = ${sessionId} AND e.turn_id = ${turnRowId}
+      AND e.type = 'error'
+      AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
+    ORDER BY e.id DESC LIMIT 1)`;
+}
+
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
 // Not on one of unknown outcome: raising the limit does not decide it.
@@ -255,7 +313,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_HINTS)])})
+    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_ERRORS)])})
     AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
@@ -410,10 +468,10 @@ export const turnNoteColumns = {
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  [N in keyof typeof turnNoteColumns | "egressWithheld"]: Exclude<
-    SurfaceUnansweredTurn[N],
-    undefined
-  >;
+  [N in
+    | keyof typeof turnNoteColumns
+    | "egressOffered"
+    | "egressWithheld"]: Exclude<SurfaceUnansweredTurn[N], undefined>;
 };
 
 /** A row without the notes its turn has none of. */
@@ -423,6 +481,7 @@ export function withoutNullNotes<Rest>({
   workspaceToolsSkipped,
   mcpRefusals,
   egressDenied,
+  egressOffered,
   egressWithheld,
   ...rest
 }: Rest & TurnNotes) {
@@ -433,6 +492,7 @@ export function withoutNullNotes<Rest>({
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
+    ...(egressOffered === null ? {} : { egressOffered }),
     ...(egressWithheld === null || egressDenied === null
       ? {}
       : { egressWithheld }),
@@ -876,6 +936,34 @@ const JS_WHITESPACE = String.fromCharCode(
 // the payload's own when it has one, else the one stored beside it.
 const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
+/**
+ * The last text the agent wrote in `turn`, an alias of `turns`: the engine's
+ * end of a turn holds none. One kept in parts (`continuesText`) is read whole.
+ * Null for one whose events are archived.
+ */
+export const lastTextOfTurn = (turn: SQL) => {
+  const textOf = (x: SQL) => sql`${readField(x, "text")} #>> '{}'`;
+  const goesOn = (x: SQL) =>
+    sql`coalesce(${x}.payload ->> 'continues' = 'true', false)`;
+  const said = (x: SQL) => sql`${x}.session_id = ${turn}.session_id
+      AND ${x}.turn_id = ${turn}.id AND ${x}.attempt_id = ${turn}.attempt_id
+      AND ${x}.type = 'assistant'
+      -- Not a subagent's, nor what the engine said after the turn ended.
+      AND ${x}.payload ->> 'parent_tool_use_id' IS NULL
+      AND (${x}.neutral ->> 'after_turn') IS NULL
+      AND ${textOf(x)} <> ''`;
+  const [w, part, start] = [sql.raw("w"), sql.raw("part"), sql.raw("start")];
+  return sql<string | null>`(
+    SELECT CASE WHEN ${goesOn(w)} THEN (
+      SELECT string_agg(${textOf(part)}, '' ORDER BY part.id) FROM events part
+      WHERE ${said(part)} AND part.id <= w.id
+        AND part.id >= coalesce((
+          SELECT max(start.id) FROM events start
+          WHERE ${said(start)} AND start.id <= w.id AND NOT ${goesOn(start)}), 0)
+    ) ELSE ${textOf(w)} END
+    FROM events w WHERE ${said(w)}
+    ORDER BY w.id DESC LIMIT 1)`;
+};
 // Event `x` is a tool call as eventToolCall reads one.
 const isToolCall = (x: SQL) => {
   const call = readField(x, "tool_call");

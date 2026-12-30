@@ -27,7 +27,8 @@
     "./task-proposals-api": "./src/conversations/task-proposals-api.ts",
     "./watches-api": "./src/waits/watches-api.ts",
     "./conversation-waits": "./src/domain/conversation-waits.ts",
-    "./errors": "./src/shared/error-definitions.ts"
+    "./errors": "./src/shared/error-definitions.ts",
+    "./agent-error": "./src/shared/agent-error.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

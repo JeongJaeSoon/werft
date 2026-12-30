@@ -154,6 +154,39 @@ describe("the session that handed work on", () => {
     ]);
   });
 
+  test("the audit log says who had which agent hand it on, from which session and to whom, once", async () => {
+    const key = randomUUID();
+    const request = { text: "Add up the third quarter's sales.", key };
+    const id = await handIn(db, world, { request });
+    expect(await handIn(db, world, { request })).toBe(id);
+    const { items } = await schema
+      .createPostgresAuditLogReader(db)
+      .page(world.workspaceId, { action: "hand_off_work" }, undefined, 10);
+    expect(items).toEqual([
+      expect.objectContaining({
+        actor: expect.objectContaining({
+          user_id: idOf(world.asker),
+          agent_id: world.giver.agentId,
+        }),
+        target: { kind: "session", id: world.giverSessionId },
+      }),
+    ]);
+    const [written] = await db
+      .select()
+      .from(schema.receipts)
+      .where(
+        and(
+          eq(schema.receipts.ownerId, world.workspaceId),
+          eq(schema.receipts.operation, "hand_off_work"),
+        ),
+      );
+    expect(written?.result).toEqual({
+      agent_id: world.giver.agentId,
+      handoff_id: id,
+      receiver_agent_id: world.receiver.agentId,
+    });
+  });
+
   test("lists several in the order they were handed on", async () => {
     const ids = [await handIn(db, world), await handIn(db, world)];
     expect(

@@ -15,6 +15,7 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   type GitHubCeiling,
+  type ToldError,
 } from "@werft-ai/contracts";
 import { createPostgresAgentPushedBranches } from "@werft-ai/db";
 import { connectionsOf, createGitPusher } from "@werft-ai/forge-github";
@@ -50,6 +51,7 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import { routeGitPush } from "./git-push.ts";
 
@@ -155,6 +157,9 @@ function sharedHost() {
         end: (record) => at(record.sessionId).records.end(record),
         sending: async () => {},
         list: async () => [],
+      },
+      told: {
+        keep: (attempt, told) => at(attempt.sessionId).told.keep(attempt, told),
       },
       sender: {
         access: (target) => at(target.sessionId).sender.access(target),
@@ -353,6 +358,8 @@ async function session(
     PushCommand & { id: string; remote: Record<string, string> }
   > = [];
   const calls: string[] = [];
+  /** What the agent was told, as it is kept beside git's one line. */
+  const kept: ToldError[] = [];
   let judged = 0;
   const deps: Deps = {
     store: {
@@ -438,6 +445,12 @@ async function session(
     sendingEveryMs: 5,
     sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
+    told: {
+      keep: async (attempt, told) => {
+        expect(attempt).toEqual({ sessionId, attemptId });
+        kept.push(...told);
+      },
+    },
     logger,
     tempRoot: spool,
     roomOf: async () => settings.room ?? Number.MAX_SAFE_INTEGER,
@@ -468,6 +481,7 @@ async function session(
     records,
     heard,
     calls,
+    kept,
     url,
     push,
     attempt: { sessionId, attemptId },
@@ -790,7 +804,7 @@ describe("a session's own git push", () => {
       await own.commit({ "a.txt": "a\n" });
       const pushed = await own.gitPush(`HEAD:${TOPIC}`);
       expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("so it was not sent");
+      expect(pushed.said).toContain("could not check the commits");
       expect(own.sentTo()).toEqual([]);
       expect(await own.remote()).toEqual({ "refs/heads/main": own.first });
     });
@@ -800,21 +814,27 @@ describe("a session's own git push", () => {
       await own.commit({ "a.txt": "a\n" });
       const pushed = await own.gitPush(`HEAD:${TOPIC}`);
       expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("whether it moved is not known");
+      expect(pushed.said).toContain("tag moved is not known");
+      expect(own.kept).toMatchObject([
+        {
+          error: { next: "check_first", reason: "unknown" },
+          names: ["repository/app"],
+        },
+      ]);
       expect(own.records).toMatchObject([
         { id: own.begun[0]?.id, unknown: true },
       ]);
     });
 
-    test("and one GitHub turned down has failed, with what GitHub said of that branch", async () => {
+    test("and one GitHub turned down has failed, with what GitHub said of that branch, its secrets masked", async () => {
       const own = await session();
+      const secret = fakeSecret("github-pat");
       own.settings.git = async (args, options) =>
         args.includes("push") && args.at(-1)?.endsWith("/closed")
           ? {
               exitCode: 1,
               stdout: `To https://github.com/acme/app.git\n!\t${args.at(-1)}\t[remote rejected] (protected branch hook declined)\n`,
-              stderr:
-                "remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.\n",
+              stderr: `remote: error: GH013: Repository rule violations found.\nremote: - Changes must be made through a pull request.\nremote: - Found ${secret}\n`,
             }
           : defaultGitRunner(args, options);
       const commit = await own.commit({ "a.txt": "a\n" });
@@ -824,8 +844,19 @@ describe("a session's own git push", () => {
       );
       expect(pushed.code).not.toBe(0);
       expect(pushed.said).toMatch(
-        /closed .*GitHub turned this down: protected branch hook declined .*Changes must be made through a pull request/,
+        /closed .*GitHub turned the push down\. .* GitHub said: protected branch hook declined .*Changes must be made through a pull request/,
       );
+      // First: a matcher takes the place of the text it matched.
+      expect(JSON.stringify(own.kept)).toContain("Found ");
+      expect(JSON.stringify([own.kept, pushed.said])).not.toContain(secret);
+      expect(own.kept).toMatchObject([
+        {
+          error: {
+            code: "push_rejected",
+            outside_text: expect.stringContaining("hook declined"),
+          },
+        },
+      ]);
       expect((await own.remote())["refs/heads/open"]).toBe(commit);
       expect(own.records).toMatchObject([
         {
@@ -1002,7 +1033,7 @@ describe("a session's own git push", () => {
           refusal: "secret_found",
           files: [expect.stringMatching(/^\.env \(secret file name, commit /)],
         },
-        said: "git reset ",
+        said: "has to leave every commit",
       },
       {
         name: "a secret in a file's name",
@@ -1019,7 +1050,7 @@ describe("a session's own git push", () => {
           ]),
         ),
         ends: { refusal: "secret_found" },
-        said: "git reset ",
+        said: "has to leave every commit",
       },
       {
         name: "commits the secret check did not get through",
@@ -1027,13 +1058,13 @@ describe("a session's own git push", () => {
           scan: { answer: () => ({ kind: "failed", reason: "timeout" }) },
         },
         ends: { refusal: "secret_check_unfinished" },
-        said: "could not be checked for secrets",
+        said: "could not check the commits",
       },
       {
         name: "a workflow file, with workflows off",
         change: { git: workflowRefused },
         ends: { refusal: "push_failed", reasonCode: "workflows_both_off" },
-        said: "no workflows permission (workflows_both_off)",
+        said: "changes a file under .github/workflows",
       },
       {
         name: "a workflow file, with workflows off in the agent's settings alone",
@@ -1042,13 +1073,13 @@ describe("a session's own git push", () => {
           ceiling: { ...GITHUB_CEILING_NONE, workflows: true },
         },
         ends: { refusal: "push_failed", reasonCode: "workflows_off" },
-        said: "workflows_off",
+        said: "changes a file under .github/workflows",
       },
       {
         name: "a workflow file, with workflows off in the workspace alone",
         change: { git: workflowRefused, workflows: true },
         ends: { refusal: "push_failed", reasonCode: "workflows_ceiling_off" },
-        said: "workflows_ceiling_off",
+        said: "changes a file under .github/workflows",
       },
       {
         name: "a workflow file GitHub refuses, with workflows on",
@@ -1061,7 +1092,7 @@ describe("a session's own git push", () => {
           refusal: "push_failed",
           reasonCode: "workflows_permission_missing",
         },
-        said: "workflows_permission_missing",
+        said: "GitHub App lacks a permission",
       },
     ];
     for (const each of cases) {
@@ -1202,24 +1233,24 @@ describe("a session's own git push", () => {
 
   describe("is judged as things are when it goes", () => {
     const changes: Array<[Partial<Session>, string]> = [
-      [{ lendRefusal: "not_lent" }, "does not reach GitHub from this session"],
-      [{ lendRefusal: "access_lost" }, "can no longer use this session"],
-      [{ lendRefusal: "budget_spent" }, "monthly budget is 0 or spent"],
+      [{ lendRefusal: "not_lent" }, "do not let it push"],
+      [{ lendRefusal: "access_lost" }, "may no longer use this session"],
+      [{ lendRefusal: "budget_spent" }, "budget for the month is 0 or used up"],
       [
         { state: { requesterRefusal: "attempt_outside_requester" } },
-        "guest or someone who could not be confirmed",
+        "someone who could not be confirmed",
       ],
       [
         { toolsRefused: "shared_tools_channel_off" },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       [{ state: { readsOnly: true } }, "only reads"],
-      [{ state: { turnId: null } }, "only while a turn runs"],
+      [{ state: { turnId: null } }, "no turn of this session is running"],
       [{ state: { turnId: "2" } }, "the turn that started this push has ended"],
-      [{ state: null }, "does not reach"],
-      [{ policy: { push: "deny" } }, "do not let this session push"],
-      [{ policy: { stopped: true } }, "stopped"],
-      [{ policy: { agentDeleted: true } }, "agent_deleted"],
+      [{ state: null }, "do not let it push"],
+      [{ policy: { push: "deny" } }, "do not let it push"],
+      [{ policy: { stopped: true } }, "a person stopped this session"],
+      [{ policy: { agentDeleted: true } }, "this agent was deleted"],
     ];
     const cannotTell: Partial<Session> = { unjudged: true };
 
@@ -1275,11 +1306,13 @@ describe("a session's own git push", () => {
         await Promise.all(
           [
             ...changes,
-            [cannotTell, "could not be checked"] as const,
+            [cannotTell, "could not check the commits"] as const,
             // The gate has no token for a repository that moved, either.
             [
               { base: "two" },
-              gone.length === 0 ? "settings have changed" : "no credential",
+              gone.length === 0
+                ? "settings in Werft changed"
+                : "got no access to GitHub",
             ] as const,
           ].map(async ([change, said]) => {
             const own = await session();
@@ -1343,7 +1376,9 @@ describe("a session's own git push", () => {
       client.abort();
       holding.release();
       // The first was on its way and has gone; it is on record as pushed.
-      expect(await answer).toContain("ng refs/heads/two the push was cut off");
+      expect(await answer).toContain(
+        "ng refs/heads/two Not pushed: git's connection closed",
+      );
       expect(await own.remote()).toEqual({
         "refs/heads/main": own.first,
         "refs/heads/one": commit,
@@ -1363,7 +1398,7 @@ describe("a session's own git push", () => {
       });
       const pushed = await own.gitPush(`HEAD:${TOPIC}`);
       expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("disk has no room left for this push");
+      expect(pushed.said).toContain("no disk space left for a push");
       expect(own.records).toMatchObject([
         { command: null, outcome: { state: "failed", refusal: "push_failed" } },
       ]);
@@ -1501,7 +1536,7 @@ describe("a session's own git push", () => {
       await own.commit({ "a.txt": "a\n" });
       const pushed = await own.gitPush("HEAD:refs/heads/release/one");
       expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("could not be checked");
+      expect(pushed.said).toContain("could not check the commits");
       expect(own.sentTo()).toEqual([]);
       expect(await own.startRun("release/people")).toBe("failed");
       expect(own.runs()).toEqual([]);
@@ -1582,8 +1617,8 @@ describe("a session's own git push", () => {
             const { code, said } = await own.gitPush(`HEAD:${ref}`);
             expect([how, code]).toEqual([how, 1]);
             // The client wraps nothing: the reason is one line to the agent.
-            expect(said).toContain("merging pull requests is off for this");
-            expect(said).toContain("where merging is turned on");
+            expect(said).toContain("merging is turned off for this agent");
+            expect(said).toContain("The push can go without those commits");
           }
           expect(await own.remote()).toEqual(before);
           expect(own.sentTo()).toEqual([]);
@@ -1659,7 +1694,7 @@ describe("a session's own git push", () => {
       await own.openPull("main", "work");
       const { code, said } = await own.gitPush(`${one}:refs/heads/main`);
       expect(code).toBe(1);
-      expect(said).toContain("merging pull requests is off for this");
+      expect(said).toContain("merging is turned off for this agent");
       // Nor with work of its own on it.
       await own.git("checkout", "--quiet", "-b", "side", one);
       await own.commit({ "c.txt": "c\n" });
@@ -1715,11 +1750,11 @@ describe("a session's own git push", () => {
       merge.agent = true;
       const pushed = await own.gitPush("HEAD:refs/heads/main");
       expect([merge.agent, pushed.code]).toEqual([false, 1]);
-      expect(pushed.said).toContain("settings have changed; push again");
+      expect(pushed.said).toContain("settings in Werft changed");
       expect(own.begun).toEqual([]);
       turnsOff = false;
       const again = await own.gitPush("HEAD:refs/heads/main");
-      expect(again.said).toContain("merging pull requests is off for this");
+      expect(again.said).toContain("merging is turned off for this agent");
       expect((await own.remote())["refs/heads/main"]).toBe(own.first);
     });
 
@@ -1845,17 +1880,17 @@ describe("a session's own git push", () => {
       [
         "the App's name is not lent: GitHub off, an archived agent",
         { lendRefusal: "not_lent" },
-        "does not reach GitHub from this session",
+        "do not let it push",
       ],
       [
         "whoever asked lost the session",
         { lendRefusal: "access_lost" },
-        "can no longer use this session",
+        "may no longer use this session",
       ],
       [
         "the monthly budget is 0 or spent",
         { lendRefusal: "budget_spent" },
-        "monthly budget is 0 or spent",
+        "budget for the month is 0 or used up",
       ],
       [
         "a guest or someone unconfirmed took part",
@@ -1865,32 +1900,44 @@ describe("a session's own git push", () => {
       [
         "the session's channel has connected tools off",
         { toolsRefused: "shared_tools_channel_off" },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       [
         "it has them off and the session's folder is being brought back, before any turn",
         { toolsRefused: "shared_tools_channel_off", state: { turnId: null } },
-        "shared with another organization",
+        "because another organization shares this channel",
       ],
       ["a look-around run asks", { state: { readsOnly: true } }, "only reads"],
-      ["no turn runs", { state: { turnId: null } }, "only while a turn runs"],
-      ["nobody stands behind it", { state: { actor: null } }, "does not reach"],
-      ["the session has no agent", { state: null }, "does not reach"],
+      [
+        "no turn runs",
+        { state: { turnId: null } },
+        "no turn of this session is running",
+      ],
+      [
+        "nobody stands behind it",
+        { state: { actor: null } },
+        "do not let it push",
+      ],
+      ["the session has no agent", { state: null }, "do not let it push"],
       [
         "the push policy is not allow",
         { policy: { push: "deny" } },
-        "do not let this session push",
+        "do not let it push",
       ],
       [
         "the repository is not the agent's",
         { policy: { repositoryId: null, github: null } },
-        "do not let this session push",
+        "do not let it push",
       ],
-      ["the session is stopped", { policy: { stopped: true } }, "stopped"],
+      [
+        "the session is stopped",
+        { policy: { stopped: true } },
+        "a person stopped this session",
+      ],
       [
         "the agent was deleted",
         { policy: { agentDeleted: true } },
-        "agent_deleted",
+        "this agent was deleted",
       ],
       [
         "the App is no longer installed on the repository",
@@ -1926,7 +1973,7 @@ describe("a session's own git push", () => {
       await own.commit({ "a.txt": "a\n" });
       const pushed = await own.gitPush(`HEAD:${TOPIC}`);
       expect(pushed.code).not.toBe(0);
-      expect(pushed.said).toContain("no longer holds the session");
+      expect(pushed.said).toContain("another worker has this session now");
       expect(own.sentTo()).toEqual([]);
     });
 

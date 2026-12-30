@@ -78,6 +78,7 @@ test("each outbox row that names no session is one of these", () => {
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
     [`${db}/action-notices.ts`]: 2,
+    [`${db}/address-asks.ts`]: 1,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
     // To the person who asked for the turn, alone in the thread or in their
