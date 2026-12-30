@@ -312,7 +312,6 @@ export type ChatItem =
       readonly settled: SettledRequest;
     }
   | {
-      /** What the host puts under an answer (`SessionChatProps.underAnswers`). */
       readonly kind: "underAnswer";
       readonly id: string;
       readonly at: string;
