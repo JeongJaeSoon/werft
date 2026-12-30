@@ -34,13 +34,21 @@ const newRun = (t: SQL) => sql`(${t}.requester_kind = 'routine'
   AND ${t}.requester_auth -> 'carried_from' IS NULL)`;
 
 /**
+ * Whether turn `t` asks to undo what was done for a message its person took
+ * out. It runs while the session rests, and leaves it resting.
+ */
+export const undoing = (t: SQL) =>
+  sql`(${t}.requester_auth -> 'undoes' IS NOT NULL)`;
+
+/**
  * Whether turn `t` is the word the hold `d` waits for: a person's, sent here
  * or to the thread and handed on from it, or, where a key's it was, the same
  * key's. What another agent passed on (`via`) is that agent's word, and a turn
- * carried on from another says nothing new.
+ * carried on from another says nothing new, nor does one that only undoes.
  */
 const wordFor = (t: SQL, d: SQL) => sql`(
   ${t}.requester_auth -> 'carried_from' IS NULL
+  AND NOT ${undoing(t)}
   AND coalesce(${t}.requester_auth -> 'via', '[]'::jsonb) = '[]'::jsonb
   AND (${t}.sent_by_person OR ${t}.from_person_message
     OR (${t}.requester_kind = 'api_key' AND ${d}.held_by #>> '{principal,id}' = ${t}.requester_id)))`;
@@ -126,10 +134,11 @@ const holdsOf = (session: SQL) => sql`(
 
 /**
  * The holds of `session` that stand, as rows of `d`: no word they wait for
- * was handed out since, or in vain; with `before`, as it was at that time. Words
- * the platform lost end it still, where the next turn goes on from them.
+ * was handed out since, or in vain; with `before`, as it was at that time, and
+ * with `without`, as if the turn of that sequence were no word. Words the
+ * platform lost end it still, where the next turn goes on from them.
  */
-export const standingHolds = (session: SQL, before?: SQL) => sql`
+export const standingHolds = (session: SQL, before?: SQL, without?: SQL) => sql`
   FROM ${holdsOf(session)} d
   WHERE ${before === undefined ? sql`true` : sql`d.held_at < ${before}`}
     AND NOT EXISTS (
@@ -137,12 +146,16 @@ export const standingHolds = (session: SQL, before?: SQL) => sql`
       WHERE lt.session_id = d.session_id
         AND lt.delivery_started_at > d.held_at
         ${before === undefined ? sql`` : sql`AND lt.delivery_started_at < ${before}`}
+        ${without === undefined ? sql`` : sql`AND lt.sequence <> ${without}`}
         AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
         AND ${saidSince(sql.raw("lt"), sql.raw("d"))})`;
 
-/** Whether `session` rests: nothing but the word a hold waits for wakes it. */
-export const sessionRests = (session: SQL) =>
-  sql<boolean>`EXISTS (SELECT 1 ${standingHolds(session)})`;
+/**
+ * Whether `session` rests: nothing but the word a hold waits for wakes it.
+ * With `without`, whether it does once that turn, being stopped, has ended.
+ */
+export const sessionRests = (session: SQL, without?: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 ${standingHolds(session, undefined, without)})`;
 
 /**
  * Whether session `s` rests where input is taken: what comes for it without a
@@ -172,9 +185,10 @@ export async function heldFor(
 
 /**
  * Whether the queued turn `t` waits out a rest: a hold stands, and `t` is
- * neither the word it waits for, nor a routine's, nor goes on with what was
- * allowed or with a person's work the platform cut off. A stop ends that work
- * too, and a routine's run at work: only words and runs new since pass it.
+ * neither the word it waits for, nor a routine's, nor undoes a message, nor
+ * goes on with what was allowed or with a person's work the platform cut off.
+ * A stop ends that work too, and a routine's run at work: only words, undoing
+ * and runs new since pass it.
  */
 export const waitsOut = (t: SQL) => sql`EXISTS (
   SELECT 1 ${standingHolds(sql`${t}.session_id`)}
@@ -182,10 +196,11 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
       WHERE c.session_id = ${t}.session_id AND c.sequence IN ${runsOf(t)}
         AND CASE WHEN d.request_id IS NULL
           THEN (${wordFor(sql.raw("c"), sql.raw("d"))} OR ${newRun(sql.raw("c"))}
-              OR ${allowed(sql.raw("c"))})
+              OR ${allowed(sql.raw("c"))} OR ${undoing(sql.raw("c"))})
             AND NOT ${handedBefore(t, sql.raw("d"))}
           ELSE ${wordFor(sql.raw("c"), sql.raw("d"))}
-            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))} END))`;
+            OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))}
+            OR ${undoing(sql.raw("c"))} END))`;
 
 /** Whether no hold stands once the queued turn `t` is handed out. */
 export const leavesNoRest = (t: SQL) => sql`

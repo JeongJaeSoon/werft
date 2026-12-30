@@ -5,6 +5,7 @@ import type {
   ConversationInputId,
   ConversationTopicId,
   MoveDmMessageRequest,
+  SessionId,
 } from "@werft-ai/contracts";
 import {
   createDmMoves,
@@ -178,6 +179,10 @@ const linesOf = async (dm: Dm) => {
         : ["asks", item.asks],
   );
 };
+
+/** How the undoing is asked for ends: what becomes of the rest of the work. */
+const GO_ON = "Go on with the rest as before.";
+const STAY_STOPPED = "Leave the rest of the work stopped until I write again.";
 
 describe("moving a message of the talk", () => {
   test("to another thread before its turn started: only that turn is taken back, and nothing is to be undone", async () => {
@@ -398,6 +403,143 @@ describe("moving a message of the talk", () => {
       );
     },
   );
+
+  describe.each(["a call was denied", "the work was stopped"] as const)(
+    "out of a thread at rest since %s",
+    (since) => {
+      const restsNow = (sessionId: string) =>
+        createPostgresDmMoveStore(db).rests(sessionId, null);
+
+      const handedOut = (sessionId: string, turn: number) =>
+        client.query(
+          `UPDATE turns SET status = 'running', started_at = clock_timestamp(),
+             delivery_started_at = clock_timestamp()
+           WHERE session_id = $1 AND sequence = $2`,
+          [sessionId, turn],
+        );
+      const endedAs = (
+        sessionId: string,
+        turn: number,
+        status = "completed",
+        reason: string | null = null,
+      ) =>
+        client.query(
+          `UPDATE turns SET status = $3, terminal_reason = $4,
+             ended_at = clock_timestamp()
+           WHERE session_id = $1 AND sequence = $2`,
+          [sessionId, turn, status, reason],
+        );
+
+      /** A person has the thread's first turn, at work, go no further. */
+      async function rest(dm: Dm, sessionId: string) {
+        await handedOut(sessionId, 1);
+        if (since === "the work was stopped") {
+          await createPostgresSessionStops(db).cancelQueued({
+            principal: work.effects(dm).caller,
+            sessionId: sessionId as SessionId,
+            idempotencyKey: randomUUID(),
+          });
+        } else {
+          await client.query(
+            `INSERT INTO pending_requests (request_id, session_id, turn_id,
+               attempt_id, kind, payload, input_hash, expires_at, resolved_at,
+               answered_at, answer, settled_reason)
+             SELECT $2, session_id, id, 'att-1', 'permission',
+               '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, 'h',
+               now(), now(),
+               clock_timestamp(), '{"decision":"deny"}'::jsonb, 'request_denied'
+             FROM turns WHERE session_id = $1`,
+            [sessionId, randomUUID()],
+          );
+        }
+        // Its worker's next one needs no save of it.
+        await endedAs(sessionId, 1, "interrupted", "interrupted_before_input");
+        await client.query("DELETE FROM queue_messages WHERE session_id = $1", [
+          sessionId,
+        ]);
+        expect(await restsNow(sessionId)).toBe(true);
+      }
+
+      test("only the undoing is asked for, it rests on once that is done, and the person's next words take it on", async () => {
+        const dm = await world.person({ linked: false });
+        const report = await work.askedFor(dm, "rename the file");
+        const { sessionId } = report;
+        await rest(dm, sessionId);
+
+        await move(dm, report.messageId, report.topicId, { kind: "talk" });
+        const [, undo] = await turnsOf(sessionId);
+        expect(undo?.status).toBe("queued");
+        expect(undo?.message).toContain("> rename the file");
+        expect(undo?.message).toEndWith(STAY_STOPPED);
+        expect(undo?.message).not.toContain(GO_ON);
+        await handedOut(sessionId, 2);
+        await endedAs(sessionId, 2);
+        expect(await restsNow(sessionId)).toBe(true);
+
+        await work.saidInThread(dm, sessionId, "now go on");
+        await handedOut(sessionId, 3);
+        expect(await restsNow(sessionId)).toBe(false);
+      });
+
+      test("whose words had taken it on and are at work: it rests once more, and only the undoing is asked for", async () => {
+        const dm = await world.person({ linked: false });
+        const first = await work.askedFor(dm, "write the notes");
+        const { sessionId } = first;
+        await rest(dm, sessionId);
+        const more = await dm.writeOnWeb("and rename the file");
+        await dm.decided(more.turnId, "which?");
+        const { inputId } = more.receipt;
+        await move(dm, inputId, null, {
+          kind: "thread",
+          topic_id: first.topicId,
+        });
+        await asks(db, sessionId, QUESTION);
+        expect(await restsNow(sessionId)).toBe(false);
+
+        await move(dm, inputId, first.topicId, { kind: "talk" });
+        expect((await turnsOf(sessionId))[2]?.message).toEndWith(STAY_STOPPED);
+        await endedAs(sessionId, 2, "cancelled");
+        expect(await restsNow(sessionId)).toBe(true);
+      });
+
+      test("asked again after the person spoke there, it is undone once", async () => {
+        const dm = await world.person({ linked: false });
+        const report = await work.askedFor(dm, "rename the file");
+        const { sessionId } = report;
+        await rest(dm, sessionId);
+        await expect(
+          move(
+            dm,
+            report.messageId,
+            report.topicId,
+            { kind: "talk" },
+            {
+              store: {
+                record: async () => {
+                  throw new Error("cut off");
+                },
+              },
+            },
+          ),
+        ).rejects.toThrow("cut off");
+        await work.saidInThread(dm, sessionId, "now go on");
+        await handedOut(sessionId, 3);
+        await move(dm, report.messageId, report.topicId, { kind: "talk" });
+        expect(await turnsOf(sessionId)).toHaveLength(3);
+        expect((await threadOf(dm, report.topicId))?.from_talk).toMatchObject([
+          { moved: true, undo_turn_id: "2" },
+        ]);
+      });
+    },
+  );
+
+  test("out of a thread at work, the agent is asked to go on with the rest", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "rename the file");
+    await work.ended(report.sessionId, 1, "renamed");
+    await move(dm, report.messageId, report.topicId, { kind: "talk" });
+    expect((await turnsOf(report.sessionId))[1]?.message).toEndWith(GO_ON);
+  });
 
   test("that went to no thread puts it in one, written on the web or in Slack", async () => {
     const dm = await world.person();

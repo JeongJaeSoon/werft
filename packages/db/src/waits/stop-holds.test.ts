@@ -363,6 +363,20 @@ describe("who has a stopped wait go on", () => {
     expect(await waitOf(id)).toMatchObject(STOPPED);
   });
 
+  test("not a message that only undoes one taken out", async () => {
+    const id = await armedWait(db, world);
+    await stopped();
+    await lifted();
+    await sendInput(db, world.asker, world.sessionId, "undo that one", {
+      undoes: true,
+    });
+    await endLast("completed");
+    expect(await wake()).toEqual(NOTHING);
+    expect(await waitOf(id)).toMatchObject(STOPPED);
+    await goesOn();
+    expect((await wake()).waiting).toBe(1);
+  });
+
   test("not what a person wrote before the last stop", async () => {
     const id = await armedWait(db, world);
     await stopped();

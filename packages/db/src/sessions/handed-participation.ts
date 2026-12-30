@@ -94,12 +94,13 @@ export type HandingSessionParticipation = {
 export type AccountWaitsParticipation = {
   /**
    * Has none of it go on by a connection until a person speaks, that person's
-   * alone where `askedBy` names one. Called with the session's row held and
+   * alone where `askedBy` names one, and only what the turn `asked` waits for
+   * where the stop is of that turn. Called with the session's row held and
    * before the stop is written; how many would have gone on.
    */
   accountWaitsStopped(
     tx: Database,
-    stop: { sessionId: string; askedBy: string | null },
+    stop: { sessionId: string; askedBy: string | null; asked?: number },
   ): Promise<number>;
 };
 

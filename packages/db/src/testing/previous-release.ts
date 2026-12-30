@@ -1,13 +1,34 @@
-// Test fixtures only: a pass of v0.7.0's Slack role over the web turns, which
-// a rollback runs over a newer version's turns. Its two statements are that
-// version's own. Between them it opens no session and hands on no message; an
-// answer in a DM's talk, which has no thread, it posts nowhere.
+// Test fixtures only: a pass of v0.8.0's Slack role over the web turns, which
+// a rollback runs over a newer version's turns. The statements are that
+// version's own, and v0.7.0's pass has the same two of `endedByPrevious`.
+// It hands on no message; an answer in a DM's talk, which has no thread, it
+// posts nowhere. v0.7.0 opens no session either.
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+/** The key v0.8.0 opens the session of a web message's task under. */
+export const previousTaskKey = (turnId: ConversationTurnId) =>
+  `web-task:${turnId}`;
+
+/** What it notes once it opened that session: the turn alone names it. */
+export async function openedByPrevious(
+  db: Database,
+  turnId: ConversationTurnId,
+  sessionId: string,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE conversation_turns SET task_effect = 'opened'
+    WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
+      AND task_effect IS NULL`);
+  await db.execute(sql`
+    INSERT INTO conversation_turn_sessions (turn_id, session_id)
+    VALUES (${turnId}::uuid, ${sessionId}::uuid)`);
+}
+
 /** The turns it marked ended. */
-export async function endedByV070(db: Database): Promise<string[]> {
+export async function endedByPrevious(db: Database): Promise<string[]> {
   const due = rowsOf<{ id: string; waits: boolean }>(
     await db.execute(sql`
       SELECT t.id, (

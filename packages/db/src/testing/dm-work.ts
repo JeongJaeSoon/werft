@@ -7,6 +7,7 @@ import {
   type ConversationTurnId,
   scopesForRole,
   type WebSessionId,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -92,7 +93,7 @@ export function dmWork(db: Database, world: World) {
       principal: caller,
       callerSubject: caller.subject,
       sessionId,
-      payloadHash: given.idempotencyKey,
+      payloadHash: `${given.idempotencyKey}:${body.message}`,
       message: body.message,
       channel: "web",
       limits: { storageLimitBytes: 1e15 },
@@ -135,7 +136,7 @@ export function dmWork(db: Database, world: World) {
       { kind: "web" },
       crypto.randomUUID(),
       undefined,
-      over.signIn,
+      over.signIn ?? webSessionIdSchema.parse(crypto.randomUUID()),
     );
     const deps: Parameters<typeof spawnWebTask>[0] = {
       store: createPostgresWebTasks(db, world.secretKey),

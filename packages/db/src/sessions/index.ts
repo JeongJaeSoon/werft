@@ -344,6 +344,7 @@ export {
   lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
+  turnAskedUnderKey,
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
@@ -408,6 +409,7 @@ export {
   heldWithTurn,
   sessionRests,
   takesSetAside,
+  undoing,
 } from "./session-rest.ts";
 export {
   idleSince,

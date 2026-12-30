@@ -77,6 +77,11 @@ const carried = {
    * copied on a carry.
    */
   recovered_by: receiptActorSchema.nullable().optional(),
+  /**
+   * The turn asks to undo what was done for a message its person took out: no
+   * word that has work which was stopped go on. Copied on a carry.
+   */
+  undoes: z.literal(true).optional(),
 };
 export const requesterAuthSchema = z.discriminatedUnion("method", [
   z.object({

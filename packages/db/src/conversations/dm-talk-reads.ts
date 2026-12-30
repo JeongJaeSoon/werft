@@ -66,6 +66,7 @@ import {
 import { inputTexts } from "./input-texts.ts";
 import { answersTalk, talkMessageVersion } from "./message-threads.ts";
 import { threadWorkSession } from "./session-work.ts";
+import { openedOnWebIn } from "./turn-sessions.ts";
 
 type Input = Parameters<DmTalkReadStore["talk"]>[0];
 
@@ -87,7 +88,8 @@ const visibleWork = (
     ${fromSessions("sessions")}
     JOIN (
       SELECT tp.id AS topic_id, COALESCE(tp.session_id,
-        ${threadWorkSession(sql`tp.agent_id`, sql`tp.id`)}) AS session_id
+        ${threadWorkSession(sql`tp.agent_id`, sql`tp.id`)},
+        ${openedOnWebIn(sql`tp.id`)}) AS session_id
       FROM conversation_topics tp
       WHERE ${shownTopic(input)} AND NOT tp.floor
       OFFSET 0) th ON th.session_id = ${s}.id

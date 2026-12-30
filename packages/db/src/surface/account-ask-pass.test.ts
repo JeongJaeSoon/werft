@@ -2136,6 +2136,57 @@ describe("work that stopped for want of an account", () => {
       ).toEqual([{ needs_person: "stopped" }]);
     });
 
+    test("of one message taken out ends what waits for it alone", async () => {
+      const of = await runnable();
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, text_authors)
+         SELECT session_id, 2, 'more', 'running', attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, '[]' FROM turns`,
+      );
+      await stop(of, "user", 2);
+      await run("UPDATE turns SET status = 'completed', ended_at = now()");
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: await person(MINJI),
+        sessionId: of.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        turn: "1",
+      });
+      expect(
+        (
+          await run(
+            "SELECT turn_sequence AS turn, needs_person FROM mcp_connection_waits ORDER BY turn_sequence",
+          )
+        ).rows,
+      ).toEqual([
+        { turn: 1, needs_person: "stopped" },
+        { turn: 2, needs_person: null },
+      ]);
+    });
+
+    test.each(["a call was denied", "it was stopped"] as const)(
+      "at rest since %s, nothing goes on by a connection once a message taken out was undone",
+      async (since) => {
+        const of = await runnable();
+        expect(await offered()).toBe(1);
+        if (since === "it was stopped") await stops(of);
+        else {
+          await run(
+            `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, resolved_at, answered_at, answer, settled_reason)
+             SELECT 'req-1', session_id, id, 'att-1', 'permission', '{"kind":"permission","tool":"Bash"}'::jsonb, 'h', now(), now(), now(), '{"decision":"deny"}'::jsonb, 'request_denied'
+             FROM turns`,
+          );
+        }
+        expect(await offered()).toBe(0);
+        await run(
+          `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, text_authors, sent_by_person, delivery_started_at, ended_at)
+           SELECT session_id, 2, 'undo that one', 'completed', attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth || '{"undoes":true}', '[]', true, now() + interval '1 second', now() + interval '2 seconds' FROM turns`,
+        );
+        await connect();
+        expect(await offered()).toBe(0);
+        expect(await goOnWith({})).toEqual({ wentOn: 0 });
+        expect(await turns()).toEqual([{ sequence: 2, status: "completed" }]);
+      },
+    );
+
     test("made after it was taken up, and before its message, keeps the message out", async () => {
       const of = await runnable();
       await connect();

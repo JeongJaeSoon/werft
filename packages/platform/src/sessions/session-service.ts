@@ -125,6 +125,8 @@ export function createSessionService(deps: SessionServiceDeps) {
         foundBySearch?: AnswerChannelsRead;
         /** As `AppendMessageInput.staysPrivate`. */
         staysPrivate?: true;
+        /** As `AppendMessageInput.undoes`. */
+        undoes?: true;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
         /** As `AppendMessageInput.readBefore`. */
@@ -193,6 +195,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(input.staysPrivate && { staysPrivate: input.staysPrivate }),
+        ...(input.undoes && { undoes: input.undoes }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
       return appended(result, agentPrivate);

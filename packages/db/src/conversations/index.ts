@@ -254,7 +254,12 @@ export {
   wokenTurns,
 } from "./turn-asks.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
-export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
+export {
+  openedInNoThread,
+  recordOpenedSession,
+  sessionOpenedBy,
+  turnsOpening,
+} from "./turn-sessions.ts";
 export {
   conversationTurnHoldsPlace,
   newTurnSources,

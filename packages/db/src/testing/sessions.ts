@@ -102,8 +102,10 @@ export async function sendInput(
   principal: AcceptSessionInput["principal"],
   sessionId: string,
   message: string,
+  of: { undoes?: true } = {},
 ): Promise<void> {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    ...of,
     principal,
     sessionId,
     idempotencyKey: crypto.randomUUID(),
