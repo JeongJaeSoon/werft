@@ -525,6 +525,7 @@ describe("a routine's draft card", () => {
   test.each([
     ["one word", "x".repeat(4000), ""],
     ["characters of two halves", "🗂".repeat(2000), ""],
+    ["such characters after one letter", `a${"🗂".repeat(2000)}`, ""],
     ["sentences", `${"Look again. ".repeat(330)}The end.`, " "],
     ["lines", `${"Look at one more place\n".repeat(170)}The end.`, "\n"],
   ])(
