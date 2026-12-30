@@ -101,6 +101,7 @@ import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-toke
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
+import type { LoginDirectoryAdmin } from "./login-directory-admin.ts";
 import type { LoginSettingsAdmin } from "./login-settings.ts";
 import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
@@ -121,6 +122,7 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
+import { registerLoginDirectoryRoutes } from "./routes/access-control/login-directories.ts";
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
@@ -397,6 +399,7 @@ function apiApp() {
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
+      registerLoginDirectoryRoutes(router, {} as LoginDirectoryAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);
       registerSlackSettingsRoutes(router, {} as SlackSettingsAdmin);
       registerGitHubWebhookSettingsRoutes(

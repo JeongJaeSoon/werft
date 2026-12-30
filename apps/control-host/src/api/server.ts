@@ -168,6 +168,7 @@ import {
 } from "../wiring/github-api.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
+import { wireLoginDirectories } from "../wiring/login-directories.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { registerFileRoutes } from "../wiring/message-files.ts";
@@ -357,10 +358,12 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
+import { registerLoginDirectoryRoutes } from "./routes/access-control/login-directories.ts";
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
+import { registerScimRoutes } from "./routes/access-control/scim.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
@@ -1976,6 +1979,12 @@ const providerAdmin = createProviderAdmin({
   login: providerLogin,
   ...outbound.oidc,
 });
+const loginDirectories = wireLoginDirectories(db, secretKey, {
+  authorization,
+  flowKey,
+  outbound: outbound.oidc,
+  logger,
+});
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
 const loginSettingsAdmin = createLoginSettingsAdmin({
   authorization,
@@ -2063,6 +2072,7 @@ const app = createApiApp({
       logger,
     });
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
+    registerScimRoutes(router, loginDirectories.scim);
   },
   registerRoutes: (router) => {
     refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
@@ -2116,6 +2126,7 @@ const app = createApiApp({
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);
+    registerLoginDirectoryRoutes(router, loginDirectories.admin);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);

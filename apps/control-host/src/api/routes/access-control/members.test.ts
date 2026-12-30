@@ -141,6 +141,8 @@ const MEMBER_ROW: MemberRowRecord = {
   accountDisabled: false,
   primaryOwner: false,
   blockedAt: null,
+  endedByProvider: null,
+  offAtProvider: null,
   tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
