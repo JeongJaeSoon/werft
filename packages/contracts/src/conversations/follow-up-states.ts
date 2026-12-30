@@ -53,16 +53,29 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "thread_quiet",
   // A person started its thread's session over. They may set it again.
   "restarted",
+  // Its time came while the work of its thread was stopped.
+  "work_stopped",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
 
 /**
  * Why a chain of woken turns stops to wait for a person: it is held, not
  * ended. The same shape three times with no person between, or no person's
- * post in the thread for a week. A follow-up a person set is never held.
+ * post in the thread for a week. A follow-up a person set is never held so.
  */
-export const FOLLOW_UP_HOLD_REASON_VALUES = [
+export const FOLLOW_UP_CHAIN_HOLD_VALUES = [
   "waits_for_person",
   "thread_quiet",
+] as const;
+export type FollowUpChainHold = (typeof FOLLOW_UP_CHAIN_HOLD_VALUES)[number];
+
+/**
+ * Why a follow-up is held. One of `work_stopped` came due while a person had
+ * stopped the work of its thread, whoever set it, and is told to the agent
+ * with the words that take the work on.
+ */
+export const FOLLOW_UP_HOLD_REASON_VALUES = [
+  ...FOLLOW_UP_CHAIN_HOLD_VALUES,
+  "work_stopped",
 ] as const;
 export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];

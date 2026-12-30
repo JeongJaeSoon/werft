@@ -7,9 +7,11 @@ import { TASK_INTERPRETATION_TEXT_MAX } from "./task.ts";
 // thread; it never opens or hands on a task itself.
 
 export {
+  FOLLOW_UP_CHAIN_HOLD_VALUES,
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_HOLD_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
+  type FollowUpChainHold,
   type FollowUpEndReason,
   type FollowUpHoldReason,
   type FollowUpState,

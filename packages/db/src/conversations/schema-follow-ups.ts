@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/contracts/follow-ups";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   foreignKey,
   index,
@@ -22,7 +23,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents } from "../schema.ts";
+import { agents, turns } from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
 import {
   conversations,
@@ -34,9 +35,10 @@ import {
  * A follow-up an agent's turn set in its thread, to wake a turn of the
  * agent's own there at `due_at`. One is open (pending, or held for a person)
  * per thread: setting another replaces it. It ends once, and its note, the
- * agent's own words, is kept only while open, or till its time once a restart
- * of the thread's session ended it. Its place is its arming
- * turn's, and it goes with that turn, or with the turn it woke.
+ * agent's own words, is kept only while open, till its time once a restart of
+ * the thread's session ended it, or till the turn it was told to has had it.
+ * Its place is its arming turn's, and it goes with that turn, or with the turn
+ * it woke or was told to.
  */
 export const conversationFollowUps = pgTable(
   "conversation_follow_ups",
@@ -72,6 +74,9 @@ export const conversationFollowUps = pgTable(
     wakesSince: timestamp("wakes_since", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // The session's turn that was told it, once the stop it came due in was
+    // over. Its note stays until that turn has had it for good.
+    toldTurnId: bigint("told_turn_id", { mode: "number" }),
   },
   (table) => [
     foreignKey({
@@ -100,6 +105,11 @@ export const conversationFollowUps = pgTable(
       columns: [table.wokenTurnId],
       foreignColumns: [conversationTurns.id],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "conversation_follow_ups_told_turn_fk",
+      columns: [table.toldTurnId],
+      foreignColumns: [turns.id],
+    }).onDelete("cascade"),
     uniqueIndex("conversation_follow_ups_open_uniq")
       .on(table.agentId, table.topicId)
       .where(sql`${table.state} IN ('pending', 'held')`),
@@ -113,6 +123,9 @@ export const conversationFollowUps = pgTable(
     index("conversation_follow_ups_kept_note_idx")
       .on(table.dueAt)
       .where(sql`${table.state} = 'dropped' AND ${table.note} IS NOT NULL`),
+    index("conversation_follow_ups_told_turn_idx")
+      .on(table.toldTurnId)
+      .where(sql`${table.toldTurnId} IS NOT NULL`),
     index("conversation_follow_ups_armed_turn_idx").on(table.armedTurnId),
     index("conversation_follow_ups_woken_turn_idx").on(table.wokenTurnId),
     index("conversation_follow_ups_agent_idx").on(
@@ -144,10 +157,11 @@ export const conversationFollowUps = pgTable(
       sql`${table.dueAt} > ${table.createdAt}
         AND (${table.endedByUserId} IS NULL OR ${table.endReason} IS NOT DISTINCT FROM 'cancelled_by_person')
         AND (${table.heldAt} IS NOT NULL) = (${table.state} = 'held')
+        AND (${table.toldTurnId} IS NULL OR ${table.state} = 'woken')
         AND CASE ${table.state}
         WHEN 'pending' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
         WHEN 'held' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN (${sql.raw(sqlList(FOLLOW_UP_HOLD_REASON_VALUES))}) AND ${table.endedAt} IS NULL
-        WHEN 'woken' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND ${table.wokenTurnId} IS NOT NULL
+        WHEN 'woken' THEN ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL AND (${table.toldTurnId} IS NOT NULL OR (${table.note} IS NULL AND ${table.wokenTurnId} IS NOT NULL))
         WHEN 'replaced' THEN ${table.note} IS NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NOT NULL
         WHEN 'cancelled' THEN ${table.note} IS NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
         ELSE (${table.note} IS NULL OR ${table.endReason} = 'restarted') AND ${table.endReason} IS NOT NULL AND ${table.endReason} NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND ${table.endedAt} IS NOT NULL
