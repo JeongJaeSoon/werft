@@ -10,7 +10,7 @@ import ts from "typescript";
  * reaches all of its source, whatever the importer takes from it. "file": it
  * reaches the file the package's exports name for that specifier, and from
  * there what each module imports or re-exports; edges that carry only types
- * are not followed, since Bun loads none of them and check (static) sees type
+ * are not followed, since Bun loads none of them and CI's typecheck sees type
  * errors.
  */
 export type ReachPrecision = "package" | "file";
