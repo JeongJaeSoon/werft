@@ -811,6 +811,50 @@ describe("the end", () => {
     });
   });
 
+  test("the agent's channels name one at work, and leave it out once archived or back in its thread", async () => {
+    const bindings = createPostgresSurfaceBindingStore(db);
+    const listed = async () =>
+      (await bindings.list(WORKSPACE, AGENT, 10)).map(
+        ({ channelId, codeChannel }) => [channelId, codeChannel],
+      );
+    const stopped = (at: "now()" | "NULL") =>
+      run(
+        `UPDATE surface_bindings SET emergency_stopped_at = ${at}, mode = 'off',
+           emergency_stop_reason = ${at === "NULL" ? "NULL" : "'why'"}
+         WHERE external_surface_id = $1`,
+        [CODE],
+      );
+    const both = [
+      [ORIGIN, false],
+      [CODE, true],
+    ];
+    const id = await moved();
+    expect(await listed()).toEqual(both);
+
+    // Told of its end first: until then the channel is still there.
+    await endWork(String((await openLink())[0]?.id));
+    await store().markEnded();
+    expect(await listed()).toEqual(both);
+    await store().archived(id);
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+
+    // One stopped stays, for its stop to be lifted.
+    await stopped("now()");
+    expect(await listed()).toEqual(both);
+    await stopped("NULL");
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+
+    work = await openWork("900.000200");
+    await moved({ channel: "C0BACK" });
+    expect(await listed()).toContainEqual(["C0BACK", true]);
+    await store().returnToThread(SLACK_APP, "C0BACK");
+    expect(await listed()).toEqual([[ORIGIN, false]]);
+    expect(
+      (await run("SELECT id FROM surface_bindings WHERE revoked_at IS NULL"))
+        .rows,
+    ).toHaveLength(3);
+  });
+
   test("work that goes on is not ended, nor ended twice", async () => {
     await moved();
     expect(await store().markEnded()).toBe(0);

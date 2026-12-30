@@ -21,8 +21,10 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import {
@@ -69,6 +71,7 @@ import {
 import { insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
+import { codeChannels } from "./schema-code-channels.ts";
 import {
   noteOf,
   noteUntimedLeave,
@@ -571,13 +574,25 @@ export function createPostgresSurfaceBindingStore(
     async list(workspaceId, agentId, limit) {
       if (!UUID.test(agentId) || !UUID.test(workspaceId)) return [];
       const rows = await db
-        .select(columns)
+        .select({ ...columns, codeChannelId: codeChannels.id })
         .from(surfaceBindings)
+        .leftJoin(
+          codeChannels,
+          and(
+            eq(codeChannels.installationId, surfaceBindings.installationId),
+            eq(codeChannels.channelId, surfaceBindings.externalSurfaceId),
+          ),
+        )
         .where(
           and(
             eq(surfaceBindings.workspaceId, workspaceId),
             eq(surfaceBindings.agentId, agentId.toLowerCase()),
             isNull(surfaceBindings.revokedAt),
+            or(
+              isNull(codeChannels.archivedAt),
+              isNotNull(surfaceBindings.emergencyStoppedAt),
+              surfaceBindings.home,
+            ),
           ),
         )
         .orderBy(
@@ -586,7 +601,10 @@ export function createPostgresSurfaceBindingStore(
           asc(surfaceBindings.id),
         )
         .limit(limit);
-      return rows.map(recordOf);
+      return rows.map(({ codeChannelId, ...row }) => ({
+        ...recordOf(row),
+        codeChannel: codeChannelId !== null,
+      }));
     },
     resolveSlackChannel: (installationId, channelId) =>
       resolveSlackChannel(db, installationId, channelId),

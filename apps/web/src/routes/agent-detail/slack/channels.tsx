@@ -869,6 +869,9 @@ export function SlackChannels({
           <Badge variant="gray">{t("sharedChannels.badge")}</Badge>
         ) : null}
         {row.home ? <Badge variant="gray">{t("slack.home")}</Badge> : null}
+        {row.code_channel ? (
+          <Badge variant="gray">{t("slack.codeChannel")}</Badge>
+        ) : null}
         {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
         {row.status === "left" ? (
           <StatusText status="wait" className="text-control">

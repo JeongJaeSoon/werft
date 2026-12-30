@@ -338,6 +338,11 @@ export const surfaceBindingSchema = z
      */
     shared_tools: z.boolean().optional(),
     shared_files: z.boolean().optional(),
+    /**
+     * True on a code channel, opened for one session's work. Only the list of
+     * an agent's bindings says it.
+     */
+    code_channel: z.boolean().optional(),
     revision: revisionSchema,
     created_at: timestampSchema,
     revoked_at: timestampSchema.nullable(),

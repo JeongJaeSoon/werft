@@ -226,6 +226,7 @@ export const slackKo = {
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.channelConnected": "채널을 연결했습니다.",
   "slack.home": "홈 채널",
+  "slack.codeChannel": "코드 채널",
   "slack.homeShort": "홈",
   "slack.setHome": "홈 지정",
   "slack.homeStep": "홈 채널 지정",

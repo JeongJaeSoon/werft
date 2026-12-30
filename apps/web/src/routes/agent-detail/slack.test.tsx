@@ -5545,6 +5545,52 @@ describe("Slack emergency stop", () => {
     ).toEqual(["채널 설정", "긴급 정지 풀기"]);
   });
 
+  test("a code channel says what it is, one stopped too, and any other does not", async () => {
+    const at = (channel: string, over: Partial<typeof BINDING>) => ({
+      ...BINDING,
+      ...over,
+      id: BINDING.id.replace(/.$/, channel.slice(-1)),
+      external_surface_id: channel,
+    });
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, {
+          items: [
+            at("C121", {}),
+            at("C122", { code_channel: true, home: false }),
+            at("C123", {
+              code_channel: true,
+              home: false,
+              mode: "off",
+              emergency_stop: {
+                stopped_at: AT,
+                stopped_by: null,
+                reason: "점검",
+              },
+            }),
+          ],
+        }),
+      [`GET ${PATH}/slack/channels`]: () =>
+        json(200, {
+          items: ["C121", "C122", "C123"].map((id) => ({
+            id,
+            name: `방-${id}`,
+            is_private: false,
+            is_member: true,
+          })),
+          next_cursor: null,
+          stale: false,
+          truncated: false,
+        }),
+    });
+    const rowOf = async (name: string) =>
+      (await screen.findByText(name)).closest("li")?.textContent;
+    expect(await rowOf("#방-C121")).not.toContain("코드 채널");
+    expect(await rowOf("#방-C122")).toContain("코드 채널");
+    expect(await rowOf("#방-C123")).toMatch(/코드 채널.*긴급 정지됨/);
+  });
+
   test("the row's menu opens, leaves and stops by keyboard, and has the focus back", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),

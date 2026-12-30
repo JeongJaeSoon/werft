@@ -220,6 +220,7 @@ export const slackEn = {
   "slack.homeSaved": "Home channel set.",
   "slack.channelConnected": "Channel connected.",
   "slack.home": "Home channel",
+  "slack.codeChannel": "Code channel",
   "slack.homeShort": "Home",
   "slack.setHome": "Set home",
   "slack.homeStep": "Set a home channel",

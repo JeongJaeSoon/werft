@@ -6312,7 +6312,7 @@ export interface paths {
         };
         /**
          * The agent's Slack channel bindings
-         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
+         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). A code channel, opened for one session's work, has `code_channel: true`; once it was archived with its work it is left out, unless it is the home channel or under an emergency stop. Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -27696,6 +27696,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30643,6 +30644,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30713,6 +30715,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30781,6 +30784,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;

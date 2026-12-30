@@ -219,6 +219,7 @@ export const slackJa = {
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.channelConnected": "チャンネルを接続しました。",
   "slack.home": "ホームチャンネル",
+  "slack.codeChannel": "コードチャンネル",
   "slack.homeShort": "ホーム",
   "slack.setHome": "ホームに設定",
   "slack.homeStep": "ホームチャンネルの設定",
