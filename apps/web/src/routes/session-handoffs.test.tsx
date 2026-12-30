@@ -465,17 +465,18 @@ describe("the session that handed work on", () => {
     );
   });
 
-  test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
-    const head = async () =>
-      (await screen.findByRole("heading", { level: 1 })).closest("header")
-        ?.textContent;
-    open({ given: [docs()] });
-    await line();
-    expect(await head()).toContain("진행 중");
-    cleanup();
-    open({ given: [docs({ state: "held" })] });
-    expect((await line()).dataset.standing).toBe("held");
-    expect(await head()).toContain("쉬는 중");
+  test("reads as every list says it, and its line tells what is awaited", async () => {
+    for (const [given, standing] of [
+      [docs(), "waiting"],
+      [docs({ state: "held" }), "held"],
+    ] as const) {
+      open({ given: [given] });
+      expect((await line()).dataset.standing).toBe(standing);
+      const title = await screen.findByRole("heading", { level: 1 });
+      const head = title.closest("header")?.textContent;
+      expect(head).toContain("쉬는 중");
+      cleanup();
+    }
   });
 
   test("the outputs stay a press away, and the address opens on them", async () => {
