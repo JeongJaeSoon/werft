@@ -57,8 +57,9 @@
 # A release that read keys from Secrets Manager gets the fake GitHub App's
 # key handed into its secrets service after stage 1 comes up, and the keys
 # of its connections and repositories are stored as the first owner before
-# the migrate. The migrate retires its catalog MCP servers with their stored
-# values, so none is stored for them.
+# the migrate, after which such a release finds no owner and lets nobody
+# write installation settings. The migrate retires its catalog MCP servers
+# with their stored values, so none is stored for them.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -355,17 +356,20 @@ if [ -n "$stops_first" ]; then
   migrate
 else
   migrate
-  # The old release still takes the first owner's writes on the new schema. The
-  # value is the placeholder the seed stored, so the connection's key stays as
-  # it was. The cookie goes on stdin, not in a process listing.
+  # A release from before 0417, whose owner role had writes of its own (a
+  # connection's key, not a repository's), finds no owner now and refuses
+  # them until stage 4 replaces it. A later one takes the write; the value is
+  # the placeholder the seed stored, so the connection's key stays as it was.
+  # The cookie goes on stdin, not in a process listing.
+  expected="$(bun tests/compat/upgrade-order.ts owner-write "$old/packages/db/migrations")"
   answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
     curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
       -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
       -H "idempotency-key: compat-after-migrate-$project" \
       --data '{"value":"compat-placeholder-key"}' \
       "$E2E_API_URL/v1/installation/settings/connections/fake-messages/credential")"
-  [ "$answered" = 200 ] ||
-    { echo "compat: the old release answered $answered, not 200, to the first owner's settings write after the migrate" >&2; exit 1; }
+  [ "$answered" = "$expected" ] ||
+    { echo "compat: the old release answered $answered, not $expected, to the first owner's settings write after the migrate" >&2; exit 1; }
   drive 2
 fi
 
