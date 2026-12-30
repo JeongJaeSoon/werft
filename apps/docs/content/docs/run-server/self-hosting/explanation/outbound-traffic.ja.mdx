@@ -138,7 +138,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api | `hooks.slack.com` | `443` | 絵文字で依頼するエージェントを選んだあと、その質問を消すとき |
 | 外向き | api | モデル接続のモデル一覧（`GET /v1/models`） | 接続先アドレスのポート | コンソールで一覧を取得するとき |
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
-| 外向き | api、egress proxy | `drivemcp.googleapis.com`、`docsmcp.googleapis.com`、`sheetsmcp.googleapis.com` | `443` | [Google Drive](/integrations/google-drive) を登録したとき |
+| 外向き | api、egress proxy | `drivemcp.googleapis.com`、`docsmcp.googleapis.com`、`sheetsmcp.googleapis.com`、`slidesmcp.googleapis.com` | `443` | [Google Drive](/integrations/google-drive) を登録したとき |
 | 外向き | api | `accounts.google.com`、`oauth2.googleapis.com`（ログイン情報の取得、token の発行と取り消し） | `443` | Google Drive にアカウントを接続したとき |
 | 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
