@@ -13,6 +13,7 @@ import {
   type ConversationReadTool,
   type ConversationReadToolRefusal,
   type ConversationRuntimeId,
+  type ConversationThreadPart,
   type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
@@ -41,7 +42,11 @@ import type {
   ChannelReadGate,
 } from "./channel-read-gate.ts";
 import type { ChannelReads } from "./channel-reads.ts";
-import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
+import {
+  cutPost,
+  partOfPost,
+  type TopicTurnContexts,
+} from "./context-assembler.ts";
 import type {
   ConversationRepositoryReads,
   TurnChannelSharingNow,
@@ -102,6 +107,9 @@ const bytesOf = (text: string) => utf8.encode(text).length;
 /** What is left of the cap once `TURN_READ_TOO_MUCH` may follow. */
 const FITTED_MAX_BYTES =
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(`\n${TURN_READ_TOO_MUCH}`);
+
+/** What a read of part of a post holds past the post's head and its text. */
+const PART_AROUND_BYTES = 256 + bytesOf(JSON.stringify(READ_TOOL_DATA_NOTE));
 
 /**
  * The result as JSON, with as many of `items` as fit the cap; `drop` picks
@@ -253,8 +261,10 @@ export function createConversationReadTools(deps: {
   const isInternal = async (turn: ConversationToolTurn) =>
     (await deps.contexts.sharing(turn)) === "internal";
 
+  // The thread, or of one post of it as much as fits from `part.from` on.
   async function readThread(
     turn: ConversationToolTurn,
+    part?: ConversationThreadPart,
   ): Promise<ConversationReadToolOutcome> {
     if (turn.thread === null) {
       return {
@@ -273,7 +283,10 @@ export function createConversationReadTools(deps: {
       thread: turn.thread,
       // The turn's conversation row, whose topic the thread is.
       dm: turn.place.kind === "dm",
-      limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
+      ...(part === undefined
+        ? { limit: CONVERSATION_THREAD_READ_MESSAGE_LIMIT }
+        : // The thread's first message comes with it.
+          { limit: 2, oldest: part.post, latest: part.post }),
     });
     switch (read.outcome) {
       case "external_shared":
@@ -299,19 +312,39 @@ export function createConversationReadTools(deps: {
       ).map((place) => place.ts),
     );
     const zone = (await deps.clockZoneOf?.(turn.turnId)) ?? null;
+    const headOf = (message: ConversationThreadMessage) => ({
+      ts: message.ts,
+      at: zonedTimeText(new Date(Number(message.ts) * 1000), zone),
+      author:
+        message.author.kind === "person" ? message.author.slackUserId : "bot",
+    });
+    const partFrom = (message: ConversationThreadMessage, from: number) => {
+      let left =
+        FITTED_MAX_BYTES -
+        bytesOf(JSON.stringify(headOf(message))) -
+        PART_AROUND_BYTES;
+      return partOfPost(message.text, from, (character) => {
+        left -= bytesOf(JSON.stringify(character)) - 2;
+        return left >= 0;
+      });
+    };
     const shown = read.messages
-      .filter((message) => !withheld.has(message.ts))
-      .map((message: ConversationThreadMessage) => ({
-        ts: message.ts,
-        at: zonedTimeText(new Date(Number(message.ts) * 1000), zone),
-        author:
-          message.author.kind === "person" ? message.author.slackUserId : "bot",
-        text: truncatePost(message.text),
+      .filter(
+        ({ ts }) =>
+          !withheld.has(ts) && (part === undefined || ts === part.post),
+      )
+      .map((message) => ({
+        ...headOf(message),
+        ...(part === undefined
+          ? { text: cutPost(message.text) }
+          : partFrom(message, part.from)),
       }));
     const text = fittedReadResult(
       {
         read: "thread",
-        ...(read.withheld === 0 ? {} : { withheld: read.withheld }),
+        ...(read.withheld === 0 || part !== undefined
+          ? {}
+          : { withheld: read.withheld }),
       },
       "messages",
       shown,
@@ -398,7 +431,7 @@ export function createConversationReadTools(deps: {
         answer:
           record.answer === null || !(internal || record.posted)
             ? null
-            : truncatePost(record.answer),
+            : cutPost(record.answer),
       })),
       dropLast,
     );
@@ -724,6 +757,7 @@ export function createConversationReadTools(deps: {
       } & ConversationRuntimeTokenCaller &
         (
           | { tool: ConversationReadTool | RetiredConversationReadTool }
+          | { tool: "read_thread"; args: ConversationThreadPart }
           | ConversationRepositoryRead
           | ConversationChannelRead
         ),
@@ -735,6 +769,7 @@ export function createConversationReadTools(deps: {
         leaseId,
         ...(token === undefined ? {} : { token }),
         tool: read.tool,
+        ...(read.tool === "read_thread" && "args" in read && { part: true }),
         now: now(),
       });
       switch (admitted.outcome) {
@@ -758,7 +793,7 @@ export function createConversationReadTools(deps: {
       }
       // A repository read is judged on its own: whose turn it is, where it
       // is, and what the agent may read. A person's turn is given none.
-      if ("args" in read) {
+      if ("args" in read && read.tool !== "read_thread") {
         return deps.repositories === undefined
           ? { outcome: "refused", reason: "tool_not_allowed" }
           : deps.repositories.call(turn, read);
@@ -774,7 +809,10 @@ export function createConversationReadTools(deps: {
       try {
         switch (read.tool) {
           case "read_thread":
-            return await withTooMuchSaid(turn, await readThread(turn));
+            return await withTooMuchSaid(
+              turn,
+              await readThread(turn, "args" in read ? read.args : undefined),
+            );
           case "read_channel_summary":
             return await withTooMuchSaid(turn, await readSummary(turn));
           case "read_turns":

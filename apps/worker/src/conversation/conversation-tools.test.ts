@@ -130,10 +130,10 @@ describe("ConversationTools", () => {
     expect(drafting.binding).not.toBe(server.binding);
     expect(agent.binding).not.toBe(server.binding);
     expect(proposing.binding).not.toBe(agent.binding);
-    // The read tools take nothing; each decision tool its own input.
+    // Of the read tools read_thread alone takes input; each decision its own.
     expect(
       server.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 1, 1, 1, 1]);
+    ).toEqual([1, 0, 0, 1, 1, 1, 1]);
   });
 
   test("each decision tool's schema names what the contract's decision takes, and nothing more", () => {
@@ -258,6 +258,32 @@ describe("ConversationTools", () => {
     t.release("key-1");
     expect((await callOf(t, "key-1", "read_turns")).isError).toBe(true);
     expect(calls).toEqual([{ turn, tool: "read_turns" }]);
+  });
+
+  test("read_thread reads the whole thread, or a post from a character on; what names no post is told back and not sent", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    const post = "1700000000.000100";
+    await callOf(t, "key-1", "read_thread");
+    await callOf(t, "key-1", "read_thread", { post });
+    await callOf(t, "key-1", "read_thread", { post, from: 2_000 });
+    const read = { turn, tool: "read_thread" };
+    const sent = [
+      read,
+      { ...read, args: { post, from: 0 } },
+      { ...read, args: { post, from: 2_000 } },
+    ];
+    expect(calls).toEqual(sent);
+    for (const wrong of [
+      { from: 2_000 },
+      { post: "the second one" },
+      { post, from: -1 },
+      { post, thread_ts: post },
+    ]) {
+      const answer = await callOf(t, "key-1", "read_thread", wrong);
+      expect(answer.isError).toBe(true);
+    }
+    expect(calls).toEqual(sent);
   });
 
   test("a refusal, a turn no longer held, or an answer that did not arrive is an error the model goes on from", async () => {
@@ -1166,7 +1192,7 @@ describe("a session's repository read tools", () => {
     ]);
     expect(
       all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    ).toEqual([1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     const some = t.server("key-2", decisions, ["read_repository_file"]);
     expect(some.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
@@ -1184,7 +1210,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-12:reply,no_reply,propose_task;;;;",
+      "conversation-tools-13:reply,no_reply,propose_task;;;;",
     );
   });
 

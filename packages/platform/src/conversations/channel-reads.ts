@@ -11,7 +11,7 @@ import type {
   ChannelReadGate,
   ChannelReadGateRefusal,
 } from "./channel-read-gate.ts";
-import { truncatePost } from "./context-assembler.ts";
+import { cutPost } from "./context-assembler.ts";
 import { fittedReadResult, writtenPost } from "./conversation-read-tools.ts";
 import type {
   ChannelPostReader,
@@ -130,7 +130,7 @@ export function createChannelReads(deps: {
   const shownPost = ({ ts, author, text }: ConversationThreadMessage) => ({
     ts,
     author: author.kind === "person" ? author.slackUserId : "bot",
-    text: truncatePost(text),
+    text: cutPost(text),
   });
 
   /**

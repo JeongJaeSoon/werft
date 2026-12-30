@@ -126,7 +126,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * win where the two differ.
  */
 const EVERY_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message.";
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. Nothing follows an answer by itself, so never say that the rest comes next: give all that was asked for, or say first how much of it this answer holds. Of a post that came cut, say that you did not read the rest, never that the post ends there. A line that starts with \u{1F4CE} names the files attached to a message.";
 
 export const CONVERSATION_TURN_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened: when the request needs what is in them, say so and ask for it in words.`;
 

@@ -861,6 +861,18 @@ export type RetiredConversationReadTool =
 const utf8 = new TextEncoder();
 /** How many thread reads one turn may make. */
 export const CONVERSATION_TURN_THREAD_READ_LIMIT = 2;
+/**
+ * The tool calls a turn's reads of parts of a post leave it: a turn that read
+ * a long post to its limit could no longer answer.
+ */
+export const CONVERSATION_THREAD_PART_CALLS_LEFT = 2;
+/** One post of the thread, from a character of it on: what a thread read cut. */
+export const conversationThreadPartSchema = z
+  .object({ post: slackTsSchema, from: z.number().int().min(0) })
+  .strict();
+export type ConversationThreadPart = z.infer<
+  typeof conversationThreadPartSchema
+>;
 /** The most messages one thread read takes, from the thread's start. */
 export const CONVERSATION_THREAD_READ_MESSAGE_LIMIT = 50;
 /** The most turns, or tasks, one read lists. */
@@ -919,7 +931,8 @@ const leaseShape = {
   lease_id: conversationTurnLeaseIdSchema,
 };
 /**
- * A read tool call. One of the fixed list takes no argument. A repository read,
+ * A read tool call. One of the fixed list takes no argument, but that
+ * read_thread may name the part of one post to read. A repository read,
  * and a read of another channel, names a tool the control host serves and
  * carries that tool's arguments, whose shape is the conversations
  * contract's: the control host reads them by it before anything is served,
@@ -933,6 +946,13 @@ export const conversationReadToolRequestSchema = z.union([
         ...CONVERSATION_READ_TOOL_VALUES,
         ...RETIRED_CONVERSATION_READ_TOOL_VALUES,
       ]),
+    })
+    .strict(),
+  z
+    .object({
+      ...leaseShape,
+      tool: z.literal("read_thread"),
+      args: conversationThreadPartSchema,
     })
     .strict(),
   z

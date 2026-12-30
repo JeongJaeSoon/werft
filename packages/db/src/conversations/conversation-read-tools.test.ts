@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_THREAD_PART_CALLS_LEFT,
+  CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationDecision,
   type ConversationId,
   type ConversationRuntimeId,
@@ -235,8 +237,10 @@ describe("the read tools' store on PostgreSQL", () => {
       ReturnType<typeof store>["admit"]
     >[0]["tool"] = "read_turns",
     token?: ConversationRuntimeToken,
+    part?: true,
   ) =>
     store().admit({
+      ...(part && { part }),
       turnId: turn.turnId,
       leaseId: turn.leaseId,
       runtimeId: turn.runtimeId,
@@ -958,6 +962,28 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await admit(limited, "read_thread")).toEqual({
       outcome: "thread_read_limit",
     });
+  });
+
+  test("reads of parts of posts go on past the thread reads, up to the calls the turn's decision needs; a 429 closes them too", async () => {
+    const turn = await leased();
+    const part = (of = turn) => admit(of, "read_thread", undefined, true);
+    await admit(turn, "read_thread");
+    await admit(turn, "read_thread");
+    const parts =
+      CONVERSATION_TURN_TOOL_CALL_LIMIT -
+      CONVERSATION_THREAD_PART_CALLS_LEFT -
+      2;
+    for (let read = 0; read < parts; read += 1) {
+      expect((await part()).outcome).toBe("admitted");
+    }
+    expect(await part()).toEqual({ outcome: "thread_read_limit" });
+    expect(await permitOf(turn.turnId)).toMatchObject({ threadReads: 2 });
+    expect((await admit(turn, "reply")).outcome).toBe("admitted");
+
+    const limited = await leased();
+    expect((await part(limited)).outcome).toBe("admitted");
+    await store().closeThreadReads(limited.turnId);
+    expect(await part(limited)).toEqual({ outcome: "thread_read_limit" });
   });
 
   test("keeps each admitted read tool's name once, first used first, and no refused call's", async () => {

@@ -148,6 +148,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     admitted: [] as unknown[],
     threadReads: 0,
     threadDms: [] as (boolean | undefined)[],
+    threadRanges: [] as unknown[],
     closed: [] as string[],
     added: [] as SourceKey[][],
     written: [] as unknown[],
@@ -271,6 +272,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       async read(input) {
         seen.threadReads += 1;
         seen.threadDms.push(input.dm);
+        seen.threadRanges.push([input.limit, input.oldest, input.latest]);
         return state.thread;
       },
     },
@@ -311,6 +313,22 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       tool,
     });
+  const readPart = async (post: string, from: number) => {
+    const answered = await tools.call({
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      turnId: turn.turnId,
+      leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+      tool: "read_thread",
+      args: { post, from },
+    });
+    if (answered.outcome !== "read") return answered;
+    expect(Buffer.byteLength(answered.text)).toBeLessThanOrEqual(
+      CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+    );
+    return JSON.parse(answered.text) as {
+      messages: { from: number; to: number; of: number; text: string }[];
+    };
+  };
   const data = async (tool: ConversationReadTool) => {
     const answered = await call(tool);
     if (answered.outcome !== "read")
@@ -341,6 +359,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     seen,
     call,
     data,
+    readPart,
     decide,
     route,
     turn,
@@ -666,6 +685,96 @@ describe("createConversationReadTools", () => {
         },
       ],
     ]);
+  });
+
+  describe("a long answer in the thread", () => {
+    const lines = Array.from(
+      { length: 1_000 },
+      (_, n) => `${n + 1}번째 항목 "값"\t👍🏽 ${"내용".repeat(10)}`,
+    );
+    const long = lines.join("\n");
+    const setupLong = () => {
+      const s = setup();
+      s.state.thread = {
+        outcome: "read",
+        messages: [
+          {
+            ts: "100.0",
+            author: { kind: "person", slackUserId: "U1" },
+            text: "first",
+          },
+          { ts: "101.0", author: { kind: "bot", botId: "B1" }, text: long },
+        ],
+        withheld: 0,
+      };
+      return s;
+    };
+
+    test("comes cut and says so, and is read on whole from where each part stops", async () => {
+      expect(long.length).toBeGreaterThan(30_000);
+      const s = setupLong();
+      const { messages } = (await s.data("read_thread")) as {
+        messages: { text: string }[];
+      };
+      const of = [...new Intl.Segmenter().segment(long)].length;
+      expect(messages[1]?.text).toEndWith(
+        `\n[Cut here by Werft: the first 2000 of ${of} characters. The post itself goes on.]`,
+      );
+      let read = "";
+      let from = 0;
+      do {
+        const part = await s.readPart("101.0", from);
+        if (!("messages" in part)) throw new Error(part.outcome);
+        expect(part.messages).toHaveLength(1);
+        const [post] = part.messages;
+        expect(post).toMatchObject({ ts: "101.0", author: "bot", from, of });
+        expect(post?.to).toBeGreaterThan(from);
+        read += post?.text;
+        from = post?.to ?? of;
+      } while (from < of);
+      expect(read).toBe(long);
+      expect(s.seen.threadRanges.slice(1)).toContainEqual([
+        2,
+        "101.0",
+        "101.0",
+      ]);
+      // Only what a part was read of is the turn's source.
+      expect(s.seen.added.at(-1)).toEqual([placeSource(at("101.0"))]);
+      const end = await s.readPart("101.0", of - 30);
+      expect(end).toMatchObject({ messages: [{ from: of - 30, to: of }] });
+      expect(await s.readPart("101.0", of + 5)).toMatchObject({
+        messages: [{ from: of, to: of, text: "" }],
+      });
+    });
+
+    test("one that was deleted, that Slack does not give, or whose channel is shared is not read by its parts either", async () => {
+      const s = setupLong();
+      expect(await s.readPart("109.0", 0)).toMatchObject({ messages: [] });
+      s.state.deleted.add("101.0");
+      expect(await s.readPart("101.0", 0)).toMatchObject({ messages: [] });
+      expect(s.seen.added).toEqual([]);
+      s.state.thread = { outcome: "external_shared" };
+      expect(await s.readPart("101.0", 0)).toEqual({
+        outcome: "refused",
+        reason: "external_shared_channel",
+      });
+      const elsewhere = setup(
+        turnOf({
+          place: {
+            kind: "channel",
+            teamId: "T1",
+            channelId: "C1",
+            private: true,
+          },
+        }),
+      );
+      elsewhere.state.member = "not_member";
+      expect(await elsewhere.readPart("101.0", 0)).toEqual({
+        outcome: "refused",
+        reason: "not_channel_member",
+      });
+      expect(elsewhere.seen.threadReads).toBe(0);
+    });
   });
 
   test("an external-shared channel's thread is refused; a 429 closes the turn's thread reads", async () => {

@@ -157,6 +157,35 @@ export function truncatePost(text: string, limit = POST_CHAR_LIMIT): string {
   return text;
 }
 
+/** A post as a model reads it: one cut says so, or its cut is taken for its end. */
+export function cutPost(text: string): string {
+  const kept = truncatePost(text);
+  return kept === text
+    ? text
+    : `${kept}\n[Cut here by Werft: the first ${POST_CHAR_LIMIT} of ${[...graphemes.segment(text)].length} characters. The post itself goes on.]`;
+}
+
+/**
+ * The characters of a post from `from` on, as many as `fit` takes one by one,
+ * and how many the post has.
+ */
+export function partOfPost(
+  text: string,
+  from: number,
+  fit: (character: string) => boolean,
+): { from: number; to: number; of: number; text: string } {
+  const all = [...graphemes.segment(text)].map(({ segment }) => segment);
+  const start = Math.min(from, all.length);
+  let to = start;
+  while (to < all.length && fit(all[to] as string)) to += 1;
+  return {
+    from: start,
+    to,
+    of: all.length,
+    text: all.slice(start, to).join(""),
+  };
+}
+
 function timeOf(fragment: ContextFragment): number {
   switch (fragment.kind) {
     case "channel_summary_line":
@@ -255,7 +284,7 @@ export function fitContext(input: {
 
   const posts = [...input.current]
     .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
-    .map((post) => ({ ...post, body: truncatePost(post.body) }));
+    .map((post) => ({ ...post, body: cutPost(post.body) }));
   // Newest first, so the posts left out are the oldest.
   const current: CurrentPost[] = [];
   const left: CurrentPost[] = [];
@@ -302,7 +331,7 @@ export function fitContext(input: {
       continue;
     const piece: ContextFragment =
       fragment.kind === "buffered_message"
-        ? { ...fragment, body: truncatePost(fragment.body) }
+        ? { ...fragment, body: cutPost(fragment.body) }
         : fragment.kind === "open_proposal" && fragment.draft !== null
           ? {
               ...fragment,
