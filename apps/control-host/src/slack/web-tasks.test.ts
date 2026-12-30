@@ -742,7 +742,7 @@ test("[보안] a session started from a draft is closed to guests where a turn o
   ]);
 });
 
-test("[보안] and where it was told of work closed to guests, though that was said in no channel", async () => {
+test("[보안] and where it was told of a package update, though that was said in no channel", async () => {
   const marks = async (sessionId: string | undefined) =>
     (
       await w.client.query(
@@ -751,21 +751,12 @@ test("[보안] and where it was told of work closed to guests, though that was s
       )
     ).rows;
   for (const closed of [false, true]) {
-    const earlier = await draftedTask();
-    await start(earlier, DRAFTED);
-    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
-    const workId = (await newest())?.session_ids[0];
-    await w.client.query(
-      `UPDATE sessions SET closed_to_guests = $2,
-         told_channel_ids = CASE WHEN $2 THEN '{}'::text[] END WHERE id = $1`,
-      [workId, closed],
-    );
     const turnId = await draftedTask([], async (held) => {
       await seesPost(held);
       await w.client.query(
-        `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
-         VALUES ($1, $2, '{}')`,
-        [held.turnId, workId],
+        `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, of_update)
+         VALUES ($1, gen_random_uuid(), '{}', $2)`,
+        [held.turnId, closed],
       );
     });
     await start(turnId, DRAFTED);
