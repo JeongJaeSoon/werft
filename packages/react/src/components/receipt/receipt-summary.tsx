@@ -259,6 +259,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
     "워크스페이스 MCP 서버가 받는 인증 방식 변경",
   set_workspace_mcp_connection_layers:
     "워크스페이스 MCP 서버가 받는 연결의 주인 변경",
+  set_mcp_default_folder: "새 파일의 기본 저장 폴더 변경",
   set_skill_default_install: "스킬 기본 설치 변경",
   allow_egress_destination: "허용한 주소 추가",
   remove_egress_destination: "허용한 주소 삭제",

@@ -7,10 +7,15 @@ import {
   disconnectAgentMcpConnectionResponseSchema,
   mcpAccountFoldersSchema,
   mcpConnectionImpactSchema,
+  mcpDefaultFolderSchema,
+  mcpFolderChoicesQuerySchema,
+  mcpFolderListSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
+  putMcpDefaultFolderRequestSchema,
+  putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   startWorkspaceMcpOAuthResponseSchema,
@@ -25,7 +30,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../../app.ts";
-import { requireParams } from "../../errors.ts";
+import { requireParams, requireQuery } from "../../errors.ts";
 
 export function registerAgentWorkspaceMcpRoutes(
   router: ApiRouter,
@@ -35,6 +40,9 @@ export function registerAgentWorkspaceMcpRoutes(
     | "putAgentBearerToken"
     | "putAgentServiceAccount"
     | "listAgentFolders"
+    | "agentFolderChoices"
+    | "getAgentDefaultFolder"
+    | "putAgentDefaultFolder"
     | "getAgentImpact"
     | "startAgentOAuth"
     | "completeAgentOAuth"
@@ -129,6 +137,49 @@ export function registerAgentWorkspaceMcpRoutes(
         context.get("caller"),
         params.id,
         params.server_id,
+      ),
+    );
+  });
+
+  apiRoute(router, "listAgentMcpFolderChoices", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const { name } = requireQuery(context, mcpFolderChoicesQuerySchema);
+    return jsonWithSchema(
+      context,
+      mcpFolderListSchema,
+      await connections.agentFolderChoices(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+        name,
+      ),
+    );
+  });
+
+  apiRoute(router, "getAgentMcpDefaultFolder", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    return jsonWithSchema(
+      context,
+      mcpDefaultFolderSchema,
+      await connections.getAgentDefaultFolder(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+      ),
+    );
+  });
+
+  apiRoute(router, "putAgentMcpDefaultFolder", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(context, putMcpDefaultFolderRequestSchema);
+    return jsonWithSchema(
+      context,
+      putMcpDefaultFolderResponseSchema,
+      await connections.putAgentDefaultFolder(
+        context.get("caller"),
+        params.id,
+        params.server_id,
+        body,
       ),
     );
   });

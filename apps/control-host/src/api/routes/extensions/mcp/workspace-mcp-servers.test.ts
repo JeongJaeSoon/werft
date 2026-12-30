@@ -469,6 +469,65 @@ describe("a service account, its folders and what uses it", () => {
       cases,
     );
   });
+
+  test("the default folder is read, chosen from what is found by name, and set over the one last read", async () => {
+    const asked: unknown[] = [];
+    const folder = {
+      id: "sales",
+      name: "Sales",
+      shared_drive: null,
+      writable: true,
+      readers: null,
+    };
+    const receipt_id = "019a0000-0000-7000-8000-00000000d0c1";
+    const service: Partial<WorkspaceMcpService> = {
+      folderChoices: async (_caller, id, named) => {
+        asked.push([id, named]);
+        return { folders: [folder], more: false };
+      },
+      getDefaultFolder: async (_caller, id) => {
+        asked.push(id);
+        return { folder };
+      },
+      putDefaultFolder: async (_caller, id, body) => {
+        asked.push([id, body]);
+        return { folder, receipt_id };
+      },
+    };
+    const [path, choices] = [`${one}/default-folder`, `${one}/folder-choices`];
+    const body = { folder_id: "sales", expected_folder_id: null };
+    const saved = await send(service, "PUT", path, JSON.stringify(body));
+    expect(await saved.json()).toEqual({ folder, receipt_id });
+    expect(await (await send(service, "GET", path)).json()).toEqual({ folder });
+    expect(
+      await (await send(service, "GET", `${choices}?name=sal`)).json(),
+    ).toEqual({ folders: [folder], more: false });
+    expect(asked).toEqual([[SERVER_ID, body], SERVER_ID, [SERVER_ID, "sal"]]);
+
+    for (const bad of [{}, { ...body, folder_id: "" }]) {
+      const { status } = await send({}, "PUT", path, JSON.stringify(bad));
+      expect(status).toBe(400);
+    }
+    expect((await send({}, "PUT", path, huge("folder_id"))).status).toBe(413);
+    const cases = [
+      ["BAD_REQUEST", 400],
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+    ] as const;
+    await expectCodes(
+      (failing) => send({ folderChoices: failing }, "GET", choices),
+      cases,
+    );
+    await expectCodes(
+      (failing) => send({ getDefaultFolder: failing }, "GET", path),
+      cases,
+    );
+    await expectCodes(
+      (failing) =>
+        send({ putDefaultFolder: failing }, "PUT", path, JSON.stringify(body)),
+      [...cases, ["VERSION_MISMATCH", 412]],
+    );
+  });
 });
 
 describe("GET /v1/workspace/mcp-servers/{id}/icon", () => {

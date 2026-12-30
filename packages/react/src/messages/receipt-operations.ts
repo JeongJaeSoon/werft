@@ -247,6 +247,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
     "Change the sign-in methods a workspace MCP server takes",
   set_workspace_mcp_connection_layers:
     "Change whose connections a workspace MCP server takes",
+  set_mcp_default_folder: "Change the default folder for new files",
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
@@ -546,6 +547,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "ワークスペース MCP サーバーが受け付ける認証方式の変更",
   set_workspace_mcp_connection_layers:
     "ワークスペース MCP サーバーが受け付ける接続の持ち主の変更",
+  set_mcp_default_folder: "新しいファイルの既定の保存フォルダの変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",

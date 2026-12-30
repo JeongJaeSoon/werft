@@ -981,6 +981,253 @@ describe("Google Drive's accounts", () => {
     expect(await heldFor(id)).toEqual(["mcp_client_secret"]);
   });
 
+  /** The world with both accounts connected and a folder each can see. */
+  async function foldersWorld() {
+    const w = await world();
+    const { google, service, manager, agentId, id } = w;
+    const { serviceAccount: robot } = google;
+    await service.putServiceAccount(w.admin, id, { key: robot(ROBOT) });
+    await service.putAgentServiceAccount(manager, agentId, id, {
+      key: robot("agent@example.com"),
+    });
+    const folder = (title: string, more: object = {}) =>
+      google.put({
+        title,
+        mimeType: FOLDER,
+        bytes: new Uint8Array(),
+        permissions: [{ type: "user", emailAddress: ROBOT }],
+        ...more,
+      });
+    const put = (folderId: string | null, expected: string | null) =>
+      service.putDefaultFolder(w.admin, id, {
+        folder_id: folderId,
+        expected_folder_id: expected,
+      });
+    const keptId = async () =>
+      (await service.getDefaultFolder(w.admin, id)).folder?.id ?? null;
+    return { ...w, robot, folder, put, keptId };
+  }
+
+  test("the default folder of an account is read and set by who manages that account, and by nobody else", async () => {
+    const w = await foldersWorld();
+    const { service, id, agentId, admin, manager } = w;
+    const folderId = w.folder("Sales");
+    const body = { folder_id: folderId, expected_folder_id: null };
+    const teammate = await person(db, w.ws, "member");
+    await joinFixtureTeam(db, w.ws, idOf(teammate));
+    await activateRelease(
+      db,
+      await makeFixtureRelease(db, { workspaceId: w.ws, agentId }),
+    );
+    await lowerFixtureTeam(db, w.ws);
+    const accounts = {
+      workspace: {
+        choices: (by: Caller) => service.folderChoices(by, id),
+        read: (by: Caller) => service.getDefaultFolder(by, id),
+        set: (by: Caller) => service.putDefaultFolder(by, id, body),
+      },
+      agent: {
+        choices: (by: Caller) => service.agentFolderChoices(by, agentId, id),
+        read: (by: Caller) => service.getAgentDefaultFolder(by, agentId, id),
+        set: (by: Caller) =>
+          service.putAgentDefaultFolder(by, agentId, id, body),
+      },
+    };
+    const people = {
+      "a workspace owner": admin,
+      "the agent's manager": manager,
+      "a teammate of the agent": teammate,
+      "another member": await person(db, w.ws, "member"),
+      "an owner of another workspace": (await world()).admin,
+    };
+    const may = {
+      workspace: ["a workspace owner"],
+      agent: ["a workspace owner", "the agent's manager"],
+    };
+    for (const account of ["workspace", "agent"] as const) {
+      const { choices, read, set } = accounts[account];
+      for (const [who, by] of Object.entries(people)) {
+        const allowed = may[account].includes(who);
+        for (const [what, ask] of Object.entries({ choices, read })) {
+          const answer = await refusalOf(ask(by));
+          expect([account, who, what, answer === "answered"]).toEqual([
+            account,
+            who,
+            what,
+            allowed,
+          ]);
+        }
+        if (allowed) continue;
+        expect(await refusalOf(set(by))).not.toBe("answered");
+      }
+      expect((await read(admin)).folder).toBeNull();
+      expect((await set(account === "agent" ? manager : admin)).folder).toEqual(
+        expect.objectContaining({ id: folderId, name: "Sales" }),
+      );
+      expect((await read(admin)).folder?.id).toBe(folderId);
+    }
+    const [receipt] = await db
+      .select({ target: receipts.targetRef, result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "set_mcp_default_folder"),
+          eq(receipts.ownerId, w.ws),
+        ),
+      )
+      .orderBy(receipts.createdAt);
+    expect(receipt?.result).toMatchObject({
+      server_id: id,
+      before: null,
+      after: { id: folderId, name: "Sales" },
+    });
+  });
+
+  test("a manager who loses the right while Google answers sets no folder", async () => {
+    const w = await foldersWorld();
+    const { service, id, agentId, manager } = w;
+    const folderId = w.folder("Sales");
+    w.beforeNextRequest(async () => {
+      await db
+        .delete(schema.agentAdmins)
+        .where(eq(schema.agentAdmins.userId, idOf(manager)));
+    });
+    expect(
+      await refusalOf(
+        service.putAgentDefaultFolder(manager, agentId, id, {
+          folder_id: folderId,
+          expected_folder_id: null,
+        }),
+      ),
+    ).not.toBe("answered");
+    expect(
+      (await service.getAgentDefaultFolder(w.admin, agentId, id)).folder,
+    ).toBeNull();
+  });
+
+  test("a folder tells who can open it, and says so when Google does not", async () => {
+    const w = await foldersWorld();
+    const { service, admin, id, google } = w;
+    const open = w.folder("Sales", {
+      sharedDriveId: "drive",
+      permissions: [
+        { type: "user", emailAddress: ROBOT },
+        { type: "group", displayName: "Sales team" },
+        { type: "domain", displayName: "Example" },
+      ],
+    });
+    const quiet = w.folder("Salaries", { permissions: "refused" });
+    w.folder("Read only sales", { canAddChildren: false });
+    w.folder("Design");
+    const readers = {
+      anyone: false,
+      domains: ["Example"],
+      groups: ["Sales team"],
+      people: 1,
+    };
+    expect(await service.folderChoices(admin, id, "sal")).toEqual({
+      folders: [
+        {
+          id: open,
+          name: "Sales",
+          shared_drive: true,
+          writable: true,
+          readers,
+        },
+        {
+          id: quiet,
+          name: "Salaries",
+          shared_drive: false,
+          writable: true,
+          readers: null,
+        },
+      ],
+      more: false,
+    });
+    expect((await w.put(quiet, null)).folder?.readers).toBeNull();
+    await w.put(open, quiet);
+    expect((await service.getDefaultFolder(admin, id)).folder?.readers).toEqual(
+      readers,
+    );
+    // Its name is the one it was chosen by; the rest is not known.
+    google.files.delete(open);
+    expect((await service.getDefaultFolder(admin, id)).folder).toEqual({
+      id: open,
+      name: "Sales",
+      shared_drive: null,
+      writable: null,
+      readers: null,
+    });
+    w.goDown(true);
+    expect((await service.getDefaultFolder(admin, id)).folder?.name).toBe(
+      "Sales",
+    );
+  });
+
+  test("only a folder the account can write to is set, over the one last read", async () => {
+    const w = await foldersWorld();
+    const [first, second] = [w.folder("One"), w.folder("Two")];
+    const file = w.google.put({
+      title: "Notes",
+      mimeType: "text/plain",
+      bytes: new Uint8Array(),
+    });
+    for (const [folderId, answer] of [
+      [randomUUID(), "BAD_REQUEST:folder_unread"],
+      [file, "BAD_REQUEST:folder_unread"],
+      [
+        w.folder("Theirs", { canAddChildren: false }),
+        "BAD_REQUEST:folder_unusable",
+      ],
+      [w.folder("Gone", { trashed: true }), "BAD_REQUEST:folder_unusable"],
+    ] as const) {
+      expect(await refusalOf(w.put(folderId, null))).toBe(answer);
+    }
+    expect(await w.keptId()).toBeNull();
+    expect((await w.put(first, null)).receipt_id).not.toBeNull();
+    expect((await w.put(first, first)).receipt_id).toBeNull();
+    expect(await refusalOf(w.put(second, null))).toBe("VERSION_MISMATCH:");
+    expect(await w.keptId()).toBe(first);
+    expect((await w.put(null, first)).folder).toBeNull();
+    expect(await w.keptId()).toBeNull();
+  });
+
+  test("the folder stays with its account: another account or a disconnect takes it out, the same account again does not", async () => {
+    const w = await foldersWorld();
+    const { service, admin, google, id } = w;
+    for (const owner of ["team@example.com", "other@example.com"]) {
+      google.put({
+        title: "Notes",
+        mimeType: "text/plain",
+        bytes: new Uint8Array(),
+        owner,
+      });
+    }
+    const folderId = w.folder("Sales");
+    await w.put(folderId, null);
+    await service.putServiceAccount(admin, id, { key: w.robot(ROBOT) });
+    expect(await w.keptId()).toBe(folderId);
+    await w.signIn("team@example.com");
+    expect(await w.keptId()).toBeNull();
+    await w.put(folderId, null);
+    await w.signIn("team@example.com");
+    expect(await w.keptId()).toBe(folderId);
+    await w.signIn("other@example.com");
+    expect(await w.keptId()).toBeNull();
+    await w.put(folderId, null);
+    await service.disconnect(admin, id);
+    expect(await w.keptId()).toBeNull();
+    // Read with the account before, so not set on the one after.
+    await w.signIn("team@example.com");
+    w.beforeNextRequest(async () => {
+      await w.signIn("other@example.com");
+    });
+    expect(await refusalOf(w.put(folderId, null))).toBe(
+      "BAD_REQUEST:connection_changed",
+    );
+    expect(await w.keptId()).toBeNull();
+  });
+
   test("an account kept for a connection since replaced says nothing", async () => {
     const w = await world();
     await w.service.putServiceAccount(w.admin, w.id, {

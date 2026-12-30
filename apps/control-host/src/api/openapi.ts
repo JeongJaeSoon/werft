@@ -375,6 +375,9 @@ import {
   markViewSeenRequestSchema,
   mcpAccountFoldersSchema,
   mcpConnectionImpactSchema,
+  mcpDefaultFolderSchema,
+  mcpFolderChoicesQuerySchema,
+  mcpFolderListSchema,
   mcpServerIconQuerySchema,
   memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
@@ -478,6 +481,8 @@ import {
   putGitHubSettingsRequestSchema,
   putGitHubUserLinkAppRequestSchema,
   putGitHubUserLinkAppResponseSchema,
+  putMcpDefaultFolderRequestSchema,
+  putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
   putSkillAttachmentRequestSchema,
   putSkillDefaultInstallRequestSchema,
@@ -845,6 +850,7 @@ const requestComponents = {
   ListMemberCandidatesResponse: listMemberCandidatesResponseSchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
   McpServerIconQuery: mcpServerIconQuerySchema,
+  McpFolderChoicesQuery: mcpFolderChoicesQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   PreviewConversationHidingQuery: previewConversationHidingQuerySchema,
   ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
@@ -1323,6 +1329,10 @@ const responseComponents = {
   WorkspaceMcpServer: workspaceMcpServerSchema,
   PutMcpServiceAccountRequest: putMcpServiceAccountRequestSchema,
   McpAccountFolders: mcpAccountFoldersSchema,
+  McpFolderList: mcpFolderListSchema,
+  McpDefaultFolder: mcpDefaultFolderSchema,
+  PutMcpDefaultFolderRequest: putMcpDefaultFolderRequestSchema,
+  PutMcpDefaultFolderResponse: putMcpDefaultFolderResponseSchema,
   McpConnectionImpact: mcpConnectionImpactSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -1968,6 +1978,24 @@ const MCP_SERVICE_ACCOUNT =
 const MCP_FOLDERS =
   "Asks Google Drive now, with the connected account, for the names of up to 20 folders it sees. None is no failure: a folder shared a moment ago can take a while to appear. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.";
 const EXAMPLE_MCP_FOLDERS = { folders: ["Team documents"], more: false };
+const EXAMPLE_MCP_FOLDER = {
+  id: "example-folder",
+  name: "Team documents",
+  shared_drive: true,
+  writable: true,
+  readers: {
+    anyone: false,
+    domains: ["example.com"],
+    groups: [],
+    people: 3,
+  },
+};
+const MCP_FOLDER_CHOICES =
+  "Asks Google Drive now, with the connected account, for up to 20 folders it can make a new file in, with who can open what is in each. `name` keeps those with it in their name. `readers` is null for a folder Google did not say that of. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.";
+const MCP_DEFAULT_FOLDER =
+  "The folder new spreadsheets, documents and presentations asked for in a public channel go to, null when none is set, when the server is not connected, and for a server other than Google Drive. Its name and who can open what is in it are read from Google with the connected account at this moment; what Google does not say is null, and the folder keeps the name it was picked by.";
+const PUT_MCP_DEFAULT_FOLDER =
+  "Sets the folder new files of the connected account go to, or none with `folder_id: null`. The folder is read with the account first: one it cannot make a file in answers 400 `folder_unusable`, and one Google says nothing of 400 `folder_unread`. Disconnecting the account, or connecting it as another one, clears the folder. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`. Writes a `set_mcp_default_folder` receipt with the folder before and after; `receipt_id` is null when nothing changed.";
 const EXAMPLE_MCP_IMPACT = { agents: 2, channels: 5, routines: 3 };
 /** What a save that names the values it began from answers, over newer ones. */
 const savedSince = (...fields: string[]) =>
@@ -10767,6 +10795,62 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/folder-choices",
+    operationId: "listWorkspaceMcpFolderChoices",
+    tag: "Workspace settings",
+    summary: "The folders a workspace's Google Drive account can make files in",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_FOLDER_CHOICES}`,
+    auth: "session",
+    query: "McpFolderChoicesQuery",
+    success: {
+      status: 200,
+      schema: "McpFolderList",
+      description: "The folders.",
+      example: { folders: [EXAMPLE_MCP_FOLDER], more: false },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/default-folder",
+    operationId: "getWorkspaceMcpDefaultFolder",
+    tag: "Workspace settings",
+    summary: "The default folder of a workspace's Google Drive account",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_DEFAULT_FOLDER}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpDefaultFolder",
+      description: "The folder, as Google describes it now.",
+      example: { folder: EXAMPLE_MCP_FOLDER },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/default-folder",
+    operationId: "putWorkspaceMcpDefaultFolder",
+    tag: "Workspace settings",
+    summary: "Set the default folder of a workspace's Google Drive account",
+    description: `${WORKSPACE_MCP_MANAGERS} ${PUT_MCP_DEFAULT_FOLDER} ${savedSince("expected_folder_id")}`,
+    auth: "session",
+    body: "PutMcpDefaultFolderRequest",
+    requestExample: {
+      folder_id: EXAMPLE_MCP_FOLDER.id,
+      expected_folder_id: null,
+    },
+    success: {
+      status: 200,
+      schema: "PutMcpDefaultFolderResponse",
+      description: "Saved; the folder as it is now.",
+      example: { folder: EXAMPLE_MCP_FOLDER, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/workspace/mcp-servers/{id}/impact",
     operationId: "getWorkspaceMcpImpact",
     tag: "Workspace settings",
@@ -14864,6 +14948,62 @@ export const API_ROUTE_DECLARATIONS = [
       example: EXAMPLE_MCP_FOLDERS,
     },
     errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folder-choices",
+    operationId: "listAgentMcpFolderChoices",
+    tag: "Agents",
+    summary: "The folders the agent's Google Drive account can make files in",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_FOLDER_CHOICES}`,
+    auth: "session",
+    query: "McpFolderChoicesQuery",
+    success: {
+      status: 200,
+      schema: "McpFolderList",
+      description: "The folders.",
+      example: { folders: [EXAMPLE_MCP_FOLDER], more: false },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder",
+    operationId: "getAgentMcpDefaultFolder",
+    tag: "Agents",
+    summary: "The default folder of the agent's Google Drive account",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_DEFAULT_FOLDER}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpDefaultFolder",
+      description: "The folder, as Google describes it now.",
+      example: { folder: EXAMPLE_MCP_FOLDER },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder",
+    operationId: "putAgentMcpDefaultFolder",
+    tag: "Agents",
+    summary: "Set the default folder of the agent's Google Drive account",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${PUT_MCP_DEFAULT_FOLDER} ${savedSince("expected_folder_id")}`,
+    auth: "session",
+    body: "PutMcpDefaultFolderRequest",
+    requestExample: {
+      folder_id: EXAMPLE_MCP_FOLDER.id,
+      expected_folder_id: null,
+    },
+    success: {
+      status: 200,
+      schema: "PutMcpDefaultFolderResponse",
+      description: "Saved; the folder as it is now.",
+      example: { folder: EXAMPLE_MCP_FOLDER, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    idempotent: false,
   },
   {
     method: "get",

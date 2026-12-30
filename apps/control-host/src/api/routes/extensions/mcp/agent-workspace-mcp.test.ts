@@ -581,6 +581,18 @@ describe("the agent's own MCP connection API", () => {
         seen.push(["impact", agentId, serverId]);
         return { agents: 1, channels: 2, routines: 3 };
       },
+      async agentFolderChoices(_caller, agentId, serverId, named) {
+        seen.push(["choices", agentId, serverId, named]);
+        return { folders: [], more: false };
+      },
+      async getAgentDefaultFolder(_caller, agentId, serverId) {
+        seen.push(["default", agentId, serverId]);
+        return { folder: null };
+      },
+      async putAgentDefaultFolder(_caller, agentId, serverId, body) {
+        seen.push(["set", agentId, serverId, body]);
+        return { folder: null, receipt_id: null };
+      },
     });
     const cookie = cookieFor("owner");
     const saved = await call("PUT", connectionPath("service-account"), {
@@ -597,10 +609,29 @@ describe("the agent's own MCP connection API", () => {
     expect(
       (await call("GET", connectionPath("impact"), { cookie })).json,
     ).toEqual({ agents: 1, channels: 2, routines: 3 });
+    const folder = connectionPath("default-folder");
+    const body = { folder_id: "sales", expected_folder_id: null };
+    for (const [method, path, sent, answer] of [
+      [
+        "GET",
+        `${connectionPath("folder-choices")}?name=sal`,
+        undefined,
+        { folders: [], more: false },
+      ],
+      ["GET", folder, undefined, { folder: null }],
+      ["PUT", folder, body, { folder: null, receipt_id: null }],
+    ] as const) {
+      expect((await call(method, path, { cookie, body: sent })).json).toEqual(
+        answer,
+      );
+    }
     expect(seen).toEqual([
       ["put", AGENT, TRACKER, { key: "{}" }],
       ["folders", AGENT, TRACKER],
       ["impact", AGENT, TRACKER],
+      ["choices", AGENT, TRACKER, "sal"],
+      ["default", AGENT, TRACKER],
+      ["set", AGENT, TRACKER, body],
     ]);
   });
 
@@ -663,6 +694,13 @@ describe("the agent's own MCP connection API", () => {
       ["PUT", "service-account", { key: "{}" }],
       ["GET", "folders", undefined],
       ["GET", "impact", undefined],
+      ["GET", "folder-choices", undefined],
+      ["GET", "default-folder", undefined],
+      [
+        "PUT",
+        "default-folder",
+        { folder_id: null, expected_folder_id: "sales" },
+      ],
       ["POST", "oauth/start", undefined],
       ["POST", "oauth/complete", { code: "c", state: "s" }],
       ["POST", "tools/refresh", undefined],
@@ -677,6 +715,9 @@ describe("the agent's own MCP connection API", () => {
         putAgentServiceAccount: no,
         listAgentFolders: no,
         getAgentImpact: no,
+        agentFolderChoices: no,
+        getAgentDefaultFolder: no,
+        putAgentDefaultFolder: no,
         putAgentBearerToken: fail,
         startAgentOAuth: fail,
         completeAgentOAuth: fail,
@@ -694,6 +735,16 @@ describe("the agent's own MCP connection API", () => {
         );
       }
     }
+
+    const { call: late } = appWith([], {
+      putAgentDefaultFolder: () =>
+        Promise.reject(new SessionServiceError("VERSION_MISMATCH", "no")),
+    });
+    const overlapped = await late("PUT", connectionPath("default-folder"), {
+      cookie: cookieFor("owner"),
+      body: { folder_id: null, expected_folder_id: "sales" },
+    });
+    expect(overlapped.status).toBe(412);
 
     const reached: string[] = [];
     const { call } = appWith([], {
@@ -722,6 +773,7 @@ describe("the agent's own MCP connection API", () => {
       ["token", {}],
       ["token", { token: crypto.randomUUID(), extra: 1 }],
       ["service-account", { key: "" }],
+      ["default-folder", { folder_id: "sales" }],
       ["oauth/complete", { code: "c" }],
     ] as const) {
       const method = end === "oauth/complete" ? "POST" : "PUT";

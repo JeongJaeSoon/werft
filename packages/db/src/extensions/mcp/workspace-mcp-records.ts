@@ -211,6 +211,7 @@ export async function readRecords(
       toolsUnread:
         connection == null ? null : unreadToolsOf(server, connection),
       account: connection == null ? null : accountOf(connection),
+      defaultFolder: connection?.defaultFolder ?? null,
     },
     iconVersion,
     bearerLast4: secretOf(server.id, "mcp_bearer_token")?.last4 ?? null,

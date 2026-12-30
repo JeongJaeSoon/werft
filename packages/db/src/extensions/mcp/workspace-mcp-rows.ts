@@ -170,6 +170,7 @@ const DISCONNECTED = {
   toolList: null,
   seenTools: null,
   account: null,
+  defaultFolder: null,
 };
 
 const { toolList: _kept, ...replaced } = DISCONNECTED;
