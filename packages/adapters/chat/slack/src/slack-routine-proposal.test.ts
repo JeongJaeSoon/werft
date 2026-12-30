@@ -411,6 +411,41 @@ describe("a routine's draft card", () => {
     },
   );
 
+  test("a card for members alone says the home channel is where a look-around proposes, and a task's as ever", () => {
+    const placeOf = (over: object) => {
+      const blocks = slackRoutineProposalRowBlocks({
+        kind: "routine_proposal",
+        body: {
+          text: "I can look every morning.",
+          locale: "en",
+          routine_proposal: {
+            id: crypto.randomUUID(),
+            name: "Rounds",
+            instructions: "Look around.",
+            schedule: { kind: "daily", time: time("09:00") },
+            time_zone: "Asia/Seoul",
+            next_run_at: "2026-12-21T00:00:00.000Z",
+            thread_ts: null,
+            on_count: 1,
+            runs_within_day: 1,
+            run_token_max: null,
+            says_why: true,
+            ...over,
+          },
+        },
+      });
+      return fieldsOf({ blocks: blocks ?? [] }).at(-1);
+    };
+    const sources = [{ kind: "past_tasks" }];
+    expect(placeOf({ sources, members_only: true })).toContain(
+      "The agent's home channel",
+    );
+    expect(placeOf({ sources })).toContain("This channel");
+    expect(placeOf({ members_only: true })).toContain(
+      "A new thread in this channel",
+    );
+  });
+
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
     const loud = "<!channel> ping <@U0ALL>";
     const message = slackRoutineProposalMessage({

@@ -64,6 +64,7 @@ export function slackRoutineDraftOf(
     sources: card.sources,
     ...(card.found_by_search && { foundBySearch: card.found_by_search }),
     saysWhy: card.says_why === true,
+    ...(card.members_only && card.sources && { postsAt: "home" as const }),
   };
 }
 
