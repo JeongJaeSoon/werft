@@ -109,7 +109,7 @@ export const REPOSITORY_READ_INSTRUCTIONS =
 /** What each channel read tool tells the model it is for. */
 export const CHANNEL_READ_TOOL_DESCRIPTIONS: Record<ChannelReadTool, string> = {
   read_channel:
-    "Reads the posts of this or another channel, oldest first and without replies inside threads, only when the question needs them. `channel` is its name, id or link (<#C...>). Give `days` back only when the person named a period; the answer's `earlier_before`, as `before`, reads on. Where you read is added under your answer for you: write no such line.",
+    "Reads the posts of this or another channel, oldest first and without replies inside threads, only when the question needs them. `channel` is its name, id or link (<#C...>), or `here` for the channel you are in: never ask for that one's name. Give `days` back only when the person named a period; the answer's `earlier_before`, as `before`, reads on. No number of posts can be asked for: when the person named one and you read another, say in your answer the period and how many posts you read. Where you read is added under your answer for you: write no such line.",
   search_channels:
     "Searches the posts of this workspace's public channels: for a question whose channel no one named, or one you are not in. `query` is in the words a post would use; `channel` keeps to one. In all you write, an answer and a task alike, tell what you found in your own words: copy no part of a post, and give no link to one and no time of day of one. Where it was found is added under your answer for you.",
 };

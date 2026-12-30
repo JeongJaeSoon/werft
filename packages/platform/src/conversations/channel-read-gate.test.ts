@@ -201,6 +201,19 @@ describe("a turn asking to read another channel", () => {
     },
   );
 
+  test("[보안] the channel it answers in is not read either once another organization shares it, or may", async () => {
+    const s = setup();
+    s.channel.channelId = "C1";
+    s.state.there = "external";
+    expect(await s.gate.judge(s.turn, "C1")).toEqual(
+      refused("external_shared", "C1"),
+    );
+    s.state.there = null;
+    expect(await s.gate.judge(s.turn, "C1")).toEqual(
+      refused("sharing_unconfirmed", "C1"),
+    );
+  });
+
   test("the agent's own turn is told of no private one but its own", async () => {
     const s = setup();
     s.turn.requester = { kind: "agent", id: s.turn.agentId };
