@@ -131,6 +131,10 @@ export function githubNoreplyEmail(id: string, login: string): string {
 
 export const unlinkAccountResponseSchema = receiptAcceptedResponseSchema;
 
+// Marked pure where it is called: the public schemas would carry the menu table.
+const githubUnset = () =>
+  `오너가 ${workspacePathOf("github").ko}에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다`;
+
 // What the person sees when a link is refused. They are product copy, shown
 // as the API's error message so the web screen shows the same words.
 export const LINK_MESSAGES = {
@@ -146,7 +150,7 @@ export const LINK_MESSAGES = {
   githubTaken:
     "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
   githubExists: "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요",
-  githubUnset: `오너가 ${workspacePathOf("github").ko}에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다`,
+  githubUnset: /* @__PURE__ */ githubUnset(),
 } as const;
 
 export type LinkedAccountProvider = z.infer<typeof linkedAccountProviderSchema>;
