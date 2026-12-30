@@ -135,8 +135,7 @@ type Judged = Pick<
   | "port"
   | "request"
   | "secret_levels"
-> &
-  Partial<Pick<SessionRefusal, "asked">>;
+> & { asked?: SessionRefusal["asked"] | undefined };
 
 /**
  * What the reader may do that would open a refused address. An open request is

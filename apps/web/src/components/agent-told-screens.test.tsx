@@ -74,7 +74,7 @@ describe("the names an agent gives the console's screens are those of its menu",
         const { path } = AGENT_WHERE[where];
         // GitHub is a tab of its menu row, which opens on Slack's.
         const row = path.replace(/\/github$/, "/slack");
-        const way = rows.find(({ href }) => href === row)?.way;
+        const way = rows.find(({ href }) => href === row)?.way ?? "none";
         expect([where, agentMenuOf(where)[locale]]).toEqual([
           where,
           row === path ? way : `${way} > GitHub`,
