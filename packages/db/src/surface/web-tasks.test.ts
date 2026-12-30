@@ -131,8 +131,13 @@ describe("work a web message of the talk asks for", () => {
   describe("starts knowing the talk before it", () => {
     /** What the opened work's first turn was given, and all of its sources. */
     const given = async (turnId: ConversationTurnId) => {
-      const { rows } = await client.query<{ message: string; sources: string }>(
-        `SELECT t.message, t.sources::text AS sources
+      const { rows } = await client.query<{
+        message: string;
+        talk: string;
+        sources: string;
+      }>(
+        `SELECT t.message, t.talk_before ->> 'text' AS talk,
+           t.sources::text AS sources
          FROM conversation_turn_sessions l
          JOIN turns t ON t.session_id = l.session_id
          WHERE l.turn_id = $1`,
@@ -156,10 +161,11 @@ describe("work a web message of the talk asks for", () => {
       expect(await effects(dm).spawn(turnId)).toBe("opened");
       const first = await given(turnId);
       expect(first?.message.startsWith("look into it")).toBe(true);
-      expect(first?.message).toContain("the launch is Friday");
-      expect(first?.message).toContain("noted, Friday");
-      expect(first?.message).not.toContain("secret plan");
-      expect(first?.message).not.toContain("noodles");
+      expect(first?.message).not.toContain("Friday");
+      expect(first?.talk).toContain("the launch is Friday");
+      expect(first?.talk).toContain("noted, Friday");
+      expect(first?.talk).not.toContain("secret plan");
+      expect(first?.talk).not.toContain("noodles");
       expect(first?.sources).toContain(before.inputId);
     });
 
@@ -269,8 +275,8 @@ describe("work a web message of the talk asks for", () => {
       await dm.askedForWork(turnId);
       expect(await effects(dm).spawn(turnId)).toBe("opened");
       const first = await given(turnId);
-      expect(first?.message).toContain("what is new?");
-      expect(first?.message).not.toContain("the merger");
+      expect(first?.talk).toContain("what is new?");
+      expect(first?.talk).not.toContain("the merger");
     });
   });
 

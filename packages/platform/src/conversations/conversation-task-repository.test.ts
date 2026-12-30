@@ -31,6 +31,8 @@ const STANDINGS: AuthorStanding[] = [
   { kind: "slack_user", teamId: "T0OPS", id: "U2", standing: "guest" },
 ];
 
+type TaskSpawnDeps = Parameters<typeof spawnConversationTask>[0];
+
 describe("a spawn_task's task", () => {
   async function openingOf(
     request: string,
@@ -49,6 +51,8 @@ describe("a spawn_task's task", () => {
     askedBack?: string,
     /** Of a message of a DM: what its turn held. */
     talk?: TalkTold,
+    /** What was said in the talk before it. */
+    talkBefore?: Awaited<ReturnType<NonNullable<TaskSpawnDeps["talkBefore"]>>>,
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -57,7 +61,7 @@ describe("a spawn_task's task", () => {
       agentId: crypto.randomUUID(),
       conversationId: crypto.randomUUID(),
       topicId: crypto.randomUUID(),
-      floor: false,
+      floor: talkBefore !== undefined,
       thread: {
         installationId: crypto.randomUUID(),
         appId: "A0APP",
@@ -117,8 +121,9 @@ describe("a spawn_task's task", () => {
       talk: { told: async () => talk, readsItsMemory: async () => true },
       carriedAuthors: async (_agent: unknown, sources: unknown) =>
         sources === SOURCES ? STANDINGS : [],
+      talkBefore: async () => talkBefore ?? null,
       logger: { info: (message: string) => logged.push(message), warn() {} },
-    } as unknown as Parameters<typeof spawnConversationTask>[0];
+    } as unknown as TaskSpawnDeps;
 
     expect(
       await spawnConversationTask(deps, task.turnId as ConversationTurnId),
@@ -299,6 +304,35 @@ describe("a spawn_task's task", () => {
       expect(opening?.staysPrivate).toBe(staysPrivate as true);
     },
   );
+
+  test("[보안] asked in a DM's talk, it is told what was said before beside its message, with the posts that was in", async () => {
+    const place = { teamId: "T0OPS", channelId: "D0OPS", ts: "1761300000.1" };
+    const opening = await openingOf(
+      "the build is red",
+      "it passes",
+      "fix the build",
+      [],
+      undefined,
+      "opened",
+      null,
+      false,
+      undefined,
+      undefined,
+      {
+        text: "the talk before",
+        sources: [],
+        posts: [{ inputId: null, place }],
+        said: [],
+      },
+    );
+    expect(opening?.message).not.toContain("the talk before");
+    expect(
+      opening?.origin && readMessageOrigin(opening.origin)?.intake.talkBefore,
+    ).toMatchObject({
+      text: "the talk before",
+      direct: [{ channel_id: "D0OPS", ts: "1761300000.1" }],
+    });
+  });
 
   test("the agent's question is left out where it would take the message past its size", async () => {
     const opening = await openingOf(

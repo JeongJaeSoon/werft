@@ -368,14 +368,17 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
       }),
   });
   if (opening === null) return null;
-  const told = reads.open
-    ? await toldTalkBefore(deps, { ...task, ...known }, opening.message)
-    : { message: opening.message, ...known };
+  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
+    reads.open ? deps : {},
+    { ...task, ...known },
+  );
   return {
     ...opening,
-    message: told.message,
-    readBefore: await readBeforeOf(deps, { ...task, sources: told.sources }),
-    ...(told.staysPrivate && { staysPrivate: true as const }),
+    readBefore: {
+      ...(await readBeforeOf(deps, { ...task, sources })),
+      ...(talkBefore && { talkBefore }),
+    },
+    ...(staysPrivate && { staysPrivate: true as const }),
   };
 }
 

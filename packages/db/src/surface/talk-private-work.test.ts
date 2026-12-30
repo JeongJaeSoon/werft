@@ -34,10 +34,12 @@ type Dm = Awaited<ReturnType<typeof world.person>>;
 async function opened(turnId: ConversationTurnId) {
   const { rows } = await client.query<{
     message: string;
+    talk: string | null;
     stays_private: boolean;
     sources: unknown;
   }>(
-    `SELECT t.message, s.stays_private, t.sources
+    `SELECT t.message, t.talk_before ->> 'text' AS talk, s.stays_private,
+       t.sources
      FROM conversation_turn_sessions l
      JOIN sessions s ON s.id = l.session_id
      JOIN turns t ON t.session_id = s.id AND t.sequence = 1
@@ -49,6 +51,7 @@ async function opened(turnId: ConversationTurnId) {
   const { direct, inherited } = sourceSetOf(row.sources);
   return {
     message: row.message,
+    talk: row.talk,
     staysPrivate: row.stays_private,
     from: [...direct, ...inherited].map(({ place }) => place?.ts),
   };
@@ -155,7 +158,7 @@ describe("[보안] work the talk opens stays its person's own", () => {
     await work.answeredFromNotes(dm, "as I said, in May");
     const { turnId } = await work.askedFor(dm, "go ahead with it");
     const made = await opened(turnId);
-    expect(made.message).toContain("as I said, in May");
+    expect(made.talk).toContain("as I said, in May");
     expect(made.staysPrivate).toBe(true);
   });
 
@@ -251,7 +254,7 @@ describe("[보안] work the talk opens stays its person's own", () => {
       await heldAs(turnId, told);
       const next = await work.askedFor(dm, "go ahead with it");
       const made = await opened(next.turnId);
-      expect(made.message).toContain("in May");
+      expect(made.talk).toContain("in May");
       expect(made.staysPrivate).toBe(true);
     },
   );
@@ -282,8 +285,8 @@ test("[보안] an answer made of the agent's work in another channel stays in th
     );
     await dm.decided(turnId, "the merger plan");
     const next = await work.askedFor(dm, "go ahead with it");
-    const { message } = await opened(next.turnId);
-    expect(message.includes("the merger plan")).toBe(goes);
+    const { talk } = await opened(next.turnId);
+    expect(talk?.includes("the merger plan")).toBe(goes);
     expect(
       (await createPostgresTalkToldStore(db).told(next.turnId))?.readIn,
     ).toEqual([turnId]);

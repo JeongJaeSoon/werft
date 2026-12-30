@@ -7,6 +7,7 @@ import type {
   AcceptSessionInput,
   SessionInputOrigin,
   TextAuthor,
+  ToldTalk,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
@@ -19,7 +20,12 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
 export type TurnSources = (typeof turns.$inferSelect)["sources"];
 
 /** The same, with who wrote what the turn is given beside its own input. */
-export type TurnGiven = { sources: TurnSources; textAuthors: TextAuthor[] };
+export type TurnGiven = {
+  sources: TurnSources;
+  textAuthors: TextAuthor[];
+  /** The talk before the message a session starts with, told with it. */
+  talkBefore?: ToldTalk | undefined;
+};
 
 /** What a turn keeps of the place its input came from, as its surface gave it. */
 export type TurnPlace = NonNullable<

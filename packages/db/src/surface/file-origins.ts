@@ -125,7 +125,11 @@ const postOfTurn = placeOf(
   sql`(t.slack_message->>'ts')`,
 );
 
-/** The messages that asked for turn `t`. */
+// The messages of the talk turn `t` was told with its own, as `directKeys`.
+const talkKeys = sql`jsonb_array_elements(t.talk_before->'direct') k
+  LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
+
+/** The messages that asked for turn `t`, and those of the talk told with it. */
 const placesOfTurn = sql`array_remove(ARRAY(
   SELECT ${postOfTurn}
   UNION SELECT ${placeOf(
@@ -137,7 +141,17 @@ const placesOfTurn = sql`array_remove(ARRAY(
     sql`i.slack_team_id`,
     sql`i.slack_channel_id`,
     sql`i.slack_ts`,
-  )} FROM ${directKeys} WHERE ${askedByKey}), NULL)`;
+  )} FROM ${directKeys} WHERE ${askedByKey}
+  UNION SELECT ${placeOf(
+    sql`(k.value->>'team_id')`,
+    sql`(k.value->>'channel_id')`,
+    sql`(k.value->>'ts')`,
+  )} FROM ${talkKeys}
+  UNION SELECT ${placeOf(
+    sql`i.slack_team_id`,
+    sql`i.slack_channel_id`,
+    sql`i.slack_ts`,
+  )} FROM ${talkKeys}), NULL)`;
 
 type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
   /** The cut-off turn right before it, and why that one's input was left out. */

@@ -171,6 +171,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
                 readBefore as ReadBefore,
               )),
         ],
+        talkBefore:
+          from?.part.talkBefore ??
+          (readBefore as ReadBefore | undefined)?.talkBefore,
       };
     },
 

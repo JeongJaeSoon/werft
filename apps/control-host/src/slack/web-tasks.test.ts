@@ -162,10 +162,12 @@ const sessionOf = async (id: string | undefined) =>
       scope: string;
       created_by_user_id: string;
       message: string;
+      talk: string | null;
       files: string[];
       links: number;
     }>(
       `SELECT s.title, s.created_by_user_id, t.message,
+         t.talk_before ->> 'text' AS talk,
          (SELECT scope FROM session_shares sh WHERE sh.session_id = s.id) AS scope,
          (SELECT array_agg(f.name ORDER BY f.position) FROM message_files f
            WHERE f.session_id = s.id AND f.turn_sequence = 1) AS files,
@@ -446,7 +448,7 @@ test.each(SEEN)(
     await w.endings();
     const [message] = (await dm()).slice(-1);
     const sessionId = message?.session_ids[0];
-    const started = (await sessionOf(sessionId))?.message;
+    const { message: started, talk } = (await sessionOf(sessionId)) ?? {};
     const { rows } = await w.client.query<{ kept: string; sources: string }>(
       `SELECT to_jsonb(s)::text AS kept, t.sources::text AS sources
        FROM sessions s JOIN turns t ON t.session_id = s.id WHERE s.id = $1`,
@@ -459,9 +461,10 @@ test.each(SEEN)(
     }
     expect(started).toStartWith("그럼 그대로 진행해 줘\n\n");
     expect(started).toContain("Goal: 가나상사 자료를 만든다");
-    // The talk before it, too.
-    expect(started).toContain("person: 짧게 말해 줘");
-    expect(started?.includes("합병 상대는 가나상사")).toBe(
+    // The talk before it is beside its message.
+    expect(started).not.toContain("짧게 말해 줘");
+    expect(talk).toContain("person: 짧게 말해 줘");
+    expect(talk?.includes("합병 상대는 가나상사")).toBe(
       starts === "the whole reading",
     );
     if (saw === "a message in Slack") {
