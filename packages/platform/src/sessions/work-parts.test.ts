@@ -186,20 +186,25 @@ describe("get_status in a session", () => {
     expect(
       await askedWith({ audiences: outside, elsewhere: outside }, true),
     ).toEqual({ opens: undefined, places: [] });
-    const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, person(other)];
-    for (const open of [true, false]) {
-      expect(await askedWith({ elsewhere }, open)).toEqual({
-        opens: open,
-        places: [
-          {
-            audiences: elsewhere,
-            viewers: [
-              expect.objectContaining({ userId: asker }),
-              expect.objectContaining({ userId: other }),
-            ],
-          },
-        ],
-      });
+    for (const alone of [
+      person(other),
+      { kind: "assistant", userId: other } as const,
+    ]) {
+      const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, alone];
+      for (const open of [true, false]) {
+        expect(await askedWith({ elsewhere }, open)).toEqual({
+          opens: open,
+          places: [
+            {
+              audiences: elsewhere,
+              viewers: [
+                expect.objectContaining({ userId: asker }),
+                expect.objectContaining({ userId: other }),
+              ],
+            },
+          ],
+        });
+      }
     }
   });
 
