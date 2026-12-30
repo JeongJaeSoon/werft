@@ -387,7 +387,6 @@ export async function followedStands(
         : await holderOf(tx, { ...of, githubRepositoryId: number });
     return holder === null ? "stands" : "gone";
   }
-  if (work.repliesOffAt !== null && isUnasked(wait)) return "gone";
   const [last] = await tx
     .select({ endedAt: max(turns.endedAt) })
     .from(turns)

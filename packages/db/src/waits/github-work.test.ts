@@ -707,6 +707,23 @@ describe("an upgrade", () => {
     expect(await wokenTurns(second)).toEqual([]);
   });
 
+  test("leaves a pull request two sessions followed to the later one alone, also what the other was to do next", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await says(first, "and rename the file");
+    await read(() => seen([review(5)]));
+    await db.delete(githubWork);
+    await opened(second, 7);
+    await upgraded();
+    expect(await works()).toMatchObject([{ sessionId: second }]);
+    await ends(first);
+    await wake();
+    await read(() => seen([review(5)]));
+    await wake();
+    expect(await wokenTurns(first)).toEqual([]);
+    expect(await wokenTurns(second)).toHaveLength(1);
+  });
+
   test("makes no work of a pull request already over or of a closed session", async () => {
     await inCatalog(GITHUB_REPOSITORY);
     await opened(first, 7);

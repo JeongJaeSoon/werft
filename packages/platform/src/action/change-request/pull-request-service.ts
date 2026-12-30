@@ -598,7 +598,6 @@ export function createPullRequestService(
           if (body.base !== undefined && before.base !== base) {
             return await intoAnother(before);
           }
-          await recheck();
           taken = await deps.work.takeOver({
             sessionId,
             attemptId,
