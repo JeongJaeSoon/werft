@@ -17,12 +17,15 @@ import type { ReactNode } from "react";
 import { memberDepartureQuery, queryKeysOf } from "../api/queries.ts";
 import { roleLabel } from "../auth/guard.tsx";
 import { useNotify } from "../components/toast.tsx";
+import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 /** What the ⋯ menu asked for, until it is confirmed or dropped. */
 export type AskedOfMember = {
   readonly member: MemberRow;
   readonly to: "owner" | "member" | "disable" | "enable";
+  /** What was shown at first no longer held, so nothing was done yet. */
+  readonly again?: boolean;
 };
 
 const WORDS: Record<
@@ -78,7 +81,7 @@ export function MemberActionDialog({
   );
 }
 
-function Consequence({ member, to }: AskedOfMember) {
+function Consequence({ member, to, again }: AskedOfMember) {
   const { t } = useI18n();
   switch (to) {
     case "owner":
@@ -103,8 +106,38 @@ function Consequence({ member, to }: AskedOfMember) {
         </>
       );
     case "enable":
-      return <Returning member={member} />;
+      return (
+        <>
+          {again ? (
+            <span role="alert" className="mb-3 block text-foreground">
+              {t("members.companyAccount.again")}
+            </span>
+          ) : null}
+          <Returning member={member} />
+          <Unsure member={member} />
+        </>
+      );
   }
+}
+
+/** On coming back with a new company account that cannot be told to be theirs. */
+function Unsure({ member }: { readonly member: MemberRow }) {
+  const { t, locale } = useI18n();
+  const provider = member.company_account?.unsure_at;
+  return provider ? (
+    <span className="mt-3 block text-foreground [overflow-wrap:anywhere]">
+      {t("members.companyAccount.unsure", { provider })}{" "}
+      <TextLink
+        underline="always"
+        href={`${docsSiteUrl(locale)}run-server/self-hosting/sso/#auto-deactivation`}
+        target="_blank"
+        rel="noreferrer"
+        newTabLabel={t("shell.docsNewTab")}
+      >
+        {t("members.companyAccount.unsureHow")}
+      </TextLink>
+    </span>
+  ) : null;
 }
 
 /** Read as each dialog opens: what an earlier one counted may have changed. */
@@ -165,11 +198,13 @@ function Returning({ member }: { readonly member: MemberRow }) {
   return (
     <>
       <Line>
-        {t("members.enableRole", {
-          role: member.primary_owner
-            ? t("permissions.owner")
-            : roleLabel(t, member.role as WorkspaceRole),
-        })}
+        {member.company_account?.new_account && member.role !== "member"
+          ? t("members.companyAccount.asMember")
+          : t("members.enableRole", {
+              role: member.primary_owner
+                ? t("permissions.owner")
+                : roleLabel(t, member.role as WorkspaceRole),
+            })}
       </Line>
       {teams === undefined ? null : (
         <Line>

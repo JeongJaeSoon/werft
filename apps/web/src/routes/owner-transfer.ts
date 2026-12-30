@@ -27,8 +27,12 @@ export const UNPROVEN: MessageKey = "workspace.transfer.unproven";
 export type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
 
 const REASONS: Readonly<
-  Record<ReauthReason | "not_eligible" | "no_password", MessageKey>
+  Record<
+    ReauthReason | "not_eligible" | "new_account_unused" | "no_password",
+    MessageKey
+  >
 > = {
+  new_account_unused: "workspace.transfer.newAccount",
   login_time_missing: UNPROVEN,
   login_time_stale: UNPROVEN,
   other_account: "workspace.transfer.otherAccount",

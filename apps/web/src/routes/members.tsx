@@ -487,6 +487,15 @@ function MemberTable({
   // keyboard back to that row.
   const [asked, setAsked] = useState<AskedOfMember | null>(null);
   const [asking, setAsking] = useState(false);
+  // Asked again, it says what the list says now.
+  const shown = asked?.again
+    ? {
+        ...asked,
+        member:
+          items.find((row) => row.user_id === asked.member.user_id) ??
+          asked.member,
+      }
+    : asked;
   // Whose tokens are shown; the row is read from the list as it is now.
   const [tokensOf, setTokensOf] = useState<string>();
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -543,18 +552,23 @@ function MemberTable({
     { member: MemberRow; enable: boolean }
   >({
     mutationFn: ({ member, enable }) => {
-      const params = {
-        params: { path: { user_id: member.user_id } },
-        body: {},
-      };
+      const params = { path: { user_id: member.user_id } };
       return unwrap(
         enable
-          ? client.POST("/v1/members/{user_id}/enable", params)
-          : client.POST("/v1/members/{user_id}/disable", params),
+          ? client.POST("/v1/members/{user_id}/enable", {
+              params,
+              // What the dialog said: whether they come back as a member.
+              body: {
+                new_company_account:
+                  member.company_account?.new_account ?? false,
+              },
+            })
+          : client.POST("/v1/members/{user_id}/disable", { params, body: {} }),
       );
     },
-    onSuccess: async (result, { enable }) => {
+    onSuccess: async (result, { member, enable }) => {
       setAsking(false);
+      setAsked({ member, to: enable ? "enable" : "disable" });
       const name = result.member.display_name;
       const agents = result.agents_left_without_manager;
       // Never refused: the person is cut off, and these agents wait for a new
@@ -567,7 +581,12 @@ function MemberTable({
       });
       await reload();
     },
-    onError: (error, { enable }) => {
+    onError: async (error, { member, enable }) => {
+      if (reasonCode(error) === "company_account_changed") {
+        await reload();
+        setAsked({ member, to: "enable", again: true });
+        return;
+      }
       setAsking(false);
       fail(error, enable ? "enable" : "disable");
     },
@@ -862,7 +881,7 @@ function MemberTable({
         </RefusalNote>
       ) : null}
       <MemberActionDialog
-        asked={asked}
+        asked={shown}
         open={asking}
         busy={busy}
         onClose={() => setAsking(false)}

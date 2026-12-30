@@ -714,7 +714,12 @@ describe("멤버 화면", () => {
       allowed: false,
       reason: "company_account_off",
     } as const;
-    const account = { ended_by: "OneLogin", off_at: "OneLogin" };
+    const account = {
+      ended_by: "OneLogin",
+      off_at: "OneLogin",
+      new_account: false,
+      unsure_at: null,
+    };
     const rows = (...people: MemberRow[]) => ({
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -759,6 +764,89 @@ describe("멤버 화면", () => {
       expect(rowOf("Gone").textContent).toContain("OneLogin에서 비활성화됨");
       await user.click(within(dialog).getByRole("button", { name: "확인" }));
       expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+    });
+
+    const back = { ended_by: "OneLogin", off_at: null };
+    const AS_MEMBER =
+      "멤버로 돌아옵니다. 역할은 활성화한 뒤 다시 줄 수 있습니다.";
+    test.each([
+      ["전에 오너였으면", "owner", true, null, AS_MEMBER],
+      ["전에 멤버였으면", "member", true, null, "돌아오는 역할: 멤버"],
+      ["새 회사 계정이 없으면", "owner", false, null, "돌아오는 역할: 오너"],
+      ["같은 사람인지 확인할 수 없으면", "owner", true, "OneLogin", AS_MEMBER],
+    ] as const)(
+      "다시 활성화하는 창은 %s 돌아오는 역할과 로그인할 수 있는지를 말한다",
+      async (_, role, new_account, unsure_at, says) => {
+        renderAt(
+          "/members",
+          rows(ownerRow, {
+            ...goneRow,
+            role,
+            company_account: { ...back, new_account, unsure_at },
+          }),
+        );
+        const user = await setupUser();
+        await choose(user, "Gone", "다시 활성화");
+        const dialog = await screen.findByRole("dialog");
+        const text = dialog.textContent ?? "";
+        expect(text).toContain(says);
+        expect(text.includes(AS_MEMBER)).toBe(says === AS_MEMBER);
+        expect(text.includes("로그인하지 못할 수 있습니다")).toBe(
+          unsure_at !== null,
+        );
+        const [guide] = within(dialog).queryAllByRole("link");
+        expect(guide?.getAttribute("href")?.split("#")[1]).toBe(
+          unsure_at === null ? undefined : "auto-deactivation",
+        );
+      },
+    );
+
+    test("창을 연 뒤 새 회사 계정이 생겼으면 활성화하지 않고 바뀐 내용을 다시 보여 준다", async () => {
+      let new_account = false;
+      const { api } = renderAt("/members", {
+        ...rows(ownerRow),
+        "GET /v1/members": () =>
+          json(
+            200,
+            memberPage({
+              items: [
+                ownerRow,
+                {
+                  ...goneRow,
+                  role: "owner",
+                  company_account: { ...back, new_account, unsure_at: null },
+                },
+              ],
+              next_cursor: null,
+            }),
+          ),
+        [`POST /v1/members/${GONE_ID}/enable`]: () => {
+          new_account = true;
+          return apiError(409, "REVISION_CONFLICT", "changed", false, {
+            reason_code: "company_account_changed",
+          });
+        },
+      });
+      const user = await setupUser();
+      await choose(user, "Gone", "다시 활성화");
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).not.toContain(AS_MEMBER);
+      const confirm = () =>
+        user.click(within(dialog).getByRole("button", { name: "다시 활성화" }));
+      await confirm();
+      await waitFor(() => {
+        expect(dialog.textContent?.includes(AS_MEMBER)).toBe(true);
+      });
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "아직 활성화하지 않았습니다",
+      );
+      await confirm();
+      const sent = () => api.calls.filter((call) => call.method === "POST");
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent().map((call) => call.body)).toEqual([
+        { new_company_account: false },
+        { new_company_account: true },
+      ]);
     });
 
     test("프라이머리 오너면 역할을 넘겨야 비활성화된다고 위에 알린다", async () => {
