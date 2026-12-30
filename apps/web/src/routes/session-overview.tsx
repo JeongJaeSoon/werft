@@ -1,17 +1,16 @@
 import { Link } from "@tanstack/react-router";
-import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
-import { QUIET_ADMISSION_STATES } from "@werft-ai/core";
+import type { SessionState, SessionSummary } from "@werft-ai/contracts";
+import { SESSION_TAB_STATES } from "@werft-ai/core";
 import { usePendingRequests } from "@werft-ai/react";
 import {
   AgentFace,
   OPERATIONS_MESSAGES,
   sessionReminderOf,
   sessionState,
-  sessionWaitMessage,
+  sessionStateName,
   shortSessionId,
-  stateSaysAdmission,
   useMinute,
-  useShownWait,
+  useSessionStateReason,
 } from "@werft-ai/react/components";
 import {
   Avatar,
@@ -42,11 +41,12 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
 
-/** Statuses whose session is still at work: with no turn finished yet, it has no duration. */
-const AT_WORK: ReadonlySet<SessionStatus> = new Set([
-  "queued",
-  "running",
-  "needs_input",
+const ASKING: readonly SessionState[] = SESSION_TAB_STATES.needs_input;
+
+/** States whose session is still at work: with no turn finished yet, it has no duration. */
+const AT_WORK: ReadonlySet<SessionState> = new Set([
+  ...SESSION_TAB_STATES.running,
+  ...ASKING,
 ]);
 
 /** The page's cost: what its rows cost, or null when none says (an older server). */
@@ -148,24 +148,18 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   const { t, locale } = useI18n();
   const waitText = useWaitText();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
-  const waiting = session.status === "needs_input";
+  const waiting = ASKING.includes(sessionStateName(session));
   const pending = usePendingRequests(session.id, waiting);
   const since = pending.data?.items
     .map((item) => item.created_at)
     .sort()
     .at(0);
   const waited = waiting && since ? waitText(since, now) : null;
-  const shownWait = useShownWait(session);
-  const waitKey = shownWait ? sessionWaitMessage(shownWait) : undefined;
+  const reason = useSessionStateReason(session);
   const { dot, label } = sessionState(session);
-  const admission =
-    stateSaysAdmission(session) ||
-    QUIET_ADMISSION_STATES.includes(session.admission_state)
-      ? null
-      : t(`sessions.admission.${session.admission_state}`);
   const reminder = sessionReminderOf(session);
   const parts = [
-    admission,
+    reason ? t(`sessions.reason.${reason}`) : null,
     reminder?.state === "next"
       ? `${t("session.chat.reminder.watching")} · ${t(
           "session.chat.reminder.next",
@@ -176,12 +170,11 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
       : reminder?.state === "paused"
         ? t("session.chat.reminder.paused")
         : null,
-    session.termination ? t("sessionList.adminStop") : null,
     session.asked_person ? t("sessionList.asked") : null,
   ].filter((part) => part !== null);
   return {
     dot,
-    status: t(waitKey ?? label ?? "shell.statusUnknown"),
+    status: t(label ?? "shell.statusUnknown"),
     // Words apart from the status, in the cell's size, as the design's sub text.
     detail: parts.map((part) => (
       <Fragment key={part}>
@@ -303,7 +296,7 @@ function Row({
     t(session.agent_hidden ? "session.agent.hidden" : "sessionList.agentNone");
   const requester = useSessionRequester()(session);
   const cost = session.cost_usd === undefined ? unknown : usd(session.cost_usd);
-  const atWork = AT_WORK.has(session.status);
+  const state = sessionStateName(session);
   const finishedTurns =
     session.turn_time_ms > 0
       ? formatDuration(session.turn_time_ms, locale)
@@ -312,7 +305,7 @@ function Row({
   // session shows that sum with its state, and a narrow cell only the sum,
   // the hover saying what it is.
   const duration =
-    session.status === "running" ? (
+    state === "running" ? (
       finishedTurns ? (
         <span title={t("sessionList.admin.turnTimeHint")}>
           {finishedTurns}
@@ -325,7 +318,8 @@ function Row({
         t("sessionList.admin.running")
       )
     ) : (
-      (finishedTurns ?? (atWork ? t("sessionList.inProgress") : unknown))
+      (finishedTurns ??
+      (AT_WORK.has(state) ? t("sessionList.inProgress") : unknown))
     );
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>

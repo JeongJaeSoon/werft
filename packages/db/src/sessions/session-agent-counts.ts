@@ -13,7 +13,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
-import { sessionFilter, statusCounts } from "./session-fleet.ts";
+import { sessionFilter, stateCounts, statusCounts } from "./session-fleet.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type AgentCounts = NonNullable<CountSessionsResponse["agents"]>;
@@ -22,9 +22,9 @@ const STATUSES = ["running", "needs_input", "idle"] as const;
 
 /**
  * The counts of the sessions `viewer` may see and, asked `by=agent`, the same
- * sessions by agent, both read from one snapshot so that the rows add up to
- * the counts. A count reads up to every session there is, so the viewer's
- * agents are looked up once for all of them.
+ * sessions by agent, or `by=state`, by state, both read from one snapshot so
+ * that the rows add up to the counts. A count reads up to every session there
+ * is, so the viewer's agents are looked up once for all of them.
  */
 export function countVisibleSessions(
   db: Database,
@@ -32,7 +32,7 @@ export function countVisibleSessions(
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
-): Promise<Pick<CountSessionsResponse, "counts" | "agents">> {
+): Promise<Pick<CountSessionsResponse, "counts" | "states" | "agents">> {
   const listed = sessionFilter(
     db,
     sources,
@@ -42,23 +42,21 @@ export function countVisibleSessions(
     "givers_first",
   );
   const givers = seenGivers(db, ownerId, viewer);
-  const counts = (on: Database) =>
-    statusCounts(
-      on,
-      listed,
-      sessionVisibilityBranches(on, viewer, true),
-      givers,
-    );
-  if (query.by !== "agent")
-    return counts(db).then((read) => ({ counts: read }));
+  const counted = (on: Database) => ({
+    listed,
+    branches: sessionVisibilityBranches(on, viewer, true),
+    first: givers,
+  });
+  if (query.by === undefined)
+    return statusCounts(db, counted(db)).then((counts) => ({ counts }));
   return db.transaction(
     async (tx) => {
       // As statusCounts: compiling the plan would cost more than running it.
       await tx.execute(sql`SET LOCAL jit = off`);
-      return {
-        counts: await counts(tx),
-        agents: await agentCounts(tx, givers, listed, viewer),
-      };
+      const counts = await statusCounts(tx, counted(tx));
+      return query.by === "state"
+        ? { counts, states: await stateCounts(tx, counted(tx)) }
+        : { counts, agents: await agentCounts(tx, givers, listed, viewer) };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

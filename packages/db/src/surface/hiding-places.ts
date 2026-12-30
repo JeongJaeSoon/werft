@@ -1,4 +1,8 @@
-import type { HiddenSessionRelation, SessionStatus } from "@werft-ai/contracts";
+import type {
+  HiddenSessionRelation,
+  SessionState,
+  SessionStatus,
+} from "@werft-ai/contracts";
 import {
   type HidingConversation,
   type HidingPlaceView,
@@ -19,6 +23,7 @@ import { sessions } from "../schema.ts";
 import {
   actionableOfSession,
   sessionMadeUnderLinkKey,
+  sessionStateWord,
   wordsFrom,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -538,6 +543,7 @@ type SessionDetail = {
   id: string;
   title: string | null;
   status: SessionStatus;
+  state: SessionState;
   waiting: number;
   agent_id: string | null;
   requested_by: string | null;
@@ -560,7 +566,7 @@ async function detailsOf(
   const rows = rowsOf<SessionDetail>(
     await db.execute(sql`
       SELECT ${sessions.id}::text AS id, ${servedTitle("sessions", { db, viewer })} AS title,
-        ${sessions.status} AS status,
+        ${sessions.status} AS status, ${sessionStateWord(db)} AS state,
         (SELECT count(*)::int FROM (${actionableOfSession(db)}) open) AS waiting,
         ${agentIdOfRelease(sessions.agentReleaseId)}::text AS agent_id,
         ${sessions.createdByUserId}::text AS requested_by,
@@ -753,6 +759,7 @@ export async function readPlace(
             relation: session.relation,
             title: session.visible ? detail.title : null,
             status: publicStatus(detail.status, detail.waiting > 0),
+            state: detail.state,
             agentId: detail.agent_id,
             requestedByUserId: detail.requested_by,
             waiting: detail.waiting,

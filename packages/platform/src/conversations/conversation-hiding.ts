@@ -88,6 +88,7 @@ const conversationView = (
     relation: session.relation,
     title: session.title,
     status: session.status,
+    state: session.state,
     agent_id: session.agentId,
     requested_by_user_id: session.requestedByUserId,
     waiting_count: session.waiting,

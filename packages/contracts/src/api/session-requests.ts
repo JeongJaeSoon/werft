@@ -24,6 +24,7 @@ import {
   sessionRelationSchema,
   sessionTitleSchema,
 } from "./session.ts";
+import { SESSION_STATE_VALUES } from "./session-state.ts";
 import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
 import { sessionMessageSchema } from "./turn.ts";
 
@@ -174,6 +175,10 @@ const sessionFilterQuerySchema = z.object({
       description:
         "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
     }),
+  state: commaSeparatedValues(SESSION_STATE_VALUES).optional().meta({
+    description:
+      "Keeps sessions whose `state` is any of these comma-separated values, for example `needs_approval,needs_input`. Every session has exactly one `state`. A server older than the parameter ignores it.",
+  }),
   relation: sessionRelationSchema.optional().meta({
     description:
       "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it); a session one agent opened to hand another its work is not among them. `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `assigned`: a session of an agent the caller administers, directly or through a team.",
@@ -214,9 +219,9 @@ export const listSessionsQuerySchema = paginationQuerySchema
   })
   .extend(sessionFilterQuerySchema.shape);
 export const countSessionsQuerySchema = sessionFilterQuerySchema.extend({
-  by: z.enum(["agent"]).optional().meta({
+  by: z.enum(["agent", "state"]).optional().meta({
     description:
-      "`agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.",
+      "`agent` also answers `agents`, the same sessions split by agent; `state` answers `states`, split by `state`. A server older than the parameter ignores it, and one older than `state` refuses that value with 400.",
   }),
 });
 

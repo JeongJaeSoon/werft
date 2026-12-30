@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sessionStatusSchema } from "../api/session.ts";
+import { SESSION_STATE_VALUES } from "../api/session-state.ts";
 import {
   CONVERSATION_DELETE_REASON_VALUES,
   CONVERSATION_DELETION_VALUES,
@@ -51,6 +52,8 @@ export const hidingConversationSchema = z
           relation: z.enum(HIDDEN_SESSION_RELATION_VALUES),
           title: z.string().nullable(),
           status: sessionStatusSchema,
+          /** As the session's own `state`; absent from an older server. */
+          state: z.enum(SESSION_STATE_VALUES).optional(),
           agent_id: agentIdSchema.nullable(),
           requested_by_user_id: userIdSchema.nullable(),
           /** Approvals and questions it waits on. */

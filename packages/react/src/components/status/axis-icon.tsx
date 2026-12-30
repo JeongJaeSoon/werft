@@ -4,7 +4,6 @@ import {
   type LucideIcon,
   Play,
   Receipt,
-  Square,
 } from "lucide-react";
 import type { JSX } from "react";
 
@@ -17,7 +16,6 @@ import type { StatusAxis } from "./vocabulary.ts";
 const SHAPE: Record<StatusAxis, LucideIcon> = {
   // A dot, not the turn's play mark: a session at rest must not read as playing.
   session: CircleSmall,
-  admission: Square,
   turn: Play,
   receipt: Receipt,
   execution: Hexagon,

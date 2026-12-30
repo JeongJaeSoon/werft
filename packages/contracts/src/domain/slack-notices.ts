@@ -5,6 +5,10 @@ import type {
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
+  SESSION_STATE_WORDS,
+  type SessionState,
+} from "../api/session-state.ts";
+import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
@@ -1320,6 +1324,8 @@ const NOTICE_FOR: Record<
 /** A notice before its reader is known: the words come in their language. */
 export type SlackNotice = {
   message: SlackNoticeMessage;
+  /** What the session is at, said before the message in the console's word. */
+  state?: SessionState;
   /** What a message's `{count}` stands for. */
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
@@ -1369,7 +1375,9 @@ export function slackNoticeText(
     }
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
-  return text;
+  return notice.state === undefined
+    ? text
+    : `*${SESSION_STATE_WORDS[locale][notice.state]}* · ${text}`;
 }
 
 /**

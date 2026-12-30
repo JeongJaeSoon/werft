@@ -903,6 +903,17 @@ export function sessionListStatusOf(query: {
   return undefined;
 }
 
+/** The states a session list's key filters on, as the API takes them. */
+export function sessionListStatesOf(query: {
+  queryKey: readonly unknown[];
+}): readonly string[] | undefined {
+  for (const part of query.queryKey) {
+    const state = (part as { state?: unknown } | null)?.state;
+    if (typeof state === "string") return state.split(",");
+  }
+  return undefined;
+}
+
 export function sessionsQuery(client: ApiClient) {
   return infiniteQueryOptions(
     queryKeysOf(client).sessions,

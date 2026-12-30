@@ -17,7 +17,6 @@ import {
   ERROR_GUIDANCE_BY_LOCALE,
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
-import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import { accessLogEn, accessLogJa, accessLogKo } from "./access-log.ts";
 import {
@@ -303,25 +302,6 @@ const variables = (text: string): string[] =>
   (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
-  test("session states have the same names on every console surface", () => {
-    const states = [
-      "queued",
-      "running",
-      "needs_input",
-      "idle",
-      "failed",
-      "stopped",
-    ] as const;
-    for (const locale of LOCALES) {
-      for (const state of states) {
-        const label = catalogs[locale][`sessions.status.${state}`];
-        expect(OPERATIONS_MESSAGES[locale].sessionCounts.status(state)).toBe(
-          label,
-        );
-      }
-    }
-  });
-
   // A danger zone button shows the verb and is named after its row, so the
   // verb has to appear unbroken in the row title (label in name).
   test("every danger zone button's word is inside its row title", () => {

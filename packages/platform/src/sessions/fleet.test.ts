@@ -100,7 +100,7 @@ function fakeFleet(
     },
     outOfViewCounts: async (...args) => {
       seen.push(["outOfViewCounts", ...args]);
-      return { ...NO_COUNTS, failed: 2, idle: 3 };
+      return { out_of_view: { ...NO_COUNTS, failed: 2, idle: 3 } };
     },
     agentFleet: async (_owner, agentIds) =>
       new Map(

@@ -7,6 +7,7 @@ import {
   timestampSchema,
 } from "../shared/index.ts";
 import { sessionStatusSchema } from "./session.ts";
+import { SESSION_STATE_VALUES } from "./session-state.ts";
 
 /** How far back GET /v1/execution-queue looks, in seconds. */
 export const EXECUTION_QUEUE_WINDOW_SEC = 3600;
@@ -86,6 +87,8 @@ const seatSessionSchema = z
     /** Null when no person started it, as a routine's run. */
     created_by: personSchema.nullable(),
     status: sessionStatusSchema,
+    /** As a session's own `state`. Absent from an older server. */
+    state: z.enum(SESSION_STATE_VALUES).optional(),
     /** When it took the slot it holds. */
     held_since: timestampSchema,
   })

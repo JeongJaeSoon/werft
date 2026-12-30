@@ -511,7 +511,7 @@ export function sessionReads(
           : undefined;
       return {
         ...(await reader.countSessions(actor.ownerId, query, viewer)),
-        ...(outOfView && { out_of_view: outOfView }),
+        ...outOfView,
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
       };

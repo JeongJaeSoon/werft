@@ -10,6 +10,7 @@ import {
   type PendingQuestion,
   type RoutineLocalTime,
   routineNoticeText,
+  type SessionState,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -62,7 +63,6 @@ import {
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
 import {
-  type SlackSessionStatusMaterial,
   slackSessionStatus,
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
@@ -1399,29 +1399,16 @@ describe("Slack payload fixtures: what the drain sends", () => {
 
 describe("Slack payload fixtures: thread status", () => {
   test("the status each session state shows under its thread", () => {
-    const material = (
-      over: Partial<SlackSessionStatusMaterial>,
-    ): SlackSessionStatusMaterial => ({
-      lifecycle: "open",
-      status: "idle",
-      ...over,
-    });
+    const shown = (state: SessionState, undecided = false) =>
+      slackSessionStatus({ state, undecided });
     expectFixture("thread-status", {
-      idle: slackSessionStatus(material({})),
-      running: slackSessionStatus(material({ status: "running" })),
-      queued: slackSessionStatus(material({ status: "queued" })),
-      "waiting-on-request": slackSessionStatus(
-        material({ status: "needs_input" }),
-      ),
-      recovery: slackSessionStatus(
-        material({ lifecycle: "recovery", status: "needs_input" }),
-      ),
-      paused: slackSessionStatus(
-        material({ lifecycle: "paused", status: "running" }),
-      ),
-      closed: slackSessionStatus(
-        material({ lifecycle: "closed", status: "needs_input" }),
-      ),
+      idle: shown("idle"),
+      running: shown("running"),
+      queued: shown("queued"),
+      "waiting-on-request": shown("needs_input"),
+      recovery: shown("needs_input", true),
+      paused: shown("stopped"),
+      closed: shown("ended"),
     });
   });
 });
@@ -1593,22 +1580,15 @@ describe("Slack payload fixtures: card edits and status writes", () => {
   }
 
   test("setStatus arguments per session state", async () => {
-    const facts = (
-      over: Partial<SurfaceThreadStatusFacts>,
-    ): SurfaceThreadStatusFacts => ({
-      admissionState: "active",
-      status: "idle",
-      executionRevoked: false,
-      unknownTurn: false,
-      ...over,
+    const facts = (state: SessionState): SurfaceThreadStatusFacts => ({
+      state,
+      undecided: false,
     });
     expectFixture("status-writes", {
-      running: await statusWritten(facts({ status: "running" })),
-      "waiting-on-request": await statusWritten(
-        facts({ status: "needs_input" }),
-      ),
-      closed: await statusWritten(facts({ admissionState: "closed" })),
-      "unchanged-is-skipped": await statusWritten(facts({}), "active"),
+      running: await statusWritten(facts("running")),
+      "waiting-on-request": await statusWritten(facts("needs_input")),
+      closed: await statusWritten(facts("ended")),
+      "unchanged-is-skipped": await statusWritten(facts("idle"), "active"),
     });
   });
 });

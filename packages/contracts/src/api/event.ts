@@ -10,6 +10,7 @@ import {
 } from "../shared/index.ts";
 import { FILES_WITHHELD_VALUES } from "./output.ts";
 import { admissionStateSchema, SESSION_STATUS_VALUES } from "./session.ts";
+import { SESSION_STATE_VALUES } from "./session-state.ts";
 
 export const SESSION_EVENT_NAMES = [
   "system",
@@ -554,6 +555,10 @@ export const sseEventSchema = z.discriminatedUnion("event", [
 export const consoleSessionChangeSchema = z.object({
   session_id: z.uuid(),
   status: z.enum(SESSION_STATUS_VALUES),
+  state: z.enum(SESSION_STATE_VALUES).optional().meta({
+    description:
+      "As the session's own `state`. Absent from a server older than the field.",
+  }),
   open_request_ids: z.array(z.string()).meta({
     description:
       "The requests of the session a person can still answer now, as GET /v1/sessions/{id}/pending-requests lists them; empty when none.",

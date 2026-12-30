@@ -1,5 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
+import type {
+  AdmissionState,
+  SessionState,
+  SessionStatus,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { createPostgresSessionReader } from "../index.ts";
@@ -62,21 +66,35 @@ async function ask({ sessionId, worker }: LifecycleSession) {
 
 describe("a session reads the same in its detail, a list and its Slack thread", () => {
   test.each([
-    ["waits to run", [], "queued", ["queued"]],
-    ["runs", RUNS, "running", ["running"]],
-    ["asks a person", [...RUNS, "asks"], "needs_input", null],
-    ["ended its turn", [...RUNS, "turn_ended"], "idle", ["completed"]],
+    ["waits to run", [], "queued", "queued", ["queued"]],
+    ["runs", RUNS, "running", "running", ["running"]],
+    ["asks a person", [...RUNS, "asks"], "needs_input", "needs_input", null],
+    ["ended its turn", [...RUNS, "turn_ended"], "idle", "idle", ["completed"]],
     [
       "had its turn stopped by a person",
       [...RUNS, "turn_interrupted"],
       "idle",
+      "idle",
       ["interrupted"],
     ],
-    ["had its input taken back before it ran", ["stop"], "idle", ["cancelled"]],
-    ["failed its last turn", [...RUNS, "turn_failed"], "failed", ["failed"]],
+    [
+      "had its input taken back before it ran",
+      ["stop"],
+      "idle",
+      "idle",
+      ["cancelled"],
+    ],
+    [
+      "failed its last turn",
+      [...RUNS, "turn_failed"],
+      "failed",
+      "needs_look",
+      ["failed"],
+    ],
     [
       "was written to after a failed turn",
       [...RUNS, "turn_failed", "input"],
+      "queued",
       "queued",
       ["failed", "queued"],
     ],
@@ -84,48 +102,56 @@ describe("a session reads the same in its detail, a list and its Slack thread", 
       "was ended by a person",
       [...RUNS, "turn_failed", "terminate", "worker_gone"],
       "stopped",
+      "ended",
       ["failed"],
     ],
     [
       "waits on a recovery decision",
       [...RUNS, "turn_unknown", "worker_gone"],
       "failed",
+      "needs_look",
       ["outcome_unknown"],
     ],
-  ] as [string, (LifecycleStep | "asks")[], SessionStatus, string[] | null][])(
-    "one that %s",
-    async (_name, steps, status, ended) => {
-      const session = await lifecycle.reach(
-        db,
-        steps.filter((step) => step !== "asks"),
-      );
-      if (steps.includes("asks")) await ask(session);
-      const { sessionId } = session;
-      const { ownerId } = await lifecycle.rowOf(db, sessionId);
-      const reader = createPostgresSessionReader(db);
-      const listedAs = async (only: SessionStatus) =>
-        (
-          await reader.listSessions(
-            ownerId,
-            { limit: 100, status: only },
-            {
-              userId: lifecycle.principal.actor?.userId ?? null,
-              apiKeyId: null,
-              agentIds: [lifecycle.agentId],
-            },
-          )
-        ).items.find((item) => item.id === sessionId)?.status;
-      const facts =
-        await createPostgresSlackThreadStatusStore(db).facts(sessionId);
-      expect({
-        detail: (await reader.getSession(ownerId, sessionId))?.status,
-        listed: await listedAs(status),
-        slack: facts?.status,
-      }).toEqual({ detail: status, listed: status, slack: status });
-      // How the last turn ended is that turn's to say, whatever the session is.
-      if (ended !== null) expect(await turnsOf(sessionId)).toEqual(ended);
-    },
-  );
+  ] as [
+    string,
+    (LifecycleStep | "asks")[],
+    SessionStatus,
+    SessionState,
+    string[] | null,
+  ][])("one that %s", async (_name, steps, status, state, ended) => {
+    const session = await lifecycle.reach(
+      db,
+      steps.filter((step) => step !== "asks"),
+    );
+    if (steps.includes("asks")) await ask(session);
+    const { sessionId } = session;
+    const { ownerId } = await lifecycle.rowOf(db, sessionId);
+    const reader = createPostgresSessionReader(db);
+    const listedAs = async (only: SessionStatus) =>
+      (
+        await reader.listSessions(
+          ownerId,
+          { limit: 100, status: only },
+          {
+            userId: lifecycle.principal.actor?.userId ?? null,
+            apiKeyId: null,
+            agentIds: [lifecycle.agentId],
+          },
+        )
+      ).items.find((item) => item.id === sessionId);
+    const facts =
+      await createPostgresSlackThreadStatusStore(db).facts(sessionId);
+    const detail = await reader.getSession(ownerId, sessionId);
+    const listed = await listedAs(status);
+    expect([detail?.status, listed?.status]).toEqual([status, status]);
+    expect([detail?.state, listed?.state, facts?.state]).toEqual([
+      state,
+      state,
+      state,
+    ]);
+    // How the last turn ended is that turn's to say, whatever the session is.
+    if (ended !== null) expect(await turnsOf(sessionId)).toEqual(ended);
+  });
 });
 
 const onError = (_sessionId: string, error: unknown) => {

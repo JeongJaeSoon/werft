@@ -10,6 +10,7 @@ import {
   type MessageThreadPlacer,
   type SessionId,
   type SessionStatus,
+  sessionStateOf,
   type TERMINAL_TURN_STATUS_VALUES,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
@@ -45,6 +46,7 @@ import {
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
+  waitsAtSave,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -116,6 +118,47 @@ const NOT_RUN_AGAIN = sql`(t.status = 'completed' OR NOT EXISTS (
     AND later.asked_sequence = coalesce(t.asked_sequence, t.sequence)))`;
 
 type SessionWork = NonNullable<DmThread["session"]>;
+
+/** The work a page of threads reads beside each; nulls for a thread without. */
+type ThreadWork = Pick<
+  SessionWork,
+  "title" | "admission_state" | "pause_reason" | "awaiting"
+> & {
+  session_id: string | null;
+  status: SessionStatus | null;
+  closed_unfinished: boolean | null;
+  admin_stop: object | null;
+  revoked: boolean;
+  cut_off: boolean;
+  at_save: boolean;
+  holds_worker: boolean;
+};
+
+function threadSession(row: ThreadWork): DmThread["session"] {
+  if (row.session_id === null || row.status === null) return null;
+  const stands = {
+    admission_state: row.admission_state,
+    ...sessionStanding(
+      { status: row.status, pauseReason: row.pause_reason },
+      row.awaiting,
+    ),
+    last_turn_cut_off: row.cut_off,
+  };
+  return {
+    id: row.session_id,
+    title: row.title,
+    ...stands,
+    state: sessionStateOf({
+      ...stands,
+      termination: row.admin_stop,
+      execution_revocation: row.revoked ? {} : null,
+      waits_at_save: row.at_save,
+      ending: row.holds_worker,
+    }),
+    closed_unfinished:
+      row.admission_state === "closed" && row.closed_unfinished === true,
+  };
+}
 
 /** What a thread's work told the DM, as the page's query gives it. */
 type Work = { session_id: string; sequence: number; at: string } & (
@@ -527,28 +570,22 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         input.conversationId,
       );
       const s = sessionAlias("sessions");
-      const rows = rowsOf<{
-        id: ConversationTopicId;
-        rank: number;
-        us: string;
-        created_at: Date | string;
-        last_at: Date | string;
-        slack_channel_id: string | null;
-        slack_thread_ts: string | null;
-        first_web_id: ConversationInputId | null;
-        first_web_at: Date | string | null;
-        first_other_at: Date | string | null;
-        open: boolean;
-        session_id: string | null;
-        title: string | null;
-        status: SessionStatus | null;
-        admission_state: SessionWork["admission_state"];
-        pause_reason: SessionWork["pause_reason"];
-        closed_unfinished: boolean | null;
-        cut_off: boolean;
-        awaiting: SessionWork["awaiting"];
-        from_talk: DmThread["from_talk"];
-      }>(
+      const rows = rowsOf<
+        {
+          id: ConversationTopicId;
+          rank: number;
+          us: string;
+          created_at: Date | string;
+          last_at: Date | string;
+          slack_channel_id: string | null;
+          slack_thread_ts: string | null;
+          first_web_id: ConversationInputId | null;
+          first_web_at: Date | string | null;
+          first_other_at: Date | string | null;
+          open: boolean;
+          from_talk: DmThread["from_talk"];
+        } & ThreadWork
+      >(
         await db.execute(sql`
           WITH work AS (${visibleWork(db, input, person)}),
           standing AS (
@@ -616,7 +653,10 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           ) first_web ON true
           LEFT JOIN LATERAL (
             SELECT ${s}.admission_state, ${s}.pause_reason,
-              ${s}.closed_unfinished, ${LAST_TURN_CUT_OFF} AS cut_off,
+              ${s}.closed_unfinished, ${s}.admin_stop,
+              ${s}.execution_revoked_at IS NOT NULL AS revoked,
+              ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
+              ${s}.execution_id IS NOT NULL AS holds_worker,
               ${awaitingOfSession(db)} AS awaiting
             ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
           ) stands ON true
@@ -634,6 +674,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         items: page.map(
           (row): DmThread => ({
             id: row.id,
+            session: threadSession(row),
             started_at: iso(row.created_at),
             last_activity_at: iso(row.last_at),
             first_message: firstMessageOf(row, texts),
@@ -643,22 +684,6 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               row.slack_thread_ts,
             ),
             group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
-            session:
-              row.session_id === null || row.status === null
-                ? null
-                : {
-                    id: row.session_id,
-                    title: row.title,
-                    admission_state: row.admission_state,
-                    ...sessionStanding(
-                      { status: row.status, pauseReason: row.pause_reason },
-                      row.awaiting,
-                    ),
-                    last_turn_cut_off: row.cut_off,
-                    closed_unfinished:
-                      row.admission_state === "closed" &&
-                      row.closed_unfinished === true,
-                  },
             from_talk: row.from_talk,
           }),
         ),

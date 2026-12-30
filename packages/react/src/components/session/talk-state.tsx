@@ -1,25 +1,28 @@
+import type { SessionState } from "@werft-ai/contracts/session-state";
 import type { CharacterState } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
 
 import { AgentFigure, type FacedAgent } from "../agent-face.tsx";
-import type { SessionStateName } from "../status/vocabulary.ts";
 
 /** What the character does while its session is at each state. */
-const DOING: Record<SessionStateName, CharacterState> = {
-  queued: "wait",
-  running: "work",
+const DOING: Record<SessionState, CharacterState> = {
+  ended: "done",
+  ending: "wait",
+  stopping: "wait",
+  stopped: "stuck",
+  resuming: "wait",
   needs_approval: "wait",
   needs_input: "wait",
-  idle: "done",
-  finished: "done",
+  needs_look: "stuck",
   cut_off: "stuck",
-  failed: "stuck",
-  stopped: "stuck",
+  idle: "done",
+  queued: "wait",
+  running: "work",
 };
 
 export interface TalkStateProps {
   readonly agent: FacedAgent | null | undefined;
-  readonly state: SessionStateName;
+  readonly state: SessionState;
   /** The state in words. */
   readonly children: ReactNode;
   /** Whether it is in sight, so the head does not say the state too. */

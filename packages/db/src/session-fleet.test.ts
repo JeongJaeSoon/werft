@@ -393,8 +393,10 @@ describe("the fleet reads the sessions the list shows", () => {
       stopped: 0,
       cut_off: 0,
     };
-    const unseen = (viewer: SessionViewer, query: CountSessionsQuery = {}) =>
-      fleet().outOfViewCounts(ws, query, viewer);
+    const unseen = async (
+      viewer: SessionViewer,
+      query: CountSessionsQuery = {},
+    ) => (await fleet().outOfViewCounts(ws, query, viewer)).out_of_view;
     const total = (counts: typeof none) =>
       counts.queued +
       counts.running +
@@ -515,8 +517,9 @@ describe("the fleet reads the sessions the list shows", () => {
         purgeAfter: now,
       });
       await add(owner, { admissionState: "closed" });
-      const out = (query = {}) =>
-        fleet().outOfViewCounts(home, query, viewerOf(reader));
+      const out = async (query = {}) =>
+        (await fleet().outOfViewCounts(home, query, viewerOf(reader)))
+          .out_of_view;
       // The cleaned-up one is in no count; the NULL one is out of view.
       expect((await out()).failed).toBe(2);
       expect((await out({ admission_state: "closed" })).failed).toBe(1);
@@ -701,14 +704,21 @@ describe("the fleet reads the sessions the list shows", () => {
         {
           session_id: ids.open,
           status: "needs_input",
+          state: "needs_input",
           open_request_ids: [`req-${ids.open}`],
         },
         {
           session_id: ids.other,
           status: "needs_input",
+          state: "needs_input",
           open_request_ids: [`req-${ids.other}`],
         },
-        { session_id: ids.edgeIn, status: "idle", open_request_ids: [] },
+        {
+          session_id: ids.edgeIn,
+          status: "idle",
+          state: "idle",
+          open_request_ids: [],
+        },
       ]),
     );
   });

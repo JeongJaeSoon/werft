@@ -45,13 +45,13 @@ const ko = {
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
   // `!status`: its writer alone reads it, one line after another.
-  statusRunning: "일하는 중이에요. 이번 턴 {count}분째예요.",
+  statusRunning: "이번 턴 {count}분째예요.",
   statusStarting: "곧 시작해요.",
   statusQueued: "기다리는 글 {count}개.",
   // The platform's own run again of a cut-off turn: the request's `{count}`th run.
   statusRetrying: "다시 시도하는 중이에요({count}번째).",
   statusNeedsInput:
-    "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
+    "답이 필요한 요청이 {count}건 있어요. 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
   statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
@@ -187,12 +187,12 @@ export const SLACK_THREAD_NOTICES = {
       "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
-    statusRunning: "実行中です。このターンは{count}分目です。",
+    statusRunning: "このターンは{count}分目です。",
     statusStarting: "まもなく始めます。",
     statusQueued: "待っているメッセージ{count}件。",
     statusRetrying: "もう一度試しています（{count}回目）。",
     statusNeedsInput:
-      "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
+      "回答が必要なリクエストが{count}件あります。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
     statusHeld:
@@ -314,12 +314,12 @@ export const SLACK_THREAD_NOTICES = {
       "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
-    statusRunning: "Working on it. This turn has run {count} min.",
+    statusRunning: "This turn has run {count} min.",
     statusStarting: "Starting soon.",
     statusQueued: "{count} messages waiting.",
     statusRetrying: "Trying again (run {count}).",
     statusNeedsInput:
-      "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
+      "Requests that need an answer: {count}. Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
     statusHeld:

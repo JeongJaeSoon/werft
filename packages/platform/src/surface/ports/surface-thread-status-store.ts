@@ -1,13 +1,10 @@
-import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts";
 
 /** One session's state, read for its thread status. */
 export type SurfaceThreadStatusFacts = {
-  admissionState: AdmissionState;
-  /** As the API reads it, `needs_input` included. */
-  status: SessionStatus;
-  executionRevoked: boolean;
-  /** A turn whose outcome is unknown: the session waits on recovery. */
-  unknownTurn: boolean;
+  state: SessionState;
+  /** An answer to its requests cannot carry it on: a decision comes first. */
+  undecided: boolean;
 };
 
 export type SurfaceThreadStatusTarget = {

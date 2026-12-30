@@ -1,4 +1,4 @@
-import type { ConsoleSessionChange } from "@werft-ai/contracts";
+import type { ConsoleSessionChange, SessionState } from "@werft-ai/contracts";
 import {
   type ConsoleChangeReader,
   publicStatus,
@@ -17,6 +17,7 @@ import {
   takesAnswers,
 } from "./pending-status.ts";
 import { sessionFilter } from "./session-fleet.ts";
+import { sessionStateWord } from "./session-state-sql.ts";
 
 type ConsoleSources = Parameters<typeof sessionFilter>[1] &
   Parameters<typeof sourceKept>[0];
@@ -32,6 +33,7 @@ type Row = {
   viewer: number;
   id: string;
   status: string;
+  state: SessionState;
   awaiting: boolean;
   request_ids: string[] | null;
 };
@@ -77,7 +79,9 @@ export function createPostgresConsoleChanges(
     );
     return rowsOf<Row>(
       await db.execute(
-        sql`SELECT seen.viewer, ${sessions.id} AS id, ${sessions.status} AS status, ${exists(actionableOfSession(db))} AS awaiting, ARRAY(${openRequestIds()}) AS request_ids FROM ${sessions} JOIN (${seen}) seen ON seen.session_id = ${sessions.id}`,
+        // A state is judged once for its session, not once a viewer.
+        sql`WITH stands AS MATERIALIZED (SELECT ${sessions.id} AS id, ${sessionStateWord(db)} AS state FROM ${sessions} WHERE ${inArray(sessions.id, ids)})
+          SELECT seen.viewer, ${sessions.id} AS id, ${sessions.status} AS status, stands.state, ${exists(actionableOfSession(db))} AS awaiting, ARRAY(${openRequestIds()}) AS request_ids FROM ${sessions} JOIN (${seen}) seen ON seen.session_id = ${sessions.id} JOIN stands ON stands.id = ${sessions.id}`,
       ),
     );
   }
@@ -106,6 +110,7 @@ export function createPostgresConsoleChanges(
               row.status,
               row.awaiting,
             ) as ConsoleSessionChange["status"],
+            state: row.state,
             open_request_ids: row.request_ids ?? [],
           });
         }

@@ -136,6 +136,7 @@ export const dmThreadSchema = dmTopicItemSchema
         status: true,
         admission_state: true,
         pause_reason: true,
+        state: true,
         last_turn_cut_off: true,
         closed_unfinished: true,
       })

@@ -14,6 +14,7 @@
     "./departed-memory": "./src/access-control/departed-memory.ts",
     "./queue-keys": "./src/access-control/queue-keys.ts",
     "./admission-sets": "./src/api/admission-sets.ts",
+    "./session-state": "./src/api/session-state.ts",
     "./docker-not-yet": "./src/agents/docker-not-yet.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
     "./egress-presets": "./src/api/egress-presets.ts",

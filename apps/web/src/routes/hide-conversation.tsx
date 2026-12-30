@@ -13,6 +13,7 @@ import type {
   PreviewConversationHidingResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { sessionStateName } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -344,7 +345,9 @@ function Seen({
                           : session.agent_id !== conversation.agent_id
                             ? t("hiddenConversations.handed")
                             : "",
-                        t(`sessions.status.${session.status}`),
+                        t(
+                          `sessions.status.${sessionStateName({ admission_state: "active", ...session })}`,
+                        ),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

@@ -497,6 +497,7 @@ export function createUsageService(deps: {
                   display_name: session.createdBy.displayName,
                 },
           status: session.status,
+          state: session.state,
           held_since: session.heldSince.toISOString(),
         })),
       };

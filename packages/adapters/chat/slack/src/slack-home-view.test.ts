@@ -107,6 +107,7 @@ const running: HomeRunning = {
   sessionId: S1,
   title: "영수증 글꼴 바꾸기",
   place: { kind: "channel", channelId: "C0CS" },
+  state: "running",
   since: new Date(NOW.getTime() - 12 * 60_000),
   permalink: "https://hanbit.slack.example/archives/C0CS/p1",
   webUrl: null,
@@ -173,7 +174,7 @@ describe("the Home tab of a confirmed person", () => {
         { type: "divider" },
         mrkdwn("*지금 하는 일*"),
         mrkdwn(
-          "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 12분째",
+          "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 진행 중 · 12분째",
           pressed("멈추기", "home.stop_work", JSON.stringify({ s: S1, r: L1 })),
         ),
         { type: "divider" },
@@ -510,7 +511,7 @@ describe("the Home tab of a confirmed person", () => {
       action_id: "home.link",
       url: question.webUrl as string,
     });
-    expect(rows[3]?.text?.text).toContain("\n1:1 대화 · 12분째");
+    expect(rows[3]?.text?.text).toContain("\n1:1 대화 · 진행 중 · 12분째");
     expect(rows[3]?.accessory).toBeUndefined();
     expect(rows[5]?.accessory).toBeUndefined();
   });
@@ -520,13 +521,13 @@ describe("the Home tab of a confirmed person", () => {
       kind: "confirmed",
       work: {
         waiting: [],
-        running: [{ ...running, since: null }],
+        running: [{ ...running, state: "queued", since: null }],
         scheduled: [],
         unread: false,
       },
       accounts: accountsOf(null),
     });
-    expect(words(drawn)[1]).toEndWith("\n<#C0CS> · 차례를 기다리고 있어요");
+    expect(words(drawn)[1]).toEndWith("\n<#C0CS> · 대기 중");
   });
 
   test("nothing someone wrote mentions anyone, links anywhere or breaks a line", () => {

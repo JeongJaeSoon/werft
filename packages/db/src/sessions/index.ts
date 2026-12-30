@@ -358,7 +358,6 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
-export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -451,6 +450,11 @@ export {
   waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
+export {
+  LAST_TURN_CUT_OFF,
+  sessionStateIs,
+  sessionStateWord,
+} from "./session-state-sql.ts";
 export { resultTextOf } from "./session-titles.ts";
 export { silentSince, toldSilent } from "./silent-worker.ts";
 export {
