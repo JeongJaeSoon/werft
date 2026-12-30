@@ -37,6 +37,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { approvalWait } from "../testing/approval-wait.ts";
 import {
   callTool,
   endLastTurn,
@@ -216,6 +217,26 @@ describe("the session that handed work on", () => {
       messages: null,
     });
     expect(JSON.stringify(withheld)).not.toContain("quarter");
+  });
+
+  test("[보안] says that it waits for a person, and to one who cannot see its session nothing of for what", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    const other = await colleague();
+    await share("workspace");
+    expect(await given(other)).not.toHaveProperty("waits_for_person");
+
+    await approvalWait(db, await receiverSessionOf(db, id));
+    expect(await given()).toMatchObject({ waits_for_person: true });
+    await makeReceiverPrivate(db, world);
+    const withheld = await given(other);
+    expect(withheld).toMatchObject({
+      waits_for_person: true,
+      readable: false,
+      receiver: { session: null },
+      messages: null,
+    });
+    expect(JSON.stringify(withheld)).not.toMatch(/Bash|the-old-report/);
   });
 
   test("[보안] names either agent, by id or name, only to those told of it", async () => {

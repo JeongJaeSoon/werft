@@ -18,8 +18,20 @@ test("a cut-off turn asks to be carried on until its work goes on or its session
   const cut = { terminal_reason: "worker_gone" };
   const standing = (...facts: StandingFact[]) => read(cut, ...facts);
   expect(standing()).toEqual([{ name: "cut_off", standing: "up" }]);
-  for (const fact of ["later_turn", "gone_on"] as const) {
-    expect(standing(fact)).toEqual([{ name: "cut_off", standing: "went_on" }]);
+  expect(standing("gone_on", "later_turn_open")).toEqual([
+    { name: "cut_off", standing: "went_on" },
+  ]);
+  for (const [came_to, ...facts] of [
+    ["broke_off", "later_turn", "gone_on"],
+    ["broke_off", "gone_on"],
+    ["finished", "later_turn", "gone_on", "later_turn_done"],
+    // Another turn runs since, and its session closed after.
+    ["finished", "later_turn", "later_turn_done", "later_turn_open"],
+    ["finished", "later_turn", "later_turn_done", "session_over"],
+  ] as const) {
+    expect(standing(...facts)).toEqual([
+      { name: "cut_off", standing: "went_on", came_to },
+    ]);
   }
   expect(standing("later_turn", "session_over")).toEqual([
     { name: "cut_off", standing: "over" },

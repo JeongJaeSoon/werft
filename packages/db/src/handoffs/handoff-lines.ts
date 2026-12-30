@@ -260,8 +260,9 @@ export type LineContent = {
   giverStartedBy: string | null;
   works: LineWork[];
   /**
-   * Names what an edit is made for: work handed on, a question asked, work
-   * nobody can say the end of, an end, and a text emptied. All else that changes waits for the next of them.
+   * Names what an edit is made for: work handed on, a person waited for and no
+   * more, a question asked, work nobody can say the end of, an end, and a text
+   * emptied. All else that changes waits for the next of them.
    */
   look: string;
   /**
@@ -359,6 +360,8 @@ export async function lineContent(
               (handoffOver(standing) || standing === "unconfirmed") && standing,
               said.filter(({ kind }) => kind === "question").length,
               said.flatMap(({ id, body }) => (body === null ? [id] : [])),
+              // Only while it waits: any other line keeps the look it had.
+              ...(standing === "approval" ? [standing] : []),
             ]),
         ),
       )
@@ -382,10 +385,11 @@ export const lineShown = (
   giverName,
   askerName,
   works: works.map(({ handoff, receiverName, standing, messages }) => {
-    const { id, title, receiverSessionId } = handoff;
+    const { id, title, receiverAgentId, receiverSessionId } = handoff;
     const readable = receiverSessionId !== null && seen.has(receiverSessionId);
     return {
       id,
+      receiverId: receiverAgentId,
       receiverName,
       standing,
       readable,
