@@ -66,7 +66,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 | 実行権限の取り消し | 指定セッションの実行権限と資格情報を取り消し、実行の終了を要求します |
 | 実行権限の復元 | execution が存在しないことの確認後に実行権限を戻します。廃止した API key は復活させません |
 
-以前にサーバーの `grants revoke` で取り消したセッションと、誰が取り消したかの記録がないセッションも、オーナーが同じ方法で復元します。セッションを読むと、`execution_revocation.by` はそれぞれ `operator` と null です。`reason` はセッションのイベントに残り、そのセッションを見られる人（member を含む）が読めます。
+以前にサーバーの `grants revoke` で取り消したセッションと、誰が取り消したかの記録がないセッションも、オーナーが同じ方法で復元します。セッションを読むと、`execution_revocation.by` はそれぞれ `operator` と null です。`reason` はセッションのイベントに残り、そのセッションを見られる人（メンバーを含む）が読めます。
 
 実行権限を取り消した応答の receipt と、セッションの `execution_revocation.execution_gone` を確認し、受理と実際の終了を区別します。実行権限は以前の実行が消えた後にだけ復元されます。
 

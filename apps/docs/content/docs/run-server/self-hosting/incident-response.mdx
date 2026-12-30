@@ -66,7 +66,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 | 실행 권한 회수 | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | 실행 권한 복원 | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션도 오너가 같은 방법으로 복원한다. 세션을 읽으면 `execution_revocation.by`가 각각 `operator`와 null이다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션도 오너가 같은 방법으로 복원한다. 세션을 읽으면 `execution_revocation.by`가 각각 `operator`와 null이다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(멤버 포함)이 읽는다.
 
 실행 권한을 회수한 응답의 receipt와 세션의 `execution_revocation.execution_gone`을 확인하여 수락과 실제 종료를 구분한다. 실행 권한은 옛 실행이 사라진 뒤에만 복원된다.
 
