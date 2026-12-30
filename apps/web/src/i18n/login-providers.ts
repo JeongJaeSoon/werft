@@ -313,31 +313,31 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.services": "Sign-in services",
   "loginProviders.servicesHint":
     "One can be turned on once a test sign-in passes.",
-  "loginProviders.add": "Add login service",
-  "loginProviders.empty": "No login services yet.",
+  "loginProviders.add": "Add sign-in service",
+  "loginProviders.empty": "No sign-in services yet.",
   "loginProviders.noOrigin":
-    "The console's public address (CONSOLE_ORIGIN) is not set, so no login service can be made. Ask the operator to set it.",
+    "The console's public address (CONSOLE_ORIGIN) is not set, so no sign-in service can be made. Ask the operator to set it.",
   "loginProviders.primaryOwnerOnly":
-    "Only the primary owner can change who needs an invitation, login services and password login",
+    "Only the primary owner can change who needs an invitation, sign-in services and password login",
   "loginProviders.join.section": "Joining",
   "loginProviders.join.title": "Invited people only",
   "loginProviders.join.does.invited": "Existing members sign in as before.",
   "loginProviders.join.does.open":
     "People on the domains below join as members without an invitation.",
   "loginProviders.join.does.mixed":
-    "Your choice applies to every login service. Until then nothing changes.",
+    "Your choice applies to every sign-in service. Until then nothing changes.",
   "loginProviders.join.mixed":
     "Sign-in services have different rules now. No invitation needed: {open}. Invitation needed: {invited}.",
   "loginProviders.join.invited": "Invited people only",
   "loginProviders.join.open": "Join without an invitation",
   "loginProviders.join.noDomains":
-    "To let people in without an invitation, first list allowed domains on a login service.",
+    "To let people in without an invitation, first list allowed domains on a sign-in service.",
   "loginProviders.join.domainsOf": "Allowed domains for {name}",
   "loginProviders.join.staysInvited":
     "It lists no allowed domain, so it needs an invitation even when others do not.",
   "loginProviders.join.change": "Change",
   "loginProviders.join.changeDomains": "Change allowed domains for {name}",
-  "loginProviders.join.elsewhere": "Set once for every login service:",
+  "loginProviders.join.elsewhere": "Set once for every sign-in service:",
   "loginProviders.column.name": "Sign-in service",
   "loginProviders.column.state": "State",
   "loginProviders.column.tested": "Last test",
@@ -546,7 +546,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "It is refused: the connected account is turned off, or the provider does not vouch for the address.",
   "loginProviders.result.back": "Back to the provider",
   "loginProviders.disableReason.last":
-    "While password login is off, the last login service that is on cannot be turned off. Turn password login on first.",
+    "While password login is off, the last sign-in service that is on cannot be turned off. Turn password login on first.",
   "loginProviders.access.title": "Password login",
   "loginProviders.access.description":
     "When off, the primary owner can still use a password.",
@@ -569,7 +569,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
   "loginProviders.access.reason.noProvider":
-    "No login service is on, so it cannot be turned off. Turn a login service on first.",
+    "No sign-in service is on, so it cannot be turned off. Turn a sign-in service on first.",
   "loginProviders.access.reason.unready":
     "It cannot be turned off, because the primary owner has no password.",
   "loginProviders.access.done.closed":

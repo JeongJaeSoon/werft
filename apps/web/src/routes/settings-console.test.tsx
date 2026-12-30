@@ -1249,7 +1249,7 @@ describe("모델 연결", () => {
           .map((header) => header.textContent),
       ).toEqual([
         "이름",
-        "모델 회사",
+        "연결 방식",
         "주소",
         "키",
         "모델 수",

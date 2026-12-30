@@ -110,7 +110,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.row": "Follow {name} accounts",
   "loginDirectory.off":
     "For now, deactivate people yourself on the Members page.",
-  "loginDirectory.providerOff": "Available once this login service is on.",
+  "loginDirectory.providerOff": "Available once this sign-in service is on.",
   "loginDirectory.howTo": "How to set it up",
   "loginDirectory.url": "SCIM address",
   "loginDirectory.token": "Token",

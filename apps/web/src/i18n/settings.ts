@@ -90,7 +90,7 @@ export const settingsKo = {
   "settings.private.confirm": "사설 주소로 연결",
 
   "settings.connections.description":
-    "이 설치의 모든 워크스페이스가 함께 씁니다.",
+    "이 서버의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
   "settings.prices.title": "모델 단가",
   "settings.prices.description":
@@ -104,8 +104,8 @@ export const settingsKo = {
   "settings.prices.input": "입력",
   "settings.prices.output": "출력",
   "settings.prices.cacheRead": "캐시 읽기",
-  "settings.prices.cacheWrite": "단기 쓰기",
-  "settings.prices.cacheWriteLong": "장기 쓰기",
+  "settings.prices.cacheWrite": "캐시 쓰기",
+  "settings.prices.cacheWriteLong": "캐시 장기 쓰기",
   "settings.prices.operator": "오너가 적은 단가",
   "settings.prices.empty": "조건에 맞는 모델이 없습니다.",
   "settings.prices.open": "{model} 요금 상세 열기",
@@ -314,7 +314,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.private.confirm": "Connect to private address",
 
   "settings.connections.description":
-    "Shared by every workspace on this installation.",
+    "Shared by every workspace on this server.",
   "settings.connections.add": "Add connection",
   "settings.prices.title": "Model prices",
   "settings.prices.description":
@@ -328,8 +328,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.input": "Input",
   "settings.prices.output": "Output",
   "settings.prices.cacheRead": "Cache read",
-  "settings.prices.cacheWrite": "Short write",
-  "settings.prices.cacheWriteLong": "Long write",
+  "settings.prices.cacheWrite": "Cache write",
+  "settings.prices.cacheWriteLong": "Long cache write",
   "settings.prices.operator": "Entered by an owner",
   "settings.prices.empty": "No model matches.",
   "settings.prices.open": "Open the price details of {model}",
@@ -542,7 +542,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.private.confirm": "プライベートアドレスに接続",
 
   "settings.connections.description":
-    "このインストールのすべてのワークスペースで共有します。",
+    "このサーバーのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
   "settings.prices.title": "モデル単価",
   "settings.prices.description":
@@ -556,8 +556,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.input": "入力",
   "settings.prices.output": "出力",
   "settings.prices.cacheRead": "キャッシュ読み取り",
-  "settings.prices.cacheWrite": "短期書き込み",
-  "settings.prices.cacheWriteLong": "長期書き込み",
+  "settings.prices.cacheWrite": "キャッシュ書き込み",
+  "settings.prices.cacheWriteLong": "キャッシュ長期書き込み",
   "settings.prices.operator": "オーナーが入力した単価",
   "settings.prices.empty": "条件に合うモデルがありません。",
   "settings.prices.open": "{model} の料金の詳細を開く",

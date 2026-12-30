@@ -418,7 +418,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
     <Section
       className="min-w-0"
       title={t("agent.people.title")}
-      badge={
+      actions={
         <MoreLink asChild size="control" arrow>
           <Link
             to="/agents/$id"
