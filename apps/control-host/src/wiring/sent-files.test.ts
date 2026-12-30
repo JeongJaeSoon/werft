@@ -194,6 +194,9 @@ const wired = () => {
 
 beforeAll(async () => {
   client = await migratedPGlite();
+  // Planning the outbox's statements is most of a pass. No join order is worth
+  // the search over these few rows.
+  await client.exec("SET join_collapse_limit = 1; SET from_collapse_limit = 1");
   db = drizzle(client, { schema }) as unknown as Database;
   secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
   await client.query(
@@ -539,7 +542,20 @@ async function pass() {
   });
 }
 
-/** Both roles by turns, every wait over, until nothing more comes of it. */
+/** A row either role has yet to act on. */
+const unfinished = async () =>
+  (
+    await client.query(
+      `SELECT 1 FROM session_sent_files WHERE next_at IS NOT NULL
+       UNION ALL SELECT 1 FROM slack_outbox
+       WHERE status = 'pending' OR settle_state = 'due'`,
+    )
+  ).rows.length > 0;
+
+/**
+ * Both roles by turns, every wait over, until nothing is left to act on: at
+ * least one round, and at most `rounds`.
+ */
 async function settle(rounds = 4) {
   for (let round = 0; round < rounds; round += 1) {
     await pass();
@@ -548,6 +564,7 @@ async function settle(rounds = 4) {
        UPDATE slack_outbox SET next_attempt_at = NULL WHERE status = 'pending'`,
     );
     await step();
+    if (!(await unfinished())) break;
   }
 }
 
@@ -670,7 +687,8 @@ describe("files an agent picked for its answer", () => {
   test("[보안] are unchecked once their worker has not told in time", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" }, { check: false });
-    await settle();
+    // The file waits for the worker, so no round would be the last on its own.
+    await settle(2);
     expect(methods()).toEqual(["chat.postMessage"]);
     expect(await open()).toBe(1);
     await client.exec("UPDATE turns SET ended_at = now() - interval '1 hour'");
