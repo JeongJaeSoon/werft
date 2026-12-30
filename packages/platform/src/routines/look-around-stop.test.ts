@@ -31,6 +31,7 @@ function routineOf(): RoutineRecord {
     kind: "look_around",
     sources: null,
     updatesRepositoryId: null,
+    includesDependabotAlerts: false,
     state: "on",
     pausedReason: null,
     nextRunAt: AT,

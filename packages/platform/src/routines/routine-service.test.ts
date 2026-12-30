@@ -149,6 +149,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     kind: "task",
     sources: null,
     updatesRepositoryId: null,
+    includesDependabotAlerts: false,
     state: "on",
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
@@ -692,6 +693,55 @@ describe("a routine that updates a repository's packages", () => {
     expect([maker.created, admin.created]).toEqual([[], []]);
     expect(await make(admin)).toBe("ok");
     expect(admin.created).toMatchObject([{ updatesRepositoryId: REPO }]);
+  });
+
+  test("is told of Dependabot alerts only once an owner says so, as it is made or edited", async () => {
+    const includes = { includes_dependabot_alerts: true };
+    const maker = world([startIn(BINDING, MAKER), readAgent(MAKER)]);
+    // Not even of a routine that updates nothing.
+    expect(
+      await make(maker, { updates_repository_id: undefined, ...includes }),
+    ).toBe("FORBIDDEN role");
+    const owner = world([startIn(BINDING, MAKER), readAgent(MAKER), manage]);
+    expect(
+      await make(owner, { updates_repository_id: undefined, ...includes }),
+    ).toBe("BAD_REQUEST repository_not_on");
+    expect([await make(owner), await make(owner, includes)]).toEqual([
+      "ok",
+      "ok",
+    ]);
+    expect(
+      [maker, owner].map(({ created }) =>
+        created.map((one) => one.includesDependabotAlerts),
+      ),
+    ).toEqual([[], [false, true]]);
+
+    const edits = async (
+      granted: string[],
+      made = routine({ updatesRepositoryId: REPO }),
+    ) => {
+      const at = world(
+        [readAgent(MAKER), resumeAgent(MAKER), ...granted],
+        [made],
+      );
+      const edit = (changed: Partial<EditRoutineRequest>) =>
+        outcome(
+          at.service.edit(person(MAKER), made.id, editBody(made, changed)),
+        );
+      return [
+        await edit(includes),
+        await edit({}),
+        at.saved.map((one) => one.includesDependabotAlerts),
+      ];
+    };
+    // Whoever else may edit it leaves that as it is.
+    expect(await edits([])).toEqual(["FORBIDDEN role", "ok", [undefined]]);
+    expect((await edits([manage]))[0]).toBe("ok");
+    expect(await edits([manage], routine())).toEqual([
+      "BAD_REQUEST updates_not_task",
+      "ok",
+      [undefined],
+    ]);
   });
 
   test("is made in no channel with a guest, someone of another organization, or where that is not known", async () => {

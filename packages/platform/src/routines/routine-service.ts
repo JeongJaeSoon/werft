@@ -553,16 +553,19 @@ export function createRoutineService(deps: {
     );
   };
 
+  const requireOwner = (caller: Caller): Promise<void> =>
+    requirePermitted(authorization, caller, "workspace.manage", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+
   /** Only an owner has an agent keep a repository's packages updated. */
   const requireMayUpdate = async (
     caller: Caller,
     agentId: string,
     body: CreateRoutineRequest,
   ): Promise<void> => {
-    await requirePermitted(authorization, caller, "workspace.manage", {
-      kind: "workspace",
-      id: caller.ownerId,
-    });
+    await requireOwner(caller);
     if (body.kind !== "task" || body.thread_ts !== null) {
       throw badRequest(
         "updates_not_task",
@@ -914,7 +917,10 @@ export function createRoutineService(deps: {
       const { body } = input;
       const teamChangedAt = await store.teamChangedAt(agentId);
       const place = await channelOf(caller, agentId, body.binding_id);
-      if (body.updates_repository_id !== undefined) {
+      if (
+        body.updates_repository_id !== undefined ||
+        body.includes_dependabot_alerts !== undefined
+      ) {
         await requireMayUpdate(caller, agentId, body);
       }
       if (body.kind === "look_around") {
@@ -990,6 +996,7 @@ export function createRoutineService(deps: {
           kind: body.kind,
           sources,
           updatesRepositoryId: body.updates_repository_id ?? null,
+          includesDependabotAlerts: body.includes_dependabot_alerts ?? false,
           nextRunAt: first,
         },
         teamChangedAt,
@@ -1232,6 +1239,17 @@ export function createRoutineService(deps: {
         instructions: body.instructions,
         revision: body.revision,
       };
+      if (body.includes_dependabot_alerts !== undefined) {
+        // Everyone in the channel sees them, which only an owner agrees to.
+        await requireOwner(caller);
+        if (routine.updatesRepositoryId === null) {
+          throw badRequest(
+            "updates_not_task",
+            "Only a routine that updates packages includes Dependabot alerts",
+          );
+        }
+        changes.includesDependabotAlerts = body.includes_dependabot_alerts;
+      }
       if (
         timeZone !== routine.timeZone ||
         !isDeepStrictEqual(schedule, routine.schedule)

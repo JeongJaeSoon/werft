@@ -122,6 +122,7 @@ type RoutineRow = StoredPause & {
   kind: RoutineKind;
   sources: LookAroundSource[] | null;
   updates_repository_id: string | null;
+  includes_dependabot_alerts: boolean;
   state: RoutineState;
   next_run_at: Instant | null;
   consecutive_misses: number;
@@ -180,6 +181,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     kind: row.kind,
     sources: row.sources,
     updatesRepositoryId: row.updates_repository_id,
+    includesDependabotAlerts: row.includes_dependabot_alerts,
     state: row.state,
     pausedReason: pausedReasonOf(row),
     nextRunAt: msOrNull(row.next_run_at),
@@ -375,7 +377,8 @@ export async function insertRoutine(
         name, instructions, instructions_by_user_id, instructions_by_kind,
         found_by_search, schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources,
-        updates_repository_id, state, next_run_at, maker_checked, created_at)
+        updates_repository_id, includes_dependabot_alerts, state, next_run_at,
+        maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -385,7 +388,9 @@ export async function insertRoutine(
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        ${input.updatesRepositoryId ?? null}, 'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
+        ${input.updatesRepositoryId ?? null},
+        ${input.includesDependabotAlerts ?? false}, 'on',
+        ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -1058,6 +1063,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               run_token_max: routine.runTokenMax,
               ...(routine.updatesRepositoryId !== null && {
                 updates_repository_id: routine.updatesRepositoryId,
+                includes_dependabot_alerts: routine.includesDependabotAlerts,
               }),
             },
           }),
@@ -1178,7 +1184,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return "team_changed" as const;
         }
-        const { name = before.name, times = before, instructions } = save;
+        const {
+          name = before.name,
+          times = before,
+          includesDependabotAlerts = before.includesDependabotAlerts,
+          instructions,
+        } = save;
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines SET name = ${name}, instructions = ${instructions},
@@ -1189,6 +1200,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
               time_zone = ${times.timeZone},
               next_run_at = ${instant(times.nextRunAt)}::timestamptz,
+              includes_dependabot_alerts = ${includesDependabotAlerts},
               revision = revision + 1
             WHERE id = ${routineId}::uuid
             RETURNING *`),
@@ -1198,6 +1210,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ...(name === before.name ? [] : ["name"]),
           ...(instructions === before.instructions ? [] : ["instructions"]),
           ...(save.times === undefined ? [] : ["schedule"]),
+          ...(includesDependabotAlerts === before.includesDependabotAlerts
+            ? []
+            : ["includes_dependabot_alerts"]),
         ];
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {
           id: audit.receiptId,

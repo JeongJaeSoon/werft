@@ -1617,6 +1617,12 @@ describe("routine store", () => {
     const named = await edit({ name: "weekly", revision: 0 });
     await store.pause(routine.id, "person");
     const timed = await edit({ times, revision: 1 });
+    const included = await edit({ includesDependabotAlerts: true });
+    // Left out, it stays.
+    const last = await edit({ name: "last" });
+    expect([included, last]).toMatchObject(
+      Array(2).fill({ routine: { includesDependabotAlerts: true } }),
+    );
     expect(await edit({ name: "late", revision: 1 }, "late")).toBe("moved");
     expect([named, timed]).toMatchObject([
       {
@@ -1631,12 +1637,14 @@ describe("routine store", () => {
       { routine: { name: "weekly", state: "paused", ...times, revision: 2 } },
     ]);
     expect(await store.find(world.workspaceId, routine.id)).toEqual(
-      (timed as { routine: RoutineRecord }).routine,
+      (last as { routine: RoutineRecord }).routine,
     );
     expect(
       (await receiptsOf(routine.id)).map((one) => JSON.stringify(one)).sort(),
     ).toEqual([
+      '{"operation":"edit_routine","result":{"changed":["includes_dependabot_alerts"]}}',
       '{"operation":"edit_routine","result":{"changed":["name","instructions"]}}',
+      '{"operation":"edit_routine","result":{"changed":["name"]}}',
       '{"operation":"edit_routine","result":{"changed":["schedule"]}}',
     ]);
   });

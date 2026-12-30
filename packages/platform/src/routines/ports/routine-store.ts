@@ -68,6 +68,8 @@ export type RoutineRecord = {
   sources: LookAroundSource[] | null;
   /** The repository whose packages a `task` routine keeps updated. */
   updatesRepositoryId: string | null;
+  /** Whether those are also the ones Dependabot alerts of. */
+  includesDependabotAlerts: boolean;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -102,7 +104,12 @@ export type RoutineCreateInput = Pick<
   | "sources"
   | "nextRunAt"
 > &
-  Partial<Pick<RoutineRecord, "foundBySearch" | "updatesRepositoryId">>;
+  Partial<
+    Pick<
+      RoutineRecord,
+      "foundBySearch" | "updatesRepositoryId" | "includesDependabotAlerts"
+    >
+  >;
 
 export type RoutineRunRecord = {
   id: string;
@@ -233,6 +240,7 @@ export type RoutineSave = {
   name?: string;
   /** Another schedule than it had, with that one's next time. */
   times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
+  includesDependabotAlerts?: boolean;
   /** The revision the person read; with another now, nothing is saved. */
   revision?: number | undefined;
 };

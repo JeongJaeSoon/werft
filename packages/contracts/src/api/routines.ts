@@ -120,6 +120,11 @@ const placeFields = {
 export const previewRoutineRequestSchema = z.object(placeFields).strict();
 export type PreviewRoutineRequest = z.infer<typeof previewRoutineRequestSchema>;
 
+const includesDependabotAlertsSchema = z.boolean().meta({
+  description:
+    "Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is.",
+});
+
 export const createRoutineRequestSchema = z
   .object({
     ...placeFields,
@@ -142,6 +147,7 @@ export const createRoutineRequestSchema = z
       description:
         "The repository whose packages a `task` routine keeps updated. Only for a workspace owner.",
     }),
+    includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
   })
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
@@ -167,6 +173,7 @@ export const editRoutineRequestSchema = z
     instructions: messageInputSchema,
     schedule: placeFields.schedule,
     time_zone: placeFields.time_zone,
+    includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
     /** The `revision` the caller read. */
     revision: routineRevisionSchema,
   })
