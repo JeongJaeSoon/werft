@@ -834,6 +834,13 @@ describe("[보안] every read of a session's files leaves them out", () => {
         paths: [`out/of-${turn}.md`],
         count: 1,
       });
+      await event(turn, "system", {
+        type: "system",
+        subtype: "unattended_refusal",
+        request_id: `req-${turn}`,
+        tool: "Bash",
+        reason: `it would remove out/of-${turn}.md`,
+      });
       await event(turn, "assistant", {
         type: "assistant",
         text: `done with ${turn}`,
@@ -851,8 +858,8 @@ describe("[보안] every read of a session's files leaves them out", () => {
     await deleted(SECOND_TS);
     const events = await read();
     expect(events.map((one) => [one.turn_id, one.files_withheld])).toEqual([
-      ...Array(5).fill(["3", undefined]),
-      ...Array(4).fill(["4", "later_request"]),
+      ...Array(6).fill(["3", undefined]),
+      ...Array(5).fill(["4", "later_request"]),
       ["4", undefined],
     ]);
     const of = (turn: string) =>

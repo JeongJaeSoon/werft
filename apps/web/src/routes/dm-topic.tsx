@@ -63,11 +63,11 @@ import {
   type Outcome,
   outcomeOf,
   queuedLineDueIn,
-  refetchWhileOpen,
   rolloutOn,
   taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
+import { openPace } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 
 /** A thread's own messages, the newest page first; each page is oldest first. */
@@ -88,7 +88,7 @@ function useTopic(agentId: string, topicId: string) {
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];
-      return refetchWhileOpen(
+      return openPace(
         (pages[0]?.topic.open ?? false) ||
           pages.some((page) => mirrorPending(page.messages)),
         query.state.error,

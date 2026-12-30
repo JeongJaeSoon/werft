@@ -266,13 +266,15 @@ On each claim, the worker writes `0600` user-level config files into the `HOME` 
 | Maven | `.m2/settings.xml`, `.mavenrc` | `<relay>/packages/maven/` as the mirror of `central`. `.mavenrc` makes Java read the settings in `HOME`. The wrapper gets Maven itself the same way through the variable `MVNW_REPOURL` |
 | Gradle | `.gradle/init.d/werft.gradle` | Sends the Maven Central addresses a build names to `<relay>/packages/maven/` and leaves other repositories alone. The variable `GRADLE_USER_HOME` points at `~/.gradle` |
 
+Two things have not been checked in a real session: that Bundler is refused a version known to be malicious, and that Gradle downloads and is refused through these settings.
+
 These tools cannot fetch packages this way.
 
 - **yarn 1**: It asks the registry for the files directly and is refused. Install a repository that has a `yarn.lock` with `npm install` or `bun install`. Both take the versions `yarn.lock` names.
 - **A `package-lock.json` that names `registry.yarnpkg.com`**: Install it with `npm ci --replace-registry-host=always`.
 - **poetry, pdm**: They ask public PyPI directly and are refused. Use `pip` or uv.
 - **uv older than `0.13.13`**: It does not know `proxy-index`. Upgrade it in the image or the project, or install a new uv in the session with `pip install --upgrade uv`.
-- **Gradle's `plugins.gradle.org` and the Gradle wrapper's `services.gradle.org`**: They are not among the public package registries.
+- **Gradle's `plugins.gradle.org` and the Gradle wrapper's `services.gradle.org`**: They are not among the public package registries. For the wrapper to download Gradle, add `services.gradle.org`, `github.com` and `release-assets.githubusercontent.com` to the [allowed addresses](/agents/network-access). If you also download the checksum file, add `downloads.gradle.org`.
 When GitHub owners are allowlisted, `packages.github` in the claim lists owner names only (no tokens), and the worker adds `replace-registry-host=always` and `@<owner>:registry=<relay>/packages/github-npm/` to `.npmrc`, plus `https://rubygems.pkg.github.com/<owner>/` mirrors to `.bundle/config` (use lowercase owners in `Gemfile` `source` because Bundler reads lowercase mirror keys; remove any repo `.npmrc` line pinning `@<owner>:registry=https://npm.pkg.github.com`). Go omits `direct` from `GOPROXY` and leaves `GONOSUMDB`, `GOPRIVATE`, and `GONOSUMCHECK` unset so every module is verified against the checksum DB.
 
 Because the proxy does not inspect lockfiles, use frozen installs in sessions (`npm ci`, `bundle install --deployment` or `BUNDLE_FROZEN=true`, `go mod download` with `-mod=readonly`). See [Build the images yourself](/run-server/self-hosting/build-images) for repo `.npmrc` precedence.

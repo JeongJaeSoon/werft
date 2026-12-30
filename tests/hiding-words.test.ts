@@ -113,6 +113,9 @@ async function sent(text: string, place: "channel" | "dm") {
       engagedBefore: never,
     },
     sessionLinks: { slackTurn: none, closedSessions: async () => [] },
+    threadConversations: {
+      conversationOf: async () => ({ turn: null, muted: false }),
+    },
     notices: memory.sink,
     logger: { info: () => {}, warn: () => {} },
     connectUrl: "https://werft.example/connect",

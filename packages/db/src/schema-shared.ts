@@ -5,6 +5,8 @@ import {
   SESSION_SCOPE_VALUES,
   SESSION_STATUS_VALUES,
   type SlackUserKind,
+  WAIT_TARGET_KIND_VALUES,
+  type WaitTargetKind,
 } from "@werft-ai/contracts";
 import { getTableColumns, sql } from "drizzle-orm";
 import { customType, type PgTable, pgEnum } from "drizzle-orm/pg-core";
@@ -88,6 +90,21 @@ export const MEMBER_NOTICE_RECEIPT_OPERATIONS = [
 ] as const;
 export const sqlList = (values: readonly string[]) =>
   values.map((value) => `'${value}'`).join(",");
+
+export type StoredWaitKind = Exclude<WaitTargetKind, "time">;
+/**
+ * The kinds a wait's row and its events' say. A `time` is stored as a reply
+ * to a thread, told apart by its `due_at` and its events' source: the version
+ * before it answers no page that has a kind it does not know.
+ */
+export const STORED_WAIT_KIND_VALUES: readonly StoredWaitKind[] =
+  WAIT_TARGET_KIND_VALUES.filter((kind) => kind !== "time");
+export const storedWaitKind = (kind: WaitTargetKind): StoredWaitKind =>
+  kind === "time" ? "slack_reply" : kind;
+/** The kind of `agent_waits` row `aw`, a time told apart. */
+export const WAIT_KIND_OF_AW = sql.raw(
+  "CASE WHEN aw.due_at IS NULL THEN aw.target_kind ELSE 'time' END",
+);
 export const textArrayLiteral = (values: readonly string[]) =>
   sql.raw(`ARRAY[${sqlList(values)}]::text[]`);
 export const SESSION_SCOPES_SQL = textArrayLiteral(SESSION_SCOPE_VALUES);

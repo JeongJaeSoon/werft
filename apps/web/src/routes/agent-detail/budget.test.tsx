@@ -44,6 +44,7 @@ function usageOf(
     converted?: number;
     reserved?: number;
     zone?: string;
+    shortOf?: 80 | 100;
     /** Absent as from an API older than the field. */
     inWorkspace?: boolean;
   } = {},
@@ -54,6 +55,9 @@ function usageOf(
     period_start: "2026-12-01",
     time_zone: figures.zone ?? "UTC",
     agent_stop_percent: 80,
+    ...(figures.shortOf === undefined
+      ? {}
+      : { short_of_percent: figures.shortOf }),
     estimated_call_count: 0,
     cost_usd: {
       spent,
@@ -268,6 +272,39 @@ describe("에이전트 월 예산", () => {
     }
   });
 
+  test("쓴 금액만으로는 보이지 않는 멈춤은 까닭을 말한다: 잡아 둔 금액을 더해 닿았거나, 남은 예산이 한 번 부르기에 모자란 때", async () => {
+    const limit = { cost_usd: 20 };
+    const held = (percent: number) =>
+      `쓴 금액에 진행 중인 호출이 잡아 둔 금액을 더하면 예산의 ${percent}%에 닿아 멈췄습니다.`;
+    const short = "남은 예산이 모델을 한 번 부르기에 모자라";
+    for (const [figures, state, why] of [
+      [{ billed: 12, reserved: 5 }, "스스로 하는 일 멈춤", held(80)],
+      [{ billed: 12, reserved: 8 }, "멈춤", held(100)],
+      [
+        { billed: 12, shortOf: 80 },
+        "스스로 하는 일 멈춤",
+        `${short} 스스로 하는 일을 멈췄습니다.`,
+      ],
+      [{ billed: 12, shortOf: 100 }, "멈춤", `${short} 멈췄습니다.`],
+      [{ billed: 17 }, "스스로 하는 일 멈춤", null],
+      [{ billed: 12, reserved: 1 }, null, null],
+    ] as const) {
+      renderAt(
+        CARD,
+        budgetServer({ limit, usage: usageOf(limit, figures) }).routes,
+      );
+      const { textContent } = await section();
+      if (state === null) expect(textContent).not.toContain("예산 상태");
+      else expect(textContent).toContain(`예산 상태: ${state}`);
+      if (why !== null) expect(textContent).toContain(why);
+      else {
+        expect(textContent).not.toContain("더하면");
+        expect(textContent).not.toContain(short);
+      }
+      cleanup();
+    }
+  });
+
   test("워크스페이스 오너는 쓴 예산과 금액 칸 하나, 절 안의 [저장]을 보고, 토큰 예산은 없다", async () => {
     const limit = { cost_usd: 500 };
     renderAt(
@@ -380,7 +417,7 @@ describe("에이전트 월 예산", () => {
     );
   });
 
-  test("[저장]은 구역 제목 줄에 있고, 저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
+  test("[저장]은 금액 칸과 한 줄에 있고,저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
     const user = await setupUser();
     const { api } = renderAt(
       CARD,
@@ -388,8 +425,9 @@ describe("에이전트 월 예산", () => {
     );
     const box = await section();
     const save = await within(box).findByRole("button", { name: "저장" });
-    const title = within(box).getByRole("heading", { name: "월 예산" });
-    expect(title.parentElement?.parentElement?.contains(save)).toBe(true);
+    expect(
+      save.closest('[data-slot="setting-row"]')?.contains(amountField(box)),
+    ).toBe(true);
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(box.textContent).not.toContain("저장하지 않은");
     await user.clear(amountField(box));

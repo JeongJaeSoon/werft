@@ -14,7 +14,9 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import {
+  createPostgresRoutineBudgetLines,
   createPostgresRoutinePausedLines,
+  routineBudgetShortKey,
   routinePausedKey,
   routinePauseMentions,
 } from "./routine-run-notices.ts";
@@ -124,6 +126,66 @@ describe("a routine's pause line", () => {
     await admin(await member("U0ADMIN"));
     const routine = await routineMadeBy(null);
     expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);
+  });
+
+  test("a run the budget did not take is told of once where its runs go, naming no amount, until a run got past the budget", async () => {
+    const store = createPostgresRoutineStore(db);
+    const routine = await routineMadeBy(null);
+    const say = createPostgresRoutineBudgetLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    );
+    const claimed = async (reason: RoutineRunRecord["reason"]) => {
+      const claim = await store.claim(
+        ({ routine: held }) => ({
+          start: null,
+          skipped: {
+            at: held.nextRunAt ?? Date.now(),
+            reason: reason ?? "failed",
+            count: 1,
+          },
+          nextRunAt: (held.nextRunAt ?? Date.now()) + 1_000,
+        }),
+        { routineId: routine.id },
+      );
+      if (claim?.run == null) throw new Error("no run");
+      return claim.run;
+    };
+    const told = async () =>
+      (
+        await client.query<{
+          dedupe_key: string;
+          channel_id: string;
+          body: { tells: string; text: string };
+        }>(
+          "SELECT dedupe_key, channel_id, body FROM slack_outbox WHERE dedupe_key LIKE 'routine-budget-short:%' ORDER BY seq",
+        )
+      ).rows;
+
+    const first = await claimed("budget_refused");
+    await say(routine, first);
+    await say(routine, first);
+    expect(await told()).toEqual([
+      {
+        dedupe_key: routineBudgetShortKey(first.id),
+        channel_id: "C1",
+        body: expect.objectContaining({ tells: "routineBudgetShort" }),
+      },
+    ]);
+    expect((await told())[0]?.body.text).not.toMatch(/[$\d]/);
+
+    // A server that was down says nothing of the budget.
+    await claimed("server_down");
+    await say(routine, await claimed("budget_zero"));
+    expect(await told()).toHaveLength(1);
+
+    await claimed("unchanged");
+    const again = await claimed("budget_refused");
+    await say(routine, again);
+    expect((await told()).map((line) => line.dedupe_key)).toEqual([
+      routineBudgetShortKey(first.id),
+      routineBudgetShortKey(again.id),
+    ]);
   });
 
   const pausedRun = (

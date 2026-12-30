@@ -410,6 +410,23 @@ test("a turn stopped away from the thread is told, with what to do next", async 
   expect(await told()).toEqual([said("outsideInterruptedBy", NAME)]);
 });
 
+test("a stop of what a turn left running is told once that has ended, beside the message that says how the turn did", async () => {
+  await keepsProgress("sent");
+  await finishTurn(gateway, worker, "1", false);
+  await db
+    .update(sessions)
+    .set({
+      checkpointPendingReason: "background_writer",
+      checkpointPendingAttemptId: worker.scope.attempt_id,
+    })
+    .where(eq(sessions.id, sessionId));
+  await interrupt();
+  await interrupt();
+  expect(await told()).toEqual([]);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsideInterruptedBy", NAME)]);
+});
+
 test("a turn stopped while a message waits asks for nothing", async () => {
   await client.query(
     `INSERT INTO turns (session_id, sequence, message, status)

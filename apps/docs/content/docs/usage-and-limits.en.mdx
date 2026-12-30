@@ -1,5 +1,5 @@
 ---
-title: "Usage and limits"
+title: "Budgets and usage"
 description: Manage agent monthly budgets and installation session rules, read usage and queue metrics, and handle budget stops.
 ---
 
@@ -32,6 +32,10 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | --- | --- |
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an owner raises the budget |
+
+What follows from a person's request (the answer to work handed to another agent, looking again later) runs up to 100%. If an answer comes back while the budget is short, it is kept and passed on once the budget has room.
+
+When the budget keeps a routine's run from going through, one line says so in its channel, once until a run goes through again. The console's routine list and the routine's own screen also say the budget is holding it.
 
 Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent. For images sent to a Claude model, the expected cost comes from the number of images, not from the file size. For PDFs, it comes from the number of pages and the file size without the JPEG photos inside. A PDF that has a password or cannot be read is still estimated from its file size, so much more is held for a large one.
 

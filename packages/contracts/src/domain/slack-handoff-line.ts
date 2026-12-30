@@ -16,6 +16,8 @@ export type HandoffLineStanding =
   | "approval"
   /** The receiver asked back, whoever its question waits for. */
   | "asked"
+  /** The receiver's worker is silent, and nobody has seen it gone. */
+  | "unconfirmed"
   | "done"
   | "failed"
   | "stopped";
@@ -70,6 +72,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       asker: "{person} 님의 답을 기다리는 중",
       approval: "{agents}에게 맡긴 일이 사람의 답을 기다리는 중",
       asked: "{agents}에게 맡긴 일에 질문이 돌아옴",
+      unconfirmed: "{agents}에게 맡긴 일이 끝났는지 확인하는 중",
       done: "{agents}에게 맡긴 일 끝남",
       failed: "{agents}에게 맡긴 일을 하지 못함",
       stopped: "{agents}에게 맡긴 일이 멈춤",
@@ -131,6 +134,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       asker: "Waiting for {person}",
       approval: "Work handed to {agents} waits for a person",
       asked: "{agents} asked a question about the work",
+      unconfirmed: "Checking whether the work handed to {agents} finished",
       done: "{agents} finished the work",
       failed: "{agents} could not do the work",
       stopped: "Work handed to {agents} stopped",
@@ -192,6 +196,7 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       asker: "{person} さんの回答を待っています",
       approval: "{agents} に依頼した作業が人の回答を待っています",
       asked: "{agents} から質問がありました",
+      unconfirmed: "{agents} に依頼した作業が終わったか確認しています",
       done: "{agents} への依頼が完了",
       failed: "{agents} は依頼された作業を完了できませんでした",
       stopped: "{agents} に依頼した作業が止まりました",

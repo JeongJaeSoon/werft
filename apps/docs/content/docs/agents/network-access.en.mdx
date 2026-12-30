@@ -240,7 +240,7 @@ All three accept `route` to read one route, and page by 50 rows (up to 100 with 
 
 - **Filters**: `result`, `from` (from this UTC date on), `q` (part of an address), and `agent_id` in the workspace's list. A turn that went on past midnight counts whole, so with `from` a line's `first_on` can be the day before.
 - **Sessions**: `first_on` and `last_on` are dates only. Times are in `sessions` alone, which names up to the latest three sessions the reader can see. `turns` counts only the turns of sessions the reader can see too. With none in view, `turns` and `sessions` are left out. Lines, dates, the reasons and methods of refusals, requests and bytes are those of every session.
-- **Requests and bytes**: `null` in `requests`, `bytes_sent` and `bytes_received` means unknown. It is so right after a connection, or when the line includes git or public package downloads from a release that did not count them. A line with the route `public_web_read` is what [public web reading](/agents/web-reading#public-web-read) opened.
+- **Requests and bytes**: `null` in `requests`, `bytes_sent` and `bytes_received` means unknown. It is so right after a connection, or when the line includes git or public package downloads from a release that did not count them. If some of it was counted, `at_least` holds that much under the same names, and the console shows it as "3 or more". Connections made as a server went down suddenly can be undercounted. A line with the route `public_web_read` is what [public web reading](/agents/web-reading#public-web-read) opened.
 - **How a refused address stands now**: `blocked` (a block row covers it), `allowed` (allowed since it was last refused), `request` (the latest allow request) and `secret_levels` (where the secret is kept, when its own limits refused the request).
 - **Addresses that allowing does not open**: `notice` is `packages_route` for a public package registry's address. Packages come once "Fetch from public registries" is on under the agent's Website access, and tools that call the address directly are blocked even then. There is no way to open it for a session run without an agent. It is `credential_route` for an address Werft calls separately with a key, which sessions reach only through a connected repository, an MCP server or GitHub Packages. With either, `action` is always `null`, and the console shows this in place of the button.
 - **What the reader can do**: `action` is what the reader may do to open the address: `allow` it, `request` it, or `null` when allowing would not help or there is nothing for the reader to do. It is always `null` for a team member, and on a line of an archived or deleted agent. A returned or cancelled request can be sent again.
@@ -275,6 +275,8 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 When a request comes from a session the owner cannot view, the session's title, content and link are not shown. The owner sees only the address, the agent, who asked, and the note.
 
 When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace owner sees all of them ([When the responsible team changes](/agents/managers#change-team)).
+
+<a id="decide-requests"></a>
 
 ### Workspace owners: review and decide requests [#workspace-admins-review-and-decide-requests]
 

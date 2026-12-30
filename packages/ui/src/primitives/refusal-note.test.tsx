@@ -115,7 +115,8 @@ describe("RefusalNote", () => {
             type="button"
             busy={busy}
             onClick={() => {
-              setBusy(true);
+              // As a mutation has it: at work a moment after the press.
+              setTimeout(() => act(() => setBusy(true)));
               answer = () => {
                 setBusy(false);
                 setWhy("Refused before");
@@ -131,14 +132,22 @@ describe("RefusalNote", () => {
     const view = render(<Again />);
     const save = view.getByRole("button");
     press(save);
+    await later();
     await act(async () => {
       answer();
       markRefused(lastPress());
     });
     expect(note()?.textContent).toBe("Refused before");
     press(save);
-    await later();
-    expect(note() === null).toBe(true);
+    let back = false;
+    const watch = new MutationObserver(() => {
+      back ||= note() !== null;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    // Not in an `act`, which would draw it all at its end.
+    await new Promise((done) => setTimeout(done, 20));
+    watch.disconnect();
+    expect([back, note() === null]).toEqual([false, true]);
     await act(async () => {
       answer();
       markRefused(lastPress());

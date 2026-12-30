@@ -26,7 +26,7 @@ export const saveBlockKo = {
   "session.saveBlock.submodule_remote_silent":
     "{it}의 원격이 답하지 않아서, 안의 커밋이 원격에도 있는지 확인하지 못했습니다. 계속 이러면 워크스페이스 오너에게 그 원격의 주소와 네트워크 접근을 확인해 달라고 하세요.",
   "session.saveBlock.submodule_remote_barred":
-    "{it}의 원격에 지금은 확인할 수 없어서, 안의 커밋이 원격에도 있는지 알 수 없습니다. 상세 탭에서 새로 시작할 수 있고, 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있습니다.",
+    "{it}의 원격에 지금은 확인할 수 없어서, 안의 커밋이 원격에도 있는지 알 수 없습니다. 위쪽 메뉴(⋯)에서 새로 시작할 수 있고, 그러면 마지막으로 저장한 뒤에 한 일은 사라질 수 있습니다.",
   "session.saveBlock.submodule_moved":
     "{it}의 커밋이 이 저장소에 적힌 커밋과 다릅니다. 바뀐 커밋을 이 저장소에 반영하거나 원래 커밋으로 되돌려 달라고 에이전트에게 말하세요.",
   "session.saveBlock.submodule_folder":
@@ -73,7 +73,7 @@ export const saveBlockEn = {
   "session.saveBlock.submodule_remote_silent":
     "The remote of {it} did not answer, so whether it has the commits in it could not be checked. If this goes on, ask a workspace owner to check that remote's address and network access.",
   "session.saveBlock.submodule_remote_barred":
-    "The remote of {it} can't be asked right now, so whether it has the commits in it is not known. You can start over in the Details tab. What was done after the last save may then be lost.",
+    "The remote of {it} can't be asked right now, so whether it has the commits in it is not known. You can start over in the menu (⋯) at the top. What was done after the last save may then be lost.",
   "session.saveBlock.submodule_moved":
     "The commit of {it} is not the one this repository has recorded. Ask the agent to record the new commit in this repository, or to go back to the old one.",
   "session.saveBlock.submodule_folder":
@@ -120,7 +120,7 @@ export const saveBlockJa = {
   "session.saveBlock.submodule_remote_silent":
     "{it} のリモートが応答せず、中のコミットがリモートにもあるか確認できませんでした。続くようなら、ワークスペースオーナーにそのリモートのアドレスとネットワークアクセスを確認するよう頼んでください。",
   "session.saveBlock.submodule_remote_barred":
-    "{it} のリモートに今は確認できないため、中のコミットがリモートにもあるか分かりません。詳細タブで最初からやり直せます。その場合、最後に保存した後の作業は失われる可能性があります。",
+    "{it} のリモートに今は確認できないため、中のコミットがリモートにもあるか分かりません。上のメニュー（⋯）で最初からやり直せます。その場合、最後に保存した後の作業は失われる可能性があります。",
   "session.saveBlock.submodule_moved":
     "{it} のコミットが、このリポジトリに記録されたコミットと違います。変わったコミットをこのリポジトリに反映するか、元のコミットに戻すようエージェントに伝えてください。",
   "session.saveBlock.submodule_folder":

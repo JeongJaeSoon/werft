@@ -1570,11 +1570,15 @@
       ],
       "/agents/secrets#api-connection-addresses": ["api-connection-addresses"],
       "/agents/secrets#api-connection-requests": ["api-connection-requests"],
-      "/agents/secrets#secret-requests": ["secret-requests"]
+      "/agents/secrets#secret-requests": ["secret-requests"],
+      "/agents/network-access#decide-requests": [
+        "ワークスペースの管理者申請を確認して決定する"
+      ]
     }
   },
   "/agents/permissions": {
     "anchors": {
+      "/agents/mcp-servers": ["personal-mcp-review"],
       "/agents/managers#agent-administrators": [
         "에이전트-관리자",
         "agent-administrators",
@@ -1808,6 +1812,42 @@
       "/hidden-conversations#once-deleted": ["삭제하면"],
       "/hidden-conversations#what-remains": ["삭제해도-남는-것"],
       "/hidden-conversations#deleted-earlier": ["대화-기록의-관리자-삭제"]
+    }
+  },
+  "/agents/dm": {
+    "anchors": {
+      "/agents/dm#threads": [
+        "작업-세션으로-이어-가기",
+        "handing-off-to-a-task-session",
+        "作業セッションに引き継ぐ"
+      ]
+    }
+  },
+  "/integrations/slack-data": {
+    "anchors": {
+      "/integrations/slack-data#근거가-된-글이-지워지면": [
+        "when-a-message-the-work-rests-on-is-deleted",
+        "もとになった投稿が削除されたとき"
+      ]
+    }
+  },
+  "/roles-and-permissions": {
+    "anchors": {
+      "/roles-and-permissions#all-actions": [
+        "아직-쓰지-않는-동작",
+        "actions-not-in-use-yet",
+        "まだ使わない操作",
+        "구성원과-팀"
+      ]
+    }
+  },
+  "/usage-and-limits": {
+    "anchors": {
+      "/usage-and-limits#model-calls": [
+        "번호로-찾기",
+        "finding-by-number",
+        "番号で探す"
+      ]
     }
   }
 }

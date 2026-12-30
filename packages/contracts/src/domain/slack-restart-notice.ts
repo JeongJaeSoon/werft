@@ -10,7 +10,7 @@ import {
 export type SlackRestartedItem = {
   id: string;
   type: RearmType;
-  /** The end date of a wait, the time of a follow-up. */
+  /** The end date of a wait, the time of a follow-up or of a wait for one. */
   until: Date;
   block: RearmBlock | null;
   /** Null for a follow-up. */
@@ -44,6 +44,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_review: "{pr} · 리뷰가 달리면 · {until}까지",
       pr_merged: "{pr} · 병합되면 · {until}까지",
       slack_reply: "스레드에 답글이 오면 · {until}까지",
+      time: "한 번 다시 보기 · {until}",
     },
     followUp: "스레드 다시 확인 · {until}",
     again: "다시 걸기",
@@ -67,6 +68,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_review: "{pr} · レビューが付いたら · {until}まで",
       pr_merged: "{pr} · マージされたら · {until}まで",
       slack_reply: "スレッドに返信が来たら · {until}まで",
+      time: "一度だけの見直し · {until}",
     },
     followUp: "スレッドをもう一度確認 · {until}",
     again: "もう一度待つ",
@@ -93,6 +95,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_review: "{pr} · when a review comes in · until {until}",
       pr_merged: "{pr} · when it merges · until {until}",
       slack_reply: "When someone replies in the thread · until {until}",
+      time: "One-time follow-up · {until}",
     },
     followUp: "Check the thread again · {until}",
     again: "Wait again",
@@ -124,6 +127,6 @@ export function slackRestartedItemText(
     ? messages.followUp.replaceAll("{until}", slackDate(until, "time"))
     : namingTarget(locale, target, messages.wait[target.kind]).replaceAll(
         "{until}",
-        slackDate(until),
+        slackDate(until, target.kind === "time" ? "time" : undefined),
       );
 }

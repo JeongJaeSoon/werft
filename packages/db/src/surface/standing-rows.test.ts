@@ -1027,6 +1027,55 @@ test.each([
   },
 );
 
+test("the line about work a run left undone ends once a person asks for it, comes back if the session took nothing, and ends for good as the run's session goes on or is over", async () => {
+  const leftUndone = async () => {
+    await run("DELETE FROM slack_outbox");
+    await run("DELETE FROM routine_runs");
+    await run(
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
+         session_id, turn_sequence, ended_at)
+       VALUES ($1, $2, now(), 'ended', $3, 1, now())`,
+      RUN,
+      ROUTINE,
+      sessionId,
+    );
+    await up("routine.not_done", `routine-continue:${RUN}`, {
+      kind: "routine_notice",
+      ofSession: false,
+      body: { continue_run_id: RUN },
+    });
+    expect(await settledNotices(db)).toEqual([]);
+  };
+  await run(
+    "UPDATE turns SET started_at = now() - interval '2 hours' WHERE session_id = $1",
+    sessionId,
+  );
+  const continued = (at: "now()" | "NULL") =>
+    run(`UPDATE routine_runs SET continued_at = ${at} WHERE id = $1`, RUN);
+
+  await leftUndone();
+  await continued("now()");
+  expect(await settledNotices(db)).toMatchObject([
+    { standing: "went_on", forNow: true },
+  ]);
+  await continued("NULL");
+  expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
+  // Where the work goes on is the run's session, wherever its thread is now.
+  await run("DELETE FROM session_links");
+  await turn("running", true)();
+  const [gone] = await settledNotices(db);
+  expect([gone?.standing, gone?.forNow]).toEqual(["went_on", undefined]);
+
+  await run(
+    "DELETE FROM turns WHERE sequence = 2 AND session_id = $1",
+    sessionId,
+  );
+  await leftUndone();
+  await session("closed")();
+  const [over] = await settledNotices(db);
+  expect([over?.standing, over?.forNow]).toEqual(["over", undefined]);
+});
+
 test("a session hidden and restored has its notices back, and one that would be taken down stays", async () => {
   const hidden = (state: "deleted" | "restored") =>
     run(

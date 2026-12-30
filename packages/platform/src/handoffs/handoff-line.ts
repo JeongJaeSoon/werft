@@ -40,6 +40,8 @@ export type HandoffLineFacts = {
   endReason: HandoffEndReason | null;
   /** Its session waits for a person to allow or answer something. */
   awaitsApproval: boolean;
+  /** As `GivenHandoff.unconfirmed`. */
+  unconfirmed: boolean;
   /** Its last question has not been brought to the giver yet. */
   questionOnItsWay: boolean;
   /** A turn of the giver runs, which may be the one that answers. */
@@ -58,6 +60,7 @@ export function handoffStanding(facts: HandoffLineFacts): HandoffLineStanding {
   switch (facts.state) {
     case "opening":
     case "working":
+      if (facts.unconfirmed) return "unconfirmed";
       return facts.awaitsApproval ? "approval" : "receiver";
     case "asking":
       return facts.questionOnItsWay || facts.giverAtWork ? "giver" : "asker";
@@ -105,9 +108,10 @@ const KEPT: Partial<Record<HandoffLineStanding, HandoffLineStanding>> = {
 /**
  * The line as it stands in Slack until the next edit. An edit folds what a
  * reader has open, so only these make one: work handed on, a person waited
- * for and no more, an answer come back, a question asked, and the end. What
- * else changes between them, that the work goes on or waits for whose answer,
- * is left out: the line says what happened, which stays true.
+ * for and no more, an answer come back, a question asked, that nobody can say
+ * whether it goes on, and the end. What else changes between them, that the
+ * work goes on or waits for whose answer, is left out: the line says what
+ * happened, which stays true.
  */
 export const handoffLineKept = (line: HandoffLine): HandoffLine => ({
   ...line,
@@ -123,6 +127,7 @@ const SAID_FIRST: readonly HandoffLineStanding[] = [
   "approval",
   "asker",
   "asked",
+  "unconfirmed",
   "receiver",
   "handed",
   "giver",

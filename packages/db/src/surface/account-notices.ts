@@ -62,7 +62,7 @@ export function createPostgresAccountNoticeStore(
             o.body ->> 'tells' AS tells, w.id AS wait_id,
             a.offered, o.session_id, o.agent_id, o.channel_id, o.thread_ts,
             coalesce(sv.name, split_part(o.dedupe_key, ':', 4)) AS server_name,
-            ${servedTitle("sessions")} AS session_title,
+            ${servedTitle("sessions", { db, viewer })} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
             o.created_at AS asked_at,
             CASE WHEN o.body ->> 'tells' <> 'account.ask' THEN

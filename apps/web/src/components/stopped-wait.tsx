@@ -4,7 +4,7 @@ import type { ApiClient } from "@werft-ai/client";
 import type { StoppedWaitItem } from "@werft-ai/contracts";
 import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Button } from "@werft-ai/ui";
+import { Button, formatTableDateTime } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { BudgetStopHelp } from "../routes/agent-detail/budget.tsx";
@@ -41,33 +41,48 @@ export function OpenSession({
   );
 }
 
+/** The reasons told in other words of a wait that was for a time. */
+const TIME_REASONS: readonly string[] = [
+  "expired",
+  "needs_person",
+  "same_failure",
+];
+
 /**
  * Why the work stopped and what to do about it. It leaves the lists once its
  * session is opened from here, not when it is drawn: the first row is drawn
  * unasked.
  */
 export function StoppedWait({ wait }: { readonly wait: StoppedWaitItem }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const seen = useSeen((client) =>
     client.POST("/v1/waits/{wait_id}/seen", {
       params: { path: { wait_id: wait.wait_id } },
     }),
   );
   const pr = waitSubject(wait);
+  const { due_at: due, reason } = wait;
   return (
     <>
       <p className="m-0 [overflow-wrap:anywhere]">
         {knownCodeLabel(
           t,
           "inbox.stopped",
-          pr === null && wait.reason === "expired"
-            ? "not_opened"
-            : wait.held_cause
-              ? `refused_${wait.held_cause}`
-              : wait.reason,
+          due && !wait.held_cause && TIME_REASONS.includes(reason)
+            ? `${reason}_time`
+            : pr === null && reason === "expired"
+              ? "not_opened"
+              : wait.held_cause
+                ? `refused_${wait.held_cause}`
+                : reason,
           {
             repository: wait.repository,
-            pr: pr ?? t("inbox.stopped.newPr"),
+            what: due
+              ? t("inbox.stopped.time")
+              : `${wait.repository} ${pr ?? t("inbox.stopped.newPr")}`,
+            due: due
+              ? formatTableDateTime(due, locale, { now: Date.now() })
+              : "",
           },
         )}
       </p>

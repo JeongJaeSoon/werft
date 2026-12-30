@@ -53,9 +53,11 @@ describe("preferences", () => {
       ["English", "false"],
       ["日本語", "false"],
     ]);
-    expect(within(language).getByText("日本語").getAttribute("lang")).toBe(
-      "ja",
-    );
+    expect(
+      within(language)
+        .getByRole("button", { name: "日本語" })
+        .getAttribute("lang"),
+    ).toBe("ja");
     const theme = screen.getByRole("group", { name: "테마" });
     expect(choices(theme)).toEqual([
       ["시스템 설정", "true"],

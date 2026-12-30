@@ -42,6 +42,7 @@ import {
   type HandoffMessageRow,
   type HandoffRow,
 } from "./handoff-rows.ts";
+import { handoffUnconfirmed } from "./silent-handoffs.ts";
 
 // The one line a thread has for the work a turn handed on: what it says, and
 // whose words may be in it. Where it stands and how it gets there is the
@@ -260,8 +261,8 @@ export type LineContent = {
   works: LineWork[];
   /**
    * Names what an edit is made for: work handed on, a person waited for and no
-   * more, a question asked, an end, and a text emptied. All else that changes
-   * waits for the next of them.
+   * more, a question asked, work nobody can say the end of, an end, and a text
+   * emptied. All else that changes waits for the next of them.
    */
   look: string;
   /**
@@ -295,6 +296,7 @@ export async function lineContent(
         AND ${agentHandoffs.createdAt} > ${DB_NOW} - interval '1 minute')`,
       awaitsApproval: sql<boolean>`(${sessions.id} IS NOT NULL
         AND EXISTS (${actionableOfSession(db)}))`,
+      unconfirmed: handoffUnconfirmed(sql`agent_handoffs`),
       giverAtWork: sql<boolean>`EXISTS (SELECT 1 FROM turns gt
         WHERE gt.session_id = ${agentHandoffs.giverSessionId}
           AND gt.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`,
@@ -333,6 +335,7 @@ export async function lineContent(
         state: handoff.state,
         endReason: endReasonOf(handoff),
         awaitsApproval: row.awaitsApproval,
+        unconfirmed: row.unconfirmed,
         questionOnItsWay: question?.deliveredAt === null,
         giverAtWork: row.giverAtWork || waking,
         neverTold: wakes.some(
@@ -354,7 +357,7 @@ export async function lineContent(
             .filter((_, index) => !rows[index]?.opening)
             .map(({ handoff, standing, messages: said }) => [
               handoff.id,
-              handoffOver(standing) && standing,
+              (handoffOver(standing) || standing === "unconfirmed") && standing,
               said.filter(({ kind }) => kind === "question").length,
               said.flatMap(({ id, body }) => (body === null ? [id] : [])),
               // Only while it waits: any other line keeps the look it had.

@@ -35,6 +35,7 @@ const usageView = (usage: AgentBudgetUsage) => ({
   period_start: usage.periodStart,
   time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
+  short_of_percent: usage.shortOfPercent,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: {
     spent: usage.costUsd.spent,

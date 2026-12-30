@@ -296,15 +296,7 @@ function ChangeForm({
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
       {change.error ? <RefusalNote>{refusal(change.error)}</RefusalNote> : null}
-      <div data-window-foot className="flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          className="max-md:order-last"
-          disabled={!preview.data || change.isPending}
-          busy={change.isPending && t("managingTeam.saving")}
-        >
-          {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}
-        </Button>
+      <div data-window-foot className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
           variant="outline"
@@ -312,6 +304,13 @@ function ChangeForm({
           onClick={onClose}
         >
           {t("common.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          disabled={!preview.data || change.isPending}
+          busy={change.isPending && t("managingTeam.saving")}
+        >
+          {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}
         </Button>
       </div>
     </form>

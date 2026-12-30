@@ -34,9 +34,11 @@ export type WaitListed = {
   endReason: WaitEndReason | null;
   target: {
     kind: WaitTargetKind;
+    /** The time one for a time was set for; null for any other. */
+    dueAt: Date | null;
     /**
      * `owner/name`, or the catalog's id once the repository left it; null
-     * for a reply.
+     * for a reply and a time.
      */
     repository: string | null;
     /**
@@ -93,11 +95,16 @@ export type StoppedWait = {
   reason: WaitStopReason;
   /** Of a `same_failure` hold whose turns were refused the model. */
   heldCause: WaitHeldCause | null;
-  /** `owner/name`, or the catalog's id once the repository left it. */
-  repository: string;
+  /**
+   * `owner/name`, or the catalog's id once the repository left it; null for
+   * a time.
+   */
+  repository: string | null;
   /** Null where it has none, or was never opened. */
   pullRequestNumber: number | null;
   commitSha: string | null;
+  /** The time one for a time was set for; null for any other. */
+  dueAt: Date | null;
   stoppedAt: Date;
 };
 

@@ -24,6 +24,10 @@ export const lookupSlackChannelsResponseSchema = z
             id: slackIdSchema,
             name: z.string().min(1).max(255),
             state: z.enum(["known", "unknown"]),
+            archived: z.boolean().optional().meta({
+              description:
+                "True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told.",
+            }),
           })
           .strict(),
       )

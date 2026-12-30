@@ -61,6 +61,7 @@ function appWith(
     pushBlockReason: () => Promise.resolve(null),
     repositoryCeiling: () => Promise.resolve(null),
     repositoryNames: () => Promise.resolve(new Map()),
+    namedPeople: async () => [],
     async enabled(_workspaceId, agentId) {
       return agentId === AGENT ? enabled : null;
     },
@@ -200,6 +201,7 @@ describe("the agent GitHub API", () => {
     expect(activity.status).toBe(200);
     expect(agentGitHubActivityResponseSchema.parse(activity.json)).toEqual({
       items: [],
+      people: [],
       receipt_repositories: [],
     });
   });

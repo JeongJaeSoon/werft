@@ -522,17 +522,18 @@ export function OperationsModelCallsScreen() {
             go({ period: "30d", ...NO_RANGE, ...rangeQuery(dayRange(day)) })
           }
         />
+        {/* In the room beside these, where a pick pushes nothing down. */}
+        <CallChips
+          chips={chipsOf(
+            picks,
+            filters,
+            placeCall?.place_label ?? null,
+            (part) => intervalWords(part.from, part.to, now, locale),
+            m,
+          )}
+          onPicksChange={setPicks}
+        />
       </UsageFilterRow>
-      <CallChips
-        chips={chipsOf(
-          picks,
-          filters,
-          placeCall?.place_label ?? null,
-          (part) => intervalWords(part.from, part.to, now, locale),
-          m,
-        )}
-        onPicksChange={setPicks}
-      />
       {answer ? (
         <UsageClock>
           {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
@@ -604,7 +605,7 @@ export function OperationsModelCallsScreen() {
         />
       )}
       <section aria-label={m.list} className={CALL_CARD}>
-        <div className="mb-3 flex min-h-7 items-center justify-between gap-3">
+        <div className="mb-3 flex min-h-8 items-center justify-between gap-3 max-md:min-h-9">
           <h2 className="m-0 font-semibold text-control leading-5">{m.list}</h2>
           {total ? (
             <Button asChild variant="outline" size="sm">

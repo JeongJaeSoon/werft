@@ -19,7 +19,8 @@ const platformSubtypes: ReadonlySet<unknown> = new Set(
  * served it: what tells the turn's course is kept (kinds, tool call ids
  * and names, a result's usage and outcome), every word it read or wrote is
  * left out, an engine's free-form notes and reasons included. The
- * platform's own system events and status events (but a title) pass.
+ * platform's own system events (but auto mode's reason for a refusal) and
+ * status events (but a title) pass.
  */
 export function withheldEventPayload(
   payload: SessionEventPayload,
@@ -61,6 +62,10 @@ export function withheldEventPayload(
     case "question":
       return { event: "question", data: { ...payload.data, input: {} } };
     case "system":
+      if (payload.data.subtype === "unattended_refusal") {
+        const { reason: _reason, ...data } = payload.data;
+        return { event: "system", data };
+      }
       return platformSubtypes.has(payload.data.subtype)
         ? payload
         : {

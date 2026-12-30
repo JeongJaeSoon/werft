@@ -8,6 +8,7 @@ import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand } from "../test-support/session-parts.ts";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -121,7 +122,7 @@ describe("세션을 새로 시작한 자리", () => {
         });
       },
     });
-    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    await user.click(await sessionCommand("새로 시작"));
     expect(screen.queryByRole("alertdialog") === null).toBe(true);
     const here = await line();
     await waitFor(() => expect(document.activeElement === here).toBe(true));

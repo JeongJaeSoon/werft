@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AgentBudgetAlertLine,
   BudgetAccountId,
   BudgetAccountKind,
   ReceiptOperation,
@@ -43,7 +44,10 @@ import {
   providerUsage,
 } from "../schema.ts";
 import { insertUnlinkedReceipt } from "../sessions/index.ts";
-import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
+import {
+  recordAgentBudgetAlertsIn,
+  standingShortLine,
+} from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** Whose budget a limit row is: an agent's. */
@@ -858,6 +862,8 @@ export type BudgetUsage = {
     /** Every call is refused now. */
     stopped: boolean;
   };
+  /** Of an agent: the line a call was refused short of, for its own size. */
+  shortOfPercent: AgentBudgetAlertLine | null;
   tokens: BudgetPartUsage;
 };
 
@@ -936,6 +942,7 @@ export async function budgetUsageOf(
       agentStopped: stopped("none"),
       stopped: stopped("user"),
     },
+    shortOfPercent: row.shortOf,
     tokens: { spent: held.spent.tokens, reserved: held.reserved.tokens },
   };
 }
@@ -968,6 +975,7 @@ const accountNow = readEach(
             AND any_agent.spent_converted_usd > 0)`,
         reservedCostUsd: budgetAccounts.reservedCostUsd,
         reservedTokens: budgetAccounts.reservedTokens,
+        shortOf: standingShortLine(sql`${budgetAccounts.id}`),
         estimated: sql<number>`(
           SELECT count(*) FROM ${budgetReservations}
           WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}

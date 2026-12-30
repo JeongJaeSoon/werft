@@ -1055,7 +1055,17 @@
 
   /* Setting rows ----------------------------------------------------------- */
 
-  [data-slot="setting-row-end"] > [data-slot="native-select-wrapper"] {
+  /* Two or more on one row, such as from one hour to another, are as wide as
+     what they say. */
+  [data-slot="setting-row-end"]:where(
+      :not(
+          :has(
+              > [data-slot="native-select-wrapper"]
+                ~ [data-slot="native-select-wrapper"]
+            )
+        )
+    )
+    > [data-slot="native-select-wrapper"] {
     width: var(--werft-setting-control-width);
   }
   /* A live region with nothing to say yet takes no line: the name and what is

@@ -11,6 +11,8 @@ import { parseSlackChannelId } from "./team-channel.ts";
 export type ChannelPick = {
   readonly text: string;
   readonly channelId: string | null;
+  /** The text stands for a set channel this reader may not be told of. */
+  readonly untold?: true;
 };
 
 /** The pick a pasted channel id or link makes; a name names none yet. */
@@ -45,7 +47,7 @@ export function SlackChannelPicker({
   const { client } = useWerft();
   const id = useId();
   const search =
-    pick.channelId === null && pick.text.trim() !== ""
+    pick.channelId === null && !pick.untold && pick.text.trim() !== ""
       ? pick.text.trim()
       : null;
   const found = useQuery({

@@ -114,7 +114,6 @@ import {
   createMemberService,
   createOutcomeRefresher,
   createPullRequestService,
-  createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
@@ -144,7 +143,7 @@ import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
 import { wireAgentStatus, wireWorkFinding } from "../wiring/agent-status.ts";
-import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
+import { wireRepositoryAttachments } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
 import {
@@ -1470,12 +1469,10 @@ const pullRequests = pullRequestsFor(authorization);
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
-const repositoryAttachments = createRepositoryAttachmentService({
-  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
+const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
-  catalog,
 });
 const githubMcp = wireGitHubMcp({
   db,
@@ -1576,9 +1573,8 @@ const shutdown = createShutdown({ logger });
 shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
   once: true,
 });
-const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
-if (titleEgressUrl === null) {
+if (judgeEgressUrl === null) {
   logger.info(
     "Generated session titles are off (SESSION_TITLE_EGRESS_URL unset)",
     {},
@@ -1800,7 +1796,7 @@ const workers = createWorkerGateway({
   },
   settingsCaughtUp: () => catalogRegistry.caughtUp(),
   meteredCalls: conversationCallGates(conversationCallStore),
-  ...(titleEgressUrl === null
+  ...(judgeEgressUrl === null
     ? {}
     : {
         titles: {
@@ -1808,8 +1804,8 @@ const workers = createWorkerGateway({
           titler: createSessionTitler({
             store: titleStore,
             catalog,
-            egressUrl: titleEgressUrl,
-            http: oneHostOutbound(titleEgressUrl, { private: true }),
+            egressUrl: judgeEgressUrl,
+            http: oneHostOutbound(judgeEgressUrl, { private: true }),
             onError: (error, context) =>
               logger.warn(
                 "Session title not generated; the derived one stays",
@@ -2016,7 +2012,8 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   consoleOrigin,
   listener,
 });
-const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
+const judges = { authorization, hiddenAgentRefs: sessions.hiddenAgentRefs };
+const stream = consoleRoutes({ ...judges, db, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
@@ -2195,7 +2192,7 @@ const app = createApiApp({
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(
       router,
-      access.teams,
+      access.teams(slackLookups.startChannels),
       access.agentAdmins,
       access.managingTeams,
       slackChannels,

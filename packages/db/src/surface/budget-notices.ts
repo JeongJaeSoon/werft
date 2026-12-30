@@ -8,7 +8,7 @@ import { linkedAccounts, sessionLinks } from "../schema.ts";
 import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { answeredInChannel } from "./code-channel-links.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { publishedNoticeLocale } from "./notice-locale.ts";
 import { channelInside } from "./slack-channel-left.ts";
 
 /**
@@ -55,7 +55,7 @@ export async function untoldBudgetAlerts(
         tell.installation_id AS "installationId",
         tell.channel_id AS "channelId", tell.account_id AS "accountId",
         tell.line, tell.short,
-        ${noticeLocale(sql`tell.active_release_id`, sql`NULL`)} AS locale
+        ${publishedNoticeLocale(sql`tell.active_release_id`)} AS locale
       FROM ${tellable()} tell
       WHERE NOT EXISTS (
         SELECT 1 FROM slack_outbox o WHERE o.dedupe_key = tell.key)

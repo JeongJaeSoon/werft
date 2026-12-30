@@ -82,6 +82,7 @@ const OUTSIDE_WAITS: Readonly<
   pr_review: ["reviewWait", "reviewWaitOf"],
   pr_merged: ["mergeWait"],
   slack_reply: ["replyWait"],
+  time: ["timeWait"],
 };
 
 /**

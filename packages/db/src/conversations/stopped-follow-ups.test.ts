@@ -135,6 +135,7 @@ describe.each([...RESTS])("work a person %s", (how) => {
     expect(turn.message).toContain(NOTE);
     expect(turn.message).toContain(new Date(createdAt).toISOString());
     expect(turn.message).toContain(new Date(dueAt).toISOString());
+    expect(turn.message).toContain("Each is due, not cancelled");
     expect(await stateOf(followUp)).toEqual({
       state: "woken",
       endReason: null,

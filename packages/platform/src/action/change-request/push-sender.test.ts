@@ -36,7 +36,7 @@ async function pushWith(open: number) {
       },
     },
     branches: { markPushed: async () => true },
-    logger: { info: () => {} },
+    logger: { info: () => {}, warn: () => {} },
   });
   const pushed = sender.send(
     {

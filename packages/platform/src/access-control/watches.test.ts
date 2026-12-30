@@ -126,6 +126,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
       commitSha: null,
       branch: null,
       url: "https://github.com/acme/api/pull/491",
+      dueAt: null,
     },
     askedBy: { kind: "user", id: ASKER },
     createdAt: new Date(Date.UTC(2026, 11, 14)),
@@ -417,21 +418,22 @@ describe("the stopped waits of a person's inbox", () => {
     repository: "acme/api",
     pullRequestNumber: 491,
     commitSha: null,
+    dueAt: null,
     stoppedAt: new Date(Date.UTC(2026, 11, 15)),
   } as const satisfies StoppedWait;
 
-  function inbox() {
+  function inbox(listed: StoppedWait = stopped) {
     const asked: unknown[] = [];
     const service = createStoppedWaitService({
       authorization,
       stopped: {
         list: async (input) => {
           asked.push(input);
-          return [stopped];
+          return [listed];
         },
         markSeen: async (input) => {
           asked.push(input);
-          return input.id === stopped.id;
+          return input.id === listed.id;
         },
       },
     });
@@ -467,6 +469,23 @@ describe("the stopped waits of a person's inbox", () => {
           guest: GUEST,
         },
         limit: 100,
+      },
+    ]);
+  });
+
+  test("one for a time says when, in place of a repository", async () => {
+    const dueAt = new Date(Date.UTC(2026, 11, 14));
+    const { service } = inbox({
+      ...stopped,
+      repository: null,
+      pullRequestNumber: null,
+      dueAt,
+    });
+    expect(await service.list(person(MEMBER))).toMatchObject([
+      {
+        repository: "",
+        pull_request_number: null,
+        due_at: dueAt.toISOString(),
       },
     ]);
   });

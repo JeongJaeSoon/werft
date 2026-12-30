@@ -22,6 +22,7 @@ export type SlackWerftWord =
   | "reviewWaitOf"
   | "mergeWait"
   | "replyWait"
+  | "timeWait"
   | "blocked"
   | "fresh"
   | "reconnecting"
@@ -75,6 +76,7 @@ const ko = {
   reviewWaitOf: "{name} 님 검토 기다림",
   mergeWait: "PR 병합 기다림",
   replyWait: "답글 기다림",
+  timeWait: "정한 때에 다시 봄",
   // `{thing}`: what the agent says keeps it from going on.
   blocked: "{thing} 막힘",
   fresh: "새 문맥에서 다시 하는 중",
@@ -138,6 +140,7 @@ export const SLACK_WERFT_LINE: Readonly<
     reviewWaitOf: "{name} さんのレビュー待ち",
     mergeWait: "PR のマージ待ち",
     replyWait: "返信待ち",
+    timeWait: "決めた時刻にもう一度確認",
     blocked: "{thing} で止まっています",
     fresh: "新しいコンテキストでやり直しています",
     reconnecting: "接続が切れたため再試行しています",
@@ -192,6 +195,7 @@ export const SLACK_WERFT_LINE: Readonly<
     reviewWaitOf: "Waiting for {name}'s review",
     mergeWait: "Waiting for the PR to merge",
     replyWait: "Waiting for a reply",
+    timeWait: "Looking again at the time set",
     blocked: "Blocked: {thing}",
     fresh: "Starting again in a new context",
     reconnecting: "Connection lost, trying again",

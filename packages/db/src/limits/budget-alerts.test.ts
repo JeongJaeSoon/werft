@@ -8,9 +8,11 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { usageEstimated } from "../sessions/index.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  budgetUsageOf,
   markBudgetUnknownIn,
   reserveBudgetIn,
   saveBudgetLimit,
@@ -144,8 +146,18 @@ describe("the lines a reserve of an agent's account keeps", () => {
     await spend(7);
     expect(await reserve(1, "none")).toMatchObject({ outcome: "refused" });
     expect(await said()).toEqual(["80 short"]);
+    const read = () =>
+      budgetUsageOf(db, workspaceId, agent(), { costUsd: 10 }, usageEstimated);
+    expect(await read()).toMatchObject({
+      shortOfPercent: 80,
+      costUsd: { agentStopped: false },
+    });
     await reserve(1);
     expect(await said()).toEqual(["80"]);
+    expect(await read()).toMatchObject({
+      shortOfPercent: null,
+      costUsd: { agentStopped: true },
+    });
   });
 
   test.each([

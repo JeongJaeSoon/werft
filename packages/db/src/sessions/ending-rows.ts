@@ -49,6 +49,8 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { sessionAlias } from "./session-fragments.ts";
+import { silentSince } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -245,12 +247,24 @@ export const causeOf = (ending: {
       ? "closed"
       : ending.work?.length === 0
         ? "saves_failing"
-        : "wait_expired";
+        : ending.work === null
+          ? "handed_unconfirmed"
+          : "wait_expired";
 
 /** `causeOf` a `session_endings` row is `saves_failing`, in SQL. */
 const tellsSavesFail = () => sql`COALESCE(${sessionEndings.goneAt} IS NULL
   AND ${sessionEndings.savedAt} IS NULL
   AND jsonb_array_length(${sessionEndings.work}) = 0, false)`;
+
+/**
+ * `causeOf` a `session_endings` row that was told is `handed_unconfirmed`,
+ * in SQL.
+ */
+export const tellsHandedUnconfirmed =
+  () => sql`(${sessionEndings.goneAt} IS NULL
+  AND ${sessionEndings.savedAt} IS NULL
+  AND ${sessionEndings.work} IS NULL
+  AND ${sessionEndings.toldAt} IS NOT NULL)`;
 
 /**
  * Over a `session_endings` row joined to its session: it tells that saves
@@ -445,7 +459,7 @@ export function createPostgresEndingNoticeStore(
           visible: sql<boolean>`${visible}`,
           title: sql<
             string | null
-          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
+          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions", { db, viewer: input.viewer })} END`,
           endedAt: sessionEndings.createdAt,
           goneAt: sessionEndings.goneAt,
           savedAt: sessionEndings.savedAt,
@@ -465,6 +479,8 @@ export function createPostgresEndingNoticeStore(
             eq(sessions.workspaceId, input.workspaceId),
             sql`NOT ${sessionCleanedUp(sessions.id)}`,
             sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
+            sql`(NOT ${tellsHandedUnconfirmed()}
+              OR ${silentSince(sessionAlias("sessions"))} IS NOT NULL)`,
             sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
             noticeRecipientHolds(db, {

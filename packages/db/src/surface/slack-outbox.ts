@@ -68,6 +68,7 @@ import {
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { lookAroundRowKept } from "../routines/index.ts";
 import {
   agents,
   linkedAccounts,
@@ -290,8 +291,7 @@ const joinedSessions = sessionsJoined();
 const joinedTurns = turnsJoined();
 const joinedRequests = pendingRequestsJoined();
 const joinedAttempts = attemptsJoined();
-// A turn that ended with something to post: its reply, its failure, or an
-// outcome an operator may yet confirm.
+// A turn that ended with a reply, a failure or an outcome yet to confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
 const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
 
@@ -334,12 +334,12 @@ export const addressed = (
   AND NOT ${silenced(row)}
   AND NOT ${unaskedOfTaken(row)}
   AND NOT ${lateOfGone(row)} AND NOT ${lateInDm(row)}
-  AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
+  AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL AND NOT ${lookAroundRowKept(row)}
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- Its row has no session: an older image closes one with no link to go with.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
   AND (${row}.kind <> 'budget_notice' OR ${budgetNoticeHolds(row)})
-  AND (${row}.kind <> 'finish_dm' OR ${stillShared(db, row)})
+  AND (${row}.kind NOT IN ('finish_dm', 'routine_notice') OR ${stillShared(db, row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
@@ -1276,7 +1276,7 @@ export function createPostgresSlackOutboxStore(
                       || ':' || ol.id || ':' || ot.sequence
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
-                  AND NOT ${completedWaits("ot", sql.raw("ol"))}
+                  AND NOT ${completedWaits(db, "ot", sql.raw("ol"))}
                   AND NOT ${retryRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
@@ -1301,7 +1301,7 @@ export function createPostgresSlackOutboxStore(
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
               sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
-              sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
+              sql`NOT ${completedWaits(db, '"turns"', sql.raw('"session_links"'))}`,
             ),
           )
           // Not by turns.id, which walks every turn in the table; within a

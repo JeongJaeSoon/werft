@@ -18,25 +18,37 @@ import {
 import { useId, useState } from "react";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { BudgetStopHelp } from "./budget.tsx";
 import { useRoutineSave } from "./routine-save.tsx";
-import { labelOf, type Routine } from "./routines.tsx";
+import { heldByBudget, labelOf, type Routine } from "./routines.tsx";
 
 const HELD_REASON = {
   guest_instructions: "agent.routines.run.reason.guest_instructions",
   writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
+  budget_refused: "agent.routines.held.budget_refused",
+  budget_zero: "agent.routines.held.budget_zero",
 } as const satisfies Record<NonNullable<Routine["held_reason"]>, MessageKey>;
 
 const utf8 = new TextEncoder();
 
 /**
- * Why no run opens until a member saves what the routine asks, with the way to
- * read and save it for whoever may turn the routine on again.
+ * Why no run goes through, and what lifts it: the agent's budget, or a member
+ * who saves what the routine asks, with the way to read and save it for
+ * whoever may turn the routine on again.
  */
 export function RoutineHeld({ routine }: { readonly routine: Routine }) {
   const { t } = useI18n();
   const [reading, setReading] = useState(false);
   const why = labelOf(HELD_REASON, routine.held_reason ?? null);
   if (!why) return null;
+  if (heldByBudget(routine)) {
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-2">
+        <Text>{t(why)}</Text>
+        <BudgetStopHelp agentId={routine.agent_id} />
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       <Text>{t(why)}</Text>

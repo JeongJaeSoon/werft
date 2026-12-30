@@ -133,9 +133,15 @@ const inOriginThread =
 // whose reply waits: a later turn not stopped is still to end, or ended.
 // The reply goes once nothing is left to run and it is the last to end.
 // A later outcome_unknown does not hold it: recovery may yet cancel that
-// turn, and this one would then be the last.
-export const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
-  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn, inOriginThread(link))})`;
+// turn, and this one would then be the last. In the thread work left for a code
+// channel, one that waits on an approval does not hold it: the thread has no
+// progress message to say the turn ended, and the wait may last days.
+export const completedWaits = (
+  db: Database,
+  turn: WaitingTurnAlias,
+  link: SQL,
+) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(db, turn, inOriginThread(link), sql`true`)})`;
 // One the work went on past for good: a later turn completed or failed, so
 // it never owes its reply. Those stay ended, so this holds once true.
 export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(

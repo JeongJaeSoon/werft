@@ -16,6 +16,7 @@ import { createPostgresConversationHiding } from "../surface/conversation-hiding
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   createPostgresTalkRecordStore,
@@ -270,6 +271,22 @@ describe("what a run of a DM's talk that starts anew is told", () => {
     const text = await told(dm, now.receipt.topicId, now.turnId);
     expect(text).toContain("the look into it");
     expect(text).not.toContain("what it came to");
+  });
+
+  test("[보안] a routine's work is named only to who is inside its agent", async () => {
+    const dm = await world.person();
+    const { sessionId } = await dmWork(db, world).askedFor(dm, "look into it");
+    await client.query(
+      `UPDATE sessions SET title = 'morning check',
+         requester_kind = 'routine', requester_id = $2 WHERE id = $1`,
+      [sessionId, randomUUID()],
+    );
+    const now = await dm.writeOnWeb("how is it going?");
+    const text = () => told(dm, now.receipt.topicId, now.turnId);
+    expect(await text()).toContain("(untitled) | ");
+    expect(await text()).not.toContain("morning check");
+    await joinFixtureTeam(db, world.workspaceId, dm.userId, "member");
+    expect(await text()).toContain("morning check | ");
   });
 
   test("[보안] an answer goes with the post it was made from, the question stays", async () => {

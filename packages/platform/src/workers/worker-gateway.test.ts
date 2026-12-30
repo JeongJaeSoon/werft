@@ -742,6 +742,35 @@ describe("WorkerGateway", () => {
     expect(idle.slept).toHaveLength(10);
   });
 
+  test("a person's stop is told at once to a poll that waits, and two seconds later to one that finds it", async () => {
+    let asked = false;
+    const { instance, slept } = gateway(
+      {
+        nextInputAtomic: async ({ now }) => ({
+          outcome: "ok",
+          input: null,
+          leaseExpiresAt: now,
+          ...(asked ? { stopBackground: true, stoppedByPerson: true } : {}),
+        }),
+        nextInputPending: async () => {
+          const was = asked;
+          asked = true;
+          return was;
+        },
+      },
+      undefined,
+      { maxWaitMs: 25_000 },
+    );
+    const poll = () =>
+      instance.nextInput(principal, { ...scope, wait_ms: 60_000 });
+    const told = { stop_background: true, stopped_by_person: true };
+    expect(await poll()).toMatchObject(told);
+    expect(slept).toEqual([100]);
+    // A worker of an older release asks again with no pause.
+    expect(await poll()).toMatchObject(told);
+    expect(slept.slice(1)).toEqual([2_000]);
+  });
+
   test.each([
     ["no input and a wait", false, SOON, SOON.toISOString()],
     ["no input and no wait", false, null, undefined],

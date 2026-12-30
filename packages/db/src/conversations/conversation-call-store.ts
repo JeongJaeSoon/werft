@@ -75,6 +75,7 @@ import { budgetWaitHasSeatIn } from "./budget-waits.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { topicHiddenNow } from "./hidden-conversations.ts";
+import { tellTalkOfTurn } from "./talk-notices.ts";
 
 const CALL_LIMITS = {
   values: CONVERSATION_CALL_LIMIT_VALUES,
@@ -1350,6 +1351,8 @@ export function createPostgresConversationCalls(
           .where(eq(conversationTurns.id, turnId));
         // Its thread's failure line is the Slack role's to post.
         await wakeSlack(tx, "turn_ended");
+        // One refused before it was queued told of itself nowhere else.
+        await tellTalkOfTurn(tx, turnId);
         return {
           ended: "recorded" as const,
           state: "no_decision" as const,

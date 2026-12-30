@@ -76,6 +76,12 @@ export const sessionAnswerLate = (turn: { session: SQL; sequence: SQL }) =>
   closedLate(sql`SELECT 'reply:' || l.id || ':' || ${turn.sequence}
     FROM session_links l WHERE l.session_id = ${turn.session}`);
 
+/** The same of after-turn result `e`, of turn `et`. */
+export const afterTurnAnswerLate = () =>
+  closedLate(sql`SELECT 'after_turn:' || l.id || ':' || et.sequence || ':'
+      || e.source_sequence
+    FROM session_links l WHERE l.session_id = e.session_id`);
+
 /**
  * Row `row` is what an engine said after a turn ended, of an agent turned off
  * since or a session deleted since. It is closed, so neither turning the agent

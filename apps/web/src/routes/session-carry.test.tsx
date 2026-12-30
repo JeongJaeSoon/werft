@@ -10,6 +10,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand, sessionMenu } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -191,7 +192,7 @@ describe("공유받은 세션의 글 칸 자리", () => {
     const go = await within(bar).findByRole("link", { name: GO });
     expect(go.getAttribute("href")).toBe(`/sessions/${SESSION_ID}/carry`);
     expect(document.querySelector("[data-slot=composer]")).toBeNull();
-    for (const name of ["일시 정지", "새로 시작", "세션 끝내기"]) {
+    for (const name of ["일시 정지", "새로 시작", "세션 종료"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     // One way on, not two.
@@ -273,15 +274,33 @@ describe("공유받은 세션의 글 칸 자리", () => {
         controllable: undefined,
       }),
     );
-    await screen.findByRole("button", { name: "새로 시작" });
+    await sessionCommand("새로 시작");
     expect(document.querySelector("[data-slot=composer]")).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: GO })).toBeNull();
     expect(screen.queryByRole("link", { name: GO })).toBeNull();
+  });
+
+  test("이어 갈 말이 없으면 메뉴의 이어 하기가 꺼지고 까닭을 말한다", async () => {
+    const { history } = renderAt(
+      `/sessions/${SESSION_ID}`,
+      await routes({
+        carry_on: { ...onlyMine, private_refused: "nothing_said" },
+      }),
+    );
+    const go = await sessionCommand(GO);
+    expect(go.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.getElementById(go.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("아직 나눈 대화가 없어, 새 세션으로 이어 갈 것이 없습니다.");
+    await (await setupUser()).click(go);
+    expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`);
   });
 });
 
 describe("나만 보는 세션", () => {
   test("시작한 사람에게 팀 세션과 새 세션 두 길을 둔다", async () => {
-    renderAt(
+    const { history } = renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       await routes({ carry_on: onlyMine }, { scope: "private" }),
     );
@@ -289,8 +308,17 @@ describe("나만 보는 세션", () => {
     expect(team.getAttribute("href")).toBe(
       `/sessions/${SESSION_ID}/carry?to=workspace`,
     );
-    const go = await screen.findByRole("link", { name: GO });
-    expect(go.getAttribute("href")).toBe(`/sessions/${SESSION_ID}/carry`);
+    const go = await sessionCommand(GO);
+    expect(
+      within(await sessionMenu())
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent)
+        .slice(0, 3),
+    ).toEqual(["새로 시작", GO, "세션 종료"]);
+    await (await setupUser()).click(go);
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}/carry`),
+    );
   });
 
   test.each([
@@ -304,7 +332,7 @@ describe("나만 보는 세션", () => {
         { scope: "private" },
       ),
     );
-    await screen.findByRole("link", { name: GO });
+    await sessionCommand(GO);
     // The way stands beside who sees it, which is read apart.
     await screen.findAllByText("나만 보기");
     expect(screen.queryByRole("link", { name: TO_TEAM })).toBeNull();

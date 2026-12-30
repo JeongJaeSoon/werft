@@ -1,4 +1,10 @@
 import {
+  githubActionFailureOf,
+  inputWaitNoticeStage,
+  isUnattendedRefusal,
+  pullRequestFoundOf,
+  replacedBaseOf,
+  stashLeftOutOf,
   TURN_AGENT_DELETED_REASON,
   TURN_CODE_CHANNEL_ARCHIVED_REASON,
   TURN_CONVERSATION_HIDDEN_REASON,
@@ -13,11 +19,27 @@ import {
   TURN_WORKER_DRAINED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
+  unrestoredPathsOf,
+  unsavedWorkOf,
 } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
 import type { ChatItem } from "./session-chat.tsx";
 import type { SaveGoneOnFrom } from "./session-from-save.tsx";
 import { asks, type ChatLine, isByAgent } from "./session-handoff-lines.ts";
+
+/**
+ * Whether the conversation says a system event itself. What a restore left out
+ * or a save missed is gone from disk, and the person may be counting on it.
+ */
+export const isSaidInChat = (data: Record<string, unknown>): boolean =>
+  unrestoredPathsOf(data) !== null ||
+  stashLeftOutOf(data) !== null ||
+  replacedBaseOf(data) !== null ||
+  unsavedWorkOf(data) !== null ||
+  pullRequestFoundOf(data) !== null ||
+  inputWaitNoticeStage(data) !== null ||
+  githubActionFailureOf(data) !== null ||
+  isUnattendedRefusal(data);
 
 /**
  * The words of a turn, started or not, that lost what it ran on, or never ran

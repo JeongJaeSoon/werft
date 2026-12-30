@@ -111,11 +111,11 @@ export type SurfacePromptCard = {
  * line.
  * `routine_notice`: Werft's own line about a routine, with no AI line. A
  * run's first line names the routine (`body.routine_id`) and carries its
- * [Pause]; the others are grey lines with no button. A routine made in a
- * channel posts at the top of it (`threadTs` ""), one made in a thread
- * replies in that thread and never at the top. Where a person asked in words
- * to stop or turn back on a routine or a look back, its line and button go in
- * that thread.
+ * [Pause]; an agent's digest is blocks (`body.blocks`) at a channel's top; the
+ * others are grey lines, with no button but `continue_run_id`'s. One made in a
+ * channel posts at its top (`threadTs` ""), one made in a thread in that thread
+ * alone. Where a person asked in words to stop or turn back on a routine or a
+ * look back, its line and button go in that thread.
  * `routine_proposal`: the draft of a routine a person asked for, the effect
  * of their turn's "propose_routine" decision, with no session: its turn
  * (`conversationTurnId`) names it, keyed once per turn. It goes in the
@@ -150,9 +150,9 @@ export type SurfacePromptCard = {
  * person and run of lowered launches (`isolationLoweredDmKey`), once per
  * person and guest pause of a channel's agent account, or once per person and
  * window of a session (`sessionSignalsDmKey`), which names the session only to
- * who is sure to be able to open it. The one telling a
- * person that the addresses they asked for were cancelled or decided goes to
- * them as the asker, an owner still or not (`addressRequestsCancelledDmKey`,
+ * who is sure to be able to open it. The one telling a person that the
+ * addresses they asked for were cancelled or decided goes to them as the asker,
+ * an owner still or not (`addressRequestsCancelledDmKey`,
  * `addressRequestsDecidedDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
@@ -488,9 +488,8 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send. On a `thread_post`, an earlier
-   * release's mark that no person approved it: it does not go up.
+   * other than its own: it goes up only where nobody is a guest or an outsider,
+   * judged at each try. An earlier release's on a `thread_post` never goes up.
    */
   members_only?: true;
   /**
@@ -543,13 +542,16 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
    */
   channels_agent_id?: string;
   /**
-   * On the `routine_notice` line of a look-around routine that paused itself
-   * for runs ignored in a row, or of one a person asked about in words: the
-   * routine its [Turn back on] names.
+   * On the `routine_notice` line of a look-around that paused itself for runs
+   * ignored, or of a routine asked about in words: what [Turn back on] names.
    */
   resume_routine_id?: string;
   /** On the `routine_notice` line of a look back: the one its [Stop] names. */
   stop_follow_up_id?: string;
+  /** On the line under a run that left work undone: the run its button names. */
+  continue_run_id?: string;
+  /** On a digest: every run it tells of or counts, checked before it goes. */
+  run_ids?: string[];
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.

@@ -1175,7 +1175,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "reason_required" },
       error(
         "BAD_REQUEST",
-        "긴급 정지된 채널을 다시 켜려면 이유를 적어야 해요",
+        "채널의 긴급 정지를 풀려면 이유를 적어야 해요",
         400,
         { reason_code: "reason_required" },
       ),
@@ -1214,7 +1214,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "already_stopped" },
       error(
         "REVISION_CONFLICT",
-        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 다시 켜려면 이유를 적고 켜세요",
+        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 풀려면 이유를 적으세요",
         409,
         { reason_code: "already_emergency_stopped" },
       ),

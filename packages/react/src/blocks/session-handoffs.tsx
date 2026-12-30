@@ -17,19 +17,14 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Check, ChevronRight, Clock } from "lucide-react";
-import {
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
   shortSessionId,
 } from "../components/index.ts";
+import { CutWords } from "../components/session/cut-words.tsx";
 import { useWerft } from "../provider.tsx";
 import { useStopHandoffs } from "../sessions.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
@@ -75,55 +70,6 @@ function GiverLink({ giver }: { readonly giver: HandoffView["giver"] }) {
         className: HEAD_LINK,
         children: name,
       });
-}
-
-/** Lines past the fifth are cut, with a way to the rest. */
-function CutWords({ children }: { readonly children: ReactNode }) {
-  const { t } = useBlockText();
-  const id = useId();
-  const words = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => {
-    const element = words.current;
-    if (!element || open) return;
-    const measure = () =>
-      setLong(element.scrollHeight > element.clientHeight + 2);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [open]);
-  return (
-    <>
-      <div
-        ref={words}
-        id={id}
-        // Not a line clamp, which counts no lines in Markdown's flex column.
-        // The fade hides that a list's gaps leave its last line cut across.
-        className={cn(
-          !open && "max-h-[5lh] overflow-hidden",
-          !open &&
-            long &&
-            "[mask-image:linear-gradient(to_bottom,black_60%,transparent)]",
-        )}
-      >
-        {children}
-      </div>
-      {long ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11"
-        >
-          {t(open ? "session.events.less" : "session.events.more")}
-        </button>
-      ) : null}
-    </>
-  );
 }
 
 /** One thing an agent wrote the other: neither is the reader, so on the left. */
@@ -202,7 +148,16 @@ export function HandoffMessage({
         </span>
       }
     >
-      {open ? <CutWords>{words}</CutWords> : words}
+      {open ? (
+        <CutWords
+          more={t("session.events.more")}
+          less={t("session.events.less")}
+        >
+          {words}
+        </CutWords>
+      ) : (
+        words
+      )}
     </ChatMessage>
   );
 }

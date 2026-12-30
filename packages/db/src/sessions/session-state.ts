@@ -195,6 +195,7 @@ export const SESSION_COLUMN_ITEM = {
   ownerId: "lifecycle",
   title: "title",
   titleSource: "title",
+  titleRenamedAt: "title",
   repositoryMode: "repositories",
   repoUrl: "repositories",
   branch: "repositories",

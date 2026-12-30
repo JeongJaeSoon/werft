@@ -14,8 +14,14 @@ import { openToWorkspace } from "./session-team.ts";
  * The session's agent has to be one anyone may use, the teller's own no less.
  * The channel's own sessions are then its members'; any other has to be open
  * to the whole workspace. A channel whose kind is not known opens nothing.
+ * `ownOfAnyAgent`: the channel's own sessions are told there whoever may use
+ * their agent, as their answers are up there already.
  */
-export function openToChannel(db: Database, place: SQL): SQL {
+export function openToChannel(
+  db: Database,
+  place: SQL,
+  { ownOfAnyAgent = false }: { ownOfAnyAgent?: boolean } = {},
+): SQL {
   const anyone = { userId: null, keyAgentId: null };
   const usable = sql`(sessions.agent_release_id IS NULL OR EXISTS (
     SELECT 1 FROM ${agentReleases} car WHERE car.id = sessions.agent_release_id
@@ -27,9 +33,10 @@ export function openToChannel(db: Database, place: SQL): SQL {
     WHERE coc.id = sessions.parent_conversation_id AND coc.kind = 'channel'
       AND coc.channel_id = ${place}.channel_id
       AND ${channelKindOf(sql`coc`)} IS NOT NULL)`;
-  const rule = sql`(${codeChannelOpenTo(sql`sessions.id`, [])} AND ${usable}
-    AND ((${shareScope} IN ('workspace', 'private_channel') AND ${ofTheChannel})
-      OR (${shareScope} = 'workspace' AND CASE
+  const own = ownOfAnyAgent ? ofTheChannel : sql`${usable} AND ${ofTheChannel}`;
+  const rule = sql`(${codeChannelOpenTo(sql`sessions.id`, [])}
+    AND ((${shareScope} IN ('workspace', 'private_channel') AND ${own})
+      OR (${shareScope} = 'workspace' AND ${usable} AND CASE
         WHEN sessions.parent_conversation_id IS NULL THEN ${openToWorkspace}
         ELSE ${inPublicChannel} END)))`;
   return andOfGiver(rule, rule);

@@ -293,6 +293,23 @@ describe("startAccessReports", () => {
     expect(lines.filter(([m]) => m.includes("sent again"))).toHaveLength(1);
   });
 
+  test("stopping sends what the API did not take and what was counted since, in that order", async () => {
+    let refuses = true;
+    const server = authorizer(() => (refuses ? 503 : 204));
+    const { lines, logger } = recordingLogger();
+    const reports = start(server, logger);
+    reports.open({ ...dest, network: "public" }).sent(5);
+    await until(() => server.bodies.length === 1);
+    reports.open({ ...dest, host: "later.example.com", network: "public" });
+    refuses = false;
+    await reports.stop();
+    const [first, ...sent] = server.batches() as Batch[];
+    expect(sent.at(-1)?.sequence).toBe((first as Batch).sequence + 1);
+    expect(sent.at(-1)?.tallies).toMatchObject([{ host: "later.example.com" }]);
+    expect(server.bodies.at(-2)).toBe(server.bodies[0] as string);
+    expect(lines.filter(([m]) => m.endsWith("at stop"))).toEqual([]);
+  });
+
   test("stopping says what was counted and never sent, without the token", async () => {
     const server = authorizer(() => "hang");
     const { lines, logger } = recordingLogger();

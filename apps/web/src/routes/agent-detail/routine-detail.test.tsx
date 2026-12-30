@@ -89,18 +89,12 @@ describe("루틴 한 줄의 쪽", () => {
   });
 
   test.each([
-    [
-      "ko",
-      "검색으로 찾은 글에서 만듦: #product, C0NEWS, 비공개 채널 C0SALES (",
-    ],
+    ["ko", "검색으로 찾은 글에서 만듦: #product, C0NEWS, 비공개 채널 ("],
     [
       "en",
-      "Made from posts found by search: #product, C0NEWS, Private channel C0SALES (",
+      "Made from posts found by search: #product, C0NEWS, Private channel (",
     ],
-    [
-      "ja",
-      "検索で見つけた投稿から作成: #product、C0NEWS、非公開チャンネル C0SALES (",
-    ],
+    ["ja", "検索で見つけた投稿から作成: #product、C0NEWS、非公開チャンネル ("],
   ] as const)(
     "a task written from posts a search found says which channels and when (%s)",
     async (locale, words) => {
@@ -338,6 +332,34 @@ describe("루틴 한 줄의 쪽", () => {
     ]);
   });
 
+  test("a run says how many calls it did not make as no one was there to answer, and is over like any other; one with none, or from a server without the field, says nothing", async () => {
+    const line = routine();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ refused_unanswered: 2 }),
+        run({ refused_unanswered: 0 }),
+        run(),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const text = rows.map((row) => row.textContent ?? "");
+    expect(text[0]).toContain("승인이나 답이 필요해 실행하지 않은 호출 2건");
+    expect(text.map((row) => row.includes("승인이나 답이 필요해"))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(text.map((row) => row.includes("실패"))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
   test("a paused routine says it is paused beside its name, has no next run, and gives why in the facts; the state is not a row of them", async () => {
     const line = routine({
       state: "paused",
@@ -396,6 +418,31 @@ describe("루틴 한 줄의 쪽", () => {
       await waitFor(() => expect(screen.queryByText(why)).toBeNull());
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(sent).toEqual([{ instructions: line.instructions, revision: 3 }]);
+    },
+  );
+
+  test.each([
+    [
+      "budget_refused",
+      "예산이 모자라 회차가 돌지 않습니다. 예산이 풀리면 다시 돕니다.",
+    ],
+    ["budget_zero", "월 예산이 없어 회차가 돌지 않습니다."],
+  ] as const)(
+    "a routine that is on with %s reads as stopped by the budget, and saving its task is no way out",
+    async (held_reason, why) => {
+      const line = routine({
+        held_reason,
+        allowed: { ...EVERYTHING, save_instructions: true },
+      });
+      renderAt(detailAt(line.id), page(line));
+      expect(await screen.findByText(why)).toBeDefined();
+      const head = document.querySelector(
+        "[data-slot=page-header]",
+      ) as HTMLElement;
+      expect(stateOf(head)).toEqual({ text: "예산으로 멈춤", dot: "wait" });
+      expect(
+        screen.queryByRole("button", { name: "할 일 확인하기" }),
+      ).toBeNull();
     },
   );
 
@@ -502,6 +549,22 @@ describe("루틴 한 줄의 쪽", () => {
     renderAt(detailAt(task.id), page(task));
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByText("볼 곳")).toBeNull();
+  });
+
+  test("a look-around with no place chosen yet says so, and still offers its channels", async () => {
+    const look = routine({
+      kind: "look_around",
+      sources: [],
+      allowed: { ...EVERYTHING, set_channels: true },
+    });
+    renderAt(detailAt(look.id), page(look));
+    const label = await screen.findByText("볼 곳");
+    expect(label.nextElementSibling?.textContent).toBe(
+      "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
+    );
+    expect(
+      await screen.findByRole("button", { name: "볼 채널" }),
+    ).toBeDefined();
   });
 
   test("a workspace MCP server the reader cannot look up is named by its id, and the agent's list is not asked for when no place is a server", async () => {
@@ -933,12 +996,13 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
         }),
         run({ state: "open", ended_at: null, proposals: made({ open: 1 }) }),
         run({ state: "skipped", reason: "unchanged", proposals: made() }),
+        run({ state: "skipped", reason: "no_sources", proposals: made() }),
         run(),
       ]),
     );
     const rows = await bodyRows(
       await screen.findByRole("table", { name: "회차 기록" }),
-      8,
+      9,
     );
     const lines = (row: HTMLElement) => [
       stateOf(row).dot,
@@ -968,6 +1032,7 @@ describe("둘러보기 회차의 결과와 이번 달", () => {
       ],
       ["run", "도는 중"],
       ["idle", "바뀐 게 없어 열지 않음"],
+      ["idle", "볼 곳이 없어 열지 않음"],
       ["done", "끝남"],
     ]);
   });
@@ -1461,7 +1526,7 @@ describe("둘러보기가 보는 채널", () => {
       "제안 1건 · 올리지 못함",
       "#partner 건너뜀: 다른 회사와 공유된 채널",
       "C0GONE 건너뜀: 에이전트가 채널에 들어가 있지 않음",
-      "비공개 채널 C0CLOSED 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
+      "비공개 채널 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
     ]);
   });
 
@@ -1617,15 +1682,13 @@ describe("둘러보기가 보는 채널", () => {
       [`PUT ${PUT}`]: () =>
         json(200, { routine: line, receipt_id: null, refused: [] }),
     });
-    await waitFor(() =>
-      expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널 C0CLOSED"),
-    );
-    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널 C0HOME");
+    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널"));
+    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
     const box = await within(dialog).findByRole("checkbox", {
-      name: /비공개 채널 C0CLOSED/,
+      name: /비공개 채널/,
     });
     await waitFor(() =>
       expect(dialog.textContent).toContain("비공개 채널이라 고를 수 없음"),
@@ -1742,7 +1805,7 @@ describe("둘러보기의 열린 제안", () => {
     });
     expect(
       (await rowOf("패키지 둘에 보안 경고가 떴습니다")).textContent,
-    ).toContain("본 곳: #support, C0GONE, 비공개 채널 C0CLOSED (지난 하루)");
+    ).toContain("본 곳: #support, C0GONE, 비공개 채널 (지난 하루)");
   });
 
   for (const [reason, why, homeLink] of [
@@ -1754,6 +1817,11 @@ describe("둘러보기의 열린 제안", () => {
     [
       "home_off",
       "홈 채널에서 에이전트를 꺼 두어 Slack에 올리지 못했습니다. 켜면 다음 실행부터 올립니다.",
+      true,
+    ],
+    [
+      "home_archived",
+      "홈 채널이 Slack에서 보관되어 올리지 못했습니다. 홈 채널을 새로 고르면 다음 실행부터 올립니다.",
       true,
     ],
     [

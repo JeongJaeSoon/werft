@@ -260,6 +260,12 @@ test("each is there once, with what it needs of its person, and not in another's
   expect(await listed(JUN)).toEqual([]);
 });
 
+test("[보안] a routine's name is told to no one outside its agent", async () => {
+  const id = await asked(await session(), true);
+  await run("UPDATE sessions SET requester_kind = 'routine'");
+  expect(await listed()).toMatchObject([{ id, sessionTitle: null }]);
+});
+
 test("two asked in one thread each have their own", async () => {
   const answers = await session(JUN);
   await agentStopped(answers);

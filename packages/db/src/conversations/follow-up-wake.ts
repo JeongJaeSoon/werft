@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_NOTE_KEPT } from "@werft-ai/contracts/follow-ups";
 import {
+  type BudgetRoot,
   type DueFollowUp,
   type FollowUpAskedBy,
   type FollowUpCancel,
@@ -499,8 +500,9 @@ export async function lockWokenPlace(
 
 /**
  * Writes the turn something armed in the thread wakes, with its permit. No
- * one asks now: the agent's own turn, charged as root none. What a search
- * found for the turn that armed it stands behind this one's words too.
+ * one asks now: the agent's own turn, charged as root none unless it carries
+ * on what `root` asked for. What a search found for the turn that armed it
+ * stands behind this one's words too.
  */
 export async function writeWokenTurn(
   tx: Database,
@@ -513,6 +515,7 @@ export async function writeWokenTurn(
     live: Binding;
   },
   turn: FollowUpTurnWrite,
+  root: BudgetRoot = { kind: "none" },
 ): Promise<Extract<FollowUpWake, { outcome: "issued" }>> {
   const place = {
     workspaceId: scope.workspaceId,
@@ -537,11 +540,7 @@ export async function writeWokenTurn(
     // Its writer's until queued: no pass ends it in between.
     slackStatusClaimedAt: sql`now()`,
   });
-  const issued = await insertTurnPermitIn(
-    tx,
-    { ...turn, ...place },
-    { kind: "none" },
-  );
+  const issued = await insertTurnPermitIn(tx, { ...turn, ...place }, root);
   if (issued.outcome !== "issued") {
     throw new Error(`woken turn permit not written: ${issued.outcome}`);
   }

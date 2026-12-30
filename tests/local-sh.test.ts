@@ -1396,7 +1396,7 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
 
 /**
  * scripts/k8s-api.sh against a kubectl stand-in: the Deployment it execs into
- * follows the chart's fullname rule, and only the two operator CLIs run.
+ * follows the chart's fullname rule, and only the settings CLI runs.
  * It shares this file with local.sh, the other operator wrapper, because the
  * CI integration matrix assigns test files by name.
  */
@@ -1431,7 +1431,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
     (await readFile(join(dir, "kubectl-args"), "utf8")).trimEnd().split("\n");
 
   test("execs the CLI in the default release's api Deployment", async () => {
-    const result = run(["grants", "restore", "team a", "--reason", "left"]);
+    const result = run(["settings", "seed", "--document", "team a.json"]);
     expect(result.exitCode).toBe(0);
     expect(await kubectlArgs()).toEqual([
       "-n",
@@ -1444,11 +1444,10 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
       "--",
       "bun",
       "run",
-      "apps/control-host/src/cli/grants.ts",
-      "restore",
-      "team a",
-      "--reason",
-      "left",
+      "apps/control-host/src/cli/settings.ts",
+      "seed",
+      "--document",
+      "team a.json",
     ]);
   });
 
@@ -1469,24 +1468,24 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
     ]);
     expect(args).toContain("apps/control-host/src/cli/settings.ts");
 
-    run(["grants", "revoke", "x"], { RELEASE: "werft-blue" });
+    run(["settings", "seed"], { RELEASE: "werft-blue" });
     expect((await kubectlArgs())[3]).toBe("deploy/werft-blue-api");
   });
 
   test("truncates the fullname to 50 characters like the chart", async () => {
     // 45 + "-werft" = 51, one over.
-    run(["grants", "revoke", "x"], { RELEASE: "r".repeat(45) });
+    run(["settings", "seed"], { RELEASE: "r".repeat(45) });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(45)}-werf-api`);
 
-    run(["grants", "revoke", "x"], { RELEASE: "r".repeat(44) });
+    run(["settings", "seed"], { RELEASE: "r".repeat(44) });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(44)}-werft-api`);
 
-    run(["grants", "revoke", "x"], { RELEASE: `${"r".repeat(49)}-x` });
+    run(["settings", "seed"], { RELEASE: `${"r".repeat(49)}-x` });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(49)}-api`);
   });
 
   test("refuses any other CLI without calling kubectl", async () => {
-    for (const args of [[], ["checkpoint-gc"], ["../keys"]]) {
+    for (const args of [[], ["checkpoint-gc"], ["grants"], ["../keys"]]) {
       const result = run(args);
       expect(result.exitCode).toBe(2);
       expect(result.stderr.toString()).toContain("usage:");

@@ -37,6 +37,7 @@ import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { act, cleanup, renderAt, screen, waitFor, within, fireEvent } =
   await appHarness();
+const { CONSOLE_COVER_MS } = await import("@werft-ai/react");
 
 // Not toBeNull: bun 1.3.14 can die (exit 133) printing a React element in a
 // failure message, which hides the test that failed.
@@ -828,7 +829,7 @@ describe("웹 DM 화면", () => {
 
   // The query's own pace is asked, not waited out: query-core turns interval
   // reads off for good when a file before this one loaded it with no window.
-  test("턴이 열려 있는 동안만 주제를 다시 읽고, 끝나면 멈춘다", async () => {
+  test("턴이 열려 있는 동안 주제를 자주 다시 읽고, 끝나면 대화와 같은 간격으로 읽는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
     let reads = 0;
@@ -883,7 +884,7 @@ describe("웹 DM 화면", () => {
     });
     expect(await within(messages).findByText("설정 파일")).toBeDefined();
     expect(reads).toBe(2);
-    expect(pace()).toBe(false);
+    expect(pace()).toBe(CONSOLE_COVER_MS);
   });
 
   test("스레드 목록의 읽는 중, 비어 있음, 읽기 실패와 없는 에이전트를 따로 보인다", async () => {
@@ -1081,7 +1082,7 @@ describe("웹 DM 화면", () => {
     expect(interval(query as never)).toBe(30_000);
   });
 
-  test("열린 턴 없이 보낸 글의 거울이 pending이면 주제를 다시 읽어 posted가 된 줄로 바꾸고, 끝에 닿으면 다시 읽기를 멈춘다", async () => {
+  test("열린 턴 없이 보낸 글의 거울이 pending이면 주제를 다시 읽어 posted가 된 줄로 바꾸고, 끝에 닿으면 대화와 같은 간격으로 읽는다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();
     const sent = message({
@@ -1137,7 +1138,7 @@ describe("웹 DM 화면", () => {
     await waitFor(() =>
       absent(within(messages).queryByText("Slack에 보내는 중")),
     );
-    await waitFor(() => expect(pace()).toBe(false));
+    await waitFor(() => expect(pace()).toBe(CONSOLE_COVER_MS));
   });
 
   test("이전 글 보기는 앞 쪽의 글을 읽어 위에 붙인다", async () => {
@@ -1221,7 +1222,7 @@ describe("웹 DM 화면", () => {
     const articleOf = async (text: string) =>
       (await within(messages).findByText(text)).closest("article");
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
-      "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널 C0OPS(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
+      "읽은 곳: #고객문의(지난 7일), C0OPS(지난 1일), 비공개 채널(지난 2일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
     const plain = (await articleOf("그냥 한 답"))?.textContent;
     expect(plain).toContain("그냥 한 답");

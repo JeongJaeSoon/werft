@@ -4,8 +4,10 @@ import {
   slackTsSchema,
   userLocaleSchema,
 } from "@werft-ai/contracts";
+import type { SurfaceInboundClaim } from "@werft-ai/platform";
 import { z } from "zod";
 import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
 import { slackAnsweredSchema } from "./slack-question-answer.ts";
@@ -98,9 +100,7 @@ export const heldSlackPost = (message: z.infer<typeof slackMessageSchema>) => ({
  * The place fields of a channel message that are in no form Slack gives;
  * empty for one in those forms and for what is not a channel message.
  */
-export function unreadablePlace(
-  raw: unknown,
-): ("channel" | "ts" | "thread_ts")[] {
+function unreadablePlace(raw: unknown): ("channel" | "ts" | "thread_ts")[] {
   const shape = slackMessageShape
     .extend({
       channel: z.string().min(1),
@@ -119,4 +119,21 @@ export function unreadablePlace(
       ? []
       : ["thread_ts" as const]),
   ];
+}
+
+/** Says so of a channel message whose place is in no form Slack gives. */
+export function warnUnreadablePlace(
+  { logger }: { logger: Pick<SlackInboxLogger, "warn"> },
+  claim: Pick<SurfaceInboundClaim, "id" | "eventId">,
+  raw: unknown,
+): void {
+  const unreadable = unreadablePlace(raw);
+  if (unreadable.length === 0) return;
+  const { channel } = raw as { channel: string };
+  logger.warn("Slack message's place is unreadable; dropped", {
+    id: claim.id,
+    event_id: claim.eventId,
+    ...(unreadable.includes("channel") ? {} : { channel }),
+    fields: unreadable,
+  });
 }

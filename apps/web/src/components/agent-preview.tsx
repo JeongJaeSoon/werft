@@ -511,7 +511,8 @@ export function PublishDialog({
       ) : null}
       {/* The app is made after publishing, so whether it is in the channel is
           not yet known: say what a private channel needs. */}
-      {read.data?.managing_slack_channel_id === undefined ? null : (
+      {read.data?.managing_slack_channel_id === undefined &&
+      !read.data?.managing_slack_channel ? null : (
         <Text variant="meta">{t("agents.publish.inviteHint", { agent })}</Text>
       )}
       <RefusalNote>{failure}</RefusalNote>

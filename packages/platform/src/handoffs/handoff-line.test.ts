@@ -19,6 +19,7 @@ const facts = (over: Partial<HandoffLineFacts>): HandoffLineFacts => ({
   state: "working",
   endReason: null,
   awaitsApproval: false,
+  unconfirmed: false,
   questionOnItsWay: false,
   giverAtWork: false,
   neverTold: false,
@@ -33,6 +34,11 @@ describe("whom the work of a line waits for", () => {
       "it is at work and wants an approval",
       { awaitsApproval: true },
       "approval",
+    ],
+    [
+      "its worker is silent, whatever it asked for",
+      { unconfirmed: true, awaitsApproval: true },
+      "unconfirmed",
     ],
     [
       "its question is on the way",
@@ -90,6 +96,7 @@ describe("the line as it stays in Slack till its next edit", () => {
     ["approval", "approval"],
     ["giver", "asked"],
     ["asker", "asked"],
+    ["unconfirmed", "unconfirmed"],
     ["done", "done"],
     ["failed", "failed"],
     ["stopped", "stopped"],
