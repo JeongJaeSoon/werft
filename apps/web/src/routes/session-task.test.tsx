@@ -83,56 +83,51 @@ function show(
 }
 
 describe("a task's closing rules and closed reason", () => {
-  test("an open task shows when its workspace is set aside, from what, and its own rules", async () => {
-    show({
-      task: {
-        ...open,
-        closing: {
-          event_rules: true,
-          idle_days: 10,
-          quiet_after_limit_days: 3,
-        },
-      },
-    });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 15:00쯤 작업 공간을 내려 둡니다.",
-    );
-    // The task's own days, not today's defaults.
-    expect(box.textContent).toContain(
-      "활동 없이 10일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    // Set aside, it stays open; a resume with no input sets it aside again.
-    expect(box.textContent).toContain(
-      "내려 둔 작업도 닫히지 않고, 다음 입력 때 몇 초 안에 작업 공간을 되살립니다. 다시 시작한 뒤 입력이 없으면 작업 공간은 다시 내려 둡니다.",
-    );
-    expect(box.textContent).not.toContain("쯤 닫힙니다");
-    expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
-    expect(box.textContent).toContain(
-      "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
-    );
-    // Short of its limits, the quiet rule does not apply yet.
-    expect(box.textContent).not.toContain("상한에 닿아서");
-  });
+  test.each([
+    ["ko", "쉬는 동안 작업 공간은 저장되고, 다시 말하면 이어집니다.", "PR이"],
+    [
+      "en",
+      "While it rests, its workspace is saved. Write again to pick it up.",
+      "pull request",
+    ],
+    [
+      "ja",
+      "待機中も作業スペースは保存され、もう一度話しかけると続きから始まります。",
+      "PR が",
+    ],
+  ] as const)(
+    "%s: an open task says its work is saved and goes on, with no date or days, at its limits too",
+    async (locale, rests, events) => {
+      const name = sessionTask[locale]["session.task.title"];
+      for (const [reached, eventRules] of [
+        [false, true],
+        [true, false],
+      ] as const) {
+        show(
+          {
+            task: {
+              ...open,
+              closing: { ...open.closing, event_rules: eventRules },
+              limits_reached: reached,
+              estimated_close_rule: reached ? "quiet_after_limit" : "idle",
+            },
+          },
+          undefined,
+          locale,
+        );
+        const words = (await screen.findByRole("region", { name })).textContent;
+        cleanup();
+        expect(words).toContain(rests);
+        expect(words).toContain("40");
+        expect(words?.includes(events)).toBe(eventRules);
+        expect(words).not.toMatch(
+          /\b(7|14|13)\b|일이 지나면|days|日たつと|12월/,
+        );
+      }
+    },
+  );
 
-  test("past its limits the quiet rule shows; with event rules off, no pull request line", async () => {
-    show({
-      task: {
-        ...open,
-        closing: { ...open.closing, event_rules: false },
-        turns: 40,
-        limits_reached: true,
-        estimated_close_rule: "quiet_after_limit",
-      },
-    });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).toContain(
-      "상한에 닿아서, 활동 없이 7일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    expect(box.textContent).not.toContain("PR이");
-  });
-
-  test("waiting on a recovery decision, it closes on its date, with no set-aside lines; past its limits the quiet rule is left out", async () => {
+  test("waiting on a recovery decision, it closes on its date and days", async () => {
     show({
       admission_state: "recovery_required",
       task: { ...open, turns: 40, limits_reached: true },
@@ -142,33 +137,8 @@ describe("a task's closing rules and closed reason", () => {
       "마지막 활동 기준으로 12월 13일 15:00쯤 닫힙니다.",
     );
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
-    expect(box.textContent).not.toContain("내려 둡니다");
-    expect(box.textContent).not.toContain("내려 둔 작업");
-    expect(box.textContent).not.toContain("상한에 닿아서");
+    expect(box.textContent).not.toContain("쉬는 동안");
   });
-
-  test.each([9, 3])(
-    "past its limits with %d quiet days against 3 idle days, the quiet rule is left out",
-    async (quiet) => {
-      show({
-        task: {
-          ...open,
-          closing: {
-            ...open.closing,
-            idle_days: 3,
-            quiet_after_limit_days: quiet,
-          },
-          turns: 40,
-          limits_reached: true,
-        },
-      });
-      const box = await screen.findByRole("region", { name: "닫는 조건" });
-      expect(box.textContent).toContain(
-        "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
-      );
-      expect(box.textContent).not.toContain("상한에 닿아서");
-    },
-  );
 
   test("a task whose close drains shows neither box", async () => {
     show({
@@ -190,21 +160,6 @@ describe("a task's closing rules and closed reason", () => {
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).not.toContain("쯤");
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
-  });
-
-  test("a task set aside, its estimate null, shows its rules and how it comes back, with no date", async () => {
-    show({
-      admission_state: "active",
-      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
-    });
-    const box = await screen.findByRole("region", { name: "닫는 조건" });
-    expect(box.textContent).not.toContain("쯤");
-    expect(box.textContent).toContain(
-      "활동 없이 14일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    expect(box.textContent).toContain(
-      "다음 입력 때 몇 초 안에 작업 공간을 되살립니다.",
-    );
   });
 
   test.each([
@@ -280,24 +235,14 @@ describe("a task's closing rules and closed reason", () => {
     );
   });
 
-  test("above the chat an open task says only what changes soon: its workspace within a day, or its conversation's deletion", async () => {
-    const soon = () => screen.queryByRole("region", { name: "곧 바뀌는 것" });
-    const at = (hours: number) =>
-      new Date(Date.now() + hours * 3_600_000).toISOString();
-    const shown = async (session: Partial<SessionDetail>) => {
-      show(session, "");
-      await screen.findByRole("tab", { name: "상세" });
-      const words = soon()?.textContent ?? null;
-      cleanup();
-      return words;
-    };
-    expect(
-      await shown({ task: { ...open, estimated_close_at: at(48) } }),
-    ).toBeNull();
-    expect(
-      await shown({ task: { ...open, estimated_close_at: at(23) } }),
-    ).toContain("쯤 작업 공간을 내려 둡니다.");
-    expect(await shown({ deleted_after: null })).toBeNull();
+  test("above the chat an open task says nothing of its workspace, however near its date", async () => {
+    const at = new Date(Date.now() + 23 * 3_600_000).toISOString();
+    show(
+      { deleted_after: null, task: { ...open, estimated_close_at: at } },
+      "",
+    );
+    await screen.findByRole("tab", { name: "상세" });
+    expect(screen.queryByRole("region", { name: "곧 바뀌는 것" })).toBeNull();
   });
 
   test.each([
@@ -323,7 +268,7 @@ describe("a task's closing rules and closed reason", () => {
       "閉じたセッションにはメッセージを送れないため",
     ],
   ] as const)(
-    "%s: a session to be deleted says the date and what keeps it, alone where its workspace goes too",
+    "%s: a session to be deleted says the date and what keeps it",
     async (locale, date, message, thread, none) => {
       const name = sessionTask[locale]["session.task.soon"];
       const told = async (session: Partial<SessionDetail>) => {
@@ -339,12 +284,7 @@ describe("a task's closing rules and closed reason", () => {
         expect(words[0]).toContain(date);
         return words[0];
       };
-      const soon = new Date(Date.now() + 3_600_000).toISOString();
-      const open_ = await told({ task: { ...open, estimated_close_at: soon } });
-      expect(open_).toContain(message);
-      expect(open_).not.toContain(
-        sessionTask[locale]["session.task.soon.workspace"].split("{at}")[1],
-      );
+      expect(await told({ task: open })).toContain(message);
       const closed = {
         admission_state: "closed",
         status: "stopped",

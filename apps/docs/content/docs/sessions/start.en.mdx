@@ -88,7 +88,7 @@ When an execution goes away during `terminate` or `close`, Werft looks for what 
 
 ## Dormant tasks [#dormant]
 
-Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and **Closing rules** on the console's **Details** tab). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
+While a session rests, its workspace is saved, and writing again picks it up. Once the last turn is saved and the worker has been gone for a day (the default of the server setting `workspace_detached_ttl_sec`), only the workspace volume is removed. The session and its thread stay open, and the next input brings the saved workspace back within seconds. `recovery_required` tasks follow the recovery close rules above instead.
 
 ## The Sessions list [#session-list]
 

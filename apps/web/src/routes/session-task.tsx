@@ -1,5 +1,4 @@
 import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
-import { useMinute } from "@werft-ai/react/components";
 import {
   Alert,
   formatDuration,
@@ -13,8 +12,6 @@ import { useI18n } from "../i18n/i18n.tsx";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 type Reason = NonNullable<SessionTask["closed_reason"]>;
-
-const DAY_MS = 86_400_000;
 
 function reasonLine(t: Translate, reason: Reason | null): string {
   switch (reason) {
@@ -59,27 +56,25 @@ const closedShort = (session: SessionDetail, task: SessionTask) =>
   session.closed_unfinished === true || task.closed_reason === "failed";
 
 /**
- * What a person has to know above a task's chat: that it closed as failed,
- * the date a recovery decision is due by, or that within a day its workspace
- * is set aside. The rest is in the details tab (`SessionTaskRules`) and under
- * the chat's last line (`SessionTaskClosed`). For any session, a closed one
- * too, when the cleanup of unused ones deletes its conversation, which goes
- * before the workspace's line: that one is put off the same way.
+ * What a person has to know above a task's chat: that it closed as failed, or
+ * the date a recovery decision is due by. The rest is in the details tab
+ * (`SessionTaskRules`) and under the chat's last line (`SessionTaskClosed`).
+ * For any session, a closed one too, when the cleanup of unused ones deletes
+ * its conversation.
  */
 export function SessionTaskNotice({
   session,
 }: {
   readonly session: SessionDetail;
 }) {
-  // The cleanup leaves a session that waits on a recovery decision.
-  const deletion =
-    session.deleted_after && session.admission_state !== "recovery_required" ? (
-      <DeletionNotice session={session} after={session.deleted_after} />
-    ) : null;
   return (
     <>
-      <TaskNotice session={session} deleted={deletion !== null} />
-      {deletion}
+      <TaskNotice session={session} />
+      {/* The cleanup leaves a session that waits on a recovery decision. */}
+      {session.deleted_after &&
+      session.admission_state !== "recovery_required" ? (
+        <DeletionNotice session={session} after={session.deleted_after} />
+      ) : null}
     </>
   );
 }
@@ -115,16 +110,8 @@ function DeletionNotice({
   );
 }
 
-function TaskNotice({
-  session,
-  deleted,
-}: {
-  readonly session: SessionDetail;
-  /** Its deletion is told, so its workspace is not. */
-  readonly deleted: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const now = useMinute(true);
+function TaskNotice({ session }: { readonly session: SessionDetail }) {
+  const { t } = useI18n();
   const task = session.task;
   if (task && isClosed(session, task)) {
     if (!closedShort(session, task)) return null;
@@ -157,19 +144,7 @@ function TaskNotice({
       </Alert>
     );
   }
-  const setAside = task?.estimated_close_at;
-  if (deleted || !setAside || Date.parse(setAside) - now >= DAY_MS) return null;
-  return (
-    <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
-      <section aria-label={t("session.task.soon")}>
-        <Text as="p" className="m-0 text-foreground">
-          {t("session.task.soon.workspace", {
-            at: formatTableDateTime(setAside, locale),
-          })}
-        </Text>
-      </section>
-    </Alert>
-  );
+  return null;
 }
 
 /** Why a task closed and by whom, under the line that says it finished. */
@@ -234,43 +209,23 @@ function TaskRules({
 }) {
   const { t, locale } = useI18n();
   const { closing, limits } = task;
-  // The time rules close only a task waiting on a recovery decision, on its
-  // full idle days; any other they set aside, the quiet rule doing so when
-  // past its limits it is the shorter.
+  // Time alone closes only a task waiting on a recovery decision.
   const recovery = session.admission_state === "recovery_required";
-  const quiet =
-    !recovery &&
-    task.limits_reached &&
-    closing.quiet_after_limit_days < closing.idle_days;
   return (
     <>
-      {task.estimated_close_at ? (
+      {recovery && task.estimated_close_at ? (
         <Text as="p" className="m-0 text-foreground">
-          {t(
-            recovery
-              ? "session.task.estimate.recovery"
-              : "session.task.estimate",
-            { at: formatTableDateTime(task.estimated_close_at, locale) },
-          )}
+          {t("session.task.estimate.recovery", {
+            at: formatTableDateTime(task.estimated_close_at, locale),
+          })}
         </Text>
       ) : null}
       <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption">
         <li>
-          {t(
-            recovery
-              ? "session.task.rule.idle.recovery"
-              : "session.task.rule.idle",
-            { days: closing.idle_days },
-          )}
+          {recovery
+            ? t("session.task.rule.idle.recovery", { days: closing.idle_days })
+            : t("session.task.rule.rest")}
         </li>
-        {quiet ? (
-          <li>
-            {t("session.task.rule.quiet", {
-              days: closing.quiet_after_limit_days,
-            })}
-          </li>
-        ) : null}
-        {recovery ? null : <li>{t("session.task.rule.revive")}</li>}
         {limits ? (
           <li>
             {t("session.task.limits", {
