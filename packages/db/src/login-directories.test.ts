@@ -550,6 +550,8 @@ describe("somebody whose account is off", () => {
     const email = "kim@example.invalid";
     const { tokenHash } = await invite(email);
     const id = await add(account({ userName: email, active: false }));
+    const peeked = await createPostgresInviteStore(db).peekInvite(tokenHash);
+    expect(peeked.outcome).toBe("expired");
     expect(await accept(tokenHash)).toBe("expired");
     expect((await invite(email)).outcome).toBe("company_account_off");
     await says(id, true);
