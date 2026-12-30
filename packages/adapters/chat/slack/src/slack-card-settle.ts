@@ -37,11 +37,13 @@ import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
+  escapeMrkdwn,
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import { slackRoutineCardBlocks } from "./slack-routine-card.ts";
 import {
   slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
@@ -238,6 +240,19 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // Its row is written again with whatever changes the card.
+  const shown = claim.body.routine_card;
+  if (shown !== undefined) {
+    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    if (claim.detached) {
+      return { rendered: "done", ...slackDoneCard(locale, null) };
+    }
+    return {
+      rendered: `card:${shown.version}:${shown.done ? "done" : "open"}`,
+      text: escapeMrkdwn(claim.body.text),
+      blocks: slackRoutineCardBlocks(shown, locale),
+    };
   }
   // An introduction's post is one card of up to three tasks, each drawn as
   // its own proposal stands, so it is redrawn whole whenever one moves: the

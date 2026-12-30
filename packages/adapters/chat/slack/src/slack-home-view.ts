@@ -72,7 +72,8 @@ export type HomeScheduled =
       kind: "routine";
       id: string;
       name: string;
-      channelId: string;
+      /** Null when the person is not told which it is. */
+      channelId: string | null;
       schedule: RoutineSchedule;
       timeZone: string;
       paused: boolean;
