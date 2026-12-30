@@ -219,6 +219,7 @@ The screen shows the refusals below as sentences. When calling the API directly,
 | `409 REVISION_CONFLICT` | `last_provider` | Tried to turn off the last provider that is on while password sign-in is closed |
 | `409 REVISION_CONFLICT` | `no_provider` | Tried to close password sign-in with no provider on |
 | `409 REVISION_CONFLICT` | `no_password` | Tried to close while the primary owner has no password, or to transfer the primary owner role to someone without one while closed |
+| `409 REVISION_CONFLICT` | `new_account_unused` | The person receiving the primary owner role has yet to log in with their [new company account](/run-server/self-hosting/sso#come-back) |
 | `409 REVISION_CONFLICT` | `not_eligible` | The person chosen to receive the primary owner role is not an active workspace owner |
 | `409 REVISION_CONFLICT` | `emergency_login` | While password sign-in is closed, tried to remove the password of the one person who can sign in with one, or to disable, suspend or demote them (disabling, suspending or demoting the primary owner answers `primary_owner`) |
 | `409 REVISION_CONFLICT` | `last_login_method` | Tried to remove the last usable sign-in method |

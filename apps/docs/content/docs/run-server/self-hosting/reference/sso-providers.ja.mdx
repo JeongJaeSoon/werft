@@ -219,6 +219,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `409 REVISION_CONFLICT` | `last_provider` | パスワードログインが閉じている間に、オンの最後のプロバイダーをオフにしようとしました |
 | `409 REVISION_CONFLICT` | `no_provider` | オンのプロバイダーなしでパスワードログインを閉じようとしました |
 | `409 REVISION_CONFLICT` | `no_password` | プライマリーオーナーにパスワードがないのに閉じようとしたか、閉じている間にパスワードのない人へプライマリーオーナーを引き継ごうとしました |
+| `409 REVISION_CONFLICT` | `new_account_unused` | プライマリーオーナーを受け取る人が、[新しい会社アカウント](/run-server/self-hosting/sso#come-back)でまだログインしていません |
 | `409 REVISION_CONFLICT` | `not_eligible` | プライマリーオーナーを受け取る人が有効なワークスペースオーナーではありません |
 | `409 REVISION_CONFLICT` | `emergency_login` | パスワードログインが閉じている間に、パスワードで入れる唯一の人のパスワードを解除するか、その人を無効化・停止・降格しようとしました（プライマリーオーナー自身の無効化・停止・降格は `primary_owner`） |
 | `409 REVISION_CONFLICT` | `last_login_method` | 使える最後のログイン方法を解除しようとしました |
