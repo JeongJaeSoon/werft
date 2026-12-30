@@ -49,10 +49,12 @@ const CHANNEL_REASON = {
   unavailable: "agent.routines.channel.unavailable",
 } as const satisfies Record<LookAroundChannelSkip, MessageKey>;
 
-/** The channels a look-around routine watches, by id. */
+/** The channels a look-around routine watches, by id; not one withheld. */
 export const watchedChannels = (routine: Routine): string[] =>
   (routine.sources ?? []).flatMap((source) =>
-    source.kind === "channel" ? [source.channel_id] : [],
+    source.kind === "channel" && source.channel_id !== null
+      ? [source.channel_id]
+      : [],
   );
 
 /** The server judges each pick; a row says beforehand what the lists tell. */

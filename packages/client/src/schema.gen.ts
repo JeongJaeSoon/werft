@@ -14656,6 +14656,8 @@ export interface components {
                  */
                 only_you?: true;
             }[];
+            /** @description Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field. */
+            continue_refused?: string | null;
         };
         TurnDetail: {
             turn_id: string;
@@ -14905,6 +14907,8 @@ export interface components {
                  */
                 only_you?: true;
             }[];
+            /** @description Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field. */
+            continue_refused?: string | null;
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -16314,6 +16318,8 @@ export interface components {
                          */
                         only_you?: true;
                     }[];
+                    /** @description Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field. */
+                    continue_refused?: string | null;
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false
@@ -29992,14 +29998,16 @@ export interface components {
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
                         days: number;
                     }[];
                     search: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
@@ -30040,7 +30048,8 @@ export interface components {
                     time: string;
                 };
                 time_zone: string;
-                channel_id: string;
+                /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                channel_id: string | null;
                 thread_ts: string | null;
                 run_token_max: number | null;
                 /**
@@ -30082,7 +30091,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "channel";
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     /** Format: uuid */
                     id: string;
                 })[] | null;
@@ -30248,14 +30258,16 @@ export interface components {
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
                         days: number;
                     }[];
                     search: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
@@ -30296,7 +30308,8 @@ export interface components {
                     time: string;
                 };
                 time_zone: string;
-                channel_id: string;
+                /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                channel_id: string | null;
                 thread_ts: string | null;
                 run_token_max: number | null;
                 /**
@@ -30338,7 +30351,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "channel";
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     /** Format: uuid */
                     id: string;
                 })[] | null;
@@ -30383,14 +30397,16 @@ export interface components {
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
                         days: number;
                     }[];
                     search: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
@@ -30431,7 +30447,8 @@ export interface components {
                     time: string;
                 };
                 time_zone: string;
-                channel_id: string;
+                /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                channel_id: string | null;
                 thread_ts: string | null;
                 run_token_max: number | null;
                 /**
@@ -30473,7 +30490,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "channel";
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     /** Format: uuid */
                     id: string;
                 })[] | null;
@@ -30522,14 +30540,16 @@ export interface components {
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
                         days: number;
                     }[];
                     search: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
@@ -30570,7 +30590,8 @@ export interface components {
                     time: string;
                 };
                 time_zone: string;
-                channel_id: string;
+                /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                channel_id: string | null;
                 thread_ts: string | null;
                 run_token_max: number | null;
                 /**
@@ -30612,7 +30633,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "channel";
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     /** Format: uuid */
                     id: string;
                 })[] | null;
@@ -30716,14 +30738,16 @@ export interface components {
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
                         days: number;
                     }[];
                     search: {
-                        id: string;
+                        /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                        id: string | null;
                         name: string | null;
                         /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                         is_private?: boolean;
@@ -30764,7 +30788,8 @@ export interface components {
                     time: string;
                 };
                 time_zone: string;
-                channel_id: string;
+                /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                channel_id: string | null;
                 thread_ts: string | null;
                 run_token_max: number | null;
                 /**
@@ -30806,7 +30831,8 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "channel";
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     /** Format: uuid */
                     id: string;
                 })[] | null;
@@ -30891,7 +30917,8 @@ export interface components {
                     unread?: number;
                 } | null;
                 channels?: {
-                    channel_id: string;
+                    /** @description Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. */
+                    channel_id: string | null;
                     name: string | null;
                     /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
                     is_private?: boolean;
@@ -55129,7 +55156,7 @@ export interface operations {
             };
             /**
              * @description - `CONTROL_SUPERSEDED`: Something newer already took the place of this request; read the current state. A later turn of the session already follows the lost one; nothing is queued.
-             *     - `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.
+             *     - `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by` that no member's routine opened. The turn's `continue_refused` says it before the call. Nothing is queued: send what is needed as a new message.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
              *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.

@@ -60,6 +60,9 @@ export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
 ]);
 export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
 
+const CHANNEL_ID_WITHHELD =
+  "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.";
+
 const sourceId = { id: z.uuid() };
 
 /** A watched place under the id its routine gave it. */
@@ -70,7 +73,12 @@ export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
   connectorSource.extend(sourceId),
   pastTasksSource.extend(sourceId),
   z
-    .object({ kind: z.literal("channel"), channel_id: slackChannelIdSchema })
+    .object({
+      kind: z.literal("channel"),
+      channel_id: slackChannelIdSchema.nullable().meta({
+        description: CHANNEL_ID_WITHHELD,
+      }),
+    })
     .strict()
     .extend(sourceId),
 ]);
@@ -205,6 +213,15 @@ export const routineAllowedSchema = z
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
 
+const toldChannel = {
+  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
+};
+const { history, search } = answerChannelsReadSchema.shape;
+const toldChannelsReadSchema = answerChannelsReadSchema.extend({
+  history: z.array(history.element.extend(toldChannel)),
+  search: z.array(search.element.extend(toldChannel)),
+});
+
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -212,13 +229,15 @@ export const routineSchema = z
     name: z.string(),
     /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
-    found_by_search: answerChannelsReadSchema.nullable().optional().meta({
+    found_by_search: toldChannelsReadSchema.nullable().optional().meta({
       description:
         "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
     }),
     schedule: routineScheduleSchema,
     time_zone: z.string(),
-    channel_id: z.string(),
+    channel_id: z.string().nullable().meta({
+      description: CHANNEL_ID_WITHHELD,
+    }),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
     /** Absent from a server that predates look-around routines: read as `task`. */
@@ -371,7 +390,9 @@ export const routineRunSchema = z
       .array(
         z
           .object({
-            channel_id: slackChannelIdSchema,
+            channel_id: slackChannelIdSchema.nullable().meta({
+              description: CHANNEL_ID_WITHHELD,
+            }),
             name: z.string().nullable(),
             is_private: channelNameWithheldSchema,
             state: z.enum(["waiting", "read", "skipped"]),

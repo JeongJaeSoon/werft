@@ -289,7 +289,7 @@ function SourceList({
 }: {
   readonly agentId: string;
   readonly sources: readonly Source[];
-  readonly channelOf: (id: string) => string;
+  readonly channelOf: (id: string | null) => string;
 }) {
   const { t } = useI18n();
   const line = useSourceLine(agentId, sources);
@@ -354,7 +354,11 @@ function RoutineView({
   const [editing, setEditing] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
-  const watchesOthers = watched.some((id) => id !== routine.channel_id);
+  const watchesOthers = (routine.sources ?? []).some(
+    (source) =>
+      source.kind === "channel" &&
+      (source.channel_id === null || source.channel_id !== routine.channel_id),
+  );
   const bindings = useSlackBindings(
     agent.id,
     watchesOthers || allowed?.set_channels === true,
@@ -980,7 +984,7 @@ const watchedName = (
     channel_id: id,
     ...told
   }: {
-    readonly channel_id: string;
+    readonly channel_id: string | null;
     readonly name: string | null;
     readonly is_private?: boolean | undefined;
   },
@@ -1296,11 +1300,11 @@ function RunTable({
                         {unposted}
                       </Text>
                     ) : null}
-                    {run.channels?.map((channel) => {
+                    {run.channels?.map((channel, index) => {
                       const why = labelOf(RUN_CHANNEL_REASON, channel.reason);
                       return why ? (
                         <Text
-                          key={channel.channel_id}
+                          key={channel.channel_id ?? index}
                           variant="meta"
                           className="whitespace-normal wrap-anywhere"
                         >

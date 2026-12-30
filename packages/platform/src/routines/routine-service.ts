@@ -31,7 +31,6 @@ import {
 import {
   type Caller,
   type ChannelNameGate,
-  channelNamesFor,
   conversationViewerFor,
   NOT_FOUND,
   type ReadingPolicy,
@@ -130,6 +129,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const sourceView = (
   source: LookAroundSource,
+  told: ToldChannel,
 ): NonNullable<Routine["sources"]>[number] => {
   switch (source.kind) {
     case "code":
@@ -145,7 +145,11 @@ const sourceView = (
     case "past_tasks":
       return { id: source.id, kind: source.kind };
     case "channel":
-      return { id: source.id, kind: source.kind, channel_id: source.channelId };
+      return {
+        id: source.id,
+        kind: source.kind,
+        channel_id: told(source.channelId) ? source.channelId : null,
+      };
   }
 };
 
@@ -166,14 +170,18 @@ export type RoutineThreadFinder = {
   >;
 };
 
+/** Whether the caller is told of a channel, by its id or its name. */
+type ToldChannel = (channelId: string) => boolean;
+
 /** A run over before a channel was read left it unread. */
 const runChannels = (
   { state, channels }: Pick<RoutineRunRead, "state" | "channels">,
-  toldName: Awaited<ReturnType<typeof channelNamesFor>>,
+  told: ToldChannel,
 ): NonNullable<RoutineDetail["runs"][number]["channels"]> =>
-  channels.map((channel) => ({
-    channel_id: channel.channelId,
-    ...toldName({ id: channel.channelId, name: channel.name }),
+  channels.map(({ channelId, name, ...channel }) => ({
+    ...(told(channelId)
+      ? { channel_id: channelId, name }
+      : { channel_id: null, name: null, is_private: true }),
     posts: channel.posts,
     ...(channel.state === "read"
       ? { state: channel.state, reason: null }
@@ -199,15 +207,19 @@ function routineView(
   {
     readable,
     guest,
-    toldName,
+    told,
   }: {
     readable: boolean;
     guest: boolean;
-    toldName: Awaited<ReturnType<typeof channelNamesFor>>;
+    told: ToldChannel;
   },
 ): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
   const found = readable && !guest ? routine.foundBySearch : null;
+  const toldOf = <Channel extends { id: string }>(channel: Channel) =>
+    told(channel.id)
+      ? channel
+      : { ...channel, id: null, name: null, is_private: true };
   return {
     id: routine.id,
     agent_id: routine.agentId,
@@ -215,12 +227,12 @@ function routineView(
     instructions: readable ? routine.instructions : null,
     found_by_search: found && {
       ...found,
-      history: found.history.map((one) => ({ ...one, ...toldName(one) })),
-      search: found.search.map((one) => ({ ...one, ...toldName(one) })),
+      history: found.history.map(toldOf),
+      search: found.search.map(toldOf),
     },
     schedule: routine.schedule as Routine["schedule"],
     time_zone: routine.timeZone,
-    channel_id: routine.channelId,
+    channel_id: told(routine.channelId) ? routine.channelId : null,
     thread_ts: routine.threadTs,
     run_token_max: routine.runTokenMax,
     kind: routine.kind,
@@ -228,7 +240,7 @@ function routineView(
       readable && routine.sources !== null
         ? routine.sources
             .filter((source) => !guest || source.kind !== "channel")
-            .map(sourceView)
+            .map((source) => sourceView(source, told))
         : null,
     updates_repository_id: readable ? routine.updatesRepositoryId : null,
     state: routine.state,
@@ -297,11 +309,12 @@ export function createRoutineService(deps: {
       id: agentId,
     });
 
-  /** `routines`: those it will be asked for, for the names of their channels. */
+  /** `routines` and `runs`: those it will be asked for, for their channels. */
   const viewFor = async (
     caller: Caller,
     agentId: string,
     routines: readonly RoutineRecord[],
+    runs: readonly RoutineRunRead[] = [],
   ) => {
     const readable = await wouldAllow(authorization, caller, "agent.read", {
       kind: "agent",
@@ -317,21 +330,31 @@ export function createRoutineService(deps: {
       (caller.subject.principal?.kind === "user"
         ? viewer.userId === null
         : (await viewerFor(authorization, caller)).viewer.guest !== undefined);
-    const toldName = await channelNamesFor(
-      deps.channelNames,
-      caller,
-      agentId,
-      readable && !guest
-        ? routines.flatMap(({ foundBySearch: found }) =>
-            found === null ? [] : [...found.history, ...found.search],
-          )
-        : [],
-    );
+    const channels = new Set(routines.map(({ channelId }) => channelId));
+    if (readable && !guest) {
+      for (const { foundBySearch: found, sources } of routines) {
+        for (const { id } of [
+          ...(found?.history ?? []),
+          ...(found?.search ?? []),
+        ]) {
+          channels.add(id);
+        }
+        for (const { channelId } of watchedChannels(sources)) {
+          channels.add(channelId);
+        }
+      }
+      for (const run of runs) {
+        for (const { channelId } of run.channels) channels.add(channelId);
+      }
+    }
+    const named = await deps.channelNames(caller, agentId, [...channels]);
+    const told: ToldChannel = (channelId) => named.has(channelId);
     return Object.assign(
       (routine: RoutineRecord) =>
-        routineView(routine, { readable, guest, toldName }),
+        routineView(routine, { readable, guest, told }),
       {
         guest,
+        told,
         /**
          * What the caller is told of a place a run did not read: why, unless
          * they are a guest, who hears only of a place whose name is theirs to
@@ -1087,22 +1110,9 @@ export function createRoutineService(deps: {
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         size: query.limit,
       });
-      const view = await viewFor(caller, routine.agentId, [routine]);
+      const view = await viewFor(caller, routine.agentId, [routine], page.runs);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
-      const toldName = await channelNamesFor(
-        deps.channelNames,
-        caller,
-        routine.agentId,
-        view.guest
-          ? []
-          : page.runs.flatMap((run) =>
-              run.channels.map(({ channelId, name }) => ({
-                id: channelId,
-                name,
-              })),
-            ),
-      );
       return {
         routine: {
           ...view(routine),
@@ -1132,7 +1142,7 @@ export function createRoutineService(deps: {
           refused_unanswered: run.unansweredCalls,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
-          ...(view.guest ? {} : { channels: runChannels(run, toldName) }),
+          ...(view.guest ? {} : { channels: runChannels(run, view.told) }),
           ...(run.placeReads === null
             ? {}
             : {

@@ -1229,6 +1229,44 @@ describe("둘러보기가 보는 채널", () => {
     );
   });
 
+  test("[보안] a routine in a channel the reader is not told of reports to a private one", async () => {
+    const line = watcher([], { channel_id: null });
+    renderAt(detailAt(line.id), { ...page(line), ...slack() });
+    await waitFor(() =>
+      expect(factOf("보고하는 곳")).toBe(
+        "비공개 채널 맨 위, 그 채널 사람의 수신함",
+      ),
+    );
+  });
+
+  test("[보안] a channel the reader is not told of is a private one among the places and in the runs", async () => {
+    const line = watcher([SUPPORT], {
+      sources: [{ id: crypto.randomUUID(), kind: "channel", channel_id: null }],
+    });
+    renderAt(detailAt(line.id), {
+      ...page(line, [
+        run({
+          channels: [
+            {
+              channel_id: null,
+              name: null,
+              is_private: true,
+              state: "skipped",
+              reason: "private_channel",
+              posts: 0,
+            },
+          ],
+        }),
+      ]),
+      ...slack(),
+    });
+    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널"));
+    await waitFor(() =>
+      expect(factOf("보고하는 곳")).toStartWith("홈 채널 #deploys"),
+    );
+    await screen.findByText(/^비공개 채널 건너뜀:/);
+  });
+
   test("with no home channel it says so", async () => {
     const line = watcher([SUPPORT]);
     renderAt(detailAt(line.id), {

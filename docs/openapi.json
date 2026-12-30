@@ -15890,6 +15890,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "continue_refused": {
+            "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16800,6 +16812,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "continue_refused": {
+            "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "result": {
             "anyOf": [
@@ -21913,6 +21937,18 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "continue_refused": {
+                      "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "message_hidden": {
                       "default": false,
@@ -93191,7 +93227,11 @@
                             "type": "object",
                             "properties": {
                               "id": {
-                                "type": "string"
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "name": {
                                 "type": [
@@ -93223,7 +93263,11 @@
                             "type": "object",
                             "properties": {
                               "id": {
-                                "type": "string"
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "name": {
                                 "type": [
@@ -93412,7 +93456,11 @@
                   "type": "string"
                 },
                 "channel_id": {
-                  "type": "string"
+                  "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "thread_ts": {
                   "type": [
@@ -93574,10 +93622,18 @@
                                 "const": "channel"
                               },
                               "channel_id": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 64,
-                                "pattern": "^[A-Z0-9]+$"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "pattern": "^[A-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                               },
                               "id": {
                                 "type": "string",
@@ -94349,7 +94405,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -94381,7 +94441,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -94570,7 +94634,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -94732,10 +94800,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -94975,7 +95051,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -95007,7 +95087,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -95196,7 +95280,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -95358,10 +95446,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -95612,7 +95708,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -95644,7 +95744,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -95833,7 +95937,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -95995,10 +96103,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -96488,7 +96604,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -96520,7 +96640,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -96709,7 +96833,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -96871,10 +96999,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -97294,10 +97430,18 @@
                     "type": "object",
                     "properties": {
                       "channel_id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64,
-                        "pattern": "^[A-Z0-9]+$"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Z0-9]+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                       },
                       "name": {
                         "type": [
@@ -148528,7 +148672,7 @@
             }
           },
           "409": {
-            "description": "- `CONTROL_SUPERSEDED`: Something newer already took the place of this request; read the current state. A later turn of the session already follows the lost one; nothing is queued.\n- `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).\n- `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
+            "description": "- `CONTROL_SUPERSEDED`: Something newer already took the place of this request; read the current state. A later turn of the session already follows the lost one; nothing is queued.\n- `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by` that no member's routine opened. The turn's `continue_refused` says it before the call. Nothing is queued: send what is needed as a new message.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).\n- `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
