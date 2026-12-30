@@ -343,6 +343,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         store: workStore,
         redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
         checkText,
+        lineOf: async () => "",
       }),
       attachments: createRepositoryAttachmentService({
         store: attachmentStore,
@@ -954,6 +955,7 @@ describe("tools/call", () => {
       store: h.workStore,
       redact: (line) => line,
       checkText: h.checkText,
+      lineOf: async () => "",
     });
     await viaApi.dispatch(
       {

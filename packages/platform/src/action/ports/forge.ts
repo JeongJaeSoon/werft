@@ -99,6 +99,15 @@ export const unansweredStatus = (status: number | null | undefined): boolean =>
 export const repoKeyOf = (repo: RepoRef): string =>
   `${repo.owner}/${repo.name}`.toLowerCase();
 
+/** Whether a repository URL is on github.com, not an Enterprise Server. */
+export function isGitHubCom(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase() === "github.com";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `https://github.com/<owner>/<name>(.git)` → `{ owner, name }`; the same path
  * on a GHES host. Null for any other path shape.

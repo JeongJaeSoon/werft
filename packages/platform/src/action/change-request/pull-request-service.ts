@@ -54,6 +54,12 @@ import {
   type PullRequestSource,
   type PullRequestStore,
 } from "../ports/pull-requests.ts";
+import {
+  createAgentLineOf,
+  renamedAgentLine,
+  withAgentLine,
+  withoutAgentLine,
+} from "./agent-line.ts";
 import { scanSettingsHold } from "./merge-scan-settings.ts";
 import { readMergeStanding } from "./merge-standing.ts";
 import { createAdminClose } from "./pull-request-admin-close.ts";
@@ -230,6 +236,7 @@ export function createPullRequestService(
   const { authorization, store, catalog, gate, branches, redact, logger } =
     deps;
   const { bodyFor, tailFor } = createPullRequestBodyBuilder(deps);
+  const lineOf = createAgentLineOf(deps);
 
   /** Refuses a call whose text may not go, before GitHub hears of it. */
   async function requireClean(
@@ -630,9 +637,10 @@ export function createPullRequestService(
         // Its tail names this commit from now on. The pull request is open
         // whether or not this lands, so a failure is only logged.
         if (!opened.created) {
+          const line = await lineOf(source);
           await forge
             .updatePullRequest(opened.number, {}, (current) =>
-              withPullRequestTail(current, tail),
+              withPullRequestTail(renamedAgentLine(line, current), tail),
             )
             .catch((error: unknown) => {
               if (error instanceof GitHubGateError) throw error;
@@ -1134,10 +1142,17 @@ export function createPullRequestService(
       let comment: { id: number; url: string; created: boolean };
       await call.recheck();
       try {
-        const text = cleanBody(
-          stripEngineSignatures(body.body),
-          forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
-          redact,
+        const line = await lineOf(call);
+        const around =
+          withAgentLine(line, " ").length +
+          (hidden === null ? 0 : hidden.length + 2);
+        const text = withAgentLine(
+          line,
+          cleanBody(
+            stripEngineSignatures(withoutAgentLine(body.body)),
+            forge.maxBodyLength - around,
+            redact,
+          ),
         );
         comment =
           body.in_reply_to === undefined

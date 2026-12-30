@@ -13,6 +13,7 @@ import {
 import {
   ForgeCredentialError,
   type GitCredential,
+  isGitHubCom,
   type RepoRef,
   repoKeyOf,
   repoRefOf,
@@ -1215,14 +1216,6 @@ function mergeOffIn(
   if (agentOn && ceilingOn) return null;
   return agentOn ? "ceiling" : ceilingOn ? "agent" : "both";
 }
-
-const isGitHubCom = (url: string): boolean => {
-  try {
-    return new URL(url).hostname.toLowerCase() === "github.com";
-  } catch {
-    return false;
-  }
-};
 
 /**
  * The catalog repository on github.com a read names by `owner/name`

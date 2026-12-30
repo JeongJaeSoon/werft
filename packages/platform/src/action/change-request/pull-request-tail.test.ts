@@ -19,6 +19,7 @@ function record(
     trigger,
     agentId: null,
     agentReleaseId: null,
+    agent: null,
     starter,
     authorApp: null,
     authorPinned: false,

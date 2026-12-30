@@ -95,6 +95,7 @@ import {
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
+  createAgentLineOf,
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
@@ -1404,6 +1405,7 @@ const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
 const checkText = wireWrittenTextCheck(logger);
 startLookAroundMarks({ db, github, logger });
+const sessionAttribution = createPostgresSessionAttributionStore(db);
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
@@ -1411,6 +1413,11 @@ const githubWorkFor = (authorization: AuthorizationPolicy) =>
     store: githubGateStore,
     redact: sanitizeText,
     checkText,
+    lineOf: createAgentLineOf({
+      attribution: sessionAttribution,
+      catalog,
+      consoleOrigin,
+    }),
   });
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
@@ -1436,7 +1443,6 @@ const githubPackages = createGitHubPackagesService({
   }),
   secretsOn: true,
 });
-const sessionAttribution = createPostgresSessionAttributionStore(db);
 const commitAttributions = createPostgresCommitAttributionLedger(db);
 const agentGitHub = createAgentGitHubService({
   authorization,

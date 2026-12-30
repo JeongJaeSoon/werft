@@ -548,6 +548,7 @@ export * from "./sessions/turn-tool-calls.ts";
 export * from "./sessions/pending-service.ts";
 export * from "./sessions/requests-waiting-on.ts";
 export * from "./catalog/tool-names.ts";
+export * from "./action/change-request/agent-line.ts";
 export * from "./action/change-request/pull-request-service.ts";
 export * from "./action/change-request/pull-request-text.ts";
 export type { PushActor } from "./action/change-request/push-decision.ts";
