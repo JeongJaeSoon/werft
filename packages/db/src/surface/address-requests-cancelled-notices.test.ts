@@ -266,9 +266,14 @@ test("every open request returned at once is one message to each who asked", asy
   ]);
 });
 
-test("the ask of someone who loses access goes on as the next one's, and ends with the last", async () => {
-  const [one, two] = [await asker("U0ONE"), await asker("U0TWO")];
+test("the ask of someone who loses access goes on as the next one's who has it, and ends with the last", async () => {
+  const [one, gone, two] = [
+    await asker("U0ONE"),
+    await asker("U0GONE"),
+    await asker("U0TWO"),
+  ];
   const id = await asked(one, "a.example.com");
+  await after(gone, id);
   await after(two, id);
   const cut = (who: Caller) =>
     createPostgresMemberStore(db).setAccess({
@@ -285,6 +290,7 @@ test("the ask of someone who loses access goes on as the next one's, and ends wi
     const [ask] = await db.select().from(egressAllowRequestAgents);
     return [request?.state, ask?.requestedByUserId];
   };
+  await cut(gone);
   await cut(one);
   expect(await now()).toEqual(["open", idOf(two)]);
   expect(await db.select().from(egressAllowRequestCoAskers)).toEqual([]);

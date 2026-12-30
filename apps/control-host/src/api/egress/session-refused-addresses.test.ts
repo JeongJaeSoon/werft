@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresEgressLogRead,
   type Database,
@@ -82,7 +83,9 @@ beforeAll(async () => {
     .insert(schema.agentAdmins)
     .values({ workspaceId: ws, agentId, userId: idOf(people.manager) });
   await joinFixtureTeam(db, ws, idOf(people.teammate), "member");
-  const authorization = databasePolicy(db);
+  const authorization = databasePolicy(db, {
+    decisions: createPostgresDecisionLog(db),
+  });
   log = createEgressLogReadService({
     authorization,
     store: createPostgresEgressLogRead(db),
@@ -243,6 +246,14 @@ describe("who is shown what a turn was refused", () => {
     }
     expect((await ask("asker")).outcome).toBe("created");
     expect((await ask("second", "other.example.com")).outcome).toBe("created");
+    // By which session each might is on the record.
+    const { rows } = await run<{ principal_id: string }>(
+      "SELECT principal_id FROM authz_decisions WHERE action = 'session.read' AND outcome = 'allow' AND resource_id = $1",
+      [sessionId],
+    );
+    expect(rows.map((row) => row.principal_id).sort()).toEqual(
+      [idOf(people.asker), idOf(people.second)].sort(),
+    );
   });
 
   test.each(["guest", "external"])(
