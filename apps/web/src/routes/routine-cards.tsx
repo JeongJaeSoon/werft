@@ -156,7 +156,7 @@ function RoutineCardView({ card }: { readonly card: RoutineCard }) {
           predicate: ({ queryKey }) => queryKey.at(-1) === "routine-cards",
         }),
         queryClient.invalidateQueries({
-          queryKey: routinesKey(client, card.agent_id),
+          queryKey: routinesKey(client, card.agent_id ?? ""),
         }),
       ]),
   });
@@ -241,7 +241,7 @@ function RoutineCardView({ card }: { readonly card: RoutineCard }) {
           <output className="text-control">
             <StatusText status="done">{t(DONE[act])}</StatusText>
           </output>
-          {card.routine_id === null ? null : (
+          {card.agent_id === null || card.routine_id === null ? null : (
             <Link asChild>
               <RouterLink
                 to="/agents/$id/routines/$routineId"

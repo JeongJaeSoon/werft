@@ -31022,8 +31022,8 @@ export interface components {
             items: {
                 /** Format: uuid */
                 id: string;
-                /** Format: uuid */
-                agent_id: string;
+                /** @description Null when the agent is not told to the caller. */
+                agent_id: string | null;
                 /** @enum {string} */
                 act: "make" | "change" | "stop" | "run_now" | "resume";
                 /** @description Null for a routine nobody made yet. */
@@ -31124,8 +31124,8 @@ export interface components {
             card: {
                 /** Format: uuid */
                 id: string;
-                /** Format: uuid */
-                agent_id: string;
+                /** @description Null when the agent is not told to the caller. */
+                agent_id: string | null;
                 /** @enum {string} */
                 act: "make" | "change" | "stop" | "run_now" | "resume";
                 /** @description Null for a routine nobody made yet. */

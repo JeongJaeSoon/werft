@@ -193,4 +193,12 @@ describe("세션 화면: 루틴 카드", () => {
     expect(text).toContain("비공개 채널");
     expect(text).not.toContain("C0DEPLOYS");
   });
+
+  test("[보안] 볼 수 없는 에이전트의 루틴으로는 링크가 없다", async () => {
+    shown({ now: [card({ agent_id: null, state: "done", decided_at: AT })] });
+    expect(await screen.findByText("루틴을 바꿨습니다")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "루틴 보기" }) === null).toBe(
+      true,
+    );
+  });
 });

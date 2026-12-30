@@ -29,7 +29,9 @@ export type RoutineCardWords = z.infer<typeof routineWordsSchema>;
 export const routineCardSchema = z
   .object({
     id: z.uuid(),
-    agent_id: agentIdSchema,
+    agent_id: agentIdSchema.nullable().meta({
+      description: "Null when the agent is not told to the caller.",
+    }),
     act: z.enum(ROUTINE_CARD_ACT_VALUES),
     routine_id: z.uuid().nullable().meta({
       description: "Null for a routine nobody made yet.",
