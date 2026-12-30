@@ -38,7 +38,7 @@ export function wireSkills(deps: {
 }) {
   const { db, authorization, objects, appStore, directory, logger } = deps;
   // One host reader for the repository gate and the review screen, so they agree.
-  const hosts = renderedHostExtractor;
+  const skillHosts = renderedHostExtractor;
   const reader = wireGitHubSkillReader({ logger });
   // Repository versions and uploads share one gate and its concurrency limit.
   const gate = repositorySkillGate(db);
@@ -48,7 +48,7 @@ export function wireSkills(deps: {
       : createExtensionBundleService({
           store: createPostgresExtensionBundleStore(db),
           objects,
-          hosts,
+          hosts: skillHosts,
           gate,
         });
   // Registered repositories list their skills switched off; without the bucket
@@ -76,7 +76,7 @@ export function wireSkills(deps: {
   const skills = skillServiceOn(db, {
     authorization,
     objects,
-    hosts,
+    hosts: skillHosts,
     gate,
     repositories: skillRepositories,
   });
