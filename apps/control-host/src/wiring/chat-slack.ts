@@ -97,6 +97,7 @@ export {
   PROPOSAL_NOTICES,
   postSlackSentFiles,
   postWerftEphemeral,
+  type RoutineCardPresser,
   type RoutinePauser,
   type RoutinePress,
   type RunContinuer,

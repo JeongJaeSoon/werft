@@ -7795,6 +7795,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/routine-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The routine cards of a session or a conversation
+         * @description The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listRoutineCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/routine-cards/{id}/press": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do what a routine card says
+         * @description Makes, changes, stops, runs or turns on the routine as the card says, as the caller: judged now, as the same act on the routine's own page is, its refusals included, and a refused card stays open. `version` is the one the caller was shown. `outcome` is `done` when it was carried out. It is `changed` when the card or the routine was changed since: nothing was done, and `card` is how it stands now, to be pressed anew. It is `over` when the card was already used, so a card is carried out once however many press it. A card in a session or conversation the caller may not read is 404. Writes the receipt of the act, which also names the agent and that a card was pressed. Signed in; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["pressRoutineCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{id}/memory-ceiling": {
         parameters: {
             query?: never;
@@ -11146,6 +11190,12 @@ export interface components {
              * @description Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.
              */
             managing_team_id?: string;
+        };
+        ListRoutineCardsQuery: {
+            /** Format: uuid */
+            session_id?: string;
+            /** Format: uuid */
+            topic_id?: string;
         };
         ListUsableAgentsQuery: {
             cursor?: string;
@@ -30967,6 +31017,213 @@ export interface components {
         DeleteRoutineResponse: {
             /** Format: uuid */
             receipt_id: string;
+        };
+        ListRoutineCardsResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** @enum {string} */
+                act: "make" | "change" | "stop" | "run_now" | "resume";
+                /** @description Null for a routine nobody made yet. */
+                routine_id: string | null;
+                /** @description Counts what the card has shown: a press sends back the one it was made on. */
+                version: number;
+                /** @enum {string} */
+                state: "open" | "done";
+                /** @description The routine as it is; null for one nobody made yet. */
+                before: {
+                    name: string;
+                    instructions: string;
+                    schedule: {
+                        /** @constant */
+                        kind: "once";
+                        date: string;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "daily";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekdays";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekly";
+                        days: number[];
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "monthly";
+                        day: number;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "every_hours";
+                        hours: number;
+                        date: string;
+                        time: string;
+                    };
+                    time_zone: string;
+                } | null;
+                /** @description The routine as it is once the card is pressed. */
+                after: {
+                    name: string;
+                    instructions: string;
+                    schedule: {
+                        /** @constant */
+                        kind: "once";
+                        date: string;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "daily";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekdays";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekly";
+                        days: number[];
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "monthly";
+                        day: number;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "every_hours";
+                        hours: number;
+                        date: string;
+                        time: string;
+                    };
+                    time_zone: string;
+                };
+                /** @description Where its results go. Null when the channel is not told to the caller. */
+                channel_id: string | null;
+                channel_name: string | null;
+                /** @description Its results go in one thread rather than a new one a run. */
+                in_thread: boolean;
+                asked_in: {
+                    turn_sequence: number;
+                } | {
+                    /** Format: uuid */
+                    turn_id: string;
+                };
+                decided_by_user_id: string | null;
+                decided_at: string | null;
+            }[];
+        };
+        PressRoutineCardRequest: {
+            version: number;
+        };
+        PressRoutineCardResponse: {
+            /** @enum {string} */
+            outcome: "done" | "changed" | "over";
+            card: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** @enum {string} */
+                act: "make" | "change" | "stop" | "run_now" | "resume";
+                /** @description Null for a routine nobody made yet. */
+                routine_id: string | null;
+                /** @description Counts what the card has shown: a press sends back the one it was made on. */
+                version: number;
+                /** @enum {string} */
+                state: "open" | "done";
+                /** @description The routine as it is; null for one nobody made yet. */
+                before: {
+                    name: string;
+                    instructions: string;
+                    schedule: {
+                        /** @constant */
+                        kind: "once";
+                        date: string;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "daily";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekdays";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekly";
+                        days: number[];
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "monthly";
+                        day: number;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "every_hours";
+                        hours: number;
+                        date: string;
+                        time: string;
+                    };
+                    time_zone: string;
+                } | null;
+                /** @description The routine as it is once the card is pressed. */
+                after: {
+                    name: string;
+                    instructions: string;
+                    schedule: {
+                        /** @constant */
+                        kind: "once";
+                        date: string;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "daily";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekdays";
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "weekly";
+                        days: number[];
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "monthly";
+                        day: number;
+                        time: string;
+                    } | {
+                        /** @constant */
+                        kind: "every_hours";
+                        hours: number;
+                        date: string;
+                        time: string;
+                    };
+                    time_zone: string;
+                };
+                /** @description Where its results go. Null when the channel is not told to the caller. */
+                channel_id: string | null;
+                channel_name: string | null;
+                /** @description Its results go in one thread rather than a new one a run. */
+                in_thread: boolean;
+                asked_in: {
+                    turn_sequence: number;
+                } | {
+                    /** Format: uuid */
+                    turn_id: string;
+                };
+                decided_by_user_id: string | null;
+                decided_at: string | null;
+            };
         };
         PutAgentMemoryAccessRequest: {
             /** @enum {string} */
@@ -86044,6 +86301,331 @@ export interface operations {
             };
             /**
              * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "AGENT_NOT_RUNNABLE" | "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listRoutineCards: {
+        parameters: {
+            query?: {
+                session_id?: string;
+                topic_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cards. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "4d9b1f3e-6a2c-4e8b-9d57-1c0f8a6b3e25",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "act": "change",
+                     *           "routine_id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *           "version": 1,
+                     *           "state": "open",
+                     *           "before": {
+                     *             "name": "Yesterday's failed deploys",
+                     *             "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                     *             "schedule": {
+                     *               "kind": "weekdays",
+                     *               "time": "09:00"
+                     *             },
+                     *             "time_zone": "Asia/Seoul"
+                     *           },
+                     *           "after": {
+                     *             "name": "Yesterday's failed deploys",
+                     *             "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                     *             "schedule": {
+                     *               "kind": "weekdays",
+                     *               "time": "10:00"
+                     *             },
+                     *             "time_zone": "Asia/Seoul"
+                     *           },
+                     *           "channel_id": "C0123456789",
+                     *           "channel_name": "deploys",
+                     *           "in_thread": false,
+                     *           "asked_in": {
+                     *             "turn_sequence": 3
+                     *           },
+                     *           "decided_by_user_id": null,
+                     *           "decided_at": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListRoutineCardsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    pressRoutineCard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["PressRoutineCardRequest"];
+            };
+        };
+        responses: {
+            /** @description What came of the press, and the card after it. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "outcome": "done",
+                     *       "card": {
+                     *         "id": "4d9b1f3e-6a2c-4e8b-9d57-1c0f8a6b3e25",
+                     *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *         "act": "change",
+                     *         "routine_id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *         "version": 1,
+                     *         "state": "done",
+                     *         "before": {
+                     *           "name": "Yesterday's failed deploys",
+                     *           "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                     *           "schedule": {
+                     *             "kind": "weekdays",
+                     *             "time": "09:00"
+                     *           },
+                     *           "time_zone": "Asia/Seoul"
+                     *         },
+                     *         "after": {
+                     *           "name": "Yesterday's failed deploys",
+                     *           "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                     *           "schedule": {
+                     *             "kind": "weekdays",
+                     *             "time": "10:00"
+                     *           },
+                     *           "time_zone": "Asia/Seoul"
+                     *         },
+                     *         "channel_id": "C0123456789",
+                     *         "channel_name": "deploys",
+                     *         "in_thread": false,
+                     *         "asked_in": {
+                     *           "turn_sequence": 3
+                     *         },
+                     *         "decided_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "decided_at": "2026-12-14T02:10:00.000Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PressRoutineCardResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. For a card that runs the routine: `details.reason_code` is why no run opened, as with `POST /v1/routines/{id}/run`.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {

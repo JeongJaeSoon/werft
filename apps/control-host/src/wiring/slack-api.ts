@@ -136,6 +136,7 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
+import { slackRoutineCardPresser } from "./slack-routine-card.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { slackRunContinuer } from "./slack-run-continue.ts";
@@ -839,6 +840,7 @@ export interface SlackInteractionsStageDeps {
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
   channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
+  routineCards: Parameters<typeof slackRoutineCardPresser>[0]["routineCards"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
@@ -867,6 +869,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    routineCards: slackRoutineCardPresser({
+      ...deps,
+      links,
+      botTokenOf: (workspaceId, slackAppId) =>
+        slackBotToken(secrets(), workspaceId, slackAppId),
+    }),
     continues: slackRunContinuer({
       ...deps,
       links,

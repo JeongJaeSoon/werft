@@ -784,6 +784,7 @@ function pressesOver(services: Services) {
     consoleOrigin: CONSOLE,
     lookAroundTargets: async () => "unchecked",
     channelReads: {},
+    routineCards: {},
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {},
   } as unknown as SlackInteractionsStageDeps);

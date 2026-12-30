@@ -623,6 +623,7 @@ export function wiredProposalPresses(
       }),
       codeChannels: { ofLink: async () => "yes" },
     },
+    routineCards: {} as SlackInteractionsStageDeps["routineCards"],
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
   };

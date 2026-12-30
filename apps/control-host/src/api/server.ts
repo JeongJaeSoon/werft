@@ -148,6 +148,10 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import {
+  wireConsoleRoutines,
+  wireRoutineCards,
+} from "../wiring/console-routines.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireDmMoves } from "../wiring/dm-moves.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
@@ -812,17 +816,28 @@ const conversationConsole = conversationConsoleRoutes({
     ...slackLookups.postTexts,
   }),
 });
+const consoleRoutines = wireConsoleRoutines({
+  ...slackReads,
+  ...slackLookups,
+  authorization,
+  channelMembers: slackChannelMembers,
+  channelSharing: slackChannelKinds,
+  channelGuests: access.channelGuests,
+  slackBindings,
+  catalog,
+});
+const routineCards = wireRoutineCards(db, consoleRoutines);
 const agentSettings = agentSettingRoutes({
   ...slackReads,
   authorization,
   agents: agentStore,
   ...slackLookups,
-  channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
-  channelGuests: access.channelGuests,
   channelReads,
-  slackBindings,
-  catalog,
+  routines: consoleRoutines,
+  routineCards,
+  sessions,
+  directMessages: conversationConsole.directMessages,
   deletionRecords,
 });
 const slackInstructionsHead = createInstructionsHeadService({
@@ -1985,6 +2000,7 @@ const slackPresses = wireSlackPresses({
   catalog,
   interrupts,
   agentSettings: agents,
+  routineCards,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };

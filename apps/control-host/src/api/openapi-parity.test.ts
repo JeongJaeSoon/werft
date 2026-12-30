@@ -71,6 +71,7 @@ import type {
   PackageSecurityService,
   PendingRequestService,
   PullRequestService,
+  RoutineCardViews,
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
@@ -147,6 +148,7 @@ import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
+import { registerRoutineCardRoutes } from "./routes/agents/routine-cards.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -354,6 +356,7 @@ function apiApp() {
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerRoutineCardRoutes(router, {} as RoutineCardViews);
       registerAgentRoutineDigestRoutes(router, {} as AgentRoutineDigestService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
