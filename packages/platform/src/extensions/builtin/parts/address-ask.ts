@@ -80,27 +80,29 @@ export function addressAskPart(deps: {
             if (askers.length === 0) {
               return errorResult(agentError("NO_PERSON_ASKED"));
             }
-            let userId: string | undefined;
+            let to: { userId: string; ownTurnsOnly: boolean } | undefined;
             for (const asker of askers) {
               const person = { workspaceId, agentId, userId: asker };
-              const holds = await personHolds(
+              // The card tells what the session's work is for.
+              const reads = await personReads(
+                deps.authorization,
+                person,
+                call.sessionId,
+                call.requestId,
+              );
+              if (!reads) continue;
+              const manages = await personHolds(
                 deps.authorization,
                 person,
                 "egress_request.create",
                 call.requestId,
               );
-              // The card tells what the session's work is for.
-              const reads =
-                holds &&
-                (await personReads(
-                  deps.authorization,
-                  person,
-                  call.sessionId,
-                  call.requestId,
-                ));
-              if (reads) userId = asker;
+              // A manager's request is taken wherever the address was refused.
+              if (manages || to?.ownTurnsOnly !== false) {
+                to = { userId: asker, ownTurnsOnly: !manages };
+              }
             }
-            if (userId === undefined) {
+            if (to === undefined) {
               return errorResult(agentError("ADDRESS_ASK_NEEDS_MANAGER"));
             }
             const answer = await deps.store.offer({
@@ -108,7 +110,7 @@ export function addressAskPart(deps: {
               agentId,
               sessionId: call.sessionId,
               attemptId: call.attemptId,
-              userId,
+              ...to,
               host,
               port,
               why,
@@ -120,6 +122,8 @@ export function addressAskPart(deps: {
                 return errorResult(
                   agentError("ADDRESS_NOT_REFUSED_HERE", { fill: { host } }),
                 );
+              case "not_theirs":
+                return errorResult(agentError("ADDRESS_ASK_NEEDS_MANAGER"));
               case "allowed":
                 return errorResult(
                   agentError("ADDRESS_OPEN_NOW", { fill: { host } }),

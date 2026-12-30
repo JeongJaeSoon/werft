@@ -1,7 +1,10 @@
 import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
+  AGENT_WHERE,
   type AgentPlace,
+  type AgentWhere,
   agentError,
+  agentMenuOf,
   agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
@@ -54,52 +57,40 @@ const docsOf = (page: string) => ({
 });
 
 function setupOf(agentId: string) {
-  const agent = (tab: string) => `/agents/${agentId}?tab=${tab}`;
+  const screen = (where: AgentWhere) => ({
+    menu: agentMenuOf(where),
+    path: AGENT_WHERE[where].path.replace("{agent}", agentId),
+  });
   return {
     githubApp: {
-      menu: "Settings > Connections & tools > App integrations > GitHub",
-      path: "/settings/workspace/integrations/github",
+      ...screen("workspace_github"),
       docs: docsOf("integrations/github"),
     },
     githubAgent: {
-      menu: "Agents > this agent > GitHub",
-      path: agent("github"),
+      ...screen("agent_github"),
       docs: docsOf("integrations/github"),
     },
-    slack: {
-      menu: "Agents > this agent > Slack",
-      path: agent("slack"),
-      docs: docsOf("integrations/slack"),
-    },
+    slack: { ...screen("agent_slack"), docs: docsOf("integrations/slack") },
     mcp: {
-      menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
-      path: agent("mcp"),
+      first: screen("workspace_mcp"),
+      ...screen("agent_mcp"),
       docs: docsOf("agents/mcp-servers"),
     },
     skills: {
-      menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
-      path: agent("skills"),
+      first: screen("workspace_skills"),
+      ...screen("agent_skills"),
       docs: docsOf("agents/skills"),
     },
-    tools: {
-      menu: "Agents > this agent > Change history",
-      path: agent("history"),
-      docs: docsOf("agents/permissions"),
-    },
+    tools: { ...screen("agent_history"), docs: docsOf("agents/permissions") },
     network: {
-      menu: "Agents > this agent > Website access",
-      path: agent("network"),
+      ...screen("agent_network"),
       docs: docsOf("agents/network-access"),
     },
     secrets: {
-      menu: "Agents > this agent > Secrets",
-      path: agent("secrets"),
+      ...screen("agent_secrets"),
       docs: docsOf("agents/network-access"),
     },
-    budget: {
-      menu: "Agents > this agent > Budget",
-      path: agent("budget"),
-    },
+    budget: screen("agent_budget"),
   };
 }
 

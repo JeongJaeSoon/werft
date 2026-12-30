@@ -75,6 +75,9 @@ describe("what the table tells an agent", () => {
   });
 });
 
+const GITHUB_NAMES =
+  "(in English: Manage agents > this agent > GitHub; in Korean: 에이전트 관리 > 이 에이전트 > GitHub; in Japanese: エージェント管理 > このエージェント > GitHub)";
+
 describe("an error for an agent", () => {
   test("names the person and the screen, and starts of the record's id", () => {
     const id = crypto.randomUUID();
@@ -89,14 +92,14 @@ describe("an error for an agent", () => {
       message:
         "Approving reviews is turned off for this agent in Werft's settings. GitHub was not asked.",
       who: "a manager of this agent or a workspace owner",
-      where: `https://werft.example/agents/${agentId}?tab=github`,
+      where: `https://werft.example/agents/${agentId}?tab=github ${GITHUB_NAMES}`,
       next: "ask_person",
       id: `e_${id.slice(0, 8)}`,
     });
   });
 
   test("without the console's address, or the agent, says the way there", () => {
-    const menu = "Werft console: Agents > this agent > GitHub";
+    const menu = `Werft console ${GITHUB_NAMES}`;
     expect(agentError("REVIEW_OFF").where).toBe(menu);
     expect(
       agentError("REVIEW_OFF", {

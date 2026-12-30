@@ -97,7 +97,10 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
-export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
+export type {
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export {
@@ -106,6 +109,11 @@ export {
 } from "./egress-forward.ts";
 export { type RefusedAddress, refusedAddressIn } from "./egress-log-reads.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
+export {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,

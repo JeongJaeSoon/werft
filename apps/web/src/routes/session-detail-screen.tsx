@@ -42,6 +42,7 @@ import {
 } from "./session-agent-stop.tsx";
 import { carryOnOf } from "./session-carry.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
+import { useRefusedUnderAnswers } from "./session-refused-addresses.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
 import {
   SessionTaskClosed,
@@ -81,6 +82,7 @@ export function useSessionChatProps(id: string): {
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
   const control = useControlReason(session);
+  const refusedAddresses = useRefusedUnderAnswers(session?.id);
   const viewOnly =
     session?.view_only === true ? t("session.viewOnly.control") : undefined;
   const why = viewOnly ?? control;
@@ -131,11 +133,13 @@ export function useSessionChatProps(id: string): {
       addressAsk: (ask) =>
         session?.agent ? (
           <SessionAddressAsk
+            sessionId={id}
             agentId={session.agent.id}
             ask={ask}
             over={session.admission_state === "closed"}
           />
         ) : null,
+      underAnswers: refusedAddresses,
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,

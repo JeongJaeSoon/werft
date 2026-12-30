@@ -695,7 +695,9 @@ describe("a session under the agent's settings", () => {
     expect(await errorOf(agentOff)).toMatchObject({
       code: "review_off",
       who: "a manager of this agent or a workspace owner",
-      where: `https://werft.example/agents/${creator.agent_id}?tab=github`,
+      where: expect.stringContaining(
+        `https://werft.example/agents/${creator.agent_id}?tab=github (`,
+      ),
       next: "ask_person",
     });
     const ceilingOff = under({
@@ -706,7 +708,9 @@ describe("a session under the agent's settings", () => {
       expect(await errorOf(h)).toMatchObject({
         code: "review_off",
         who: "a workspace owner",
-        where: "https://werft.example/settings/workspace/integrations/github",
+        where: expect.stringContaining(
+          "https://werft.example/settings/workspace/integrations/github (",
+        ),
       });
       expect(h.works).toEqual([]);
     }

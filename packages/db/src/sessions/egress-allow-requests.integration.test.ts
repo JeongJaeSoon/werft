@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresEgressAllowRequestStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberships, users, workspaces } from "../schema.ts";
@@ -16,7 +17,6 @@ import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { createPostgresEgressAllowRequestStore } from "./egress-allow-requests.ts";
 
 /**
  * Asks for one address on separate connections at once: the open request's

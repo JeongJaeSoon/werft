@@ -242,6 +242,22 @@ describe("an approval wait's DM that carries its private channel", () => {
     ]);
   });
 
+  test("[보안] what became of an asked address is held to the channel it names as well", async () => {
+    const t = setup();
+    const answer = (channelOf: string) =>
+      dm({
+        channelOf,
+        kind: "agent_admin_dm",
+        dedupeKey: `address-requests-decided:${AGENT}:${ADMIN}:1`,
+      });
+    const outside = await drain(t, answer(t.outside.id));
+    expect([outside.posted, outside.settlements]).toEqual([
+      [],
+      [{ status: "failed", errorCode: "not_member" }],
+    ]);
+    expect((await drain(t, answer(t.inside.id))).posted).toEqual(["D0ADMIN"]);
+  });
+
   test("a list Slack cannot read now waits and tries again, then gives up unsent", async () => {
     const t = setup({ botToken: false });
     const first = await drain(t, dm({ channelOf: t.inside.id }));

@@ -37,6 +37,11 @@ export type SurfaceTurnNotes = {
   /** Those of them the asker was shown a card about, since the turn was sent. */
   egressOffered?: readonly { host: string; port: number }[] | null;
   /**
+   * The person told of them may open the session on the web, where they are
+   * asked for. Absent, no page is linked.
+   */
+  egressPageOpens?: true | null;
+  /**
    * The thread is one no address is ever named in: someone outside the company
    * asked, or its channel is shared or of unknown kind. Absent, who reads the
    * channel is asked as the row is sent.
