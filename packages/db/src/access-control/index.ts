@@ -77,6 +77,7 @@ export {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+export { memberSignsIn } from "./member-blocks.ts";
 export {
   hearsMemoryFolder,
   memoryFolderReadBy,

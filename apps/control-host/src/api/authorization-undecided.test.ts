@@ -218,7 +218,7 @@ describe("a worker's session allow whose policy cannot read its store", () => {
     });
     const routes = {
       authenticate: async () => principal,
-      sessionAllow: gateway.sessionAllow,
+      allowCheck: gateway.allowCheck,
     } as unknown as WorkerGateway;
     return createApiApp({
       registerInternalRoutes: (router) => registerWorkerRoutes(router, routes),
@@ -226,7 +226,7 @@ describe("a worker's session allow whose policy cannot read its store", () => {
   }
 
   const check = (authorization: AuthorizationPolicy) =>
-    app(authorization).request("/internal/worker/session-allow", {
+    app(authorization).request("/internal/worker/allow-check", {
       method: "POST",
       headers: {
         Authorization: "Bearer wst_any",
@@ -239,7 +239,8 @@ describe("a worker's session allow whose policy cannot read its store", () => {
         lease_epoch: 1,
         execution_generation: 1,
         auth_revision: 0,
-        grant_request_id: "req_1",
+        allow: "session",
+        request_id: "req_1",
         tool_call_id: "toolu_1",
         input_hash: "a".repeat(64),
       }),

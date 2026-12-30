@@ -222,7 +222,11 @@ describe("doing what a person chose of their own account", () => {
   });
 
   test.each([
-    ["their post is gone", { post: null }, ["done"]],
+    [
+      "their post is gone, or was another's",
+      { post: null },
+      ["tell:mcpAskPostNotFound", "done"],
+    ],
     ["they are no one the agent hears", { judged: "dropped" }, ["done"]],
     [
       "they may not ask the agent any more",

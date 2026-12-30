@@ -35,7 +35,8 @@ export async function tellPullRequestFound(
   await enqueueThreadNotice(tx, sessionId, {
     tells: "codeChannelPullRequest",
     text: (locale) =>
-      `${SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE].codeChannelPullRequest} ${url}`,
+      `${SLACK_NOTICE_MESSAGES[locale ?? DEFAULT_USER_LOCALE].codeChannelPullRequest} [#${number}](${url})`,
+    links: [url],
     dedupeKey: (_workspaceId, linkId) =>
       `pull-request-found:${sessionId}:${url}:${linkId}`,
   });

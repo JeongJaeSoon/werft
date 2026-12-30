@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import { maskForReader } from "@werft-ai/system";
 import { sql } from "drizzle-orm";
+import { memberSignsIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import {
@@ -38,7 +39,10 @@ type AskedAt = {
   locale: UserLocale | null;
 };
 
-/** Where the person asked the turn with a message in Slack; null elsewhere. */
+/**
+ * Where the person asked the turn with a message in Slack; null elsewhere, and
+ * for one whose sign-in is blocked.
+ */
 async function askedInSlack(
   db: Database,
   { sessionId, userId }: AddressAskCard,
@@ -63,6 +67,7 @@ async function askedInSlack(
       JOIN linked_accounts la ON la.workspace_id = l.workspace_id
         AND la.user_id = u.id AND la.provider = 'slack'
         AND la.external_tenant = i.team_id AND la.status = 'active'
+        AND ${memberSignsIn(sql`la.workspace_id`, sql`la.user_id`)}
       WHERE turns.session_id = ${sessionId}::uuid
         AND turns.sequence = ${sequence}
       LIMIT 1`),

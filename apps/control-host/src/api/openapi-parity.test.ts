@@ -10,6 +10,7 @@ import type {
   SlackSystemAppService,
 } from "@werft-ai/chat-slack";
 import type {
+  AccountNoticeService,
   AchievementRuleService,
   AgentAdminService,
   AgentBudgetAlertService,
@@ -327,6 +328,7 @@ function apiApp() {
         {} as StoppedWaitService,
         {} as SessionRestartService,
         {} as EndingNoticeService,
+        {} as AccountNoticeService,
       );
       registerTaskProposalStartRoutes(
         router,

@@ -478,7 +478,8 @@ When something you ask for in a channel thread needs an account of yours, a card
 | **Don't use it** | Stops without using your account. Ask in a new message in the channel to be asked again |
 
 - Once you choose, you are not asked about that server again in that thread. Each server is asked about separately. A card you did not press counts as no choice.
-- When you have not connected your account to the server, the card has a button to connect it. Connecting alone starts nothing: ask again in the thread afterwards.
+- When you have not connected your account to the server, the card has a button to connect it. Connect it within 24 hours and a card asks whether to use it in that thread; **Use it** goes on with what you first asked for. Connecting alone starts nothing.
+- Until you answer, the card is also on [your Slack Home tab and in the web's inbox](#mcp-notice-places), and it goes to your DMs after five minutes without an answer. It does not matter where you answer.
 - The work runs in a session only you can see. Its progress, approval requests and questions are shown to you alone. Only what you let through is posted to the thread, and only that is given to the session that was answering there.
 - In this session, which continues from a channel thread, the agent does not hand work to another agent. If you need another agent, ask for that separately in the thread.
 - An answer is posted once, exactly as you saw it, and only when you press **Post to thread** (**Post to channel** in a code channel). With **Don't post** it stays in the session on the web. When the text does not fit in the card, you read it and decide on the web. When you don't post it, or it no longer waits for you, the line in the thread changes to say that the work stopped. It gives no reason.
@@ -501,6 +502,26 @@ In a channel thread, who sees what depends on the reason.
 - **The work uses the asker's own account**: The line everyone sees says only that the part that needs that person to confirm was not done. It never gives the server's name or the state of the connection, in any channel. When their own account might do the work, the card above asks instead of this line.
 - **The tool is blocked, or the server cannot be used**: There is only the line everyone sees. In a channel only company members read, it gives the server's name and the reason. Anywhere else it says only that one connected tool could not be used.
 
+### Going on once it is connected [#mcp-connection-wait]
+
+When work asked for in Slack stops because an MCP server is not connected, or its connection has ended, the work goes on by itself, once, if the server is connected within 24 hours. In a DM this holds for your own account, the agent's account and the workspace's connection. In a channel thread it holds for the agent's and the workspace's only: your own account is [asked about first](#slack-account-card).
+
+- Only the person who asked is told. If they can connect it themselves, the notice has a button for it; otherwise it says whom to ask. Managers are not written to.
+- It goes on whoever connects it. The asker's permission and the agent's budget are checked again at that time. Work asked for in a private channel goes on only if the person who asked is in that channel then.
+- A connection alone does not go on with it when someone not known to be a member of the company, such as a guest or a person from another organization, asked for it or wrote something the session took in. The notice then says only what is missing, and the work goes on when a person writes again.
+- It does not go on when the session has ended or is hidden, or the work was stopped, including work that Werft was carrying on in a later turn. The same holds when it is [stopped](/sessions/waiting-and-resume#stopped) while it only waits for the connection. Nor does it when other work began in that conversation in the meantime, which only the person who asked is told.
+- An account that [this session would not use](#workspace-mcp-agent-account) even once connected is not waited for.
+- After 24 hours, ask again.
+
+### Where account notices reach you [#mcp-notice-places]
+
+An account notice in a channel thread that only you can see may be gone once you reopen Slack. So the card that asks whether to use your account, a notice to connect or reconnect an account, and the card that shows you an answer before it is posted reach you elsewhere too.
+
+- **DM**: After five minutes without an answer, the same notice goes once to your DMs with the agent. It goes at once when Slack cannot show it to you alone, for example because you are not in the channel. Its buttons work there too.
+- **Waiting for you** on the **Slack Home tab**, and **Inbox** › **Account connections** on the web: Listed until you answer. An answer to post is under **Approvals** in the inbox. A notice to connect an account is listed for 24 hours only.
+
+Once you answer in one place, the DM changes to say how it came out, and the Home tab and the inbox leave it out. The Home tab changes when you open it again. A button left on a message only you can see says that it was already dealt with. After 24 hours, or once connecting would no longer make the work go on, a notice to connect an account leaves the Home tab and the inbox, and its DM loses the button and no longer says that the work will go on. All of this is shown to you alone, and it goes when the conversation is hidden.
+
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
 Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace owner chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **How it connects** on the server's page. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
@@ -521,7 +542,9 @@ Putting in a token or starting a sign-in at a level that is off is refused with 
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account`, `post_to_thread`, `send_files` and `offer_address_request`. `offer_address_request` only puts up the card for a blocked address, and the request is sent when a person presses the button on it ([blocked addresses](/agents/network-access)). `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/autonomy/waiting-and-handoffs#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for`, `propose_task`, `needs_own_account`, `needs_connection`, `post_to_thread`, `send_files` and `offer_address_request`. `offer_address_request` only puts up the card for a blocked address, and the request is sent when a person presses the button on it ([blocked addresses](/agents/network-access)). `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/autonomy/waiting-and-handoffs#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+
+`needs_connection` appears only in a turn asked for in Slack that lacks the connection of a server. It notes that the work stops without that server; Werft then tells the person who asked, and [goes on once it is connected](#mcp-connection-wait).
 
 The other two serve [using your account in a channel thread](#slack-account-card). `needs_own_account` appears only in a session that answers in a channel thread. It names the servers that need the account of the person asking, and notes that the work needs one of them; Werft then asks that person with the card once the turn ends. `post_to_thread` appears only in a session that works with your account, and posts only to the thread the work was asked for in. At every call the account's owner sees the text first and decides.
 

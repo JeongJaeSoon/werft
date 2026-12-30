@@ -26,7 +26,8 @@ export type OwnAccountWorkDeps = {
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   /**
    * The person's own post as Slack has it now, and what else they themselves
-   * wrote in that thread before it, oldest first; null once the post is gone.
+   * wrote in that thread before it, oldest first; null for a post that is gone
+   * or another's.
    */
   readPost(ask: AccountAskChosen): Promise<{
     text: string;
@@ -76,7 +77,10 @@ function withEarlier(
 export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
   async function start(ask: AccountAskChosen): Promise<"ended" | "opened"> {
     const post = await deps.readPost(ask);
-    if (post === null) return "ended";
+    if (post === null) {
+      await deps.tell(ask, "mcpAskPostNotFound");
+      return "ended";
+    }
     const judged = await deps.judge(ask);
     if (judged.status === "dropped") return "ended";
     if (judged.status !== "allowed" || ask.releaseId === null) {

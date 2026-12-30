@@ -8,8 +8,8 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { lastUsedAt } from "../testing/last-used.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { lastUsedAt } from "./cleanup-clock.ts";
 import { closeWithoutSurface } from "./close-participation.ts";
 
 const DAY = 86_400_000;

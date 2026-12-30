@@ -4,6 +4,7 @@ import type {
   SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import { enqueueSlackTurnAnswers } from "./slack-outbox-enqueue.ts";
+import { slackOutboxPresentation } from "./slack-outbox-render.ts";
 import { slackFactsForMembers } from "./slack-turn-facts.ts";
 
 const turn = (
@@ -107,7 +108,7 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
+      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n[에이전트 설정 열기](${ACCESS})`,
     },
     {
       kind: "failure_notice",
@@ -115,11 +116,11 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them; an agent manager can ask for that\n${ACCESS}`,
+      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them; an agent manager can ask for that\n[Open agent settings](${ACCESS})`,
     },
     {
       kind: "reply",
-      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます\n${ACCESS}`,
+      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます\n[エージェント設定を開く](${ACCESS})`,
     },
     { kind: "reply", text: "done" },
   ]);
@@ -166,6 +167,45 @@ test("an address a card names already is left out of the line, and with none lef
       text: expect.stringContaining("막힌 주소: `api.example:8443`. "),
     },
   ]);
+});
+
+test("a page Werft links is shown by its name, alone and in a direct message, and the agent's own link still says where it goes", async () => {
+  const went = {
+    egressDenied: [{ host: "api.example.com", port: 443 }],
+    ownAccountsUnused: [
+      { server: "sheets", reason: "sign_in_again", used: "none" },
+    ],
+  } as const satisfies Partial<SurfaceUnansweredTurn>;
+  const rows = await rowsFor([
+    turn(1, went),
+    turn(2, {
+      ...went,
+      channelId: "D0ASKER",
+      events: [
+        {
+          type: "assistant",
+          payload: { text: "[My account](https://elsewhere.example/in)" },
+        },
+      ],
+    }),
+  ]);
+  const drawn = rows.map(({ body, ...row }) => {
+    const members =
+      body.facts === undefined
+        ? body
+        : { ...body, ...slackFactsForMembers({ ...body, facts: body.facts }) };
+    const shown = slackOutboxPresentation({ ...row, body: members });
+    return shown.kind === "blocks" ? JSON.stringify(shown.blocks) : shown.kind;
+  });
+  const [, alone, direct] = drawn;
+  for (const said of [alone, direct]) {
+    expect(said).toContain(`<${ACCESS}|에이전트 설정 열기>`);
+    expect(said).toContain(
+      "<https://console.example/account#linked-accounts|내 계정>",
+    );
+  }
+  expect(alone?.replaceAll(/<https?:[^|>]+\|[^>]+>/g, "")).not.toContain("://");
+  expect(direct).toContain("My account (<https://elsewhere.example/in>)");
 });
 
 test("past five addresses the line counts the rest, and with no console it names no page", async () => {

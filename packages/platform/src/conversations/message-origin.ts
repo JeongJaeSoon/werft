@@ -64,6 +64,8 @@ export type MessageIntake = {
   topic?: TurnInputTopic;
   /** Who wrote the posts of `sources` that are kept nowhere before the turn. */
   written?: readonly WrittenPost[];
+  /** The wait for an account whose work it goes on with, once connected. */
+  connectionWaitId?: string;
 } & (
   | { sources?: undefined; standings?: undefined }
   | {
@@ -176,6 +178,7 @@ const intakeSchema = z
     sources: z.unknown().optional(),
     standings: z.array(authorStandingSchema).optional(),
     written: z.array(writtenPostSchema).optional(),
+    connectionWaitId: z.uuid().optional(),
   })
   .strict()
   .refine(

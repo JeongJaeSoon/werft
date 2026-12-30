@@ -710,6 +710,7 @@ describe("OpenAPI document", () => {
         "/v1/waits/{wait_id}/cancel",
         "/v1/waits/{wait_id}/seen",
         "/v1/session-endings/{id}/seen",
+        "/v1/account-asks/{id}/answer",
         "/v1/agents/{id}/task-proposals/{proposal_id}/start",
         "/v1/agents/{id}/memory/refusals",
         "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",

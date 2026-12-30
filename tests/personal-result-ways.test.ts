@@ -101,6 +101,8 @@ const TOOL_WAYS: Record<string, string> = {
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
+  needs_connection:
+    "names a server of the agent's, told to its person alone; carries no result",
   offer_address_request:
     "the person who asked alone is shown the text, and sends it by pressing",
   move_to_code_channel: "a session answering in a channel alone has it",

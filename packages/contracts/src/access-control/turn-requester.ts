@@ -41,14 +41,6 @@ export const turnRequesterSchema = z.discriminatedUnion("kind", [
 ]);
 export type TurnRequester = z.infer<typeof turnRequesterSchema>;
 
-export const CARRIED_REASON_VALUES = [
-  "continuation",
-  // Not a carry of the requester: the turn whose push request this follows.
-  "push_follow_up",
-  // Nor is this: the turn that armed the wait this turn was woken by.
-  "wait",
-] as const;
-
 /**
  * The turn that handed its requester down, and why. Only the one just
  * before: each carry writes it anew.

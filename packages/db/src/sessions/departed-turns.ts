@@ -117,7 +117,11 @@ export async function holdDepartedSessions(
               OR (w.asked_by_kind = 'slack_user' AND w.asked_by_id IN (
                 SELECT la.external_user_id FROM linked_accounts la
                 WHERE la.user_id = ${userId}::uuid AND la.provider = 'slack'
-                  AND la.status = 'active'))))`,
+                  AND la.status = 'active')))
+            UNION ALL
+            SELECT cw.session_id FROM mcp_connection_waits cw
+            WHERE cw.requester_user_id = ${userId}::uuid
+              AND cw.state IN ('waiting', 'going_on'))`,
         ),
       ),
     )

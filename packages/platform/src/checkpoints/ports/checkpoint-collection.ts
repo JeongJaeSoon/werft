@@ -48,12 +48,8 @@ export interface CheckpointCollectionStore
   readCollectionFences(
     sessionId: string,
   ): Promise<CheckpointCollectionFences | null>;
-  /**
-   * Revisions an open push request (`requested`, `approved`, `pushing`)
-   * pinned: the platform pushes from them after the session has moved on.
-   * Also the revisions a fork still waiting on its copy was asked from.
-   */
-  readPushPinnedRevisions(sessionId: string): Promise<number[]>;
+  /** The revisions a fork still waiting on its copy was asked from. */
+  readForkPinnedRevisions(sessionId: string): Promise<number[]>;
   /**
    * Revisions that were the session's pointer, or the fallback base it ran
    * on, when its context was given up (start_fresh, a restart), and that no

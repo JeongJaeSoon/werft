@@ -114,7 +114,7 @@ export type StatusApproval = {
 
 export type StatusWait = {
   for: string;
-  /** What it waits on, such as `acme/api#12`. */
+  /** What it waits on, such as `acme/api#12` or an MCP server's name. */
   on: string | null;
   note: string | null;
   state: string;

@@ -9,13 +9,13 @@ import {
   TURN_TAKEN_ALONG_REASON,
   UNFINISHED_TURN_STATUSES,
   WERFT_MCP_SERVER,
+  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
   SHARED_TOOLS_ERRORS,
   type SurfaceUnansweredTurn,
   WERFT_CODE_CHANNEL_TOOL,
-  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { sessionStarter } from "../access-control/index.ts";
@@ -396,6 +396,12 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
     WHERE NOT si.told ? 'todo' AND ${privateSession(sessionAlias("sessions"))}
+      -- One its work waits for has a notice of its own.
+      AND NOT EXISTS (
+        SELECT 1 FROM mcp_connection_waits cw
+        WHERE cw.session_id = ${turns.sessionId}
+          AND cw.turn_sequence = coalesce(${turns.askedSequence}, ${turns.sequence})
+          AND cw.server_id::text = si.told->>'id')
   ) u
 )`;
 
@@ -858,10 +864,6 @@ export const sessionOpen = (session: SessionAlias) =>
  */
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
   sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL`;
-
-/** Whether `session` is a task: one with closing rules. */
-export const sessionIsTask = (session: SessionAlias) =>
-  sql`${session}.task_closing IS NOT NULL`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

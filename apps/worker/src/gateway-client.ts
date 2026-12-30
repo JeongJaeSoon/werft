@@ -99,7 +99,6 @@ import type { WorkerGatewaySession } from "./worker-host.ts";
 // `approval_remember` is not among them: no server old enough exists.
 const REFUSABLE_CAPABILITIES = [
   "platform_tool_trust",
-  "user_env",
   "permission_rules",
   "response_language",
   "follow_user_language",
