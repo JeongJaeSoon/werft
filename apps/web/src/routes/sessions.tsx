@@ -94,6 +94,7 @@ import {
 import { carryOnOf } from "./session-carry.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
+import { useRefusedUnderAnswers } from "./session-refused-addresses.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
 import {
   SessionTaskClosed,
@@ -809,6 +810,7 @@ export function SessionDetailScreen() {
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
   const watching = useSessionWatching(id);
+  const refusedAddresses = useRefusedUnderAnswers(id);
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
   const control = useControlReason(session);
@@ -896,12 +898,15 @@ export function SessionDetailScreen() {
           addressAsk={(ask) =>
             session?.agent ? (
               <SessionAddressAsk
+                sessionId={id}
                 agentId={session.agent.id}
                 ask={ask}
+                manages={session.egress_denials_readable === true}
                 over={session.admission_state === "closed"}
               />
             ) : null
           }
+          underAnswers={refusedAddresses}
           unavailable={{
             ...budgetZero.unavailable,
             ...agentStop.unavailable,

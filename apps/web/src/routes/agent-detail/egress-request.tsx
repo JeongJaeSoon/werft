@@ -55,9 +55,11 @@ const agentRequestsKey = (
  */
 export function useAgentRequests(
   agentId: string,
+  enabled = true,
 ): ReadonlyMap<string, EgressAllowRequest> | undefined {
   const { client } = useWerft();
   return useQuery({
+    enabled,
     queryKey: agentRequestsKey(client, agentId),
     queryFn: async () => {
       const latest = new Map<string, EgressAllowRequest>();
@@ -88,7 +90,7 @@ export function useAgentRequests(
 export function RequestState({
   request,
 }: {
-  readonly request: EgressAllowRequest | undefined;
+  readonly request: Pick<EgressAllowRequest, "state" | "reason"> | undefined;
 }) {
   const { t } = useI18n();
   if (request === undefined)
@@ -221,7 +223,7 @@ export function AskToAllow({
   readonly port: number;
   /** What the note starts with, for the asker to change. */
   readonly note?: string;
-  readonly request?: EgressAllowRequest | undefined;
+  readonly request?: Pick<EgressAllowRequest, "state"> | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();

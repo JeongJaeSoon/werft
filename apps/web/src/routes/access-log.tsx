@@ -60,8 +60,8 @@ import {
 import { addressOf } from "./egress-allow-requests-data.ts";
 import {
   DenialHints,
-  denialFix,
   denialReasons,
+  refusedTodo,
 } from "./network-access-rules.tsx";
 import { dayText } from "./secrets-table.tsx";
 
@@ -538,35 +538,9 @@ function ReachedFacts({ line }: { readonly line: EgressLogReached }) {
   );
 }
 
-const KEY_RULES_FIX = {
-  workspace: "networkAccess.denied.fix.key_rules.workspace",
-  agent: "networkAccess.denied.fix.key_rules.agent",
-} as const;
-
-/** Of a secret's own limits, by where the ones that hold it off are kept. */
-function fixOf(line: EgressLogDenied): MessageKey | null {
-  const fix = denialFix(line);
-  if (fix !== "networkAccess.denied.fix.key_rules.unknown") return fix;
-  const [level, ...others] = line.secret_levels;
-  if (level === undefined) return null;
-  return others.length > 0 ? fix : KEY_RULES_FIX[level];
-}
-
-/** Where an address is opened that allowing does not open. */
-function noticeOf(line: EgressLogDenied): MessageKey | null {
-  if (line.notice === null) return null;
-  if (line.notice === "credential_route") return "accessLog.notice.credential";
-  return line.agent_id === null
-    ? "accessLog.notice.packagesNoAgent"
-    : "accessLog.notice.packages";
-}
-
 function DeniedFacts({ line }: { readonly line: EgressLogDenied }) {
   const { t, locale } = useI18n();
-  const notice = noticeOf(line);
-  const held =
-    notice ?? (line.blocked ? "networkAccess.block.noRequest" : null);
-  const fix = held ?? fixOf(line);
+  const fix = refusedTodo(line);
   return (
     <>
       <Fact name={t("networkAccess.table.why")}>
@@ -577,7 +551,7 @@ function DeniedFacts({ line }: { readonly line: EgressLogDenied }) {
               {t(fix)}
             </Text>
           ) : null}
-          {notice === null ? <DenialHints line={line} /> : null}
+          {line.notice === null ? <DenialHints line={line} /> : null}
         </RowLines>
       </Fact>
       {line.methods.length > 0 ? (

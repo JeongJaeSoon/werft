@@ -53,6 +53,9 @@ export const agentAccessKo = {
     "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
   "agentEgress.error.web_session_required":
     "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
+  "agentEgress.refused.title": "막힌 주소",
+  "agentEgress.refused.notAllowed": "허용되지 않아 열지 못했습니다",
+  "agentEgress.refused.more": "막힌 주소 {count}개 더 보기",
   "agent.missing.title": "게시 전에 남은 것 {count}",
   "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
   "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
@@ -137,6 +140,9 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
   "agentEgress.error.web_session_required":
     "Requests can be sent only from a signed-in console session.",
+  "agentEgress.refused.title": "Blocked addresses",
+  "agentEgress.refused.notAllowed": "Not opened: it isn't allowed",
+  "agentEgress.refused.more": "Show more blocked addresses ({count})",
   "agent.missing.title": "Left before publishing {count}",
   "agent.missing.slack": "Slack isn't connected yet",
   "agent.missing.github": "GitHub isn't connected yet",
@@ -223,6 +229,9 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
   "agentEgress.error.web_session_required":
     "許可の申請は、コンソールにログインしたセッションからだけ送れます。",
+  "agentEgress.refused.title": "ブロックされたアドレス",
+  "agentEgress.refused.notAllowed": "許可されていないため開けませんでした",
+  "agentEgress.refused.more": "ブロックされたアドレスをさらに {count} 件表示",
   "agent.missing.title": "公開前に残っていること {count}",
   "agent.missing.slack": "Slackがまだ接続されていません",
   "agent.missing.github": "GitHubがまだ接続されていません",
