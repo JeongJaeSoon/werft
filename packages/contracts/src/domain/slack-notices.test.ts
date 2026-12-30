@@ -554,21 +554,21 @@ describe("the line in a hidden session's thread", () => {
     "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
 
   // Anyone's post in the thread may bring it, so it says only that the
-  // session was deleted and until when it may be restored.
-  test("says the session was deleted and the last moment it may be restored, and nothing of the session", () => {
+  // session was hidden and until when it may be restored.
+  test("says the session was hidden and the last moment it may be restored, and nothing of the session", () => {
     const said = (message: "cleanupHiddenTask" | "cleanupHiddenSession") =>
       USER_LOCALE_VALUES.map((locale) =>
         slackNoticeText(locale, { message, time: purgeAfter }),
       );
     expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 오너가 되살릴 수 있어요.`,
-      `この作業セッションは長く使われなかったため削除されました。${date}までオーナーが復元できます。`,
-      `This task session was deleted after going unused. An owner can restore it until ${date}.`,
+      `이 작업 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 되살릴 수 있어요.`,
+      `この作業セッションは長く使われなかったため非表示になりました。${date}までオーナーが復元できます。`,
+      `This task session was hidden after going unused. An owner can restore it until ${date}.`,
     ]);
     expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 지워졌어요. ${date}까지는 오너가 되살릴 수 있어요.`,
-      `このセッションは長く使われなかったため削除されました。${date}までオーナーが復元できます。`,
-      `This session was deleted after going unused. An owner can restore it until ${date}.`,
+      `이 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 되살릴 수 있어요.`,
+      `このセッションは長く使われなかったため非表示になりました。${date}までオーナーが復元できます。`,
+      `This session was hidden after going unused. An owner can restore it until ${date}.`,
     ]);
   });
 

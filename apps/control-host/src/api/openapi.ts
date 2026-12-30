@@ -6751,9 +6751,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/session-cleanups",
     operationId: "listSessionCleanups",
     tag: "Owner",
-    summary: "The sessions the unused-session cleanup told, hid or put off",
+    summary: "The sessions soon to be hidden as unused, hidden, or kept",
     description:
-      "Owners. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
+      "Owners. `state=notified` lists the sessions told they are soon hidden, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those whose content is being deleted, soonest deletion first, each with its `cause`; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title`, `agent_id`, `requested_by_user_id` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
     auth: "session",
     query: "ListSessionCleanupsQuery",
     success: {
@@ -6766,6 +6766,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             session_id: EXAMPLE_SESSION_ID,
             state: "notified",
+            cause: "unused",
             title: "Fix the flaky checkout test",
             agent_id: EXAMPLE_AGENT_ID,
             requested_by_user_id: EXAMPLE_USER_ID,
@@ -6793,7 +6794,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Bring back a session the unused-session cleanup hid",
     description:
-      "Owners, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
+      "Owners, signed in. Brings back, as it was, a session the cleanup hid, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not hidden (told only, or its content being deleted or gone), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
     auth: "session",
     success: {
       status: 200,
@@ -12433,6 +12434,7 @@ export const API_ROUTE_DECLARATIONS = [
               status: "idle",
               admission_state: "active",
               pause_reason: null,
+              state: "idle",
               awaiting: [],
               last_turn_cut_off: false,
               closed_unfinished: false,

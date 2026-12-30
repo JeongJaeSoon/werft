@@ -2588,8 +2588,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The sessions the unused-session cleanup told, hid or put off
-         * @description Owners. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.
+         * The sessions soon to be hidden as unused, hidden, or kept
+         * @description Owners. `state=notified` lists the sessions told they are soon hidden, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those whose content is being deleted, soonest deletion first, each with its `cause`; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title`, `agent_id`, `requested_by_user_id` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -2613,7 +2613,7 @@ export interface paths {
         put?: never;
         /**
          * Bring back a session the unused-session cleanup hid
-         * @description Owners, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).
+         * @description Owners, signed in. Brings back, as it was, a session the cleanup hid, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not hidden (told only, or its content being deleted or gone), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -16350,6 +16350,11 @@ export interface components {
                 session_id: string;
                 /** @enum {string} */
                 state: "notified" | "deleted" | "purging" | "restored";
+                /**
+                 * @description Why the session is hidden or being deleted: `unused` for long, `person_deleted` by an owner with its conversation, `slack_removed` with the Slack app it came from, or `recorded` for a deletion carried out again after the database was restored from a backup. Left out by a server older than this field.
+                 * @enum {string}
+                 */
+                cause?: "unused" | "person_deleted" | "slack_removed" | "recorded";
                 title: string | null;
                 agent_id: string | null;
                 requested_by_user_id: string | null;
@@ -29162,11 +29167,6 @@ export interface components {
                     /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an owner emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an owner raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
                     pause_reason: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
                     /**
-                     * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.
-                     * @enum {string}
-                     */
-                    state: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
-                    /**
                      * @description True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an owner emergency-stopped the agent in its Slack channel (`emergency_stopped`) or hid its conversation, brought back since (`conversation_hidden`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. `state` reads `cut_off` for an `idle` session with this set. False otherwise, and from a server older than the field.
                      * @default false
                      */
@@ -29174,6 +29174,11 @@ export interface components {
                     /** @description True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. `state` reads `ended` and `state_reason` `unfinished`. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field. */
                     closed_unfinished: boolean;
                     awaiting: ("permission" | "question")[];
+                    /**
+                     * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.
+                     * @enum {string}
+                     */
+                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
                 } | null;
                 from_talk: {
                     turn_id: string;
@@ -49698,6 +49703,7 @@ export interface operations {
                      *         {
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "state": "notified",
+                     *           "cause": "unused",
                      *           "title": "Fix the flaky checkout test",
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *           "requested_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -78232,6 +78238,7 @@ export interface operations {
                      *             "status": "idle",
                      *             "admission_state": "active",
                      *             "pause_reason": null,
+                     *             "state": "idle",
                      *             "awaiting": [],
                      *             "last_turn_cut_off": false,
                      *             "closed_unfinished": false

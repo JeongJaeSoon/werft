@@ -470,6 +470,11 @@ describe("a deletion carried out", () => {
         result: { reason: "personal_data" },
       },
       {
+        operation: "purge_inactive_session",
+        by: null,
+        result: { cause: "person_deleted" },
+      },
+      {
         operation: "delete_conversation",
         by: null,
         result: { reason: "personal_data", scheduled_by: owner, sessions: 1 },
@@ -1066,6 +1071,7 @@ describe("what an earlier release, which knows of no hiding, opened in a deleted
     expect((await receiptsOf(again)).map((one) => one.operation)).toEqual([
       "hide_conversation",
       "schedule_conversation_deletion",
+      "purge_inactive_session",
       "delete_conversation",
     ]);
     // Nothing is left there to hide.

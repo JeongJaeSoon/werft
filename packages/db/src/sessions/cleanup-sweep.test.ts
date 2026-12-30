@@ -28,7 +28,6 @@ import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
-import { hideSessions } from "./admin-hidden.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { createPostgresSessionPurge } from "./cleanup-purge.ts";
 import {
@@ -37,6 +36,8 @@ import {
   DELETE_INACTIVE_SESSION,
   SESSION_DEFER_REASON_SQL,
 } from "./cleanup-sweep.ts";
+import { putAway } from "./put-away.ts";
+import { sessionStateIs } from "./session-state-sql.ts";
 
 const SECOND = 1_000;
 const HOUR = 3_600 * SECOND;
@@ -170,7 +171,11 @@ const awaitingRecovery = (sessionId: string) =>
     WHERE id = ${sessionId}::uuid`);
 
 const hiddenByAnAdmin = (sessionId: string) =>
-  hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]);
+  putAway(db, {
+    cause: "person_hid",
+    hiddenId: randomUUID(),
+    sessions: [{ sessionId, relation: "own" }],
+  });
 
 /** The session is a task's: its time rules close it. */
 const aTask = (sessionId: string) =>
@@ -1133,6 +1138,23 @@ describe("putting back a deleted session with a decision still open", () => {
     });
     const row = await deferredRowOf(sessionId);
     expect(ms(row?.restored_at ?? null)).toBe(ms(row?.deferred_at ?? null));
+
+    // Found where a person looks for what waits on them, and never told or
+    // hidden while it does, however long that is.
+    const found = async () =>
+      (
+        await db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(sessionStateIs(db, "needs_look"))
+      ).map(({ id }) => id);
+    expect(await found()).toEqual([sessionId]);
+    for (let month = 0; month < 3; month += 1) {
+      await pass(31 * DAY);
+      expect(await run(30)).toMatchObject({ notified: 0, deleted: 0 });
+    }
+    expect(await found()).toEqual([sessionId]);
+    expect(await hidden(sessionId)).toBe(false);
 
     // Put back, it is a session like any other: used, nothing closes it.
     await recoveryDecided(sessionId);

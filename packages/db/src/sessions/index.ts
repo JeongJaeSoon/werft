@@ -10,7 +10,6 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "./address-requests.ts";
-export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
@@ -250,6 +249,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
+export { bringBack, putAway } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,

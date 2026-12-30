@@ -60,7 +60,6 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
-import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { ToastProvider } from "../components/toast.tsx";
@@ -238,15 +237,14 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 
 /**
  * The sessions page's tabs: every session, each status, and last, for those
- * who may list them, the sessions the cleanup deletes and the conversations
- * hidden, each on a screen of its own.
+ * who may list them, what is hidden, on a screen of its own.
  */
 export function SessionTabs({
   value,
   counts,
   onPick,
 }: {
-  readonly value: SessionTab | "all" | "cleanups" | "hidden";
+  readonly value: SessionTab | "all" | "hidden";
   readonly counts: SessionTabCounts | undefined;
   /** A tab picked, or null for every session. */
   readonly onPick: (tab: SessionTab | null) => void;
@@ -258,18 +256,16 @@ export function SessionTabs({
   const hides = useHasPermission("conversation.hide");
   const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
   const waiting = requests.data?.length || undefined;
-  const kept = useCleanupCounts();
-  const expiring = kept && kept.notified + kept.deleted + kept.purging;
   const row = useActiveTabInView(value, counts ? "counted" : "");
   const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
       value={value}
-      // The arrows only move between the tabs: the last ones are other screens.
+      // The arrows only move between the tabs: the last one is another screen.
       activationMode="manual"
       onValueChange={(next) =>
-        next === "cleanups" || next === "hidden"
-          ? void navigate({ to: `/sessions/${next}` })
+        next === "hidden"
+          ? void navigate({ to: "/sessions/hidden" })
           : onPick(filterNamed(next) ?? null)
       }
     >
@@ -301,16 +297,7 @@ export function SessionTabs({
             )}
           </TabsTrigger>
         ))}
-        {cleanups ? (
-          <TabsTrigger
-            value="cleanups"
-            count={expiring || undefined}
-            className={trigger}
-          >
-            {t("sessionCleanups.nav")}
-          </TabsTrigger>
-        ) : null}
-        {hides ? (
+        {hides || cleanups ? (
           <TabsTrigger
             value="hidden"
             count={waiting}

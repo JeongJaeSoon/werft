@@ -80,6 +80,13 @@ describe("deleting the sessions a removed install started", () => {
       rows,
       objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
     });
+    const [told] = rowsOf<{ result: Record<string, unknown> }>(
+      await db.execute(sql`
+        SELECT result FROM receipts WHERE operation = 'purge_inactive_session'
+          AND target_ref ->> 'session_id' = ${id}`),
+    );
+    expect(told?.result.cause).toBe("slack_removed");
+    expect(told?.result).not.toHaveProperty("by");
     // The session stays, without what was said in it.
     expect(
       rowsOf(

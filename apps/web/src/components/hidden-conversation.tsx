@@ -17,12 +17,14 @@ import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
+  Avatar,
   Button,
   Code,
   ConfirmDialog,
   Field,
   FieldLabel,
   formatTableDateTime,
+  personInitials,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
@@ -214,6 +216,28 @@ export function useConversationNames(
 }
 
 export type ConversationNames = ReturnType<typeof useConversationNames>;
+
+/** Whose conversation it is, with their photo; "—" for one nobody knows. */
+export function Requester({
+  id,
+  names,
+}: {
+  readonly id: string | null;
+  readonly names: ConversationNames;
+}) {
+  const name = names.person(id);
+  if (name === "—") return name;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+      <Avatar
+        initials={personInitials(name)}
+        photo={names.photo(id)}
+        className="size-5"
+      />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
 
 /** A radio per reason in a row, one under another on a phone. */
 export function ReasonChoice<R extends string>({

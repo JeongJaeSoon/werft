@@ -218,11 +218,6 @@ import {
   sessionCarryKo,
 } from "./session-carry.ts";
 import {
-  sessionCleanupsEn,
-  sessionCleanupsJa,
-  sessionCleanupsKo,
-} from "./session-cleanups.ts";
-import {
   sessionEmergencyStopEn,
   sessionEmergencyStopJa,
   sessionEmergencyStopKo,
@@ -273,6 +268,11 @@ import {
   slackApprovalsKo,
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
+import {
+  unusedSessionsEn,
+  unusedSessionsJa,
+  unusedSessionsKo,
+} from "./unused-sessions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -977,7 +977,7 @@ describe("i18n", () => {
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
-        sessionCleanupsKo,
+        unusedSessionsKo,
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
@@ -1074,7 +1074,7 @@ describe("i18n", () => {
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
-        sessionCleanupsJa,
+        unusedSessionsJa,
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
@@ -1171,7 +1171,7 @@ describe("i18n", () => {
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
-        sessionCleanupsEn,
+        unusedSessionsEn,
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,

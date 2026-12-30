@@ -276,6 +276,7 @@ function handOver(
       session,
       now,
       "superseded by a removed Slack install",
+      "slack_removed",
     );
     if (left === "handed") {
       await tx.execute(sql`

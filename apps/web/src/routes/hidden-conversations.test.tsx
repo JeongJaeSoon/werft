@@ -55,6 +55,12 @@ const who = (primary_owner: boolean): Record<string, () => Response> => ({
       ] satisfies AuthMeResponse["permissions"],
     });
   },
+  "GET /v1/workspace/session-cleanups": () =>
+    json(200, {
+      counts: { notified: 0, deleted: 0, purging: 0, purged: 0, deferred: 0 },
+      items: [],
+      next_cursor: null,
+    }),
 });
 const ADMIN = who(false);
 const PRIMARY = who(true);
@@ -356,9 +362,9 @@ describe("숨긴 대화 목록", () => {
       return [...row.querySelectorAll("td")].map((cell) => cell.textContent);
     };
     const [, , ...rest] = await cells(unseen.name_id);
-    expect(rest.slice(0, 4)).toEqual(["—", "—", "—", "—"]);
+    expect(rest.slice(0, 3)).toEqual(["—", "—", "—"]);
     expect(rest.at(-1)).toBe("");
-    expect(rest.at(-2)).not.toContain("정서윤");
+    expect(rest.at(-3)).not.toContain("정서윤");
     await screen.findAllByText("이준우");
     expect((await cells(booked.name_id)).at(-1)).toBe("");
     expect((await cells(own.name_id)).at(-1)).toBe("삭제 취소");

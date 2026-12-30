@@ -129,11 +129,6 @@ import {
   type SessionCarrySearch,
   sessionCarrySearch,
 } from "./routes/session-carry.tsx";
-import {
-  SessionCleanupsScreen,
-  type SessionCleanupsSearch,
-  sessionCleanupsSearch,
-} from "./routes/session-cleanups.tsx";
 import { SessionDetailScreen } from "./routes/session-detail-screen.tsx";
 import {
   type SessionSearch,
@@ -669,14 +664,6 @@ const slackAppApprovals = createRoute({
   component: SlackAppApprovalsScreen,
 });
 
-const sessionCleanups = createRoute({
-  getParentRoute: () => authed,
-  path: "/sessions/cleanups",
-  validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
-    sessionCleanupsSearch(search),
-  component: SessionCleanupsScreen,
-});
-
 const hiddenConversations = createRoute({
   getParentRoute: () => authed,
   path: "/sessions/hidden",
@@ -739,7 +726,8 @@ const movedRoutes = [
   movedRoute("/settings/workspace/achievement-rules", "/achievements/rules"),
   movedRoute("/settings/workspace/audit-log", "/audit-log"),
   movedRoute("/settings/workspace/ownerless-agents", "/agents/ownerless"),
-  movedRoute("/settings/workspace/session-cleanups", "/sessions/cleanups"),
+  movedRoute("/settings/workspace/session-cleanups", "/sessions/hidden"),
+  movedRoute("/sessions/cleanups", "/sessions/hidden"),
 ];
 
 const loadOperations = () => import("./routes/operations.tsx");
@@ -918,7 +906,6 @@ const routeTree = root.addChildren([
     agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,
-    sessionCleanups,
     hiddenConversations,
     hideConversation,
     hiddenConversation,

@@ -68,7 +68,6 @@ import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
 import { sessionCarryEn } from "./session-carry.ts";
-import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -84,6 +83,7 @@ import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
+import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -549,7 +549,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionEmergencyStopEn,
-  ...sessionCleanupsEn,
+  ...unusedSessionsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,
