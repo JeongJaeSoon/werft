@@ -2,10 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import {
+  createPostgresMemberStore,
   createPostgresRoutineStore,
   type Database,
   routineContinueKey,
 } from "@werft-ai/db";
+import { allowFor } from "@werft-ai/db/testing/member-manage-allow";
+import { acting, idOf, person as memberOf } from "@werft-ai/db/testing/people";
 import {
   type RoutineWorld,
   routineInput,
@@ -218,6 +221,27 @@ test("someone else's press after it asks nothing", async () => {
   expect(await press({ slackUserId: "U2" })).toEqual({ result: "taken" });
   expect(asked).toHaveLength(1);
   expect(await lineSays()).toMatchObject({ mention: ["U1"] });
+});
+
+test("the run keeps who had it go on once they are disabled, and nobody has it go on again", async () => {
+  const owner = await memberOf(db, world.workspaceId, "owner");
+  const leaving = await memberOf(db, world.workspaceId, "member");
+  presser = linked(idOf(leaving));
+  await press();
+  const { outcome } = await createPostgresMemberStore(db).setAccess({
+    decision: allowFor(acting(owner)),
+    actor: acting(owner),
+    userId: idOf(leaving),
+    scope: "membership",
+    disabled: true,
+    reason: null,
+    receiptId: crypto.randomUUID(),
+  });
+  expect(outcome).toBe("changed");
+  expect(await continuedBy()).toBe(idOf(leaving));
+  presser = linked(await person());
+  expect(await press({ slackUserId: "U2" })).toEqual({ result: "taken" });
+  expect(asked).toHaveLength(1);
 });
 
 test("[보안] a person who may not give this agent work, or with no linked account, continues nothing", async () => {

@@ -69,9 +69,11 @@ export const sessionRefusal = (t: Translate, error: ApiError): string =>
  * What a session's chat needs of the console, on its own screen or as a thread
  * beside a conversation. `agentNotices` say what holds the agent itself, which
  * a conversation with it says over both. `stop` is the session's emergency
- * stop: its notice and its dialog are the caller's to place.
+ * stop: its notice and its dialog are the caller's to place. `session` is what
+ * was read of it for these.
  */
 export function useSessionChatProps(id: string): {
+  readonly session: ReturnType<typeof useSession>["data"];
   readonly chat: Omit<SessionDetailProps, "loading">;
   readonly agentNotices: ReactNode;
   readonly stop: ReturnType<typeof useSessionEmergencyStop>;
@@ -108,6 +110,7 @@ export function useSessionChatProps(id: string): {
       new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
   });
   return {
+    session,
     stop,
     agentNotices: (
       <>
@@ -186,8 +189,12 @@ function SessionScreen({ id }: { readonly id: string }) {
   const { t } = useI18n();
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
-  const { chat, agentNotices, stop } = useSessionChatProps(id);
-  const current = useSession(id).data;
+  const {
+    session: current,
+    chat,
+    agentNotices,
+    stop,
+  } = useSessionChatProps(id);
   const hiding = useSessionHideMenu(id);
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);

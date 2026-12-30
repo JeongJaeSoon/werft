@@ -28,7 +28,6 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { ReasonChoice } from "../components/hidden-conversation.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
@@ -482,7 +481,9 @@ export function StopSessionById() {
                 </Field>
               ))}
             </RadioGroup>
-            {failed ? <FormError>{t(errorKey(failed.code))}</FormError> : null}
+            {failed ? (
+              <RefusalNote>{t(errorKey(failed.code))}</RefusalNote>
+            ) : null}
           </form>
         </ConfirmDialog>
       ) : null}

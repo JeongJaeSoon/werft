@@ -280,6 +280,19 @@ describe("세션 ID로 긴급 정지하거나 풀기", () => {
     expect(again.getByText(NONE)).toBeTruthy();
   });
 
+  test("찾지 못한 까닭은 누른 [다음] 곁에 나오고, 창은 그대로 있다", async () => {
+    list({
+      [`GET /v1/sessions/${base.id}`]: () => apiError(403, "FORBIDDEN", "no"),
+    });
+    const { user, dialog } = await ask(base.id);
+    const next = dialog.getByRole("button", { name: "다음" });
+    await user.click(next);
+    const note = await screen.findByRole("alert");
+    expect(note.hasAttribute("data-refusal-note")).toBe(true);
+    expect(note.textContent).not.toBe("");
+    expect(next.isConnected).toBe(true);
+  });
+
   test("빈 칸이면 넣으라고 한다", async () => {
     list();
     const { user, dialog } = await ask("");
