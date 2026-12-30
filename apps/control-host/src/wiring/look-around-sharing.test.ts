@@ -86,6 +86,7 @@ const console_: Way = async (heard, sharing) => {
       findLiveSlackChannel: async () => binding,
     },
     sharingOf: channelSharingNow({ sharing, switchesOf, now }),
+    channelNames: async () => new Set(),
     now,
   } as unknown as Parameters<typeof createRoutineService>[0]);
   const caller = callerFor(

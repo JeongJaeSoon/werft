@@ -17,7 +17,6 @@ import {
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
   createPostgresGitHubInstallationStore,
@@ -49,7 +48,6 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
-  createPostgresSkillRepositoryStore,
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
@@ -98,7 +96,6 @@ import {
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
-  createExtensionBundleService,
   createGitHubAppService,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
@@ -121,7 +118,6 @@ import {
   createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
-  createSkillRepositoryService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -165,7 +161,6 @@ import {
   wireGitHubManifestConverter,
   wireGitHubMcp,
   wireGitHubRegistry,
-  wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
@@ -186,8 +181,7 @@ import { saidWorkParts, wireWorkStops } from "../wiring/said-work.ts";
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
-import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
-import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
+import { wireSkills } from "../wiring/skills.ts";
 import {
   slackActiveReleaseWarning,
   slackEventsStores,
@@ -272,11 +266,10 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import { extensionDepsFor, skillServiceOn } from "./extension-deps.ts";
+import { extensionDepsFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   mcpStoresFor,
-  repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
   workerStores,
@@ -380,12 +373,7 @@ import {
   workspaceMcpServerUrlProblem,
 } from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
-import {
-  checkBeyondRequest,
-  listingBeyondRequest,
-  registerSkillRepositoryRoutes,
-  skillCheckLogs,
-} from "./routes/extensions/skills/skill-repositories.ts";
+import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
 import { registerGitHubAppRoutes } from "./routes/github/github-app.ts";
@@ -1645,49 +1633,13 @@ const werftMcp = createWerftMcpServer({
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
-// One host reader for the repository gate and the review screen, so they agree.
-const skillHosts = renderedHostExtractor;
-const skillReader = wireGitHubSkillReader({ logger });
-// Repository versions and uploads share one gate and its concurrency limit.
-const skillGate = repositorySkillGate(db);
-const skillBundles =
-  skillObjects === undefined
-    ? undefined
-    : createExtensionBundleService({
-        store: createPostgresExtensionBundleStore(db),
-        objects: skillObjects,
-        hosts: skillHosts,
-        gate: skillGate,
-      });
-// Registered repositories list their skills switched off; without the bucket
-// a skill could never be switched on, so the routes are absent with the rest.
-const skillRepositoryListing = listingBeyondRequest(
-  createPostgresSkillRepositoryStore(db),
-  (workspaceId: string) => githubAppStore.credentials("author", workspaceId),
-);
-const skillRepositories =
-  skillBundles === undefined
-    ? undefined
-    : createSkillRepositoryService({
-        authorization,
-        store: skillRepositoryListing.store,
-        reader: skillReader,
-        apps: skillRepositoryListing.apps,
-        installations: (app) => githubAppDirectory.installations(app),
-        installationFor: (app, repo) =>
-          githubAppDirectory.installationFor(app, repo),
-        installation: (app, installationId) =>
-          githubAppDirectory.installation(app, installationId),
-        bundles: checkBeyondRequest(skillBundles),
-        ...skillCheckLogs(logger),
-      });
-startDailySkillCheck(skillRepositories, logger);
-const skills = skillServiceOn(db, {
+const { skills, skillRepositories } = wireSkills({
+  db,
   authorization,
   objects: skillObjects,
-  hosts: skillHosts,
-  gate: skillGate,
-  repositories: skillRepositories,
+  appStore: githubAppStore,
+  directory: githubAppDirectory,
+  logger,
 });
 const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>

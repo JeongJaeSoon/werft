@@ -259,10 +259,11 @@ export async function putWords(
   ] as const) {
     await run(sql`
       INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
-        routine_id, ${columns}, before, revision, changes, channel_id)
+        routine_id, ${columns}, before, revision, changes, channel_id,
+        closed_to_guests)
       VALUES (gen_random_uuid(), ${own}, 'change', ${routine.id},
         ${routine.id}::uuid, ${values}, ${said}::jsonb, 1, ${said}::jsonb,
-        ${HIDING_CHANNEL})`);
+        ${HIDING_CHANNEL}, false)`);
   }
   const proposalId = randomUUID();
   await run(sql`

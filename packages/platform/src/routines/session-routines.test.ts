@@ -163,6 +163,10 @@ describe("the routines a session is told of", () => {
     ]);
     expect(told).toEqual([[HERE, "C0OPEN"]]);
     expect(JSON.stringify(answer)).not.toContain("C0OPEN");
+    // Where its channel is changed, which is not done in words.
+    expect(answer.page_of_a_routine).toMatch(
+      /^https:\/\/werft\.example\/agents\/[0-9a-f-]+\/routines\/\{id\}$/,
+    );
   });
 
   test("[보안] a session read by more than one channel's people: public ones alone", async () => {

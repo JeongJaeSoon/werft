@@ -156,7 +156,7 @@ function rig(
     timeZoneOf: async () =>
       options.zone === undefined ? "Asia/Seoul" : options.zone,
     now: () => new Date("2026-12-26T00:00:00.000Z"),
-    consoleOrigin: null,
+    consoleOrigin: "https://werft.example/",
     routineCards: {
       offer: async (_caller, request) => {
         if (options.refusal !== undefined) {
@@ -218,6 +218,7 @@ function rig(
     return JSON.parse(answer.text) as {
       covers: string;
       time_zone: string;
+      page_of_a_routine?: string;
       may_be_missing?: boolean;
       work: Record<string, unknown>[];
     };
@@ -297,8 +298,15 @@ describe("a routine no guest is to know of", () => {
 describe("what is told", () => {
   test("a routine and a look back are told with their name, time, channel and maker", async () => {
     const back = lookBack("See how the release went");
-    const { covers, time_zone, work } = await rig([here, back]).list();
+    const { covers, time_zone, work, page_of_a_routine } = await rig([
+      here,
+      back,
+    ]).list();
     expect(covers).toBe("public_channels");
+    // Where its channel is changed, which is not done in words.
+    expect(page_of_a_routine).toMatch(
+      /^https:\/\/werft\.example\/agents\/[0-9a-f-]+\/routines\/\{id\}$/,
+    );
     expect(time_zone).toBe("Asia/Seoul");
     expect(work).toEqual([
       {
