@@ -52,7 +52,8 @@ export async function askDependabotReads(
   );
 }
 
-const usedByAgent = sql`(d.workspace_id, d.repository_id) IN (${agentRepositories})`;
+const usedByAgent = () =>
+  sql`(d.workspace_id, d.repository_id) IN (${agentRepositories})`;
 
 // Daily, hourly while there is no answer, and soon after a pull request that
 // updates the repository was merged.
@@ -80,7 +81,7 @@ export async function claimDependabotReads(
       WHERE NOT EXISTS (SELECT 1 FROM ${catalogRepositories} c
           WHERE c.id = d.repository_id AND c.removed_at IS NULL)
         OR (d.tried_at > 'epoch' AND d.tried_at <= now() - interval '1 hour'
-          AND NOT ${usedByAgent})
+          AND NOT ${usedByAgent()})
     )
     ${toRead(sql`SELECT DISTINCT * FROM (${agentRepositories}) a`)} DO NOTHING`);
   const rows = rowsOf<{ workspace_id: string; repository_id: string }>(
@@ -89,7 +90,7 @@ export async function claimDependabotReads(
       FROM (
         SELECT d.workspace_id, d.repository_id
         FROM ${repositoryDependabotAlerts} d
-        WHERE d.tried_at = 'epoch' OR (${readDue} AND ${usedByAgent})
+        WHERE d.tried_at = 'epoch' OR (${readDue} AND ${usedByAgent()})
         ORDER BY d.tried_at LIMIT ${limit} FOR UPDATE SKIP LOCKED
       ) due
       WHERE d.workspace_id = due.workspace_id
