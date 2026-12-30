@@ -5,6 +5,7 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
 import { NO_CREDENTIAL_ROUTES } from "../extensions/api-connections/requests.ts";
 import { createPostgresWerftStatusStore } from "../extensions/builtin/status.ts";
 import type { Database } from "../queries.ts";
@@ -892,7 +893,7 @@ describe("a session a package update routine ran in", () => {
       routesOf: async () => NO_CREDENTIAL_ROUTES,
       minReleaseAgeDays: async () => 7,
       waits: (ask) => openWaitsOf(db, ask),
-      session: sessionStatusReads(db),
+      session: sessionStatusReads(db, conversationSessionSourceParticipation),
     }).connections({
       workspaceId: world.workspaceId,
       agentId: world.agentId,
