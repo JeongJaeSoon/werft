@@ -344,7 +344,7 @@ test("work is stopped by a call its person denied, and finished by a post of its
   const key = { team_id: "T0DENIED", channel_id: "C0DENIED", ts: "100.1" };
   await db
     .update(turns)
-    .set({ sources: { direct: [key] } })
+    .set({ sources: { direct: [key], inherited: [] } })
     .where(eq(turns.sessionId, answered.sessionId));
   await db.insert(schema.deletedSources).values({
     workspaceId: owner.ownerId,
