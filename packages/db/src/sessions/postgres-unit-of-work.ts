@@ -19,8 +19,6 @@ import {
   type SessionExtension,
   SSE_SCHEMA_VERSION,
   type SseEvent,
-  sessionStateOf,
-  sessionStateReasonOf,
   sseEventSchema,
   type TurnDetail,
 } from "@werft-ai/contracts";
@@ -172,7 +170,6 @@ import {
   actionableOfTurn,
   awaitingOfSession,
   READ_AT,
-  sessionStanding,
 } from "./pending-status.ts";
 import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
@@ -180,10 +177,7 @@ import { memoryFileShownOn } from "./receipt-memory.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { recordInputAcceptance } from "./receipt-writes.ts";
 import { releaseStanding } from "./release-follow.ts";
-import {
-  startupFailedAttention,
-  stoppedByRestores,
-} from "./restore-failures.ts";
+import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import { routineTitlesWithheld } from "./routine-titles.ts";
 import {
@@ -211,11 +205,7 @@ import {
   LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
-import {
-  lastTurnCutOff,
-  restingSessions,
-  sessionFilter,
-} from "./session-fleet.ts";
+import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -223,12 +213,12 @@ import {
   openFork,
 } from "./session-forks.ts";
 import {
-  executionRevocationOf,
   repositoryColumns,
   sharedToDm,
   toldColumns,
 } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive, specOf } from "./session-spec-pin.ts";
+import { sessionStandings, workspaceStanding } from "./session-standings.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
@@ -240,7 +230,7 @@ import {
   startLimitRefusal,
 } from "./start-caller-limit.ts";
 import { settleSetAsideReceipt } from "./taken-along.ts";
-import { closedByMerge, readSessionTask } from "./task-close.ts";
+import { readSessionTask } from "./task-close.ts";
 import { taskRecord, writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnRequesterRecord } from "./turn-requester-record.ts";
@@ -1223,8 +1213,7 @@ export function createPostgresSessionReader(
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
     const turnTimes = await finishedTurnTimes(executor, ids);
-    const { cutOff, atSave, behind } = await restingSessions(executor, ids);
-    const merged = await closedByMerge(executor, ids);
+    const standingOf = await sessionStandings(executor, ids);
     const firstTurnOf = (session: SessionRow) =>
       firstTurns.find((turn) => turn.sessionId === session.id);
     const starterOf = (session: SessionRow) =>
@@ -1281,29 +1270,8 @@ export function createPostgresSessionReader(
       const saved = releases.find(
         (candidate) => candidate.releaseId === row.agentReleaseId,
       );
-      const stands = {
-        admission_state: row.admissionState,
-        ...sessionStanding(row, awaiting),
-        wait_reason: waits.get(row.id)?.reason ?? null,
-        last_turn_cut_off: cutOff.has(row.id),
-        closed_unfinished:
-          row.admissionState === "closed" && row.closedUnfinished === true,
-        termination: row.adminStop,
-        execution_revocation: executionRevocationOf(row),
-      };
-      const state = sessionStateOf({
-        ...stands,
-        waits_at_save: atSave.has(row.id),
-        background_work: behind.has(row.id) ? {} : null,
-        ending: row.executionId !== null,
-      });
       return {
-        ...stands,
-        state,
-        state_reason: sessionStateReasonOf(state, stands, {
-          merged: merged.has(row.id),
-          unopened: stoppedByRestores(row),
-        }),
+        ...standingOf(row, awaiting, waits.get(row.id)?.reason ?? null),
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
@@ -1550,12 +1518,6 @@ export function createPostgresSessionReader(
                     ),
                   )
                   .limit(1);
-          // A removal begun before the close (taken while it was paused) may
-          // still be running or have run: no keep to promise then.
-          const retainedUntil =
-            row.workspaceReclaimedAt === null && row.workspaceReclaimId === null
-              ? row.workspaceRetainedUntil
-              : null;
           return {
             ...summary,
             ...(await runningLaunchOf(tx, row.executionId)),
@@ -1602,17 +1564,7 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             ...(await availableActions(tx, row, read.pendingCount, fromSave)),
-            workspace_retained_until: retainedUntil?.toISOString() ?? null,
-            workspace:
-              row.executionId !== null
-                ? "on"
-                : execution === undefined
-                  ? null
-                  : row.admissionState !== "closed" ||
-                      (retainedUntil !== null &&
-                        retainedUntil > new Date(read.readAt))
-                    ? "saved"
-                    : "gone",
+            ...workspaceStanding(row, execution !== undefined, read.readAt),
             spent_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,
