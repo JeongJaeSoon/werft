@@ -819,6 +819,41 @@ describe("기억 파일의 폴더 옮기기", () => {
       ),
     ).toEqual([[RETRY.document_id]]);
   });
+
+  test("files of one name picked from two folders are told apart by the folder, before they are moved or deleted", async () => {
+    const folders = [
+      { ...EVERYONE, files: [file("logs.md", "로그 보관 기간"), RETRY] },
+      { ...OURS, files: [file("logs.md", "로그 보관 기간")] },
+    ];
+    renderAt(
+      TAB,
+      world(() => folders, {
+        [`POST ${FILES}/preview`]: () =>
+          json(200, { destinations: [], running_sessions: 0 }),
+      }),
+    );
+    const { user, tree } = await opened();
+    await user.click(tree.getByRole("button", { name: "여러 개 고르기" }));
+    for (const box of tree.getAllByRole("checkbox", { name: /파일 모두/ })) {
+      await user.click(box);
+    }
+    const told = [
+      "로그 보관 기간모두 · logs.md",
+      "결제사 응답 다시 보내기",
+      `로그 보관 기간${TEAM.name} · logs.md`,
+    ];
+    const rows = (dialog: HTMLElement) =>
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((row) => row.textContent);
+    await user.click(tree.getByRole("button", { name: "옮기기" }));
+    const move = await screen.findByRole("dialog", { name: "3개 옮기기" });
+    await within(move).findAllByText(/로그 보관 기간/);
+    expect(rows(move)).toEqual(expect.arrayContaining(told));
+    await user.click(within(move).getByRole("button", { name: "취소" }));
+    await user.click(tree.getByRole("button", { name: "삭제" }));
+    expect(rows(await screen.findByRole("alertdialog"))).toEqual(told);
+  });
 });
 
 describe("폰에서 보는 기억 쪽", () => {
