@@ -8,7 +8,10 @@ import {
 } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { PackageSecurityStore } from "@werft-ai/platform";
+import type {
+  DependabotPackage,
+  PackageSecurityStore,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,6 +28,7 @@ import {
   channelContexts,
   codeChannels,
   conversations,
+  repositoryDependabotAlerts,
   routines,
   sessions,
   slackInstallations,
@@ -162,7 +166,10 @@ async function took(
   return sessionId;
 }
 
-async function routineIn(channelId: string): Promise<void> {
+async function routineIn(
+  channelId: string,
+  includesDependabotAlerts = false,
+): Promise<void> {
   await createPostgresRoutineStore(db).create(
     routineInput(
       {
@@ -171,7 +178,11 @@ async function routineIn(channelId: string): Promise<void> {
         installationId,
         sessionId: "",
       },
-      { channelId, updatesRepositoryId: repositoryId },
+      {
+        channelId,
+        updatesRepositoryId: repositoryId,
+        includesDependabotAlerts,
+      },
     ),
   );
 }
@@ -200,7 +211,6 @@ async function told(...names: string[]): Promise<string[]> {
     })),
   );
   const found = await store.automaticUpdates(world.workspaceId, repositoryId);
-  if (found === "unread") throw new Error("the lockfiles were read");
   return (found?.packages ?? []).map(({ name }) => name).sort();
 }
 
@@ -333,7 +343,11 @@ describe("a routine that updates a repository is told", () => {
       // The screen says so to who may see the sessions themselves.
       expect(await shown()).toMatchObject({
         packages: listed.map((name) => expect.objectContaining({ name })),
-        automatic: { leftOut: listed.length },
+        automatic: {
+          untold: expect.arrayContaining(
+            listed.map((name) => ["npm", name, "2.3.0"]),
+          ),
+        },
       });
     },
   );
@@ -343,31 +357,74 @@ describe("a routine that updates a repository is told", () => {
     await took("own", PUBLIC);
     const findings = createPostgresPackageFindingsStore(db);
     const key = { workspaceId: world.workspaceId, repositoryId };
-    const now = () => store.automaticUpdates(world.workspaceId, repositoryId);
+    const unread = async () =>
+      (await store.automaticUpdates(world.workspaceId, repositoryId))?.unread;
     await findings.trackRepositories();
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
     const commitSha = createHash("sha1").update(repositoryId).digest("hex");
     const list = createHash("sha256").update("list").digest("hex");
     await findings.saveLockfiles(key, { commitSha, versions: [], whole: true });
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
     await findings.saveVulnerable({ ...key, commitSha }, list, []);
-    expect(await now()).toBeNull();
+    expect(await unread()).toBe(false);
     // Another workspace, whose lockfiles of the same repository are not read.
     const mine = world;
     world = await packagesWorld(db);
     await took("own", null);
     await findings.trackRepositories();
-    const theirs = world.workspaceId;
     world = mine;
-    expect(await store.automaticUpdates(theirs, repositoryId)).toBe("unread");
-    expect(await now()).toBeNull();
+    expect(await unread()).toBe(false);
     await findings.saveLockfiles(key, {
       commitSha,
       versions: [],
       whole: false,
     });
     await findings.saveVulnerable({ ...key, commitSha }, list, []);
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
+  });
+
+  test("what Dependabot found and whether to tell it, of its own workspace's repository", async () => {
+    await routineIn(PUBLIC, true);
+    const findings = createPostgresPackageFindingsStore(db);
+    const key = { workspaceId: world.workspaceId, repositoryId };
+    const found: DependabotPackage = {
+      registry: "npm",
+      name: "lib",
+      version: "2.3.0",
+      exact: true,
+      severity: "high",
+      fixed: "2.3.2",
+      advisories: [],
+      pullRequest: null,
+    };
+    const now = () => store.automaticUpdates(world.workspaceId, repositoryId);
+    await took("own", PUBLIC);
+    await told();
+    const other = await packagesWorld(db);
+    await db.insert(repositoryDependabotAlerts).values([
+      { ...key, triedAt: new Date() },
+      {
+        workspaceId: other.workspaceId,
+        repositoryId,
+        triedAt: new Date(),
+        state: "read",
+        packages: [{ ...found, name: "theirs" }],
+      },
+    ]);
+    await findings.saveDependabotAlerts(key, "read", [found]);
+    expect(await now()).toMatchObject({
+      alerts: [found],
+      includesAlerts: true,
+      unread: false,
+    });
+    await findings.saveDependabotAlerts(key, "failed");
+    expect(await now()).toMatchObject({ alerts: [found], unread: true });
+    // A routine that is not told of them misses nothing.
+    await db
+      .update(routines)
+      .set({ includesDependabotAlerts: false })
+      .where(eq(routines.updatesRepositoryId, repositoryId));
+    expect(await now()).toMatchObject({ includesAlerts: false, unread: false });
   });
 
   test("nothing of a deleted session, or one that moved to a private code channel", async () => {
@@ -441,12 +498,17 @@ describe("the screen says of a routine's updates", () => {
         expect.objectContaining({ name: "told" }),
         expect.objectContaining({ name: "web" }),
       ]),
-      automatic: { agentId: world.agentId, channelId: PRIVATE, leftOut: 1 },
+      automatic: {
+        agentId: world.agentId,
+        channelId: PRIVATE,
+        untold: [["npm", "web", "2.3.0"]],
+        includesAlerts: false,
+      },
     });
     // The reader is not in the channel: that it is told of this one after all
     // would say what a session there took.
     await took("web", PRIVATE, "private_channel");
     expect(await told("told", "web")).toEqual(["told", "web"]);
-    expect((await shown())?.automatic?.leftOut).toBe(1);
+    expect((await shown())?.automatic?.untold).toHaveLength(1);
   });
 });

@@ -4,8 +4,14 @@ import {
   readAdvisoryList,
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
-import type { GitHubCommitCi } from "../action/ports/github-api.ts";
-import type { GitHubLockfileReadGate } from "../github/ports/github-gate.ts";
+import type {
+  GitHubCommitCi,
+  GitHubDependabotAlert,
+} from "../action/ports/github-api.ts";
+import {
+  type GitHubLockfileReadGate,
+  GitHubPermissionError,
+} from "../github/ports/github-gate.ts";
 import { checksOf, createPackageFindings } from "./package-findings.ts";
 import type { PackageFindingsStore } from "./ports/package-findings-store.ts";
 import type { RepositoryLockedVersion } from "./ports/package-records.ts";
@@ -222,6 +228,7 @@ function harness(
           ReturnType<GitHubLockfileReadGate["lockfileRead"]>
         >,
       pullRequestChecksRead: async () => null,
+      dependabotAlertsRead: async () => null,
     },
     advisories: async () => advisories,
     logger: { warn: (message) => void calls.logged.push(message) },
@@ -371,6 +378,103 @@ describe("a pass", () => {
     expect(calls).toMatchObject({ alerts: [], checked: [] });
     await findings.pass();
     expect(calls).toMatchObject({ alerts: ALERTS, checked: ["one"] });
+  });
+});
+
+describe("the Dependabot alerts of repositories", () => {
+  const ALERT: GitHubDependabotAlert = {
+    ecosystem: "NPM",
+    name: "lib",
+    requirement: "= 2.3.0",
+    severity: "HIGH",
+    fixed: "2.3.2",
+    advisory: { id: "GHSA-1", summary: "One" },
+    pullRequest: null,
+  };
+  type Answer = GitHubDependabotAlert[] | null | "no app" | Error;
+
+  /** Reads those of `answers`, by repository, till none is due. */
+  async function read(
+    answers: Record<string, Answer>,
+    stopped?: () => boolean,
+  ) {
+    const due = Object.keys(answers);
+    const saved: Record<string, unknown> = {};
+    const logged: string[] = [];
+    const findings = createPackageFindings({
+      store: {
+        claimDependabotReads: async (limit: number) =>
+          due
+            .splice(0, limit)
+            .map((repositoryId) => ({ workspaceId: WORKSPACE, repositoryId })),
+        saveDependabotAlerts: async (
+          { repositoryId }: { repositoryId: string },
+          state: string,
+          packages?: { name: string }[],
+        ) => {
+          saved[repositoryId] = packages
+            ? [state, ...packages.map(({ name }) => name)]
+            : state;
+        },
+      } as unknown as PackageFindingsStore,
+      gate: {
+        dependabotAlertsRead: async ({
+          repositoryId,
+        }: {
+          repositoryId: string;
+        }) => {
+          const answer = answers[repositoryId] as Answer;
+          if (answer instanceof GitHubPermissionError) throw answer;
+          return answer === "no app"
+            ? null
+            : {
+                getDependabotAlerts: async () => {
+                  if (answer instanceof Error) throw answer;
+                  return answer;
+                },
+              };
+        },
+      } as unknown as Parameters<typeof createPackageFindings>[0]["gate"],
+      advisories: async () => null,
+      logger: { warn: (message) => void logged.push(message) },
+    });
+    await findings.readDependabotAlerts(stopped);
+    return { saved, logged, left: due.length };
+  }
+
+  test("are kept, or why there are none, and only a failure is logged", async () => {
+    const { saved, logged } = await read({
+      read: [ALERT, { ...ALERT, name: "n".repeat(513) }],
+      clean: [],
+      off: null,
+      elsewhere: "no app",
+      refused: new GitHubPermissionError("vulnerability_alerts"),
+      down: new Error("no answer"),
+    });
+    expect(saved).toEqual({
+      read: ["read", "lib"],
+      clean: ["read"],
+      off: "off",
+      elsewhere: "off",
+      refused: "not_permitted",
+      down: "failed",
+    });
+    expect(logged).toHaveLength(1);
+  });
+
+  const many = (first: Answer) =>
+    Object.fromEntries(
+      Array.from({ length: 23 }, (_, at) => [`r${at}`, at === 0 ? first : []]),
+    );
+
+  test("are read till none is due, past a repository that refuses", async () => {
+    const refusal = new GitHubPermissionError("vulnerability_alerts");
+    expect((await read(many(refusal))).left).toBe(0);
+  });
+
+  test("wait for the next pass once GitHub fails, or the server stops", async () => {
+    expect((await read(many(new Error("no answer")))).left).toBe(13);
+    expect((await read(many([]), () => true)).left).toBe(23);
   });
 });
 

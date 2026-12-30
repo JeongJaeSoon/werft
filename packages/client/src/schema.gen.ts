@@ -7320,7 +7320,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine: the agent's task on a schedule in a channel
-         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
+         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. With `includes_dependabot_alerts` true, runs also update what the repository's Dependabot alerts name, so everyone in the channel sees those alerts; without it they are left out. Either way a package that Dependabot has a pull request open for is skipped. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -7369,7 +7369,7 @@ export interface paths {
         get: operations["getRoutine"];
         /**
          * Edit a routine
-         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
+         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. `includes_dependabot_alerts` changes whether a routine that updates a repository's packages also updates what its Dependabot alerts name. Only the workspace's owners may send it (403 `role`), and only for such a routine (400 `updates_not_task`); left out, it stays as it is. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10399,7 +10399,7 @@ export interface paths {
         };
         /**
          * The repositories whose packages have security updates
-         * @description Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `unknown` (`packages` is empty, but a lockfile was not read whole or not checked yet, so there may be updates), `none`. `session` and `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` none of those the caller may read is. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. It changes nothing.
+         * @description Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in, and for each one whose Dependabot alerts Werft reads and that an agent or such a session uses. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, together with those a Dependabot alert names, each once, with the version that fixes it, the critical ones first. A package leaves the list once the lockfiles no longer hold it and its alert is closed. Its `version` is the range a manifest asks for where Dependabot names no exact version, and its `pull_request` is the one Dependabot has open for it: no session is asked to update that package too. What only other sessions took is not in the list. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review` (its pull request is open, or Dependabot has one open for every package), `unknown` (`packages` is empty, but a lockfile was not read whole or not checked yet, or the alerts could not be read, so there may be updates), `none`. `session` and the row's own `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` it is not told of. `leaves_out_dependabot` is true until an owner saves the routine with `includes_dependabot_alerts`. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. `dependabot` says how reading the alerts went: `not_permitted_count` repositories have a GitHub App without read access to Dependabot alerts, or one an account has not approved it for, and GitHub gave no answer for `failed_count` others. The first page asks for alerts older than ten minutes to be read again, and `reading` is true until they are. Werft only reads alerts and never closes or changes one.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -10445,7 +10445,7 @@ export interface paths {
         put?: never;
         /**
          * Have an agent update a repository's vulnerable packages
-         * @description Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.
+         * @description Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists, but for those Dependabot has a pull request open for, and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. The same goes for a repository where Dependabot has a pull request open for every package. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -21805,6 +21805,10 @@ export interface components {
                         id: string;
                         summary: string;
                     }[];
+                    pull_request: {
+                        number: number;
+                        url: string;
+                    } | null;
                 }[];
                 session: {
                     /** Format: uuid */
@@ -21855,11 +21859,17 @@ export interface components {
                     channel_id: string;
                     on: boolean;
                     left_out: number;
+                    leaves_out_dependabot: boolean;
                 } | null;
             }[];
             next_cursor: string | null;
             pending_count: number;
             hidden_session_count: number;
+            dependabot: {
+                not_permitted_count: number;
+                failed_count: number;
+                reading: boolean;
+            };
         };
         RepositoryUpdateResponse: {
             repository_id: string;
@@ -21877,6 +21887,10 @@ export interface components {
                     id: string;
                     summary: string;
                 }[];
+                pull_request: {
+                    number: number;
+                    url: string;
+                } | null;
             }[];
             session: {
                 /** Format: uuid */
@@ -21927,6 +21941,7 @@ export interface components {
                 channel_id: string;
                 on: boolean;
                 left_out: number;
+                leaves_out_dependabot: boolean;
             } | null;
             agents: {
                 /** Format: uuid */
@@ -29326,6 +29341,8 @@ export interface components {
             })[] | null;
             /** @description The repository whose packages a `task` routine keeps updated. Only for a workspace owner. */
             updates_repository_id?: string;
+            /** @description Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is. */
+            includes_dependabot_alerts?: boolean;
         };
         RoutineReceiptResponse: {
             routine: {
@@ -29782,6 +29799,8 @@ export interface components {
                 time: string;
             };
             time_zone: string;
+            /** @description Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is. */
+            includes_dependabot_alerts?: boolean;
             revision: number;
         };
         RunRoutineResponse: {
@@ -102833,7 +102852,8 @@ export interface operations {
                      *                   "id": "GHSA-xxxx-xxxx-xxxx",
                      *                   "summary": "Example advisory"
                      *                 }
-                     *               ]
+                     *               ],
+                     *               "pull_request": null
                      *             }
                      *           ],
                      *           "session": null,
@@ -102843,7 +102863,12 @@ export interface operations {
                      *       ],
                      *       "next_cursor": null,
                      *       "pending_count": 1,
-                     *       "hidden_session_count": 1
+                     *       "hidden_session_count": 1,
+                     *       "dependabot": {
+                     *         "not_permitted_count": 0,
+                     *         "failed_count": 0,
+                     *         "reading": false
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ListRepositoryUpdatesResponse"];
@@ -102948,7 +102973,8 @@ export interface operations {
                      *               "id": "GHSA-xxxx-xxxx-xxxx",
                      *               "summary": "Example advisory"
                      *             }
-                     *           ]
+                     *           ],
+                     *           "pull_request": null
                      *         }
                      *       ],
                      *       "session": null,

@@ -1,5 +1,7 @@
+import { withAlerts } from "./dependabot-packages.ts";
 import type { PackageSecurityStore } from "./ports/package-security-store.ts";
 import { updatesBlock } from "./repository-updates.ts";
+import { packageKey } from "./vulnerable-packages.ts";
 
 /**
  * What a routine's run that updates a repository is told, in at most `room`
@@ -17,7 +19,8 @@ export type PackageUpdates = (routine: {
 /**
  * Reads the updates as everyone in the routine's channel may see them now,
  * whoever made it and whether they are still here. An update under way counts
- * whoever started it.
+ * whoever started it, and so does a pull request of Dependabot's. What else
+ * Dependabot found is told only where an owner had it included.
  */
 export const createPackageUpdates =
   (
@@ -29,9 +32,20 @@ export const createPackageUpdates =
     }
     const found = await store.automaticUpdates(workspaceId, repositoryId);
     if (found === null) return { block: "unchanged" };
-    if (found === "unread") return { block: "source_unreadable" };
+    const keyOf = (one: { registry: string; name: string; version: string }) =>
+      packageKey(one.registry, one.name, one.version);
+    const open = withAlerts(found.packages, found.alerts).filter(
+      ({ pullRequest }) => pullRequest === null,
+    );
+    const openKeys = new Set(open.map(keyOf));
+    const packages = found.includesAlerts
+      ? open
+      : found.packages.filter((one) => openKeys.has(keyOf(one)));
+    if (packages.length === 0) {
+      return { block: found.unread ? "source_unreadable" : "unchanged" };
+    }
     return {
       block: null,
-      say: (room) => updatesBlock(found.name, found.packages, room),
+      say: (room) => updatesBlock(found.name, packages, room),
     };
   };

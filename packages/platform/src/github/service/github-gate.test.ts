@@ -1551,6 +1551,10 @@ describe("credentials and receipts", () => {
     expect(older.author?.issued).toEqual([]);
     // What the App was granted before is read as it was.
     expect(await older.gate.lockfileRead(read)).not.toBeNull();
+
+    const notInstalled = harness({ author: fakeConnection("author") });
+    expect(await notInstalled.gate.dependabotAlertsRead(read)).toBeNull();
+    expect(notInstalled.author?.issued).toEqual([]);
   });
 
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {

@@ -85,7 +85,9 @@ function service(
   const started: unknown[] = [];
   const claimed = new Set<string>();
   const begun = new Set<string>();
+  const asked: string[] = [];
   const store: PackageSecurityStore = {
+    askDependabotReads: async (workspaceId) => void asked.push(workspaceId),
     updates: async ({ viewer, repositoryId }) => {
       viewers.push(viewer.userId);
       return {
@@ -98,6 +100,7 @@ function service(
             begun.has(row.repositoryId) ? { ...row, underWay: true } : row,
           ),
         hiddenSessionCount: 3,
+        dependabot: { notPermitted: 1, failed: 2, reading: true },
       };
     },
     automaticUpdates: async () => null,
@@ -157,7 +160,9 @@ function service(
     started,
     claimed,
     begun,
+    asked,
     service: createPackageSecurityService({
+      dependabotReadsAsked: () => void asked.push("now"),
       authorization: {
         ...policy,
         privateChannelsOf: async () => ({
@@ -214,6 +219,7 @@ const row = (
   repositoryId,
   name: `acme/${repositoryId}`,
   packages,
+  alerts: null,
   judged: true,
   lastAgentId: AGENT.id,
   underWay: false,
@@ -229,6 +235,114 @@ const row = (
   automatic: null,
 });
 const OPEN = { number: 7, url: "https://example.invalid/acme/app/pull/7" };
+const alertOf = (
+  name: string,
+  pullRequest: typeof OPEN | null = null,
+): NonNullable<RepositoryUpdateRow["alerts"]>[number] => ({
+  ...vulnerable(name),
+  exact: true,
+  pullRequest,
+});
+
+describe("what Dependabot found", () => {
+  const owner = person("owner");
+  const automatic = {
+    routineId: crypto.randomUUID(),
+    agentId: AGENT.id,
+    schedule: { kind: "daily", time: "09:00" } as never,
+    timeZone: "Asia/Seoul",
+    channelId: "C0",
+    on: true,
+    untold: [["npm", "zlib", "2.3.0"]] as [string, string, string][],
+    includesAlerts: false,
+  };
+  const viewOf = (of: Partial<RepositoryUpdateRow>) =>
+    service(null, [{ ...row("app"), ...of }]).service.update(owner, "app");
+
+  test("is in its repository's row, a package both found once, with Dependabot's pull request", async () => {
+    expect(
+      await viewOf({ alerts: [alertOf("lib"), alertOf("zlib", OPEN)] }),
+    ).toMatchObject({
+      state: "needed",
+      packages: [
+        { name: "lib", pull_request: null },
+        { name: "zlib", pull_request: OPEN },
+      ],
+    });
+  });
+
+  test("waits for review where Dependabot has a pull request open for all of it, and starts nothing", async () => {
+    const world = service(null, [
+      { ...row("app"), alerts: [alertOf("lib", OPEN)] },
+    ]);
+    expect(await world.service.update(owner, "app")).toMatchObject({
+      state: "in_review",
+      pull_request: null,
+    });
+    expect(await world.service.startUpdate(owner, "k", START)).toEqual({
+      started: false,
+      session_id: null,
+      pull_request: null,
+    });
+    expect(world.started).toEqual([]);
+  });
+
+  test("is handed to the agent but for what Dependabot has a pull request open for", async () => {
+    const { service: packages, started } = service(null, [
+      { ...row("app"), alerts: [alertOf("mine"), alertOf("zlib", OPEN)] },
+    ]);
+    expect((await packages.startUpdate(owner, "k", START)).started).toBe(true);
+    const words = JSON.stringify(started);
+    expect(words).toContain("npm lib 2.3.0");
+    expect(words).toContain("npm mine 2.3.0");
+    expect(words).not.toContain("zlib");
+  });
+
+  test("is said to be left out of automatic updates until an owner includes it", async () => {
+    const packages = [vulnerable("zlib")];
+    const leftOut = async (
+      alerts: RepositoryUpdateRow["alerts"],
+      includesAlerts: boolean,
+    ) =>
+      (
+        await viewOf({
+          packages,
+          alerts,
+          automatic: { ...automatic, includesAlerts },
+        })
+      ).automatic;
+    expect(await leftOut(null, false)).toMatchObject({
+      left_out: 1,
+      leaves_out_dependabot: false,
+    });
+    expect(await leftOut([alertOf("zlib")], false)).toMatchObject({
+      left_out: 1,
+      leaves_out_dependabot: true,
+    });
+    expect(await leftOut([alertOf("zlib")], true)).toMatchObject({
+      left_out: 0,
+      leaves_out_dependabot: false,
+    });
+    expect(await leftOut([alertOf("zlib", OPEN)], false)).toMatchObject({
+      left_out: 0,
+    });
+  });
+
+  test("is asked for as the list is opened, not for each further page, and how that went is said", async () => {
+    const world = service(null, [row("a"), row("b")]);
+    const first = await world.service.updates(owner, { limit: 1 });
+    expect(first.dependabot).toEqual({
+      not_permitted_count: 1,
+      failed_count: 2,
+      reading: true,
+    });
+    await world.service.updates(owner, {
+      limit: 1,
+      cursor: first.next_cursor ?? "",
+    });
+    expect(world.asked).toEqual([WORKSPACE, "now"]);
+  });
+});
 
 describe("the repositories with updates", () => {
   const rows = [
@@ -438,7 +552,8 @@ describe("having an agent update a repository", () => {
 describe("package security", () => {
   test("is an owner's alone: no member, whichever team or agent they manage, and no key", async () => {
     for (const caller of [person("member"), ownersKey]) {
-      const { service: packages, viewers, allowed, ended } = service(MALWARE);
+      const world = service(MALWARE);
+      const { service: packages, viewers, allowed, ended, asked } = world;
       const { reason: _, ...install } = ALLOW;
       for (const call of [
         () => packages.blocks(caller, { limit: 50 }),
@@ -455,10 +570,11 @@ describe("package security", () => {
       ]) {
         await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
       }
-      expect({ viewers, allowed, ended }).toEqual({
+      expect({ viewers, allowed, ended, asked }).toEqual({
         viewers: [],
         allowed: [],
         ended: [],
+        asked: [],
       });
     }
   });

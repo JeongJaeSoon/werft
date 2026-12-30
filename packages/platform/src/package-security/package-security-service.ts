@@ -38,6 +38,7 @@ import {
   comparePlaces,
   decodeUpdatePlace,
   encodeUpdatePlace,
+  packagesToUpdateOf,
   placeOf,
   updateRequest,
   updateViewOf,
@@ -103,6 +104,8 @@ export function createPackageSecurityService(deps: {
   store: PackageSecurityStore;
   agentsUsing: CatalogRepositoryStore["agentsUsing"];
   startSession: SessionService["createSession"];
+  /** Alerts were asked for: whoever reads them need not wait for its time. */
+  dependabotReadsAsked(): void;
   newId?: () => string;
   now?: () => number;
 }) {
@@ -162,9 +165,13 @@ export function createPackageSecurityService(deps: {
     ): Promise<ListRepositoryUpdatesResponse> {
       const after =
         cursor === undefined ? null : decodeUpdatePlace(cursor, filter);
-      const { repositories, hiddenSessionCount } = await store.updates(
-        await reading(caller),
-      );
+      const reader = await reading(caller);
+      if (after === null) {
+        await store.askDependabotReads(reader.workspaceId);
+        deps.dependabotReadsAsked();
+      }
+      const { repositories, hiddenSessionCount, dependabot } =
+        await store.updates(reader);
       const views = repositories.map(updateViewOf);
       const rest = views
         .filter(
@@ -187,6 +194,11 @@ export function createPackageSecurityService(deps: {
             : null,
         pending_count: views.filter(isPending).length,
         hidden_session_count: hiddenSessionCount,
+        dependabot: {
+          not_permitted_count: dependabot.notPermitted,
+          failed_count: dependabot.failed,
+          reading: dependabot.reading,
+        },
       };
     },
 
@@ -250,7 +262,7 @@ export function createPackageSecurityService(deps: {
           body: {
             agent_id,
             repository_id,
-            ...updateRequest(row.name, row.packages, locale),
+            ...updateRequest(row.name, packagesToUpdateOf(row), locale),
           },
         });
         await store.startedUpdate(session_id, repository_id);

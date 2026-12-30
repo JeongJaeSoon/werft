@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { createPackageUpdates } from "./automatic-updates.ts";
-import type { VulnerablePackage } from "./ports/package-records.ts";
+import type {
+  DependabotPackage,
+  VulnerablePackage,
+} from "./ports/package-records.ts";
 import type { PackageSecurityStore } from "./ports/package-security-store.ts";
 import { updateRequest, updatesBlock } from "./repository-updates.ts";
 
@@ -20,8 +23,22 @@ const packageOf = (
   fixed: "2.3.2",
   advisories: [{ id: "GHSA-xxxx-xxxx-xxxx", summary: "Example" }],
 });
-const FOUND: Found = { name: "acme/app", packages: [packageOf("lib")] };
+const FOUND: NonNullable<Found> = {
+  name: "acme/app",
+  packages: [packageOf("lib")],
+  alerts: [],
+  includesAlerts: false,
+  unread: false,
+};
+const NONE = { ...FOUND, packages: [] };
 const ROOM = 32_768;
+const alertOf = (name: string, over: Partial<DependabotPackage> = {}) => ({
+  ...packageOf(name),
+  exact: true,
+  pullRequest: null,
+  ...over,
+});
+const OPEN = { number: 7, url: "https://example.invalid/acme/app/pull/7" };
 
 const updates = (found: Found, underWay = false) =>
   createPackageUpdates({
@@ -43,13 +60,54 @@ test("tells what to update, and to leave the merge to a person", async () => {
 });
 
 test("has nothing to do without packages, or with an update under way", async () => {
-  expect(await updates(null)).toEqual({ block: "unchanged" });
+  for (const found of [null, NONE]) {
+    expect(await updates(found)).toEqual({ block: "unchanged" });
+  }
   expect(await updates(FOUND, true)).toEqual({ block: "unchanged" });
 });
 
 test("does not say there is nothing to update when that could not be told", async () => {
-  expect(await updates("unread")).toEqual({ block: "source_unreadable" });
+  expect(await updates({ ...NONE, unread: true })).toEqual({
+    block: "source_unreadable",
+  });
+  // What was found is updated, whatever else could not be read.
+  expect((await updates({ ...FOUND, unread: true })).block).toBeNull();
 });
+
+test("tells what Dependabot found only where that was included", async () => {
+  const alerts = [
+    alertOf("lib", { fixed: "2.4.0" }),
+    alertOf("only-dependabot"),
+  ];
+  const words = async (includesAlerts: boolean) => {
+    const told = await updates({ ...FOUND, alerts, includesAlerts });
+    return told.block === null ? told.say(ROOM) : told.block;
+  };
+  expect(await words(true)).toContain("2.4.0");
+  expect(await words(true)).toContain("only-dependabot");
+  expect(await words(false)).toContain("npm lib 2.3.0 -> 2.3.2");
+  expect(await words(false)).not.toMatch(/2\.4\.0|only-dependabot/);
+  expect(await updates({ ...NONE, alerts })).toEqual({ block: "unchanged" });
+});
+
+test.each([true, false])(
+  "leaves out what Dependabot has a pull request open for, included or not (%s)",
+  async (includesAlerts) => {
+    const alerts = [alertOf("lib", { pullRequest: OPEN })];
+    expect(await updates({ ...FOUND, alerts, includesAlerts })).toEqual({
+      block: "unchanged",
+    });
+    const told = await updates({
+      ...FOUND,
+      packages: [packageOf("lib"), packageOf("other")],
+      alerts,
+      includesAlerts,
+    });
+    if (told.block !== null) throw new Error("blocked");
+    expect(named(told.say(ROOM))).toBe(1);
+    expect(named(told.say(ROOM), "other")).toBe(1);
+  },
+);
 
 // Listed and named after the high ones, so that only sorting by severity puts
 // the critical first.

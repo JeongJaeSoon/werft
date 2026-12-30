@@ -1,4 +1,6 @@
 import {
+  type DependabotPackage,
+  type DependabotReads,
   type PackageSecurityStore,
   packageKey,
   type RepositoryUpdateRow,
@@ -8,6 +10,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { openToChannel } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { agentRepositories } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
@@ -21,6 +24,7 @@ import {
 import {
   packageUpdateSessions,
   packageVersions,
+  repositoryDependabotAlerts,
   repositoryLockfiles,
   repositoryVulnerablePackages,
   sessionPackageVersions,
@@ -32,6 +36,7 @@ type Row = {
   last_agent_id: string | null;
   judged: boolean;
   packages: VulnerablePackage[] | null;
+  alerts: DependabotPackage[] | null;
   under_way: boolean;
   session: {
     session_id: string;
@@ -130,8 +135,10 @@ const packagesOf = (which: SQL): SQL => sql`(
 /**
  * The repositories whose lockfiles are read and that a session the viewer
  * sees took packages in, with the vulnerable versions those sessions took and
- * the lockfiles still hold. Of any other session it says only how many took
- * one, of whichever repository, and that one is at a repository's updates now.
+ * the lockfiles still hold, and those whose Dependabot alerts are read that
+ * such a session or an agent uses. Of any other session it says only how many
+ * took one, of whichever repository, and that one is at a repository's updates
+ * now.
  */
 export function readRepositoryUpdates(
   db: Database,
@@ -144,7 +151,11 @@ export function readRepositoryUpdates(
 ): ReturnType<PackageSecurityStore["updates"]> {
   return withoutJit(db, async (tx) => {
     const wanted = await wantedVersions(tx, workspaceId, repositoryId);
-    const [read] = rowsOf<{ hidden: number; repositories: Row[] | null }>(
+    const [read] = rowsOf<{
+      hidden: number;
+      repositories: Row[] | null;
+      dependabot: DependabotReads;
+    }>(
       await tx.execute(sql`
         WITH ${wanted}, took AS MATERIALIZED (
           SELECT ${sessions.id}, r.repository_id, ${sessions.createdAt},
@@ -163,7 +174,13 @@ export function readRepositoryUpdates(
             bool_or(${tookWanted(sql`took.seen AND took.told`)}) AS told
           FROM wanted w WHERE ${tookWanted(sql`took.seen`)}
           GROUP BY w.repository_id, w.registry, w.name, w.version
-        ), listed AS (
+        ), alerts AS MATERIALIZED (
+          SELECT d.* FROM ${repositoryDependabotAlerts} d
+          WHERE d.workspace_id = ${workspaceId}::uuid
+            AND ${repositoryId === undefined ? sql`true` : sql`d.repository_id = ${repositoryId}`}
+            AND (d.repository_id IN (SELECT took.repository_id FROM took WHERE took.seen)
+              OR (d.workspace_id, d.repository_id) IN (${agentRepositories}))
+        ), of_sessions AS (
           SELECT l.repository_id,
             bool_and(${judgedLockfiles}) AS judged,
             (array_agg(took.agent_id ORDER BY took.created_at DESC, took.id)
@@ -174,11 +191,25 @@ export function readRepositoryUpdates(
             AND l.commit_sha IS NOT NULL
           WHERE took.seen
           GROUP BY l.repository_id
+        ), listed AS (
+          SELECT repository_id, o.last_agent_id, a.packages AS alerts,
+            coalesce(o.judged, true) AND a.state IS DISTINCT FROM 'failed' AS judged
+          FROM of_sessions o
+          FULL JOIN (SELECT * FROM alerts WHERE state IN ('read', 'failed')) a
+            USING (repository_id)
         )
         SELECT (SELECT count(DISTINCT took.id)::int FROM took
             WHERE NOT took.seen AND ${tookAnyWanted}) AS hidden,
+          (SELECT jsonb_build_object(
+              'notPermitted', count(*) FILTER (WHERE state = 'not_permitted'),
+              'failed', count(*) FILTER (WHERE state = 'failed'),
+              'reading', coalesce(bool_or(tried_at = 'epoch'
+                OR (tried_at > now() - interval '2 minutes'
+                  AND (answered_at IS NULL OR answered_at < tried_at))), false))
+            FROM alerts) AS dependabot,
           (SELECT jsonb_agg(row) FROM (
             SELECT listed.repository_id, listed.judged, listed.last_agent_id,
+              listed.alerts,
               ${repositoryName} AS name,
               ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
                 AND p.repository_id = listed.repository_id
@@ -189,8 +220,11 @@ export function readRepositoryUpdates(
               (SELECT jsonb_build_object('routineId', q.id,
                   'agentId', q.agent_id, 'schedule', q.schedule,
                   'timeZone', q.time_zone, 'channelId', q.channel_id,
-                  'on', q.state = 'on', 'leftOut',
-                  (SELECT count(*) FROM shown WHERE NOT shown.told
+                  'on', q.state = 'on',
+                  'includesAlerts', q.includes_dependabot_alerts, 'untold',
+                  (SELECT coalesce(jsonb_agg(jsonb_build_array(
+                      shown.registry, shown.name, shown.version)), '[]')
+                    FROM shown WHERE NOT shown.told
                     AND shown.repository_id = listed.repository_id))
                 FROM (${parts.updatesRoutine(workspaceId, sql`listed.repository_id`)}) q
               ) AS automatic
@@ -203,6 +237,7 @@ export function readRepositoryUpdates(
         name: row.name,
         lastAgentId: row.last_agent_id,
         packages: row.packages ?? [],
+        alerts: row.alerts,
         judged: row.judged,
         underWay: row.under_way,
         session: row.session && {
@@ -216,13 +251,19 @@ export function readRepositoryUpdates(
         automatic: row.automatic,
       })),
       hiddenSessionCount: read?.hidden ?? 0,
+      dependabot: read?.dependabot ?? {
+        notPermitted: 0,
+        failed: 0,
+        reading: false,
+      },
     };
   });
 }
 
 /**
- * What the routine that updates the repository is told: the versions taken by
- * the sessions everyone in its channel may open now.
+ * What the routine that updates the repository may be told: the versions taken
+ * by the sessions everyone in its channel may open now, and what Dependabot
+ * found.
  */
 export function readAutomaticUpdates(
   db: Database,
@@ -234,8 +275,10 @@ export function readAutomaticUpdates(
     const wanted = await wantedVersions(tx, workspaceId, repositoryId);
     const [row] = rowsOf<{
       name: string;
-      unread: boolean;
       packages: VulnerablePackage[] | null;
+      alerts: DependabotPackage[] | null;
+      includes_alerts: boolean;
+      unread: boolean;
     }>(
       await tx.execute(sql`
         WITH ${wanted}, told AS MATERIALIZED (
@@ -250,21 +293,31 @@ export function readAutomaticUpdates(
           SELECT DISTINCT w.registry, w.name, w.version
           FROM wanted w ${takers} JOIN told ON told.id = v.session_id
         )
-        SELECT ${repositoryName} AS name,
+        SELECT ${repositoryName} AS name, d.packages AS alerts,
+          q.includes_dependabot_alerts AS includes_alerts,
           EXISTS (SELECT 1 FROM ${repositoryLockfiles} l
             WHERE l.workspace_id = ${workspaceId}::uuid
-              AND l.repository_id = c.id AND NOT ${judgedLockfiles}) AS unread,
+              AND l.repository_id = c.id AND NOT ${judgedLockfiles})
+            OR (q.includes_dependabot_alerts
+              AND d.state IS NOT DISTINCT FROM 'failed') AS unread,
           ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
             AND p.repository_id = c.id
             AND (p.registry, p.name, p.version) IN (
               SELECT registry, name, version FROM taken)`)} AS packages
         FROM ${catalogRepositories} c
+        CROSS JOIN LATERAL (${parts.updatesRoutine(workspaceId, sql`c.id`)}) q
+        LEFT JOIN ${repositoryDependabotAlerts} d ON d.repository_id = c.id
+          AND d.workspace_id = ${workspaceId}::uuid
         WHERE c.id = ${repositoryId} AND c.removed_at IS NULL`),
     );
     if (row === undefined) return null;
-    const { name, packages, unread } = row;
-    if (packages !== null) return { name, packages };
-    return unread ? "unread" : null;
+    return {
+      name: row.name,
+      packages: row.packages ?? [],
+      alerts: row.alerts ?? [],
+      includesAlerts: row.includes_alerts,
+      unread: row.unread,
+    };
   });
 }
 
@@ -313,11 +366,19 @@ export async function claimUpdate(
 ): Promise<boolean> {
   const claimed = rowsOf(
     await db.execute(sql`
-      UPDATE ${repositoryLockfiles} AS l SET update_claimed_at = now()
-      WHERE l.workspace_id = ${workspaceId}::uuid
-        AND l.repository_id = ${repositoryId}
-        AND (l.update_claimed_at IS NULL
-          OR l.update_claimed_at < now() - interval '2 minutes')
+      INSERT INTO ${repositoryLockfiles} AS l
+        (workspace_id, repository_id, tried_at, update_claimed_at)
+      SELECT listed.workspace_id, listed.repository_id, 'epoch'::timestamptz, now()
+      FROM (
+        SELECT workspace_id, repository_id FROM ${repositoryLockfiles}
+        UNION SELECT workspace_id, repository_id FROM ${repositoryDependabotAlerts}
+      ) listed
+      WHERE listed.workspace_id = ${workspaceId}::uuid
+        AND listed.repository_id = ${repositoryId}
+      ON CONFLICT (workspace_id, repository_id) DO UPDATE
+        SET update_claimed_at = now()
+        WHERE l.update_claimed_at IS NULL
+          OR l.update_claimed_at < now() - interval '2 minutes'
       RETURNING l.repository_id`),
   );
   return claimed.length > 0;

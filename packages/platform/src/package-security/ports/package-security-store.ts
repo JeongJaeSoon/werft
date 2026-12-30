@@ -2,8 +2,10 @@ import type { RepositoryUpdateView } from "@werft-ai/contracts/package-security"
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type {
+  DependabotPackage,
   PackageHoldReason,
   PullRequestChecks,
+  RepositoryLockedVersion,
   VulnerablePackage,
 } from "./package-records.ts";
 
@@ -66,7 +68,13 @@ export type RepositoryUpdateRow = {
   name: string;
   /** Those a session the viewer sees took and the lockfiles still hold. */
   packages: VulnerablePackage[];
-  /** Whether the lockfiles were read whole and checked: else there may be more. */
+  /** What Dependabot last found in it; null where its alerts are not read. */
+  alerts: DependabotPackage[] | null;
+  /**
+   * Whether the lockfiles a seen session has it listed for were read whole
+   * and checked, and its alerts, if any are read, the last time they were
+   * asked for: else there may be more.
+   */
   judged: boolean;
   /** The agent of the latest of those sessions. */
   lastAgentId: string | null;
@@ -91,11 +99,23 @@ export type RepositoryUpdateRow = {
     channelId: string;
     on: boolean;
     /**
-     * How many of `packages` it is not told of: of the sessions the viewer
+     * Those of `packages` no session tells it of: of the sessions the viewer
      * sees that took one, none is open to everyone in its channel.
      */
-    leftOut: number;
+    untold: RepositoryLockedVersion[];
+    /** Whether it is told of what Dependabot found. */
+    includesAlerts: boolean;
   } | null;
+};
+
+/** How the reads of the workspace's Dependabot alerts went. */
+export type DependabotReads = {
+  /** The repositories whose alerts the App was not granted to read. */
+  notPermitted: number;
+  /** Those whose latest read failed. */
+  failed: number;
+  /** Whether one is being read now. */
+  reading: boolean;
 };
 
 export type PackageAlertRow = PackageVersion & {
@@ -107,22 +127,33 @@ export type PackageAlertRow = PackageVersion & {
 
 export type PackageSecurityStore = {
   /**
-   * The repositories sessions the viewer sees took packages in, unordered, and
-   * how many of the others took a version one of them still has to update.
+   * The repositories sessions the viewer sees took packages in and those whose
+   * Dependabot alerts are read, unordered, and how many of the other sessions
+   * took a version one of them still has to update.
    */
   updates(query: Reader & { repositoryId?: string | undefined }): Promise<{
     repositories: RepositoryUpdateRow[];
     hiddenSessionCount: number;
+    dependabot: DependabotReads;
   }>;
+  /** Has the alerts of the workspace's repositories read anew, where due. */
+  askDependabotReads(workspaceId: string): Promise<void>;
   /**
    * The vulnerable packages that sessions open to everyone in the channel of
-   * the repository's routine took; null for none, or without a routine, and
-   * `unread` for none while not all its lockfiles hold could be told.
+   * the repository's routine took, beside what Dependabot found, which it is
+   * told of where `includesAlerts`. Null without a routine.
    */
   automaticUpdates(
     workspaceId: string,
     repositoryId: string,
-  ): Promise<Pick<RepositoryUpdateRow, "name" | "packages"> | "unread" | null>;
+  ): Promise<{
+    name: string;
+    packages: VulnerablePackage[];
+    alerts: DependabotPackage[];
+    includesAlerts: boolean;
+    /** Whether there may be more of what it is told of. */
+    unread: boolean;
+  } | null>;
   /** Whether any session is at the repository's updates, or left a pull request open. */
   updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
   /** Holds the repository while an update is started; false where another is. */

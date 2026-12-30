@@ -4,7 +4,7 @@ import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import {
   holdsRight,
   lockedRole,
@@ -24,6 +24,7 @@ import {
   lockSettingsGeneration,
   repositoryNetworkOf,
 } from "../sessions/index.ts";
+import { notDeleted } from "../soft-delete.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
 
@@ -44,6 +45,21 @@ function rowOf(row: Row): CatalogRepositoryRow {
     updated_at: row.updatedAt.toISOString(),
   };
 }
+
+// As `newSessionGitHubPolicy` and `startRepositoryOf` choose: the row the
+// GitHub tab saves, or, of an agent with none, its release's.
+const unsaved = sql`${agentGitHubSettings.agentId} IS NULL`;
+const agentGitHub = sql`(CASE WHEN ${unsaved} THEN ${agentReleases.policyPins} -> 'github' ELSE jsonb_build_object('repositories', ${agentGitHubSettings.repositories}, 'features', ${agentGitHubSettings.features}) END)`;
+const agentRepositoryIds = sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${agentGitHub} -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL AND ${unsaved}) AS ids(id)`;
+
+/** What agents with GitHub on use, rows of (workspace_id, repository_id). */
+export const agentRepositories: SQL = sql`
+  SELECT ${agents.workspaceId}, ids.id AS repository_id
+  FROM ${agents}
+  JOIN ${agentReleases} ON ${agentReleases.id} = ${agents.activeReleaseId}
+  LEFT JOIN ${agentGitHubSettings} ON ${agentGitHubSettings.agentId} = ${agents.id}
+  JOIN ${agentRepositoryIds} ON true
+  WHERE ${agents.githubEnabled} AND ${notDeleted(agents)}`;
 
 const githubAppRows = eq(catalogRepositories.authKind, "github_app");
 
@@ -314,15 +330,11 @@ export function createPostgresCatalogRepositoryStore(
     },
 
     async agentsUsing(workspaceId, userId) {
-      // As `newSessionGitHubPolicy` and `startRepositoryOf` choose: the row
-      // the GitHub tab saves, or, of an agent with none, its release's.
-      const unsaved = sql`${agentGitHubSettings.agentId} IS NULL`;
-      const github = sql`(CASE WHEN ${unsaved} THEN ${agentReleases.policyPins} -> 'github' ELSE jsonb_build_object('repositories', ${agentGitHubSettings.repositories}, 'features', ${agentGitHubSettings.features}) END)`;
       const rows = await db
         .select({
           use: sql<string>`ids.id`,
           agent: usingAgent,
-          reviewing: sql<boolean>`${github} #>> '{features,review}' IS NOT DISTINCT FROM 'true'`,
+          reviewing: sql<boolean>`${agentGitHub} #>> '{features,review}' IS NOT DISTINCT FROM 'true'`,
         })
         .from(agents)
         .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
@@ -330,10 +342,7 @@ export function createPostgresCatalogRepositoryStore(
           agentGitHubSettings,
           eq(agentGitHubSettings.agentId, agents.id),
         )
-        .innerJoin(
-          sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${github} -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL AND ${unsaved}) AS ids(id)`,
-          sql`true`,
-        )
+        .innerJoin(agentRepositoryIds, sql`true`)
         .where(
           and(
             agentsNamedTo(db, workspaceId, userId),

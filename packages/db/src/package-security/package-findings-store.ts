@@ -16,6 +16,10 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  claimDependabotReads,
+  saveDependabotAlerts,
+} from "./dependabot-reads.ts";
 import { sessionRepositories } from "./package-sessions.ts";
 import {
   packageAdvisoryList,
@@ -204,6 +208,9 @@ export const createPackageFindingsStoreWith = (
         ),
       );
   },
+
+  claimDependabotReads: (limit) => claimDependabotReads(db, limit),
+  saveDependabotAlerts: (...answer) => saveDependabotAlerts(db, ...answer),
 
   async claimChecksReads(limit) {
     const rows = rowsOf<{

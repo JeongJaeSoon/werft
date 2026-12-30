@@ -444,9 +444,10 @@ export const DEPENDABOT_ALERTS_READ_PERMISSIONS: GitHubPermissions =
 export interface GitHubDependabotAlertsReadGate {
   /**
    * An API holding a `DEPENDABOT_ALERTS_READ_PERMISSIONS` token, asked for as
-   * a config read is: by the repository's author App. Throws
-   * GitHubPermissionError where the installation has not granted them, which
-   * no App made before they were asked for has.
+   * a config read is: by the repository's author App. Null where none is
+   * installed on the repository. Throws GitHubPermissionError where the
+   * installation has not granted reading them: Apps made before the manifest
+   * asked for it have not.
    */
   dependabotAlertsRead(
     read: GitHubConfigRead,

@@ -82,6 +82,7 @@ describe("the repositories with updates", () => {
       next_cursor: null,
       pending_count: 0,
       hidden_session_count: 2,
+      dependabot: { not_permitted_count: 1, failed_count: 0, reading: false },
     };
     const one = { ...UPDATE, agents: [] };
     const api = app({

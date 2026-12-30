@@ -5,11 +5,14 @@ import {
   type JudgedRegistry,
 } from "@werft-ai/system/package-advisories";
 import type { GitHubCommitCi } from "../action/ports/github-api.ts";
-import type {
-  GitHubLockfileReadGate,
-  GitHubPullRequestChecksReadGate,
+import {
+  type GitHubDependabotAlertsReadGate,
+  type GitHubLockfileReadGate,
+  GitHubPermissionError,
+  type GitHubPullRequestChecksReadGate,
 } from "../github/ports/github-gate.ts";
 import { lockedVersionsNow } from "./default-branch-versions.ts";
+import { dependabotPackages } from "./dependabot-packages.ts";
 import type {
   LockfileReadDue,
   LockfileRepositoryKey,
@@ -69,7 +72,9 @@ export type AdvisoriesInUse = { sha256: string; list: AdvisoryList };
  */
 export function createPackageFindings(deps: {
   store: PackageFindingsStore;
-  gate: GitHubLockfileReadGate & GitHubPullRequestChecksReadGate;
+  gate: GitHubLockfileReadGate &
+    GitHubPullRequestChecksReadGate &
+    GitHubDependabotAlertsReadGate;
   /** The advisory list in use; null while there is none. */
   advisories(): Promise<AdvisoriesInUse | null>;
   logger: { warn(message: string, fields: Record<string, unknown>): void };
@@ -143,6 +148,35 @@ export function createPackageFindings(deps: {
         },
       ),
     );
+
+  /** Reads and saves one repository's alerts; false where GitHub gave none. */
+  async function readAlertsOf(key: LockfileRepositoryKey): Promise<boolean> {
+    try {
+      const api = await gate.dependabotAlertsRead(key);
+      const alerts = api && (await api.getDependabotAlerts());
+      await (alerts === null
+        ? store.saveDependabotAlerts(key, "off")
+        : store.saveDependabotAlerts(
+            key,
+            "read",
+            dependabotPackages(alerts).filter(mayBeTaken),
+          ));
+    } catch (error) {
+      const refused = error instanceof GitHubPermissionError;
+      if (!refused) {
+        logger.warn("Dependabot alerts of a repository not read", {
+          repository_id: key.repositoryId,
+          error,
+        });
+      }
+      await store.saveDependabotAlerts(
+        key,
+        refused ? "not_permitted" : "failed",
+      );
+      return refused;
+    }
+    return true;
+  }
 
   const maliciousAmong = (
     list: AdvisoryList,
@@ -250,6 +284,21 @@ export function createPackageFindings(deps: {
         checkRepositories(advisories, stopped),
       );
       await checkInstalls(advisories, stopped);
+    },
+
+    /**
+     * Reads the Dependabot alerts that are due, all of them unless GitHub
+     * fails: what is left then waits for the next pass.
+     */
+    async readDependabotAlerts(
+      stopped: () => boolean = () => false,
+    ): Promise<void> {
+      let going = true;
+      while (going && !stopped()) {
+        const due = await store.claimDependabotReads(REPOSITORIES_AT_ONCE);
+        const read = await Promise.all(due.map(readAlertsOf));
+        going = due.length === REPOSITORIES_AT_ONCE && !read.includes(false);
+      }
     },
 
     /** What follows from a session having just taken these versions. */

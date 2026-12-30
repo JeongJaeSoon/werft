@@ -175,15 +175,24 @@ export function createGitHubGate(deps: {
       pin: false,
     });
     if (choice.kind === "none") return null;
+    const ofAlerts = purpose === "dependabot_alerts_read";
     if (choice.kind !== "connection") {
+      if (
+        ofAlerts &&
+        choice.kind === "unreachable" &&
+        choice.pinState === "none_unreachable"
+      ) {
+        return null;
+      }
       throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
     }
     const { connection, connectionId } = choice;
-    if (purpose === "dependabot_alerts_read") {
+    if (ofAlerts) {
       // Most Apps were made without it: asking for the token instead would
       // log a refusal of each repository every day.
       const granted = await connection.grantedPermissions?.(repo);
-      if (granted && granted.vulnerability_alerts === undefined) {
+      if (granted === null) return null;
+      if (granted?.vulnerability_alerts === undefined) {
         throw new GitHubPermissionError(
           "The installation does not grant reading Dependabot alerts",
         );

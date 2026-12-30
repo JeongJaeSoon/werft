@@ -21,6 +21,7 @@ import {
   createPackageSecurityService,
   type DefaultBranchVersion,
   defaultBranchVersions,
+  type GitHubDependabotAlertsReadGate,
   type GitHubLockfileReadGate,
   type GitHubPullRequestChecksReadGate,
   type SessionService,
@@ -95,7 +96,10 @@ function advisoriesInUse(db: Database) {
 }
 
 export function wirePackageSecurity(
-  deps: Deps & { gate: GitHubPullRequestChecksReadGate; blocked(): void },
+  deps: Deps & {
+    gate: GitHubPullRequestChecksReadGate & GitHubDependabotAlertsReadGate;
+    blocked(): void;
+  },
 ) {
   const { db, logger } = deps;
   const advisories = startPackageAdvisories({
@@ -114,6 +118,12 @@ export function wirePackageSecurity(
     LOOK_MS,
     (stopped) => findings.pass(stopped),
     (error) => logger.warn("Package findings pass failed", { error }),
+  );
+  // Apart from the rest, which GitHub not answering here must not hold up.
+  const alerts = startPolling(
+    LOOK_MS,
+    (stopped) => findings.readDependabotAlerts(stopped),
+    (error) => logger.warn("Dependabot alerts pass failed", { error }),
   );
   return {
     /** The authorizer's listener with the proxy's package reports in front. */
@@ -160,6 +170,7 @@ export function wirePackageSecurity(
       ),
     loops: [
       { name: "package-advisories", close: () => advisories.stop() },
+      { name: "dependabot-alerts", close: () => alerts.stop() },
       {
         name: "package-findings",
         close: async () => {
@@ -181,6 +192,7 @@ export function wirePackageSecurity(
           store: createPostgresPackageSecurityStore(db),
           agentsUsing: createPostgresCatalogRepositoryStore(db).agentsUsing,
           startSession: sessions.createSession,
+          dependabotReadsAsked: () => alerts.wake(),
         }),
       ),
   };
