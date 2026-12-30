@@ -5,6 +5,7 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
+  ownToolsOff,
   type StatusAddress,
   type StatusApproval,
   type StatusAsk,
@@ -42,6 +43,7 @@ import {
 import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 import { takesOwnAccount } from "../mcp/account-asks.ts";
 import { createPostgresAgentWorkspaceMcpStore } from "../mcp/agent-workspace-mcp.ts";
+import { heldToolListOf } from "../mcp/tool-rules.ts";
 import {
   agentSlackApp,
   agentSlackIdentity,
@@ -361,23 +363,35 @@ type AgentServer = NonNullable<
   >
 >[number];
 
+type OwnServer = {
+  signedIn: boolean;
+  toolsOff: ReturnType<typeof ownToolsOff>;
+};
+
 /**
- * The workspace's servers that take a sign-in, by whether the person's own
- * account is signed in there: the one account the assistant uses for them.
- * Null for a server that takes no person's, which it cannot use.
+ * The workspace's servers that take a sign-in, by how the person's own account
+ * stands there: the one account the assistant uses for them. Null for a server
+ * that takes no person's, which it cannot use.
  */
 async function signedInTo(
   db: Database,
   workspaceId: string,
   userId: string,
-): Promise<ReadonlyMap<string, boolean | null>> {
+): Promise<ReadonlyMap<string, OwnServer | null>> {
   const rows = await db
     .select({
       id: workspaceMcpServers.id,
       authKind: workspaceMcpServers.authKind,
       acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
       connectionLayers: workspaceMcpServers.connectionLayers,
-      state: workspaceMcpConnections.state,
+      toolDefault: workspaceMcpServers.toolDefault,
+      toolChoices: workspaceMcpServers.toolChoices,
+      toolsOff: workspaceMcpServers.toolsOff,
+      connection: {
+        state: workspaceMcpConnections.state,
+        generation: workspaceMcpConnections.generation,
+        toolList: workspaceMcpConnections.toolList,
+      },
     })
     .from(workspaceMcpServers)
     .leftJoin(
@@ -397,9 +411,17 @@ async function signedInTo(
       ),
     );
   return new Map(
-    rows.map(({ id, state, ...server }) => [
+    rows.map(({ id, connection, ...server }) => [
       id,
-      takesOwnAccount(server) ? state === "active" : null,
+      takesOwnAccount(server)
+        ? {
+            signedIn: connection?.state === "active",
+            toolsOff: ownToolsOff(
+              server,
+              connection && heldToolListOf(connection),
+            ),
+          }
+        : null,
     ]),
   );
 }
@@ -412,7 +434,7 @@ async function signedInTo(
 function mcpServersOf(
   servers: readonly AgentServer[],
   started: unknown,
-  signedIn?: ReadonlyMap<string, boolean | null>,
+  signedIn?: ReadonlyMap<string, OwnServer | null>,
 ): StatusConnections["mcpServers"] {
   const start = workspaceMcpStartSchema.safeParse(started).data;
   const inSession = new Set(start?.servers.map(({ id }) => id));
@@ -422,7 +444,7 @@ function mcpServersOf(
       ({ on, unchecked, serverId }) =>
         on && !unchecked && signedIn?.get(serverId) !== null,
     )
-    .map(({ serverId, name, state, sessionLeftOut }) => {
+    .map(({ serverId, name, state, sessionLeftOut, tools }) => {
       const carried =
         started === undefined
           ? sessionLeftOut === undefined
@@ -435,7 +457,7 @@ function mcpServersOf(
           ? signIn.has(serverId) ||
             state === "needs_reauth" ||
             (state === "none" && !inSession.has(serverId))
-          : !own;
+          : !own?.signedIn;
       return {
         name,
         state: signedOut
@@ -443,6 +465,19 @@ function mcpServersOf(
           : carried
             ? "connected"
             : "left_out",
+        toolsOff: own
+          ? own.toolsOff.map((tool) => ({
+              name: tool.name,
+              agentAccountOnly: false,
+              personTurnsOn: tool.canTurnOn,
+            }))
+          : // One blocked for the agent stays so once it is turned on.
+            tools
+              .filter((tool) => tool.off !== undefined && !tool.agentBlocked)
+              .map(({ name, agentAccountOnly }) => ({
+                name,
+                agentAccountOnly,
+              })),
       };
     });
 }

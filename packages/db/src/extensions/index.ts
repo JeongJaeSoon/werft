@@ -62,4 +62,5 @@ export {
   dropWorkspaceMcpConnectionsOf,
 } from "./mcp/workspace-mcp.ts";
 export { checkedServer } from "./mcp/workspace-mcp-records.ts";
+export { noteSeenTools } from "./mcp/workspace-mcp-tool-lists.ts";
 export { skillsStillOn } from "./skills/skill-admission.ts";

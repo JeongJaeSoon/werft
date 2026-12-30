@@ -300,6 +300,7 @@ describe("the built-in werft server's egress route", () => {
         return null;
       },
       async recordRefusal() {},
+      async noteTools() {},
       async recordCall() {
         return "recorded" as const;
       },

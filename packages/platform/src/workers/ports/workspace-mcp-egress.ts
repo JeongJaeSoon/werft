@@ -7,6 +7,7 @@ import type {
 import type { GivenDigests } from "@werft-ai/system/web-addresses";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
+import type { McpSeenTools } from "../../extensions/index.ts";
 import type {
   AttemptRequesterRefusal,
   AttemptRequesters,
@@ -288,6 +289,17 @@ export interface WorkspaceMcpEgressStore {
       | WorkspaceMcpServerRefusalRecord,
     cap?: McpRefusalCap,
   ): Promise<RefusalReceiptId>;
+  /**
+   * Keeps the tools the server just listed to a session by the connection
+   * (`subject`, at `generation`), for its page to say what changed since they
+   * were read there. `part` is the server's, `""` its own address. It turns
+   * no tool on or off.
+   */
+  noteTools(input: {
+    connection: { serverId: string; subject: string; generation: number };
+    part: string;
+    tools: McpSeenTools["parts"][string];
+  }): Promise<void>;
   /**
    * An `accepted` receipt for a tool call sent upstream, written only while
    * the call's attempt still holds its fence and lease, judged under the

@@ -11,6 +11,7 @@ import {
   blockedWorkspaceMcpTools,
   chooseMcpAccount,
   type McpAccountPlace,
+  mcpToolsOffFor,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
@@ -82,6 +83,7 @@ type RideRow = Pick<
   | "toolsHintsReadAt"
   | "toolsReadAt"
   | "toolsIncomplete"
+  | "toolsOff"
   | "createdAt"
 > & {
   /** The agent's `agent_workspace_mcp_servers` row for it, if any. */
@@ -99,6 +101,7 @@ const rideColumns = {
   toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
   toolsReadAt: workspaceMcpServers.toolsReadAt,
   toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+  toolsOff: workspaceMcpServers.toolsOff,
   createdAt: workspaceMcpServers.createdAt,
   agentOn: agentWorkspaceMcpServers.serverId,
 };
@@ -537,7 +540,11 @@ async function listOf(
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
   );
-  return rows.map((row) => ({
+  const offForAgent = rows.map((row) => ({
+    ...row,
+    toolsOff: mcpToolsOffFor(row.toolsOff, agentTools.get(row.id) ?? null),
+  }));
+  return offForAgent.map((row) => ({
     ...(leftOut.has(row.id) ? { sessionLeftOut: leftOut.get(row.id) } : {}),
     serverId: row.id,
     name: row.name,
@@ -572,6 +579,9 @@ async function listOf(
           [],
         ) === null,
       agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      ...(Object.hasOwn(row.toolsOff, tool.name)
+        ? { off: row.toolsOff[tool.name] }
+        : {}),
     })),
   }));
 }

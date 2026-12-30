@@ -17,7 +17,7 @@ import {
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { createWerftMcpServer, handoffPart } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
@@ -199,6 +199,54 @@ test("[보안] of the assistant, its person is told the servers it uses and thei
   await connect(`user:${userId}`);
   // The session began before it.
   expect(await mail()).toBe("left_out");
+
+  // Of the tools off, it says those its person's own account is listed.
+  const list = (names: string[], off: Record<string, "new">) => ({
+    tools: names.map((name) => ({ name, description: null, readOnly: true })),
+    skipped: 0,
+    unlistable: null,
+    incomplete: null,
+    generation: 1,
+    readAt: new Date().toISOString(),
+    off,
+  });
+  await db
+    .update(workspaceMcpServers)
+    .set({
+      tools: ["send", "company"].map((name) => ({ name, description: null })),
+      toolsOff: { send: "new", company: "new" },
+    })
+    .where(eq(workspaceMcpServers.id, serverId));
+  await db
+    .update(workspaceMcpConnections)
+    .set({ generation: 1, toolList: list(["send", "mine"], { mine: "new" }) })
+    .where(
+      and(
+        eq(workspaceMcpConnections.serverId, serverId),
+        eq(workspaceMcpConnections.subject, `user:${userId}`),
+      ),
+    );
+  await db.insert(workspaceMcpConnections).values({
+    serverId,
+    subject: `user:${randomUUID()}`,
+    authKind: "bearer",
+    state: "active",
+    connectedAt: new Date(),
+    generation: 1,
+    toolList: list(["others"], { others: "new" }),
+  });
+  const { mcp_servers } = await structured(assistant, "get_status", {
+    about: "connections",
+  });
+  expect(mcp_servers).toMatchObject({
+    tools_off: { count: 1 },
+    own_tools_off: { count: 1 },
+  });
+  expect(
+    (
+      mcp_servers as { servers: { name: string; tools_off?: unknown }[] }
+    ).servers.find(({ name }) => name === "mail")?.tools_off,
+  ).toEqual({ count: 2, names: ["send", "mine"] });
 
   // One that takes no person's account is none it can use.
   await db

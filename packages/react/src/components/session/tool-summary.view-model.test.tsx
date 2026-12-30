@@ -39,6 +39,8 @@ const REQUESTS = [
   { tool: "Read", input: { file_path: "README.md" } },
   { tool: "WebFetch", input: { url: "https://example.com/docs" } },
   { tool: "mcp__docs__search", input: { query: "retention" } },
+  { tool: "mcp__werft___post_to_thread", input: { text: "hi" } },
+  { tool: "mcp__github___merge_pull_request", input: { number: 7 } },
   { tool: "Frobnicate", input: {} },
 ] as const;
 
@@ -94,6 +96,18 @@ describe("the web tool summary and its view model", () => {
       }
     },
   );
+
+  test.each([
+    [sessionsKo, "werft_의 post_to_thread 도구 사용"],
+    [sessionsEn, "Use the post_to_thread tool of werft_"],
+    [sessionsJa, "werft_のpost_to_threadツールの使用"],
+  ])("the server is named whole in every language: %#", (table, line) => {
+    const summary = presentPendingRequest("mcp__werft___post_to_thread", {});
+    const view = render(
+      <ToolSummary summary={summary} verb={verbIn(table as Table)} />,
+    );
+    expect(view.container.textContent).toContain(line);
+  });
 
   test("the fixtures exercise a target and an excerpt, or the check above proves nothing", () => {
     const presented = REQUESTS.map((request) =>

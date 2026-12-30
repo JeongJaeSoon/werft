@@ -46,7 +46,11 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => client.close());
 
-async function connect(userId: string, tool: string) {
+async function connect(
+  userId: string,
+  tool: string,
+  off: Record<string, "new"> = {},
+) {
   await db.insert(workspaceMcpConnections).values({
     serverId,
     subject: `user:${userId}`,
@@ -55,7 +59,12 @@ async function connect(userId: string, tool: string) {
     generation: 1,
     connectedAt: new Date(),
     toolList: {
-      tools: [{ name: tool, description: null, readOnly: false }],
+      tools: [tool, ...Object.keys(off)].map((name) => ({
+        name,
+        description: null,
+        readOnly: false,
+      })),
+      off,
       skipped: 0,
       unlistable: null,
       incomplete: null,
@@ -69,9 +78,10 @@ async function connect(userId: string, tool: string) {
  * Whose account the work a person's web message asked for uses, in its first
  * turn or in the one a `next` message goes on with.
  */
-async function accountOf(
+async function connectionOf(
   dm: Awaited<ReturnType<typeof world.person>>,
   next?: string,
+  meanwhile = async () => {},
 ) {
   const work = dmWork(db, world);
   const { sessionId } = await work.askedFor(dm, "look into it");
@@ -79,7 +89,14 @@ async function accountOf(
     .update(sessions)
     .set({
       workspaceMcpStart: {
-        servers: [{ id: serverId, name: "tracker", url: URL, tools: [] }],
+        servers: [
+          {
+            id: serverId,
+            name: "tracker",
+            url: URL,
+            tools: ["ones", "added"].map((name) => `mcp__tracker__${name}`),
+          },
+        ],
       },
     })
     .where(eq(sessions.id, sessionId));
@@ -93,13 +110,17 @@ async function accountOf(
     workspace_mcp: true,
   });
   await gateway.nextInput(worker.principal, worker.scope);
+  await meanwhile();
   const state = await createPostgresWorkspaceMcpEgressStore(db).sessionState({
     sessionId,
     attemptId: worker.scope.attempt_id,
     server: "tracker",
   });
-  return state?.personConnection?.userId ?? null;
+  return state?.personConnection ?? null;
 }
+
+const accountOf = async (...asked: Parameters<typeof connectionOf>) =>
+  (await connectionOf(...asked))?.userId ?? null;
 
 describe("work a signed-in person asked the assistant for", () => {
   test("uses its person's connected account, and nobody else's", async () => {
@@ -116,5 +137,27 @@ describe("work a signed-in person asked the assistant for", () => {
       expect(await accountOf(other, next)).toBe(other.userId);
       expect(await accountOf(none, next)).toBeNull();
     }
+  });
+
+  test("[보안] calls no tool that is off for its person's account until a person turns it on", async () => {
+    const dm = await world.person({ linked: false });
+    await dm.signIn();
+    await connect(dm.userId, "ones", { added: "new" });
+    const callable = async (meanwhile?: () => Promise<void>) => {
+      const connection = await connectionOf(dm, undefined, meanwhile);
+      return [connection?.tools, connection?.toolBlocks];
+    };
+    expect(await callable()).toEqual([["mcp__tracker__ones"], {}]);
+    // One turned off while the session goes on.
+    const turnOff = async () => {
+      await db
+        .update(workspaceMcpServers)
+        .set({ toolsOff: { ones: "now_writes" } })
+        .where(eq(workspaceMcpServers.id, serverId));
+    };
+    expect(await callable(turnOff)).toEqual([
+      [],
+      { mcp__tracker__ones: "not_turned_on" },
+    ]);
   });
 });

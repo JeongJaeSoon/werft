@@ -46,6 +46,11 @@ import {
   answerMcpServerRefusal,
   EGRESS_MCP_SERVER_REFUSALS_PATH,
 } from "./mcp-server-refusals.ts";
+import {
+  answerMcpToolList,
+  EGRESS_MCP_TOOL_LISTS_PATH,
+  MAX_TOOL_LIST_BYTES,
+} from "./mcp-tool-lists.ts";
 import { answerModelCall, EGRESS_MODEL_CALLS_PATH } from "./model-calls.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
@@ -328,6 +333,8 @@ export function createEgressAuthorizer(
         url.pathname !== EGRESS_USAGE_PATH &&
         (url.pathname !== EGRESS_MCP_SERVER_REFUSALS_PATH ||
           deps.gateway.recordMcpServerRefusal === undefined) &&
+        (url.pathname !== EGRESS_MCP_TOOL_LISTS_PATH ||
+          deps.gateway.recordMcpToolList === undefined) &&
         (url.pathname !== EGRESS_MODEL_CALLS_PATH ||
           deps.modelCalls === undefined) &&
         (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
@@ -354,17 +361,19 @@ export function createEgressAuthorizer(
         { details: { reason_code: "proxy_token_refused" } },
       );
     }
+    const most =
+      url.pathname === EGRESS_MCP_TOOL_LISTS_PATH
+        ? MAX_TOOL_LIST_BYTES
+        : url.pathname === EGRESS_WEB_ADDRESSES_PATH ||
+            (url.pathname === EGRESS_AUTHORIZER_PATH &&
+              request.headers.has(EGRESS_TOOL_INPUT_HEADER))
+          ? MAX_DIGESTS_BODY_BYTES
+          : MAX_BODY_BYTES;
     const declared = Number(request.headers.get("content-length") ?? "0");
-    const maxBytes =
-      url.pathname === EGRESS_WEB_ADDRESSES_PATH ||
-      (url.pathname === EGRESS_AUTHORIZER_PATH &&
-        request.headers.has(EGRESS_TOOL_INPUT_HEADER))
-        ? MAX_DIGESTS_BODY_BYTES
-        : MAX_BODY_BYTES;
-    if (!Number.isFinite(declared) || declared > maxBytes) {
+    if (!Number.isFinite(declared) || declared > most) {
       return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
     }
-    const bytes = await readAtMost(request, maxBytes);
+    const bytes = await readAtMost(request, most);
     if (bytes === null) {
       return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
     }
@@ -433,6 +442,9 @@ export function createEgressAuthorizer(
     }
     if (url.pathname === EGRESS_MCP_SERVER_REFUSALS_PATH) {
       return answerMcpServerRefusal(deps, text, answerWithin);
+    }
+    if (url.pathname === EGRESS_MCP_TOOL_LISTS_PATH) {
+      return answerMcpToolList(deps, text, answerWithin);
     }
     if (url.pathname === EGRESS_MODEL_CALLS_PATH && deps.modelCalls) {
       return answerModelCall(deps.modelCalls, text, answerWithin);

@@ -2,10 +2,12 @@ import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
   type AgentPlace,
   agentError,
+  agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type { AuthorizationPolicy } from "../../../access-control/index.ts";
+import { agentMcpToolsShown } from "../../ports/agent-workspace-mcp-store.ts";
 import type {
   StatusAddress,
   StatusAsk,
@@ -246,6 +248,7 @@ function connectionsTold(
   facts: StatusConnections,
   seen: {
     names: boolean;
+    manages: boolean;
     privateChannels: ReadonlySet<string>;
     pending: boolean;
   },
@@ -266,17 +269,28 @@ function connectionsTold(
   /** By name to those who may read the agent, and to others how many. */
   const named = (name: string, items: readonly unknown[]) =>
     seen.names ? listed(name, items) : { [name]: items.length };
-  const signIns = facts.mcpServers.filter(
-    ({ state }) => state === "sign_in_needed",
-  );
   const ofAssistant = ask.assistantOf !== undefined;
   const mcpNames = seen.names || ofAssistant;
   const mcpSetup = ofAssistant ? setup.ownMcp : setup.mcp;
+  const servers = facts.mcpServers.map(({ toolsOff: off, ...server }) => ({
+    ...server,
+    off: agentMcpToolsShown(off, seen.manages),
+  }));
+  const signIns = servers.filter(({ state }) => state === "sign_in_needed");
+  const off = servers.flatMap((server) => server.off);
+  const toolsOff = off.length;
+  const theirs = off.filter(({ personTurnsOn }) => personTurnsOn).length;
+  const ofServers = [
+    ...(signIns.length === 0
+      ? []
+      : [`${signIns.length} without a sign-in that works`]),
+    ...(toolsOff === 0 ? [] : [`${count(toolsOff, "tool")} not turned on yet`]),
+  ].join(", ");
   return {
     line: `GitHub ${spoken(githubState)}, Slack ${spoken(slackState)}, ${count(
       facts.mcpServers.length,
       "MCP server",
-    )}${signIns.length === 0 ? "" : ` (${signIns.length} without a sign-in that works)`}, ${count(facts.skills.length, "skill")}.`,
+    )}${ofServers && ` (${ofServers})`}, ${count(facts.skills.length, "skill")}.`,
     section: {
       state: "told",
       names: seen.names ? "shown" : "hidden",
@@ -316,8 +330,46 @@ function connectionsTold(
       },
       mcp_servers: {
         ...(mcpNames
-          ? listed("servers", facts.mcpServers)
-          : { servers: facts.mcpServers.length }),
+          ? listed(
+              "servers",
+              servers.map(({ off, ...server }) => ({
+                ...server,
+                ...(off.length === 0
+                  ? {}
+                  : {
+                      tools_off: {
+                        count: off.length,
+                        ...listed(
+                          "names",
+                          off.map(({ name }) => name),
+                        ),
+                      },
+                    }),
+              })),
+            )
+          : { servers: servers.length }),
+        ...(toolsOff === theirs
+          ? {}
+          : {
+              tools_off: {
+                count: toolsOff - theirs,
+                reason:
+                  "The servers added or changed these tools, and each stays off until a person turns it on. You cannot turn them on.",
+                who: agentWhoOf("workspace_owner"),
+                where: agentWhereOf("workspace_mcp", place),
+              },
+            }),
+        ...(theirs === 0
+          ? {}
+          : {
+              own_tools_off: {
+                count: theirs,
+                reason:
+                  "The servers added or changed these tools of the person's own account, and each stays off until they turn it on. You cannot turn them on.",
+                who: agentWhoOf("requester"),
+                setup: setup.ownMcp,
+              },
+            }),
         setup: mcpSetup,
       },
       skills: { ...named("skills", facts.skills), setup: setup.skills },
@@ -423,13 +475,21 @@ export function statusTool<Call extends { requestId: string }>(
       const facts = await store.connections(ask);
       if (facts === null) return null;
       if (ask.outsiders) return connectedAtAll(facts);
-      const names = await judge.holds("agent.read");
+      const [names, manages] = await Promise.all([
+        judge.holds("agent.read"),
+        judge.holds("agent.manage"),
+      ]);
       const channels = names
         ? await judge.privateChannels()
         : { ids: new Set<string>(), pending: false };
       return connectionsTold(
         facts,
-        { names, privateChannels: channels.ids, pending: channels.pending },
+        {
+          names,
+          manages,
+          privateChannels: channels.ids,
+          pending: channels.pending,
+        },
         ask,
         { consoleOrigin, agentId: ask.agentId },
         version,

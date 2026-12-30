@@ -92,6 +92,7 @@ function world(
       refusals.push(record);
       return record.id;
     },
+    async noteTools() {},
     async recordCall(record) {
       calls.push(record);
       return "recorded";

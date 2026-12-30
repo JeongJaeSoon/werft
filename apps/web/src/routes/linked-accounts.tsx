@@ -4,6 +4,7 @@ import type { LinkedAccount, PersonalMcpConnection } from "@werft-ai/contracts";
 import { FOLLOW_UP_WAKING } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  Badge,
   Button,
   ChoiceList,
   ConfirmDialog,
@@ -33,6 +34,7 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
+import { mcpToolsUnreadText } from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -336,7 +338,6 @@ export function LinkedAccounts() {
             setOpenedId(null);
             setConfirming(opened);
           }}
-          onOutcome={setOutcome}
           opener={opener}
         />
       )}
@@ -464,17 +465,21 @@ function AccountRow({
         : row.server.tool_count === null
           ? (["wait", "linked.mcp.toolsUnread"] as const)
           : null;
+  const toolsUnread =
+    row.kind === "mcp" ? mcpToolsUnreadText(t, row.server.tools_unread) : null;
   return (
     <OpenRow
       inset
       data-account={row.id}
       {...shown}
       badge={
-        state === null ? null : (
+        state !== null ? (
           <StatusText status={state[0]} className="flex-none text-description">
             {t(state[1])}
           </StatusText>
-        )
+        ) : toolsUnread !== null ? (
+          <Badge variant="blue">{toolsUnread}</Badge>
+        ) : null
       }
       onOpen={(event) => onOpen(event.currentTarget)}
     />
