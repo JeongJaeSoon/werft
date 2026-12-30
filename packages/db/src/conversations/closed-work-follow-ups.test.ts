@@ -8,8 +8,18 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { TASK_CLOSING_DEFAULT } from "@werft-ai/contracts";
-import type { Caller, WorkerGateway } from "@werft-ai/platform";
+import {
+  type AuthorizationDecision,
+  type ConversationId,
+  TASK_CLOSING_DEFAULT,
+} from "@werft-ai/contracts";
+import { listFollowUpsResponseSchema } from "@werft-ai/contracts/follow-ups-api";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  createConversationFollowUpService,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -318,6 +328,83 @@ describe.each([...RESTS])("work a person %s, then closed", (how) => {
       expect(kept?.note).toBeNull();
       ({ owner, gateway } = await stoppedThreadOwner(db));
     }
+  });
+});
+
+describe("the console's answer of a reminder that ended as its stopped work closed", () => {
+  type World = Awaited<ReturnType<typeof inThread>>["world"];
+
+  /** The agent's list as `caller` has it, who is in `presentIn`. */
+  async function answered({ agentId }: World, presentIn: ConversationId[]) {
+    const authorization: AuthorizationPolicy = {
+      authorize: async () =>
+        ({ outcome: "allow", reason_code: "ok" }) as AuthorizationDecision,
+      conversationViewerOf: async ({ principal }, _, agentIds) => ({
+        userId: principal?.id ?? "",
+        agentIds,
+        presentIn,
+      }),
+    };
+    const { items } = listFollowUpsResponseSchema.parse(
+      await createConversationFollowUpService({
+        authorization,
+        agents: { get: async () => ({}) as never },
+        store: createPostgresToldFollowUps(db),
+      }).list(owner, agentId, { limit: 50 }),
+    );
+    return items.map(({ id, end_reason, note }) => ({ id, end_reason, note }));
+  }
+
+  async function ended(prepare?: (id: string) => Promise<unknown>) {
+    const at = await inThread();
+    const followUp = await sets(at.world);
+    await prepare?.(followUp.id);
+    await rests(at.worker, "stopped in Slack");
+    await closes(at.worker);
+    const here = at.world.conversationId as ConversationId;
+    // Only who is in the channel is asked for where it is private.
+    await db.execute(sql`
+      UPDATE surface_bindings SET surface_kind = 'private_channel'
+      WHERE workspace_id = ${at.world.workspaceId}::uuid
+        AND external_surface_id = ${FOLLOW_UP_CHANNEL}`);
+    return { ...at, followUp, here };
+  }
+
+  test("has its note for who may view the conversation, and no line for who may not", async () => {
+    const { world, followUp, here } = await ended();
+    expect(await answered(world, [here])).toEqual([
+      { id: followUp.id, end_reason: "work_closed", note: NOTE },
+    ]);
+    expect(await answered(world, [])).toEqual([]);
+  });
+
+  test("has no note once the post it rests on is deleted", async () => {
+    const { world, followUp, here } = await ended();
+    await dropFollowUpsOfSource(db, {
+      workspaceId: world.workspaceId,
+      teamId: FOLLOW_UP_TEAM,
+      channelId: FOLLOW_UP_CHANNEL,
+      ts: followUp.sourceTs,
+    });
+    expect(await answered(world, [here])).toEqual([
+      { id: followUp.id, end_reason: "work_closed", note: null },
+    ]);
+  });
+
+  test("has no line once the conversation is hidden", async () => {
+    const { world, worker, here } = await ended();
+    await hides(worker.sessionId);
+    expect(await answered(world, [here])).toEqual([]);
+  });
+
+  test("has no note where the turn that set it read another channel", async () => {
+    const { world, here } = await ended((id) =>
+      db.execute(sql`
+        INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
+        SELECT armed_turn_id, gen_random_uuid(), ARRAY['C0ELSEWHERE']
+        FROM conversation_follow_ups WHERE id = ${id}::uuid`),
+    );
+    expect(await answered(world, [here])).toMatchObject([{ note: null }]);
   });
 });
 

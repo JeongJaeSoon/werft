@@ -1,8 +1,50 @@
 import { expect, test } from "bun:test";
 import { DATA_CLOSE, DATA_LINE, DATA_OPEN } from "../data-block.ts";
-import { TAKEN_ALONG_CHARS, takenAlongText } from "./taken-along.ts";
+import {
+  reminderToldText,
+  TAKEN_ALONG_CHARS,
+  takenAlongText,
+} from "./taken-along.ts";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 0, minute));
+
+const REMINDER = { createdAt: at(1), dueAt: at(2), note: "look at the build" };
+
+test.each(["session", "thread"] as const)(
+  "a reminder of a %s says what was to be looked at and when, that its time passed, and is the person's to have done",
+  (place) => {
+    const text = takenAlongText([
+      { at: at(2), text: reminderToldText(place, REMINDER), reminder: true },
+    ]);
+    expect(text).toContain(`in this ${place} at 2026-01-01T00:01:00.000Z`);
+    expect(text).toContain("look here again at 2026-01-01T00:02:00.000Z");
+    expect(text).toContain(`${DATA_LINE}Your note: look at the build`);
+    expect(text).toContain("That time passed while your work was stopped");
+    expect(text).toContain("Each is due, not cancelled");
+    expect(text).toContain("or ask whether to do it now");
+    expect(text).toContain("Do it only when the person asks for it.");
+  },
+);
+
+test("what is asked for a reminder is said outside its block, and only where there is one", () => {
+  const other = { at: at(1), text: "checks failed" };
+  expect(takenAlongText([other])).not.toContain("Reminders you set");
+  const text = takenAlongText([
+    other,
+    { at: at(2), text: reminderToldText("thread", REMINDER), reminder: true },
+  ]);
+  const [head] = text?.split(DATA_OPEN) ?? [];
+  expect(head).toContain("Reminders you set yourself are among it.");
+  expect(
+    takenAlongText([{ at: at(2), text: null, reminder: true }]),
+  ).not.toContain("Reminders you set");
+});
+
+test("a reminder whose note may not be told there says so", () => {
+  const text = reminderToldText("thread", { ...REMINDER, note: null });
+  expect(text).toContain("Your note is left out");
+  expect(text).not.toContain("build");
+});
 
 test("nothing came: nothing is said", () => {
   expect(takenAlongText([])).toBeNull();

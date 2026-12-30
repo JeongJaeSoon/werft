@@ -1,5 +1,9 @@
 import { TURN_TAKEN_ALONG_REASON } from "@werft-ai/contracts";
-import { type TakenAlongInput, takenAlongText } from "@werft-ai/platform";
+import {
+  reminderToldText,
+  type TakenAlongInput,
+  takenAlongText,
+} from "@werft-ai/platform";
 import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -82,13 +86,14 @@ export async function settleRest(
   }
   // What came of a time goes with the word its own wait is for, while that
   // wait is open for it.
+  const wordOfWait = sql`
+    SELECT q.sequence FROM turns q
+    WHERE q.session_id = w.session_id AND q.status = 'queued'
+      AND NOT ${timeWaitsForWord(tx, sql`w.id`, sql.raw("q"))}
+    ORDER BY q.sequence LIMIT 1`;
   await tx.execute(sql`
     UPDATE turns h SET taken_along_by = word.sequence
-    FROM agent_waits w, LATERAL (
-      SELECT q.sequence FROM turns q
-      WHERE q.session_id = w.session_id AND q.status = 'queued'
-        AND NOT ${timeWaitsForWord(tx, sql`w.id`, sql.raw("q"))}
-      ORDER BY q.sequence LIMIT 1) word
+    FROM agent_waits w, LATERAL (${wordOfWait}) word
     WHERE h.session_id = ${sessionId}::uuid
       AND h.terminal_reason = ${TURN_TAKEN_ALONG_REASON}
       AND w.id = ${timeOf(sql.raw("h"))} AND w.state = 'waking'
@@ -214,6 +219,15 @@ export async function takenAlongLine(
       message: turns.message,
       sources: turns.sources,
       at: turns.createdAt,
+      // What a turn the time woke is asked is not asked of this one.
+      reminder: sql<{
+        created_at: string;
+        due_at: string;
+        note: string | null;
+      } | null>`(
+        SELECT jsonb_build_object('created_at', w.created_at,
+          'due_at', w.due_at, 'note', w.note)
+        FROM agent_waits w WHERE w.id = ${timeOf(TURNS)})`,
     })
     .from(turns)
     .where(
@@ -229,11 +243,21 @@ export async function takenAlongLine(
     )
     .orderBy(asc(turns.sequence));
   const inputs: TakenAlongInput[] = [];
-  for (const { at, ...input } of along) {
+  for (const { at, reminder, ...input } of along) {
     const read = await readCutOff(tx, input, workspaceId, sources);
-    inputs.push({ at, text: "text" in read ? read.text : null });
+    if (!("text" in read)) inputs.push({ at, text: null });
+    else if (reminder === null) inputs.push({ at, text: read.text });
+    else {
+      const text = reminderToldText("session", {
+        createdAt: new Date(reminder.created_at),
+        dueAt: new Date(reminder.due_at),
+        note: reminder.note,
+      });
+      inputs.push({ at, text, reminder: true });
+    }
   }
+  const told = reminders.map(({ at, text }) => ({ at, text, reminder: true }));
   return takenAlongText(
-    [...inputs, ...reminders].sort((a, b) => a.at.getTime() - b.at.getTime()),
+    [...inputs, ...told].sort((a, b) => a.at.getTime() - b.at.getTime()),
   );
 }

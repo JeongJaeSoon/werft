@@ -204,6 +204,18 @@ describe.each([...RESTS])("the time of a session's work a person %s", (how) => {
     const turn = await says(worker);
     expect(turn.message).toContain("go on");
     expect(turn.message).toContain(NOTE);
+    // Due, and the person's to have done: not what the time's own turn is told.
+    const { due_at } = rowsOf<{ due_at: Date | string }>(
+      await db.execute(
+        sql`SELECT due_at FROM agent_waits WHERE id = ${id}::uuid`,
+      ),
+    )[0] as { due_at: Date | string };
+    expect(turn.message).toContain(
+      "A reminder you set yourself in this session",
+    );
+    expect(turn.message).toContain(new Date(due_at).toISOString());
+    expect(turn.message).toContain("Each is due, not cancelled");
+    expect(turn.message).not.toContain("do what your note says");
     const next = await says(turn, "and then");
     expect(next.message).not.toContain(NOTE);
     await passes();
