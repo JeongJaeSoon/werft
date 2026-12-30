@@ -51,6 +51,7 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
@@ -532,7 +533,7 @@ function DestinationRow({
         }
       >
         <span className="flex flex-wrap items-center gap-2">
-          <Code className="wrap-anywhere">{secretAddress(destination)}</Code>
+          <AddressCode address={secretAddress(destination)} />
           {overridden ? (
             <Badge variant="amber">{t("networkAccess.block.overrides")}</Badge>
           ) : null}

@@ -56,7 +56,10 @@ export const githubKo = {
     "GitHub가 이 App의 키를 받지 않습니다. 키가 지워졌다면 ⋯ 메뉴에서 새 키를 등록하고, App이 삭제됐다면 새 App을 추가해 저장소 고정을 옮기세요. 고정이 없는 저장소의 요청도 실패합니다.",
   "github.apps.removeTitle": "App 연결을 해제할까요?",
   "github.apps.removeUsage":
-    "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 적어도 {agents}개, 끝나지 않은 세션 {sessions}개가 있습니다.",
+    "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 {agents}, 끝나지 않은 세션 {sessions}개가 있습니다.",
+  "github.apps.removeAgents.exact": "{count}개",
+  "github.apps.removeAgents.atLeast": "적어도 {count}개",
+  "github.apps.removeAgents.unknown": "(다 세지 못함)",
   "github.apps.removeUserLink":
     "멤버가 새로 GitHub 계정을 연결할 수 없게 됩니다(이미 연결한 계정은 그대로입니다).",
   "github.apps.removeHint":
@@ -167,6 +170,8 @@ export const githubKo = {
   "github.table.repositories": "저장소",
   "github.table.app": "App",
   "github.table.connectedBy": "연결한 사람",
+  "github.table.connected": "연결",
+  "github.table.connectedAt": "연결 {at}",
   "github.table.status": "상태",
   "github.table.menu": "메뉴",
   "github.table.type.organization": "조직",
@@ -390,7 +395,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "GitHub does not accept this App's key. If the key was deleted, register a new one from the ⋯ menu; if the App was deleted, add a new App and move the repository pins to it. Requests for repositories without a pin fail too.",
   "github.apps.removeTitle": "Disconnect this App?",
   "github.apps.removeUsage":
-    "{pinned} repositories are pinned to it, at least {agents} agents use it in their current settings and {sessions} sessions on it have not ended.",
+    "Repositories pinned to it: {pinned}. Agents using it in their current settings: {agents}. Sessions on it not ended: {sessions}.",
+  "github.apps.removeAgents.exact": "{count}",
+  "github.apps.removeAgents.atLeast": "at least {count}",
+  "github.apps.removeAgents.unknown": "not all could be counted",
   "github.apps.removeUserLink":
     "Members can no longer link new GitHub accounts (accounts already linked stay).",
   "github.apps.removeHint":
@@ -504,6 +512,8 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.repositories": "Repositories",
   "github.table.app": "App",
   "github.table.connectedBy": "Connected by",
+  "github.table.connected": "Connection",
+  "github.table.connectedAt": "Connected {at}",
   "github.table.status": "Status",
   "github.table.menu": "Menu",
   "github.table.type.organization": "Organization",
@@ -729,7 +739,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "GitHub がこの App の鍵を受け付けません。鍵が削除された場合は ⋯ メニューから新しい鍵を登録し、App が削除された場合は新しい App を追加してリポジトリの固定を移してください。固定のないリポジトリのリクエストも失敗します。",
   "github.apps.removeTitle": "App の接続を解除しますか?",
   "github.apps.removeUsage":
-    "この App に固定されたリポジトリ {pinned} 件、現在の設定で使うエージェント 少なくとも {agents} 件、終わっていないセッション {sessions} 件があります。",
+    "この App に固定されたリポジトリ {pinned} 件、現在の設定で使うエージェント {agents}、終わっていないセッション {sessions} 件があります。",
+  "github.apps.removeAgents.exact": "{count} 件",
+  "github.apps.removeAgents.atLeast": "少なくとも {count} 件",
+  "github.apps.removeAgents.unknown": "(数えきれず)",
   "github.apps.removeUserLink":
     "メンバーは新しく GitHub アカウントを連携できなくなります (連携済みのアカウントはそのままです)。",
   "github.apps.removeHint":
@@ -841,6 +854,8 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.repositories": "リポジトリ",
   "github.table.app": "App",
   "github.table.connectedBy": "接続した人",
+  "github.table.connected": "接続",
+  "github.table.connectedAt": "接続 {at}",
   "github.table.status": "状態",
   "github.table.menu": "メニュー",
   "github.table.type.organization": "組織",

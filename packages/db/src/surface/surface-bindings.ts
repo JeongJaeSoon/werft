@@ -15,16 +15,7 @@ import type {
   SurfaceBindingRecord,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import {
   callerHoldsRight,
   holdsRight,
@@ -49,7 +40,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { findBinding, liveChannel } from "./binding-reads.ts";
+import { findBinding, listBindings, liveChannel } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   askChannelKind,
@@ -568,26 +559,8 @@ export function createPostgresSurfaceBindingStore(
     removeGone: (input) => removeGoneBinding(db, input),
     findBinding: (workspaceId, bindingId) =>
       findBinding(db, workspaceId, bindingId),
-    async list(workspaceId, agentId, limit) {
-      if (!UUID.test(agentId) || !UUID.test(workspaceId)) return [];
-      const rows = await db
-        .select(columns)
-        .from(surfaceBindings)
-        .where(
-          and(
-            eq(surfaceBindings.workspaceId, workspaceId),
-            eq(surfaceBindings.agentId, agentId.toLowerCase()),
-            isNull(surfaceBindings.revokedAt),
-          ),
-        )
-        .orderBy(
-          desc(surfaceBindings.home),
-          asc(surfaceBindings.createdAt),
-          asc(surfaceBindings.id),
-        )
-        .limit(limit);
-      return rows.map(recordOf);
-    },
+    list: (workspaceId, agentId, limit) =>
+      listBindings(db, workspaceId, agentId, limit),
     resolveSlackChannel: (installationId, channelId) =>
       resolveSlackChannel(db, installationId, channelId),
     async ensureDmBinding(installationId) {

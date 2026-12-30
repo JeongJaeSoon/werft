@@ -465,14 +465,20 @@ function MySessionRow({
     >
       <TableCell
         summary={
-          <span className="*:mr-1.5 *:last:mr-0">
-            <StatusText status={dot}>{status}</StatusText>
-            {detail}
-            <MarkWords session={session} marks={marks} />
+          // Too narrow, the agent's name gives way first, then the state; the
+          // time stays whole.
+          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-1.5 *:last:mr-0">
+              <StatusText status={dot}>{status}</StatusText>
+              {detail}
+              <MarkWords session={session} marks={marks} />
+            </span>
             {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{session.agent?.name ?? t("session.agent.hidden")}</span>
+                <span className="min-w-5 shrink-[1e4]! truncate">
+                  {session.agent?.name ?? t("session.agent.hidden")}
+                </span>
               </>
             ) : null}
             <span aria-hidden="true">·</span>
@@ -575,15 +581,16 @@ function SessionPanel({
       data-window-body={stopped.length + asked.length === 1 || undefined}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading
-          ref={heading}
-          level={2}
-          tabIndex={-1}
-          className="[overflow-wrap:anywhere]"
-        >
-          {title}
-        </Heading>
-        <div className="flex">
+        {/* Beside the title; its field, once open, on a line of its own. */}
+        <div className="flex items-start gap-2 max-lg:min-h-11 max-lg:items-center has-[form]:flex-wrap">
+          <Heading
+            ref={heading}
+            level={2}
+            tabIndex={-1}
+            className="min-w-0 [overflow-wrap:anywhere]"
+          >
+            {title}
+          </Heading>
           <SessionGlanceRename sessionId={session.id} />
         </div>
         <Text as="div" variant="meta">
