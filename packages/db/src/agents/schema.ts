@@ -182,8 +182,11 @@ export const agents = pgTable(
      * themselves. Set at creation and never changed.
      */
     kind: text("kind").notNull().default("agent"),
-    /** Its managers administer the agent. Only the assistant is without one. */
-    managingTeamId: uuid("managing_team_id"),
+    /**
+     * Its managers administer the agent. The assistant's is an archived one
+     * with no people, which the insert's trigger gives it: read as no team.
+     */
+    managingTeamId: uuid("managing_team_id").notNull(),
     /**
      * When a pass first saw the agent with no one live to administer it;
      * cleared once someone is.
@@ -242,10 +245,6 @@ export const agents = pgTable(
     check(
       "agents_kind_check",
       sql`${table.kind} IN (${sql.raw(sqlList(AGENT_KIND_VALUES))})`,
-    ),
-    check(
-      "agents_managing_team_id_check",
-      sql`(${table.kind} = 'assistant') = (${table.managingTeamId} IS NULL)`,
     ),
     // It works with its person's own accounts and hands the rest to an agent.
     check(

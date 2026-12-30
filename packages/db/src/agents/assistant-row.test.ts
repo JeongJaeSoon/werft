@@ -71,13 +71,43 @@ test("a workspace has one assistant, and a new one only after it is deleted", as
   await remove(elsewhere);
 });
 
-test("only the assistant is without a managing team", async () => {
-  expect(await refusal(insert("agent", null))).toBe(
-    "agents_managing_team_id_check",
-  );
-  expect(await refusal(insert("assistant", teamId))).toBe(
-    "agents_managing_team_id_check",
-  );
+test("[보안] the assistant's row names an archived team with no people, whichever it is given, and keeps it", async () => {
+  await expect(insert("agent", null)).rejects.toThrow("managing_team_id");
+  const teamOf = async (id: string) =>
+    (
+      await client.query<{ id: string }>(
+        `SELECT t.id, t.name, t.archived_at IS NOT NULL AS archived,
+           (SELECT count(*)::int FROM member_team_members m WHERE m.team_id = t.id) AS people
+         FROM agents a JOIN member_teams t
+           ON t.id = a.managing_team_id AND t.workspace_id = a.workspace_id
+         WHERE a.id = $1`,
+        [id],
+      )
+    ).rows[0];
+  const id = await insert("assistant", teamId);
+  const team = await teamOf(id);
+  expect(team).toEqual({
+    id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8/),
+    name: "one",
+    archived: true,
+    people: 0,
+  } as never);
+  expect(team?.id).not.toBe(teamId);
+  expect(
+    await refusal(
+      client.query("UPDATE agents SET managing_team_id = $2 WHERE id = $1", [
+        id,
+        teamId,
+      ]),
+    ),
+  ).toBe("agents_keep_kind");
+  await remove(id);
+  const next = await insert("assistant", null);
+  expect(await teamOf(next)).toEqual(team);
+  const elsewhere = await insert("assistant", null, otherWorkspaceId);
+  expect((await teamOf(elsewhere))?.id).not.toBe(team?.id);
+  await remove(next);
+  await remove(elsewhere);
 });
 
 test("the assistant has no team period, no manager row and no additional team", async () => {
@@ -117,10 +147,9 @@ test("an agent never becomes the assistant, nor the assistant an agent", async (
   const assistant = await insert("assistant", null);
   expect(
     await refusal(
-      client.query(
-        "UPDATE agents SET kind = 'assistant', managing_team_id = NULL WHERE id = $1",
-        [agent],
-      ),
+      client.query("UPDATE agents SET kind = 'assistant' WHERE id = $1", [
+        agent,
+      ]),
     ),
   ).toBe("agents_keep_kind");
   expect(

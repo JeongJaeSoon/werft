@@ -25,8 +25,7 @@ export const relationColumns = {
 };
 export type RelationAgent = {
   id: string;
-  /** Null for the assistant, which no team manages. */
-  managingTeamId: string | null;
+  managingTeamId: string;
   activeReleaseId: string | null;
 };
 
@@ -101,10 +100,9 @@ export async function readAgentStanding(
         ),
       )
   ).map((row) => row.teamId);
-  const managing = agent.managingTeamId === null ? [] : [agent.managingTeamId];
   const liveTeams = await liveTeamsOf(tx, {
     workspaceId,
-    teamIds: [...alsoTeams, ...added, ...managing],
+    teamIds: [...alsoTeams, ...added, agent.managingTeamId],
     lock,
   });
   const liveAdded = added.filter((id) => liveTeams.has(id));
@@ -127,7 +125,7 @@ export async function readAgentStanding(
             .for("share")
         ).map((row) => row.teamId);
   const roleIn = await rolesInTeams(tx, { userId, teamIds: liveTeams, lock });
-  const teams = [...[...onAgent].sort(), ...managing].flatMap(
+  const teams = [...[...onAgent].sort(), agent.managingTeamId].flatMap(
     (teamId): TeamStanding[] => {
       const role = roleIn.get(teamId);
       const relation = role === undefined ? null : agentRelationThrough(role);

@@ -215,7 +215,6 @@ test("an owner turns on the one assistant, and nobody turns on a second", async 
   const [row, ...others] = await rows();
   expect(others).toEqual([]);
   expect(row).toMatchObject({
-    managingTeamId: null,
     packagesEnabled: false,
     dockerPolicy: "blocked",
   });

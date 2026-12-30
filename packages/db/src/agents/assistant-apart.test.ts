@@ -7,10 +7,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { createPostgresManagingTeamStore } from "../index.ts";
 import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agents, memberships, users } from "../schema.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresAgentStore } from "./agents.ts";
 
@@ -78,6 +80,19 @@ test("the assistant is in no list or count of agents, and is read by its id", as
     audience_teams: [],
     without_manager: false,
   });
+});
+
+test("[보안] the assistant is given no team, whoever asks", async () => {
+  const teamId = await fixtureTeam(db, workspaceId);
+  const store = createPostgresManagingTeamStore(db);
+  const move = (agentId: string) =>
+    store.preview({
+      actor: { workspaceId, userId: owner },
+      agentId,
+      teamId,
+    } as Parameters<typeof store.preview>[0]);
+  expect((await move(assistant)).outcome).toBe("not_found");
+  expect((await move(agent)).outcome).not.toBe("not_found");
 });
 
 test("the assistant is never without a manager to find, as it has none", async () => {

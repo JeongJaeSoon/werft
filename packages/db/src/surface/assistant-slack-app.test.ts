@@ -21,6 +21,7 @@ import * as schema from "../schema.ts";
 import { agents, slackApps, users, workspaces } from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { idOf, person } from "../testing/people.ts";
+import { createPostgresSlackAppApprovalStore } from "./slack-app-approvals.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 import { appsToApprove, askedScopesOf } from "./slack-scope-asks.ts";
 
@@ -74,6 +75,18 @@ test("[보안] the assistant's app is known for its own, and only its few permis
   expect((await listed()).sort()).toEqual(
     [world.slackAppId, agent.slackAppId].sort(),
   );
+});
+
+test("among the apps to approve the assistant's shows no team, and an agent's its own", async () => {
+  const teams = async ({ workspaceId }: typeof world) =>
+    (
+      await createPostgresSlackAppApprovalStore(db).listApprovals(
+        workspaceId,
+        null,
+      )
+    )?.map(({ teamName }) => teamName);
+  expect(await teams(world)).toEqual([null]);
+  expect(await teams(agent)).toEqual([expect.any(String)]);
 });
 
 test("an app of the assistant's that holds them waits for no approval of what agents' apps ask", async () => {

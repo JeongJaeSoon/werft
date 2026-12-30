@@ -8,10 +8,8 @@ import { readReason } from "../schema-shared.ts";
 import { characterOf } from "./agent-character.ts";
 import type { AgentRow } from "./live-columns.ts";
 
-/** The managing team's name beside an agents row, null for the assistant; a deleted team keeps its name. */
-export const managingTeamName = sql<
-  string | null
->`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
+/** The managing team's name beside an agents row; a deleted team keeps its name. */
+export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
 
 /** Beside an agents row: not the assistant, which no list of agents names. */
 export const notAssistant = eq(agents.kind, "agent");
@@ -76,7 +74,7 @@ export function agentOf(...row: Parameters<typeof storedAgentOf>): Agent {
 
 export function storedAgentOf(
   row: AgentRow,
-  managingTeamName: string | null,
+  managingTeamName: string,
   ownerless: boolean,
   audienceTeams: string[],
   stopperName: string | null,
@@ -89,8 +87,12 @@ export function storedAgentOf(
     name: row.name,
     description: row.description,
     character: characterOf(row),
-    managing_team_id: row.managingTeamId,
-    managing_team_name: managingTeamName,
+    ...(row.kind === "assistant"
+      ? { managing_team_id: null, managing_team_name: null }
+      : {
+          managing_team_id: row.managingTeamId,
+          managing_team_name: managingTeamName,
+        }),
     audience_limited: true,
     audience_teams: audienceTeams,
     status: row.status as Agent["status"],

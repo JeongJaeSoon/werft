@@ -1282,15 +1282,15 @@ describe("work that stopped for want of an account", () => {
     const {
       rows: [was],
     } = await run(
-      "SELECT kind, managing_team_id, github_enabled, packages_enabled, docker_policy FROM agents WHERE id = $1",
+      "SELECT kind, github_enabled, packages_enabled, docker_policy FROM agents WHERE id = $1",
       [AGENT],
     );
     const agentIs = (values: unknown[]) =>
       run(
-        "UPDATE agents SET kind = $2, managing_team_id = $3, github_enabled = $4, packages_enabled = $5, docker_policy = $6 WHERE id = $1",
+        "UPDATE agents SET kind = $2, github_enabled = $3, packages_enabled = $4, docker_policy = $5 WHERE id = $1",
         [AGENT, ...values],
       );
-    await agentIs(["assistant", null, false, false, "blocked"]);
+    await agentIs(["assistant", false, false, "blocked"]);
     try {
       expect(await used()).toEqual(["own"]);
       expect(await waits().due(10)).toEqual([]);

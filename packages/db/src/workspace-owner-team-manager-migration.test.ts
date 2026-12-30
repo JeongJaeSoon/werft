@@ -824,7 +824,7 @@ describe("going back by the guide's SQL", () => {
         "INSERT INTO agents (id, workspace_id, slug, name) VALUES (gen_random_uuid(), $1, 'none', 'none')",
         [w.ws],
       ),
-    ).rejects.toThrow("agents_managing_team_id_check");
+    ).rejects.toThrow("managing_team_id");
   }, 60_000);
 
   // The previous release's answer to which sessions every member may see.

@@ -12,7 +12,10 @@ export type FixtureAdmin = { userId: string } | { teamId: string };
 /** Inserts the agent and its manager row in one transaction; returns its id. */
 export async function fixtureAgent(
   db: Database,
-  values: typeof agents.$inferInsert,
+  values: Omit<typeof agents.$inferInsert, "managingTeamId"> & {
+    /** Of an agent; the assistant's is made for it. */
+    managingTeamId?: string | null;
+  },
   admin?: FixtureAdmin,
 ): Promise<string> {
   // Only the columns given are named, so a test on the schema of a migration

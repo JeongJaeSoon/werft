@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ASSISTANT_NAMES, DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import type { AssistantStore } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   agentUsable,
   insertAgentUsage,
@@ -112,7 +112,8 @@ export function createPostgresAssistantStore(
             name: ASSISTANT_NAMES[owner?.locale ?? DEFAULT_USER_LOCALE],
             characterKind: ASSISTANT_CHARACTER.kind,
             characterColor: ASSISTANT_CHARACTER.color,
-            managingTeamId: null,
+            // Its trigger gives it one that is nobody's.
+            managingTeamId: sql`NULL`,
             githubEnabled: false,
             packagesEnabled: false,
             dockerPolicy: "blocked",

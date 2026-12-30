@@ -1,17 +1,32 @@
-ALTER TABLE "agents" ALTER COLUMN "managing_team_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "agents" ADD COLUMN "kind" text DEFAULT 'agent' NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "agents_one_assistant_idx" ON "agents" USING btree ("workspace_id") WHERE "agents"."kind" = 'assistant' AND "agents"."deleted_at" IS NULL;--> statement-breakpoint
 ALTER TABLE "agents" ADD CONSTRAINT "agents_kind_check" CHECK ("agents"."kind" IN ('agent','assistant'));--> statement-breakpoint
-ALTER TABLE "agents" ADD CONSTRAINT "agents_managing_team_id_check" CHECK (("agents"."kind" = 'assistant') = ("agents"."managing_team_id" IS NULL));--> statement-breakpoint
+-- The assistant has no team. Its row names one of its own that is archived and
+-- has no people, so it is nobody's, and a release that reads a team on every
+-- agent finds one.
+CREATE FUNCTION assistant_names_archived_team() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  team uuid := overlay(overlay(md5('assistant:' || NEW."workspace_id") placing '4' from 13) placing '8' from 17)::uuid;
+BEGIN
+  INSERT INTO "public"."member_teams" ("id", "workspace_id", "name", "archived_at")
+  VALUES (team, NEW."workspace_id", left(NEW."name", 100), now())
+  ON CONFLICT ("id") DO NOTHING;
+  NEW."managing_team_id" := team;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER assistant_names_archived_team BEFORE INSERT ON agents
+FOR EACH ROW WHEN (NEW.kind = 'assistant') EXECUTE FUNCTION assistant_names_archived_team();--> statement-breakpoint
 CREATE FUNCTION agents_keep_kind() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  RAISE EXCEPTION 'agent % keeps its kind', OLD."id"
+  RAISE EXCEPTION 'agent % keeps its kind, and the assistant its team', OLD."id"
     USING ERRCODE = 'check_violation', CONSTRAINT = TG_NAME;
 END;
 $$;--> statement-breakpoint
-CREATE TRIGGER agents_keep_kind BEFORE UPDATE OF kind ON agents
-FOR EACH ROW WHEN (NEW.kind IS DISTINCT FROM OLD.kind)
+CREATE TRIGGER agents_keep_kind BEFORE UPDATE OF kind, managing_team_id ON agents
+FOR EACH ROW WHEN (NEW.kind IS DISTINCT FROM OLD.kind OR (OLD.kind = 'assistant' AND NEW.managing_team_id IS DISTINCT FROM OLD.managing_team_id))
 EXECUTE FUNCTION agents_keep_kind();--> statement-breakpoint
 -- A row the assistant never has. The argument names the column that ends in
 -- its agent's id.
@@ -88,4 +103,4 @@ $$;--> statement-breakpoint
 -- function, which a migration run again after going back writes anew.
 DROP TRIGGER agents_team_period_insert ON "agents";--> statement-breakpoint
 CREATE TRIGGER agents_team_period_insert AFTER INSERT ON "agents"
-FOR EACH ROW WHEN (NEW."managing_team_id" IS NOT NULL) EXECUTE FUNCTION agent_team_periods_follow();
+FOR EACH ROW WHEN (NEW."kind" <> 'assistant') EXECUTE FUNCTION agent_team_periods_follow();
