@@ -1592,20 +1592,40 @@ describe("the read tools' store on PostgreSQL", () => {
       reason: "asked",
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
-    // Why it decided so stays with a turn that was told of work of elsewhere.
-    for (const [channelIds, reason] of [
-      [["C0LIST"], "asked"],
-      [["C0LIST", "C0OTHER"], null],
-      [null, null],
+    // Why it decided so stays with a turn that was told of work of elsewhere,
+    // or of work closed to guests, wherever that is of.
+    const [closed, shown] = [randomUUID(), randomUUID()];
+    for (const id of [closed, shown]) {
+      await db.insert(sessions).values({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        closedToGuests: id === closed,
+        toldChannelIds: id === closed ? [] : null,
+      });
+    }
+    for (const [workId, channelIds, reason] of [
+      [shown, ["C0LIST"], "asked"],
+      [shown, ["C0LIST", "C0OTHER"], null],
+      [shown, null, null],
+      [shown, [], "asked"],
+      [closed, [], null],
+      [closed, ["C0LIST"], null],
     ] as const) {
       await db.delete(schema.agentWorkReads);
       await db.insert(schema.agentWorkReads).values({
         turnId: kept.turnId,
-        workId: randomUUID(),
+        workId,
         channelIds: channelIds === null ? null : [...channelIds],
       });
       const [record] = await listed(turn.topicId, false);
-      expect([channelIds, record?.reason]).toEqual([channelIds, reason]);
+      expect([workId, channelIds, record?.reason]).toEqual([
+        workId,
+        channelIds,
+        reason,
+      ]);
     }
     expect(
       await store().withheldAmong(ws, [

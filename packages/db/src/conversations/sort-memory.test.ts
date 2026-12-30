@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memoryDocuments, memoryFolders, sessions } from "../schema.ts";
@@ -12,6 +13,7 @@ import {
   oldMemoryScene,
   said,
 } from "../testing/old-memory.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import { idOf, person } from "../testing/people.ts";
 
 const at = (channelId: string) => ({ slackTeamId: "T1", channelId });
@@ -175,6 +177,27 @@ describe("the files from before an agent's memory had folders", () => {
     // The index is never looked at.
     expect(counts).toEqual({ sorted: 2, left: Object.keys(left).length - 1 });
     expect(await everything()).toEqual(before);
+  });
+
+  test("[보안] a file of a session that updates a repository's packages is put in no folder a guest may read", async () => {
+    const s = await scene();
+    const repository = await packagesRepository(db, `app-${randomUUID()}`);
+    const [shown, alone] = [
+      await s.session(),
+      await s.session({ scope: "private" }),
+    ];
+    for (const id of [shown, alone]) {
+      await recordUpdateSession(db, id, repository);
+    }
+    await s.file("shown.md", { by: shown });
+    await s.file("alone.md", { by: alone });
+    await s.file("other.md", { by: await s.session() });
+    expect(await s.sort()).toEqual({ sorted: 2, left: 1 });
+    expect(await s.folders()).toEqual({
+      "shown.md": null,
+      "alone.md": `person:${s.maker}`,
+      "other.md": `team:${s.team}`,
+    });
   });
 
   test("a file is put in a folder only while who reads each session it is from is known, whichever start it is sorted at", async () => {

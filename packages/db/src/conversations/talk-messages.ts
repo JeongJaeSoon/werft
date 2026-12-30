@@ -31,7 +31,7 @@ import {
   answersForLaterTurns,
   inputTexts,
   POSTS_OF_TURN,
-  TOLD_WORK_ELSEWHERE,
+  toldWorkElsewhere,
 } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -180,7 +180,7 @@ export async function talkMessages(
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
         SELECT ct.id, ct.sources, ct.told,
-          ${TOLD_WORK_ELSEWHERE} AS told_work_elsewhere, (
+          ${toldWorkElsewhere()} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
           FROM slack_outbox o

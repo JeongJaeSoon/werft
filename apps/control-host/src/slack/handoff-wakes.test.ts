@@ -536,29 +536,38 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
   });
 
-  test("none that read another channel this thread may not be told of; one it may keeps guests out of the work", async () => {
+  test("none that read another channel this thread may not be told of", async () => {
     const thread = await w.newThread();
     h.now.reads = { open: false, elsewhere: true, channels: ["C0OTHER"] };
     refusedWith((await askedToHand(thread)).answer, "read_elsewhere");
     expect(await h.given()).toEqual([]);
-    h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
-    const { turnId, answer } = await askedToHand(await w.newThread());
-    expect(answer.isError).toBe(false);
-    const [given] = await h.given();
-    expect(given?.toldChannels).toEqual({ channels: ["C0OTHER"] });
-    await w.answered(turnId);
-    await h.apiPass();
-    const [session] = await w.db
-      .select({ closedToGuests: schema.sessions.closedToGuests })
-      .from(schema.sessions)
-      .where(
-        eq(
-          schema.sessions.id,
-          await receiverSessionOf(w.db, given?.id as HandoffId),
-        ),
-      );
-    expect(session?.closedToGuests).toBe(true);
   });
+
+  test.each([[["C0OTHER"]], [[]]])(
+    "[보안] work handed on from what is closed to guests is closed to them, told of the channels %j",
+    async (channels) => {
+      h.now.reads = { open: true, elsewhere: true, channels };
+      const { turnId, answer } = await askedToHand(await w.newThread());
+      expect(answer.isError).toBe(false);
+      const [given] = await h.given();
+      expect(given?.toldChannels).toEqual({ channels });
+      await w.answered(turnId);
+      await h.apiPass();
+      const [session] = await w.db
+        .select({
+          closed: schema.sessions.closedToGuests,
+          channels: schema.sessions.toldChannelIds,
+        })
+        .from(schema.sessions)
+        .where(
+          eq(
+            schema.sessions.id,
+            await receiverSessionOf(w.db, given?.id as HandoffId),
+          ),
+        );
+      expect(session).toEqual({ closed: true, channels });
+    },
+  );
 
   test("none that ended, or whose agent was stopped, after its call came in", async () => {
     const handedBy = async (turnId: ConversationTurnId, topicId: string) =>

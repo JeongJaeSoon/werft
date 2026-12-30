@@ -77,7 +77,8 @@ export interface ChannelReadAudience {
 
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
- * own, whether all it read may go where it answers, the channels it read,
+ * own, or of work closed to guests, which what is started from the turn is
+ * closed to them for, whatever `channels` holds; whether all it read may go where it answers, the channels it read,
  * null when that is not known, and those a search found posts in, for it or
  * for what woke it, null for none.
  */
@@ -368,6 +369,7 @@ export function createChannelReadGate(deps: {
     ]);
     return {
       elsewhere:
+        works?.closed === true ||
         channels === null ||
         channels.some(
           (channelId) =>

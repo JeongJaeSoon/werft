@@ -5,6 +5,8 @@ import * as schema from "@werft-ai/db";
 import {
   catalogRepositories,
   createPostgresPackageSecurityStore,
+  createPostgresWorkReadStore,
+  createPostgresWorkStore,
   type Database,
   memberTeams,
   repositoryDependabotAlerts,
@@ -220,6 +222,79 @@ test("[보안] with no team left to manage the agent, it is seen by the members 
   await shareWithEach(other);
   expect(await seenBy(handed)).toEqual(["member", "elsewhere"]);
   expect(await seenBy(other)).toEqual(EVERYONE);
+});
+
+/** Has the session's turn look for the agent's other work, and be told of it. */
+async function findsWork(sessionId: string) {
+  const attemptId = randomUUID();
+  await db.transaction(async (tx) => {
+    // The attempt itself is not under test; skip its foreign keys.
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx
+      .update(schema.turns)
+      .set({ status: "running", attemptId, startedAt: new Date() })
+      .where(eq(schema.turns.sessionId, sessionId));
+    await tx
+      .update(schema.sessions)
+      .set({ status: "running" })
+      .where(eq(schema.sessions.id, sessionId));
+  });
+  const call = { sessionId, attemptId };
+  const reads = createPostgresWorkReadStore(db);
+  const turn = await reads.callingTurn(call);
+  if (turn === null) throw new Error("no turn runs");
+  const { works } = await createPostgresWorkStore(db).search(
+    {
+      workspaceId,
+      agentId,
+      audiences: turn.audiences,
+      viewers: [
+        {
+          userId: idOf(owner),
+          apiKeyId: null,
+          agentIds: [agentId],
+          privateChannels: [],
+        },
+      ],
+      except: sessionId,
+      handsOnFrom: null,
+    },
+    {
+      words: [],
+      from: null,
+      to: null,
+      states: null,
+      routine: null,
+      after: null,
+      limit: 20,
+    },
+  );
+  expect(await reads.keepForSession(call, works)).toBe(true);
+  return works.map(({ id }) => id);
+}
+
+test("[보안] another session told of it is closed to them from then on, and so is one told of that; one told of the rest is not", async () => {
+  const [plain, first, second] = [
+    await ofConsole(),
+    await ofConsole(),
+    await ofConsole(),
+  ];
+  expect(await findsWork(plain)).toContain(first);
+  expect(await seenBy(plain)).toEqual(THE_TEAM);
+  const handed = await handedOver("Dependabot");
+  expect(await findsWork(first)).toContain(handed);
+  expect(await seenBy(first)).toEqual(["member"]);
+  await db
+    .delete(schema.packageUpdateSessions)
+    .where(eq(schema.packageUpdateSessions.sessionId, handed));
+  await db
+    .update(schema.sessions)
+    .set({ closedToGuests: false })
+    .where(eq(schema.sessions.id, handed));
+  expect(await findsWork(second)).toContain(first);
+  expect(await seenBy(second)).toEqual(["member"]);
+  await shareWithEach(second);
+  expect(await seenBy(second)).toEqual(["member", "elsewhere"]);
 });
 
 test("[보안] one that carries it on is closed to them too, whoever it is shared with", async () => {

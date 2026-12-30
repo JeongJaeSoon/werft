@@ -26,6 +26,7 @@ import {
   tellRunningSession,
   turnAskersOf,
   turnStopped,
+  workClosedToGuests,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { addTurnSources } from "./answer-posts.ts";
@@ -73,18 +74,34 @@ const channelsOf = (
 
 /**
  * What a conversation turn was told of the agent's other work: the channels
- * it was said in, null when they are not all known; null for no work at all.
+ * it was said in, null when they are not all known, and whether any of it is
+ * closed to guests; null for no work at all.
  */
 export async function worksReadBy(
   db: Database,
   turnId: ConversationTurnId,
-): Promise<{ channels: string[] | null } | null> {
-  const rows = rowsOf<{ id: string; channels: string[] | null }>(
+): Promise<{ channels: string[] | null; closed: boolean } | null> {
+  const rows = rowsOf<{ channels: string[] | null; closed: boolean }>(
     await db.execute(sql`
-      SELECT work_id AS id, channel_ids AS channels FROM agent_work_reads
-      WHERE turn_id = ${turnId}::uuid`),
+      SELECT wr.channel_ids AS channels,
+        ${workClosedToGuests(sql`wr.work_id`)} AS closed
+      FROM agent_work_reads wr WHERE wr.turn_id = ${turnId}::uuid`),
   );
-  return rows.length === 0 ? null : { channels: channelsOf(rows) };
+  return rows.length === 0
+    ? null
+    : { channels: channelsOf(rows), closed: rows.some((row) => row.closed) };
+}
+
+/** Whether any of `works` is closed to guests. */
+async function anyClosed(db: Database, works: Works): Promise<boolean> {
+  if (works.length === 0) return false;
+  const ids = JSON.stringify(works.map(({ id }) => id));
+  const [row] = rowsOf<{ closed: boolean }>(
+    await db.execute(sql`
+      SELECT bool_or(${workClosedToGuests(sql`told.id::uuid`)}) AS closed
+      FROM jsonb_array_elements_text(${ids}::jsonb) AS told(id)`),
+  );
+  return row?.closed === true;
 }
 
 /** `WorkReadStore`, by the Slack channels `readers` knows the members of. */
@@ -196,6 +213,7 @@ export function createWorkReadStoreWith(
           call,
           {
             channels: channelsOf(works),
+            closed: await anyClosed(tx, works),
             staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
           },
           async (id) => {

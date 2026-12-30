@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { workClosedToGuests } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -65,30 +66,34 @@ export const ANSWER_DELETED = sql`EXISTS (
 export const wasRead = (refused: SQL): SQL =>
   sql`(${refused} IS NULL OR ${refused} IN (${sqlLiterals(CHANNEL_READ_WITHHELD_VALUES)}))`;
 
-/** Whether the turn `ct` was told of work done in a channel other than its own. */
-export const TOLD_WORK_ELSEWHERE = sql`EXISTS (
+/**
+ * Whether the turn `ct` was told of work done in a channel other than its own,
+ * or closed to guests.
+ */
+export const toldWorkElsewhere = () => sql`EXISTS (
   SELECT 1 FROM agent_work_reads wr
   JOIN conversations wc ON wc.id = ct.conversation_id
   WHERE wr.turn_id = ct.id
-    AND (wr.channel_ids <@ ARRAY[wc.channel_id]) IS NOT TRUE)`;
+    AND ((wr.channel_ids <@ ARRAY[wc.channel_id]) IS NOT TRUE
+      OR ${workClosedToGuests(sql`wr.work_id`)}))`;
 
-/** Whether the turn `ct` read a channel other than its own, or work done in one. */
-const READ_ELSEWHERE = sql`(EXISTS (
+/** Whether the turn `ct` read a channel other than its own, or such work. */
+const readElsewhere = () => sql`(EXISTS (
   SELECT 1 FROM conversation_turn_channel_reads cr
   JOIN conversations cc ON cc.id = ct.conversation_id
   WHERE cr.turn_id = ct.id
     AND ${wasRead(sql`cr.refused`)}
     AND cr.channel_id IS DISTINCT FROM cc.channel_id)
-  OR ${TOLD_WORK_ELSEWHERE})`;
+  OR ${toldWorkElsewhere()})`;
 
 /**
  * What the turn `ct` left that no one was shown (why it decided so, the task
  * it drafted), as another turn may have it: nothing of one that read another
- * channel. The turn given it would have no such read of its own to be judged
+ * channel or work closed to guests. The turn given it would have no such read of its own to be judged
  * by, so it is not judged again here: it is never handed on.
  */
 export const leftForLaterTurns = (left: SQL): SQL =>
-  sql`CASE WHEN NOT ${READ_ELSEWHERE} THEN ${left} END`;
+  sql`CASE WHEN NOT ${readElsewhere()} THEN ${left} END`;
 
 // A reply's row may hold a line of the server's instead, so the text is
 // compared.
@@ -124,7 +129,7 @@ export const answersForLaterTurns = (
   tx: Database,
   turnIds: readonly ConversationTurnId[],
 ): Promise<TurnAnswers> =>
-  answersWhere(tx, turnIds, sql`(NOT ${READ_ELSEWHERE} OR ${ANSWER_SHOWN})`);
+  answersWhere(tx, turnIds, sql`(NOT ${readElsewhere()} OR ${ANSWER_SHOWN})`);
 
 async function answersWhere(
   tx: Database,
