@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Brings the issue of main's push runs, or the one of the nightly NetworkPolicy
-# run, up to date with one finished attempt: a check that failed is recorded
-# there, one that passed is cleared, and the rest stay as they were. So a green
-# `Images` leaves a red `CI` check open.
+# Brings the issue of main's push runs, of the nightly NetworkPolicy run, or of
+# the other scheduled runs, up to date with one finished attempt: a check that
+# failed is recorded there, one that passed is cleared, and the rest stay as
+# they were. So a green `Images` leaves a red `CI` check open.
 #
 # usage: main-run-issue.sh <run-id> <attempt>
 # env:   WORKFLOW, CONCLUSION, EVENT of the run; GH_REPO (owner/name), GH_TOKEN
@@ -12,11 +12,11 @@ set -euo pipefail
 
 scripts=$(dirname "${BASH_SOURCE[0]}")
 export SIGNAL_RUN="$1/attempts/$2"
-if [ "$EVENT" = schedule ]; then
-  label=ci-k8s-netpol-failure title="CI: K8s NetworkPolicy failed (nightly)"
-else
-  label=ci-main-failure title="CI: a push run on main failed"
-fi
+case "$EVENT:$WORKFLOW" in
+  "schedule:K8s NetworkPolicy") label=ci-k8s-netpol-failure title="CI: K8s NetworkPolicy failed (nightly)" ;;
+  schedule:*) label=ci-scheduled-failure title="CI: a scheduled check failed" ;;
+  *) label=ci-main-failure title="CI: a push run on main failed" ;;
+esac
 body=$(mktemp)
 trap 'rm -f "$body"' EXIT
 

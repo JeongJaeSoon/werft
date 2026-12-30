@@ -1195,7 +1195,7 @@ const unpostedText = (
   ]);
 
 // On a phone the result, the cost and the session share the line under the time.
-const RUN_FACT = `${PHONE_LINE} max-md:group-data-[stack]/table:basis-auto max-md:group-data-[stack]/table:max-w-full max-md:self-start`;
+const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start`;
 
 function RunTable({
   runs,
@@ -1256,7 +1256,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={`${PHONE_ROW} max-md:px-0`}
+                className={`${PHONE_ROW} as-rows:px-0`}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
@@ -1345,7 +1345,7 @@ function RunTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={`${RUN_FACT} max-md:order-last`}
+                  className={`${RUN_FACT} as-rows:order-last`}
                 >
                   {run.session_id ? (
                     <Link asChild variant="table">

@@ -255,7 +255,7 @@ function Connections({
               {...pick(connection)}
               className={cn(
                 LINE_BUTTON,
-                "inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-control px-2 hover:bg-hover aria-pressed:bg-active max-md:min-h-11 max-md:w-full max-md:rounded-none max-md:px-0",
+                "inline-flex min-h-7 min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-control px-2 hover:bg-hover aria-pressed:bg-active max-lg:min-h-11 max-md:w-full max-md:rounded-none max-md:px-0",
               )}
             >
               <ConnectionDot state={connection.state} />
@@ -283,7 +283,7 @@ function Connections({
               aria-controls={`${id}${name}`}
               className={cn(
                 LINE_BUTTON,
-                "inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-muted-foreground hover:bg-hover max-md:min-h-11 max-md:pl-0",
+                "inline-flex min-h-7 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-muted-foreground hover:bg-hover max-lg:min-h-11 max-md:pl-0",
               )}
               onClick={() => setOpen({ ...open, [name]: open[name] !== true })}
             >
@@ -318,7 +318,7 @@ function Connections({
                     {...pick(connection)}
                     className={cn(
                       LINE_BUTTON,
-                      "flex min-h-9 w-full items-center justify-between gap-3 hover:bg-hover aria-pressed:bg-active max-md:min-h-11 max-md:flex-wrap max-md:justify-start max-md:gap-x-2 max-md:gap-y-0 max-md:py-1.5",
+                      "flex min-h-9 w-full items-center justify-between gap-3 hover:bg-hover aria-pressed:bg-active max-lg:min-h-11 max-md:flex-wrap max-md:justify-start max-md:gap-x-2 max-md:gap-y-0 max-md:py-1.5",
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-2 max-md:w-full">

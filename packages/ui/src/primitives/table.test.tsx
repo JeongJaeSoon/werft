@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 import { Button } from "./button.tsx";
@@ -109,7 +109,7 @@ describe("TableCell lead", () => {
     expect(summary?.parentElement?.textContent).toBe("이름요약");
     // Said by the names beside it, so only its size is the cell's business.
     expect(cell.querySelector("i")?.parentElement?.className).toContain(
-      "max-md:group-data-[stack]/table:*:size-8",
+      "as-rows:*:size-8",
     );
   });
 
@@ -491,54 +491,61 @@ describe("Table 칸", () => {
 });
 
 describe("Table 폰 꼴", () => {
-  const hideRule = "max-md:group-data-[stack]/table:hidden";
+  // The columns' words, whole, then the room the table has.
+  function drawnAt(width: number, room: number, stack = true) {
+    const rect = spyOn(HTMLElement.prototype, "getBoundingClientRect");
+    rect.mockImplementation(function (this: HTMLElement) {
+      return { width: this.tagName === "TH" ? 150 : room } as DOMRect;
+    });
+    const media = spyOn(window, "matchMedia");
+    media.mockImplementation(
+      (query) =>
+        ({
+          matches: width >= Number.parseFloat(query.slice(12)) * 16,
+        }) as MediaQueryList,
+    );
+    const { container } = render(<SessionsTable stack={stack} />);
+    rect.mockRestore();
+    media.mockRestore();
+    return container.querySelector("table")?.hasAttribute("data-narrow");
+  }
+
+  test.each([
+    // Three columns of 151 each: on a phone all stay whole.
+    [390, 452, true],
+    [390, 453, false],
+    // On a tablet the state gives way to 88.
+    [820, 389, true],
+    [820, 390, false],
+    [1024, 200, false],
+  ])("폭 %d에서 자리가 %d이면 줄로 바뀜: %p", (width, room, narrow) => {
+    expect(drawnAt(width, room)).toBe(narrow);
+  });
 
   test("stackOnPhone을 켜지 않은 표는 폰에서도 칸을 숨기지 않고 가로로 넘긴다", () => {
-    const { container, getByRole } = render(<SessionsTable />);
-    const table = container.querySelector("table") as HTMLTableElement;
-    expect(table.hasAttribute("data-stack")).toBe(false);
-    expect(table.className).not.toContain("max-md:block");
-    // Every hiding rule is scoped to a table that says data-stack; none here.
-    const secondary = getByRole("cell", { name: "진행 중" });
-    expect(secondary.classList.contains(hideRule)).toBe(true);
-    expect(secondary.closest("[data-stack]")).toBeNull();
-    expect(
-      container.querySelector("thead")?.closest("[data-stack]"),
-    ).toBeNull();
+    expect(drawnAt(390, 200, false)).toBe(false);
   });
 
   test("켠 표는 머리를 숨기고 첫 칸과 요약 한 줄, keepOnPhone 칸만 남긴다", () => {
     const { container, getByRole } = render(<SessionsTable stack={true} />);
     const table = container.querySelector("table") as HTMLTableElement;
     expect(table.getAttribute("data-stack")).toBe("true");
-    expect(table.classList.contains("max-md:block")).toBe(true);
+    expect(table.classList.contains("data-[narrow]:block")).toBe(true);
     expect(
-      container
-        .querySelector("thead")
-        ?.classList.contains("max-md:group-data-[stack]/table:hidden"),
+      container.querySelector("thead")?.classList.contains("as-rows:hidden"),
     ).toBe(true);
     const row = container.querySelector("tbody > tr");
-    expect(
-      row?.classList.contains("max-md:group-data-[stack]/table:flex"),
-    ).toBe(true);
+    expect(row?.classList.contains("as-rows:flex")).toBe(true);
     const main = getByRole("cell", { name: /배포 점검/ });
     expect(main.closest("[data-stack]")).toBe(table);
-    expect(
-      main.classList.contains("max-md:group-data-[stack]/table:first:block"),
-    ).toBe(true);
+    expect(main.classList.contains("as-rows:first:block")).toBe(true);
     const summary = main.querySelector("[data-slot=table-summary]");
     expect(summary?.textContent).toBe("진행 중 · $1.20");
-    for (const name of [
-      "hidden",
-      "truncate",
-      "max-md:group-data-[stack]/table:block",
-    ])
+    for (const name of ["hidden", "truncate", "as-rows:block"])
       expect(summary?.classList.contains(name)).toBe(true);
     const kept = container.querySelector("td[data-keep]");
     expect(kept?.textContent).toBe("비용 합계 $1.20");
-    expect(
-      kept?.classList.contains("max-md:group-data-[stack]/table:block"),
-    ).toBe(true);
+    expect(kept?.classList.contains("as-rows:block")).toBe(true);
     expect(
       getByRole("cell", { name: "진행 중" }).hasAttribute("data-keep"),
     ).toBe(false);

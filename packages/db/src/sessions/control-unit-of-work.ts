@@ -61,6 +61,7 @@ import {
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt, TERMINATE } from "./drain.ts";
 import { recordEnding } from "./ending-rows.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -465,6 +466,7 @@ export async function closeIfTerminated(
   tx: Database,
   session: SessionRow,
   now: Date,
+  work: ClosedWorkParticipation,
 ): Promise<SessionRow> {
   if (session.admissionState !== "stopping") return session;
   const [asked] = await tx
@@ -490,6 +492,7 @@ export async function closeIfTerminated(
     .where(eq(sessions.id, session.id))
     .returning();
   if (!closed) throw new Error(`Session ${session.id} vanished mid-exit`);
+  await work.workClosed(tx, session.id);
   await recordTerminated(tx, closed, { extra: {}, cancelledTurnCount: 0, now });
   return closed;
 }
@@ -518,7 +521,8 @@ export function createPostgresSessionControl(
   if (
     typeof hold?.sessionHeld !== "function" ||
     typeof hold.continuedSources !== "function" ||
-    typeof hold.stoppedOutside !== "function"
+    typeof hold.stoppedOutside !== "function" ||
+    typeof hold.workClosed !== "function"
   ) {
     throw new Error(
       "the controls need the part of the surface that holds a session",
@@ -728,6 +732,7 @@ export function createPostgresSessionControl(
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
+        await hold.workClosed(tx, sessionId);
         await hold.stoppedOutside(tx, {
           sessionId,
           kind: "ended",
@@ -790,7 +795,11 @@ export function createPostgresSessionControl(
     },
 
     async closeAtomic(input: CloseSessionInput) {
-      const result = await closeAtomic(db, { ...input, told: hold });
+      const result = await closeAtomic(db, {
+        ...input,
+        work: hold,
+        told: hold,
+      });
       if (
         result.outcome === "accepted" &&
         result.response.receipt_status === "succeeded"

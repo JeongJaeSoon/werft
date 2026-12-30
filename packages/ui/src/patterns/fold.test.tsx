@@ -30,7 +30,7 @@ describe("Fold", () => {
   test("폰에서는 손가락으로 누를 높이가 있다", () => {
     const { container } = render(<Fold label="자세히">글</Fold>);
     expect(
-      container.querySelector("summary")?.classList.contains("max-md:min-h-11"),
+      container.querySelector("summary")?.classList.contains("max-lg:min-h-11"),
     ).toBe(true);
   });
 });

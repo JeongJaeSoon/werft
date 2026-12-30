@@ -53,6 +53,7 @@ import {
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import { settleTurnInterrupts } from "./turn-interrupts.ts";
+import { leaveUnsavedAtStop } from "./unsaved-leave.ts";
 
 export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
@@ -132,9 +133,11 @@ export const stoppableSessions = (workspaceId: string) => ({
  * queued input is cancelled and its worker is fenced out, so nothing it does
  * after this is taken. One with a restore point is paused for
  * `emergency_stopped`, one already paused is marked so; neither resumes
- * while the stop holds. For the deletion of their agent (`cause`) the same,
- * under that reason, and the pause has none. Refused without the surface's
- * part, before any statement.
+ * while the stop holds. What no save holds is given up (leaveUnsavedAtStop),
+ * so a resume needs no recovery decision, and one with no save at all goes on
+ * from the next message that comes after the stop. For the deletion of their
+ * agent (`cause`) the same, under that reason, and the pause has none.
+ * Refused without the surface's part, before any statement.
  */
 export async function stopSessionsWork(
   tx: Database,
@@ -416,10 +419,18 @@ async function stopSession(
     }
     return { paused: false, cut: 0 };
   }
+  // Its worker ended a turn without knowing how and is still bound: the exit
+  // would settle that and could take the session on, so it is paused as one at
+  // work is.
+  const unsettled =
+    cause === EMERGENCY_STOPPED &&
+    from === "recovery_required" &&
+    session.executionId !== null &&
+    hasRestorePoint(session);
   // Waiting on an operator's recovery decision or on a resume: nothing
   // runs, and what waits for one never runs either.
   if (
-    from === "recovery_required" ||
+    (from === "recovery_required" && !unsettled) ||
     from === "stopping" ||
     from === "stopped"
   ) {
@@ -449,7 +460,12 @@ async function stopSession(
   }
   // Only these run or are about to; a legacy pod binding has no fence to
   // stop it with.
-  if (from !== "active" && from !== "pausing" && from !== "resuming") {
+  if (
+    from !== "active" &&
+    from !== "pausing" &&
+    from !== "resuming" &&
+    !unsettled
+  ) {
     return { paused: false, cut: 0 };
   }
   if (session.executionId === null && session.podId !== null) {
@@ -464,18 +480,23 @@ async function stopSession(
   await tx
     .delete(unassignedSessions)
     .where(eq(unassignedSessions.sessionId, session.id));
-  const idle = cut.length > 0 || session.status === "queued";
+  const idle = cut.length > 0 || session.status === "queued" || unsettled;
+  const unsaved =
+    cause === EMERGENCY_STOPPED
+      ? await leaveUnsavedAtStop(tx, session, cut, now)
+      : null;
   // A pause stands on a committed checkpoint (pauseBlocker), so one with
-  // none could never settle paused: it stays as it is, its run cut and
-  // fenced, and takes no input while the stop holds (emergencyStopHolds).
+  // none could never settle paused: it takes work, its run cut and fenced,
+  // but no input while the stop holds (emergencyStopHolds), and goes on with
+  // the next message that comes.
   const pauses = !frees && hasRestorePoint(session);
-  const into = frees
-    ? "active"
-    : !pauses
-      ? from
-      : pendingKill
-        ? "pausing"
-        : "paused";
+  const into = pauses
+    ? pendingKill
+      ? "pausing"
+      : "paused"
+    : frees || unsaved !== null
+      ? "active"
+      : from;
   await tx
     .update(sessions)
     .set({
@@ -486,6 +507,7 @@ async function stopSession(
       ...(pauses ? { pauseReason } : {}),
       ...(idle ? { status: "idle" as const } : {}),
       ...(cut.length > 0 ? { lastTurnAt: now } : {}),
+      ...unsaved?.set,
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));
@@ -513,6 +535,7 @@ async function stopSession(
     turnRowId: null,
     now,
   });
+  await unsaved?.tell();
   return { paused: true, cut: cut.length };
 }
 

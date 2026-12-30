@@ -330,13 +330,13 @@ function MarkWords({
   return (
     <>
       {marks.watched.has(session.id) ? (
-        <span className="text-subtle-foreground max-md:-ml-1">
+        <span className="text-subtle-foreground as-rows:-ml-1">
           {" "}
           · {t("mySessions.watching")}
         </span>
       ) : null}
       {stopped ? (
-        <span className="text-foreground max-md:-ml-1">
+        <span className="text-foreground as-rows:-ml-1">
           {" "}
           · {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
         </span>
@@ -403,8 +403,8 @@ function MySessionsTable({
             />
           ))}
         </TableBody>
-        {/* A phone's rows show no cost, so a sum there would be of nothing seen. */}
-        <TableFooter className="max-md:hidden!">
+        {/* Rows show no cost, so a sum there would be of nothing seen. */}
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />
@@ -479,11 +479,11 @@ function MySessionRow({
             {when}
           </span>
         }
-        // A phone's face is as tall as the two lines it stands beside.
-        className="max-md:relative max-md:group-data-[stack]/table:pl-11"
+        // A row's face is as tall as the two lines it stands beside.
+        className="as-rows:relative as-rows:pl-11"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="flex flex-none max-md:absolute max-md:top-1/2 max-md:left-0 max-md:-translate-y-1/2 max-md:*:size-8">
+          <span className="flex flex-none as-rows:absolute as-rows:top-1/2 as-rows:left-0 as-rows:-translate-y-1/2 as-rows:*:size-8">
             <SessionAgentTile session={session} />
           </span>
           {/* The row is picked, not opened; the link still holds the address. */}

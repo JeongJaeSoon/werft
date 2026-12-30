@@ -19,6 +19,8 @@ import {
 import { createPortal } from "react-dom";
 
 const SHOWN_MS = 4000;
+// As long as --werft-motion-leave.
+const LEAVE_MS = 150;
 // Below md it stands over the phone's tab line, with the gap it keeps above
 // the screen's edge from md.
 const PLACE =
@@ -193,8 +195,14 @@ function Toast({
     watch.observe(node);
     return () => watch.disconnect();
   }, [onHeight]);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving) return;
+    const gone = setTimeout(onDone, LEAVE_MS);
+    return () => clearTimeout(gone);
+  }, [leaving, onDone]);
   const dismiss = () => {
-    onDone();
+    setLeaving(true);
     const back = opener.current;
     if (back instanceof HTMLElement && back.isConnected) back.focus();
     // The control may be gone or disabled by now: the page's own landmark
@@ -216,12 +224,18 @@ function Toast({
   const [shown, setShown] = useState<ReactNode>("");
   useEffect(() => {
     const fill = setTimeout(() => setShown(text), 50);
-    const done = persistent ? undefined : setTimeout(onDone, SHOWN_MS);
+    const done = persistent
+      ? undefined
+      : setTimeout(() => setLeaving(true), SHOWN_MS);
     return () => {
       clearTimeout(fill);
       clearTimeout(done);
     };
-  }, [text, onDone, persistent]);
+  }, [text, persistent]);
+  const motion = {
+    "data-toast-box": "",
+    "data-leaving": leaving ? "" : undefined,
+  };
   const box = "pointer-events-auto max-w-sm shadow-pop";
   const card =
     "rounded-card border bg-popover px-4 py-3 text-popover-foreground";
@@ -238,7 +252,7 @@ function Toast({
     </Button>
   ) : null;
   const body = !shown ? null : error ? (
-    <Alert variant="red" className={`${box} bg-popover`}>
+    <Alert variant="red" className={`${box} bg-popover`} {...motion}>
       {/* The alert's content column stacks its children: the row keeps the
           dismiss button beside the words. */}
       <div className="flex items-start gap-2">
@@ -247,12 +261,14 @@ function Toast({
       </div>
     </Alert>
   ) : top ? (
-    <div className={`${box} ${card} flex items-start gap-2`}>
+    <div className={`${box} ${card} flex items-start gap-2`} {...motion}>
       <Text className="min-w-0 flex-1">{shown}</Text>
       {close}
     </div>
   ) : (
-    <Text className={`${box} ${card}`}>{shown}</Text>
+    <Text className={`${box} ${card}`} {...motion}>
+      {shown}
+    </Text>
   );
   return createPortal(
     options.silent && !error ? (

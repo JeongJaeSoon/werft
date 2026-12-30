@@ -97,7 +97,10 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
-export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
+export type {
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export {
@@ -106,6 +109,11 @@ export {
 } from "./egress-forward.ts";
 export { type RefusedAddress, refusedAddressIn } from "./egress-log-reads.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
+export {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -133,9 +141,11 @@ export { sessionFrozen } from "./frozen.ts";
 export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
+  ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -146,6 +156,7 @@ export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
   SessionHoldParticipation,
   SessionInputParticipation,
+  TurnSources,
 } from "./input-participation.ts";
 export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
@@ -427,6 +438,7 @@ export {
   takenOut,
   takesSetAside,
   undoing,
+  waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
 export {
@@ -447,6 +459,7 @@ export type {
   AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
+  ToldReminder,
 } from "./source-participation.ts";
 export {
   addressSettled,

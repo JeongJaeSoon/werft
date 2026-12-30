@@ -23,7 +23,7 @@ export function Fold({ label, className, children }: FoldProps): JSX.Element {
         className,
       )}
     >
-      <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-sm hover:text-foreground max-md:min-h-11 max-md:min-w-11 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-sm hover:text-foreground max-lg:min-h-11 max-lg:min-w-11 [&::-webkit-details-marker]:hidden">
         {label}
         <ChevronDown
           strokeWidth={1.5}

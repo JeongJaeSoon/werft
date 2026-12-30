@@ -145,7 +145,11 @@ export async function summarizeTurn(
     session_id: row.sessionId,
     status,
     // Its instruction was deleted in Slack: withheld, not erased.
-    message: sourceDeletedAt === null ? row.message : "",
+    // What the platform put under it for the agent is not its person's.
+    message:
+      sourceDeletedAt === null
+        ? row.message.slice(0, row.ownMessageLength ?? undefined)
+        : "",
     source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
     // One a newer build wrote reads as none.
     channel: knownSurface(row.channel),

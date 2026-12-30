@@ -9,6 +9,7 @@ import {
   Badge,
   Code,
   EmptyState,
+  FilterBar,
   KeyValueList,
   NativeSelect,
   NativeSelectOption,
@@ -163,9 +164,8 @@ export function ModelPrices() {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 max-sm:[&>[data-slot=native-select-wrapper]]:w-full">
+          <FilterBar>
             <SearchInput
-              wrapperClassName="max-w-none basis-full sm:max-w-60 sm:basis-60"
               type="search"
               aria-label={t("settings.prices.search")}
               placeholder={t("settings.prices.search")}
@@ -187,7 +187,7 @@ export function ModelPrices() {
               setSeries,
               choices((row) => row.series),
             )}
-          </div>
+          </FilterBar>
           {page.items.length === 0 ? (
             <EmptyState framed title={t("settings.prices.empty")} />
           ) : (

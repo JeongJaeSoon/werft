@@ -315,6 +315,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
       "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 에이전트 관리자나 오너가 에이전트를 다시 켜면 바로 다시 받습니다.",
     );
     expect(screen.queryByText(/\[다시 시작\]을 누르면/)).toBeNull();
+    // The band is up, and offers no way on that this session does not need.
+    await screen.findByText("키 유출 의심");
+    expect(screen.queryAllByRole("button", { name: "다시 시작" }).length).toBe(
+      0,
+    );
   });
 
   test("다시 켠 뒤: 저절로 이어지지 않는다는 띠로 바뀐다", async () => {

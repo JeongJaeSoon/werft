@@ -91,10 +91,9 @@ import {
 import { credentialLifetimesQuery } from "./login-settings.tsx";
 
 const ICON = "size-3.5 shrink-0";
-// 24px, inside a 40px row.
-const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-caption";
+const KEY_COPY = "-my-1 shrink-0 gap-1 px-1 text-caption";
 // Room for a second line; a cell with one line keeps the 40px row.
-const TWO_LINES = "md:py-1.5";
+const TWO_LINES = "py-1.5";
 
 type IssueRequest = Pick<CreateApiKeyRequest, "kind" | "scopes"> & {
   name?: string;
@@ -439,7 +438,7 @@ function KeyId({
   return (
     <span className="inline-flex max-w-full items-center gap-1">
       {/* The start tells keys apart; the name needs the room more. */}
-      <Code className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere md:max-w-20">
+      <Code className="min-w-0 truncate as-rows:whitespace-normal as-rows:wrap-anywhere md:max-w-20">
         {id}
       </Code>
       <CopyButton
@@ -503,7 +502,7 @@ function Expiry({
       className="inline-flex max-w-full items-center gap-1 align-bottom font-medium text-[var(--werft-tone-fg)]"
     >
       <Icon aria-hidden="true" className={ICON} />
-      <span className="min-w-0 truncate max-md:whitespace-normal">
+      <span className="min-w-0 truncate as-rows:whitespace-normal">
         {withNodes((vars) => t(text, vars), { at: date })}
       </span>
     </span>
@@ -630,7 +629,7 @@ function KeyList({
                         <Text
                           as="span"
                           weight="medium"
-                          className="max-w-full truncate max-md:whitespace-normal max-md:wrap-anywhere"
+                          className="max-w-full truncate as-rows:whitespace-normal as-rows:wrap-anywhere"
                           data-key-name
                         >
                           {title}

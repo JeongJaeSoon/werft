@@ -32,6 +32,7 @@ import {
   TableRow,
   TableSum,
   TableTime,
+  TOUCH_GAP,
 } from "@werft-ai/ui";
 import { EyeOff } from "lucide-react";
 import { Fragment } from "react";
@@ -87,17 +88,17 @@ export function SessionsOverview({
             <TableHead scope="col" variant="nowrap" ratio={1}>
               {t("sessionList.column.status")}
             </TableHead>
-            <TableHead scope="col" ratio={0.6}>
+            <TableHead scope="col" ratio={0.6} className={PC_ONLY}>
               {t("sessionList.admin.requester")}
             </TableHead>
-            <TableHead scope="col" ratio={1}>
+            <TableHead scope="col" ratio={1} className={PC_ONLY}>
               {t("sessionList.admin.source")}
             </TableHead>
             {/* Never gives way to a long source beside it: a cut time says less than a cut name. */}
             <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("sessionList.admin.started")}
             </TableHead>
-            <TableHead scope="col" variant="numeric">
+            <TableHead scope="col" variant="numeric" className={PC_ONLY}>
               {t("sessionList.admin.duration")}
             </TableHead>
             <TableHead scope="col" variant="numeric">
@@ -113,14 +114,15 @@ export function SessionsOverview({
             <Row key={session.id} session={session} now={now} usd={usd} />
           ))}
         </TableBody>
-        <TableFooter className="max-md:hidden">
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />
             <TableCell />
-            <TableCell />
-            <TableCell />
-            <TableCell />
+            <TableCell className={PC_ONLY} />
+            <TableCell className={PC_ONLY} />
+            {/* The next cell then stands under the start. */}
+            <TableCell className={PC_ONLY} />
             <TableCell variant="numeric">{costSum}</TableCell>
             <TableCell variant="numeric">
               <TableSum label={costSum}>
@@ -138,7 +140,8 @@ export function SessionsOverview({
 /** Out of the Tab order: a row's one stop is its title, whose page has the rest. */
 const NO_STOP = { tabIndex: -1 } as const;
 
-const PHONE_LINE = "block truncate *:mr-1.5 *:last:mr-0";
+// A tablet has no room for who asked, where and how long: the session says it.
+const PC_ONLY = "max-lg:hidden";
 
 /** A session's state as a list says it: the dot and its word, then what else is known of it. */
 export function useSessionRowStatus(session: SessionSummary, now: number) {
@@ -328,18 +331,34 @@ function Row({
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
         summary={
-          // One line, its parts 6px apart, "·" a part of its own. How long it
-          // has waited says more than when it started.
-          <span className={cn(PHONE_LINE, "[&_[data-slot=avatar]]:hidden")}>
-            <StatusText status={dot}>{status}</StatusText>
-            <WaitWords wait={wait} />
-            {detail}
+          // One line, its parts 6px apart, "·" a part of its own. Too narrow,
+          // the requester's name gives way before the agent's. How long it has
+          // waited says more than when it started.
+          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
+            <span className="max-w-3/5 truncate">
+              <StatusText status={dot}>{status}</StatusText>
+              <WaitWords wait={wait} />
+              {detail}
+            </span>
             <span aria-hidden="true">·</span>
-            <span>{agentName}</span>
+            <span
+              data-slot="row-agent"
+              className="flex min-w-5 shrink! items-center gap-1.5"
+            >
+              {session.agent ? (
+                <AgentFace agent={session.agent} className="size-5" />
+              ) : null}
+              <span className="min-w-0 truncate">{agentName}</span>
+            </span>
             {requester ? (
               <>
                 <span aria-hidden="true">·</span>
-                <SessionRequester session={session} />
+                <span
+                  data-slot="row-requester"
+                  className="flex min-w-5 shrink-[999]!"
+                >
+                  <SessionRequester session={session} />
+                </span>
               </>
             ) : null}
             {wait ? null : (
@@ -401,23 +420,23 @@ function Row({
         <WaitWords wait={wait} />
         {detail}
       </TableCell>
-      <TableCell {...NO_STOP}>
+      <TableCell className={PC_ONLY} {...NO_STOP}>
         {requester ? <SessionRequester session={session} /> : unknown}
       </TableCell>
-      <TableCell className="text-subtle-foreground" {...NO_STOP}>
+      <TableCell className={cn("text-subtle-foreground", PC_ONLY)} {...NO_STOP}>
         {source}
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
         <TableTime value={session.created_at} locale={locale} {...NO_STOP} />
       </TableCell>
-      <TableCell variant="numeric" {...NO_STOP}>
+      <TableCell variant="numeric" className={PC_ONLY} {...NO_STOP}>
         {duration}
       </TableCell>
       <TableCell variant="numeric" {...NO_STOP}>
         {cost}
       </TableCell>
       <TableCell variant="actions" keepOnPhone={true}>
-        <span className="flex justify-end max-md:gap-4">
+        <span className={cn("flex justify-end", TOUCH_GAP)}>
           <AdminStopButton session={session} />
           {hides ? (
             <Button

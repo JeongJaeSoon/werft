@@ -659,51 +659,154 @@ function countedSequences(
       FROM counted
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
-      CROSS JOIN LATERAL (
-        SELECT t.prepended_turn AS sequence,
-          counted.delivered AND ${again}
-            AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
-            AS delivered,
-          counted.delivered OR counted.first AS first,
-          CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
-            THEN counted.counts AND (NOT counted.delivered OR ${again})
-            ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
-            END AS counts
-        WHERE (counted.delivered OR counted.first
-            OR t.prepend_skip_reason IN ('continuation', 'retry'))
-          AND t.prepended_turn < t.sequence
-          AND t.prepend_skip_reason
-            IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}
-        UNION ALL
-        SELECT along.sequence, false, false, true FROM turns along
-        WHERE counted.delivered AND along.session_id = t.session_id
-          AND along.taken_along_by = t.sequence
-        UNION ALL
-        SELECT asked.sequence, false, false, true FROM turns asked
-        WHERE counted.delivered AND asked.session_id = t.session_id
-          AND asked.sequence < t.sequence
-          AND ${quotedOf(sql`t.quoted_after`, sql`t.quoted_through`)}
-        UNION ALL
-        SELECT source.sequence, true, false, true FROM turns source
-        WHERE counted.counts AND source.session_id = t.session_id
-          AND source.sequence < t.sequence
-          AND source.sequence = ${CARRIED_FROM}
-          AND lower(COALESCE(
-            t.requester_auth #>> '{carried_from,session_id}',
-            t.session_id::text)) = t.session_id::text
-        UNION ALL
-        SELECT (
-          SELECT asked.sequence FROM turns asked
-          WHERE asked.session_id = t.session_id
-            AND asked.sequence < t.sequence
-            AND asked.requester_kind IS DISTINCT FROM 'agent'
-          ORDER BY asked.sequence DESC LIMIT 1), true, false, true
-        WHERE counted.counts AND t.requester_kind = 'agent'
-          AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})
-      ) before
+      CROSS JOIN LATERAL (${countedBefore(again)}) before
     )
     SELECT counted.sequence FROM counted WHERE counted.counts)`;
 }
+
+/** One step of `countedSequences`: the turns the row `counted` of `t` leads to. */
+const countedBefore = (again: boolean): SQL => sql`
+  SELECT t.prepended_turn AS sequence,
+    counted.delivered AND ${again}
+      AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
+      AS delivered,
+    counted.delivered OR counted.first AS first,
+    CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
+      THEN counted.counts AND (NOT counted.delivered OR ${again})
+      ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
+      END AS counts
+  WHERE (counted.delivered OR counted.first
+      OR t.prepend_skip_reason IN ('continuation', 'retry'))
+    AND t.prepended_turn < t.sequence
+    AND t.prepend_skip_reason
+      IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}
+  UNION ALL
+  SELECT along.sequence, false, false, true FROM turns along
+  WHERE counted.delivered AND along.session_id = t.session_id
+    AND along.taken_along_by = t.sequence
+  UNION ALL
+  SELECT asked.sequence, false, false, true FROM turns asked
+  WHERE counted.delivered AND asked.session_id = t.session_id
+    AND asked.sequence < t.sequence
+    AND ${quotedOf(sql`t.quoted_after`, sql`t.quoted_through`)}
+  UNION ALL
+  SELECT source.sequence, true, false, true FROM turns source
+  WHERE counted.counts AND source.session_id = t.session_id
+    AND source.sequence < t.sequence
+    AND source.sequence = ${CARRIED_FROM}
+    AND lower(COALESCE(
+      t.requester_auth #>> '{carried_from,session_id}',
+      t.session_id::text)) = t.session_id::text
+  UNION ALL
+  SELECT (
+    SELECT asked.sequence FROM turns asked
+    WHERE asked.session_id = t.session_id
+      AND asked.sequence < t.sequence
+      AND asked.requester_kind IS DISTINCT FROM 'agent'
+    ORDER BY asked.sequence DESC LIMIT 1), true, false, true
+  WHERE counted.counts AND t.requester_kind = 'agent'
+    AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})`;
+
+/** One turn, by its session and its number there. */
+export type TurnRef = { sessionId: string; sequence: number };
+
+/**
+ * For each of `userIds`, which of the turns ran their own request, in the
+ * order given: those `turnAskersOf` names them for. Two statements, however
+ * many turns, sessions and people there are.
+ */
+export async function turnsAskedByEach<Turn extends TurnRef>(
+  db: Database,
+  named: readonly Turn[],
+  userIds: readonly string[],
+): Promise<Map<string, Turn[]>> {
+  const people = [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const theirs = new Map<string, Turn[]>(people.map((id) => [id, []]));
+  if (named.length === 0 || people.length === 0) return theirs;
+  const steps = rowsOf<{ session_id: string; at: Step; by: Step | null }>(
+    await db.execute(sql`
+      WITH RECURSIVE counted (session_id, sequence, delivered, first, counts,
+        by_sequence, by_delivered, by_first, by_counts) AS (
+        SELECT DISTINCT own.session_id, own.sequence, true, false, true,
+          NULL::int, NULL::boolean, NULL::boolean, NULL::boolean
+        FROM unnest(${sql.param(named.map((turn) => turn.sessionId))}::uuid[],
+          ${sql.param(named.map((turn) => turn.sequence))}::int[])
+          AS own (session_id, sequence)
+        UNION
+        SELECT counted.session_id, before.sequence, before.delivered,
+          before.first, before.counts, counted.sequence, counted.delivered,
+          counted.first, counted.counts
+        FROM counted
+        JOIN turns t ON t.session_id = counted.session_id
+          AND t.sequence = counted.sequence
+        CROSS JOIN LATERAL (${countedBefore(true)}) before
+      )
+      SELECT session_id,
+        jsonb_build_array(sequence, delivered, first, counts) AS at,
+        CASE WHEN by_sequence IS NOT NULL THEN
+          jsonb_build_array(by_sequence, by_delivered, by_first, by_counts)
+          END AS by
+      FROM counted WHERE sequence IS NOT NULL`),
+  );
+  const asked = rowsOf<{
+    session_id: string;
+    sequence: number | string;
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  }>(
+    await db.execute(sql`
+      SELECT t.session_id, t.sequence, t.requester_kind AS "requesterKind",
+        t.requester_id AS "requesterId", t.requester_auth AS "requesterAuth"
+      FROM turns t
+      WHERE t.session_id = ANY(${sql.param([...new Set(steps.map((step) => step.session_id))])}::uuid[])
+        AND EXISTS (SELECT 1 FROM unnest(${sql.param(people)}::text[]) AS who (id)
+          WHERE lower(t.requester_id) = who.id
+            OR strpos(lower(t.requester_auth::text), who.id) > 0)`),
+  );
+  const keyOf = (sessionId: string, step: Step) =>
+    `${sessionId.toLowerCase()} ${step.join(" ")}`;
+  const ledFrom = new Map<string, string[]>();
+  for (const { session_id, at, by } of steps) {
+    if (by === null) continue;
+    const key = keyOf(session_id, at);
+    const from = ledFrom.get(key);
+    if (from === undefined) ledFrom.set(key, [keyOf(session_id, by)]);
+    else from.push(keyOf(session_id, by));
+  }
+  for (const userId of people) {
+    const mine = new Set(
+      asked.flatMap((turn) => {
+        const { kind, id } = askerOf(turn as typeof turn & AskedTurn);
+        return kind === "user" && id?.toLowerCase() === userId
+          ? `${turn.session_id.toLowerCase()} ${turn.sequence}`
+          : [];
+      }),
+    );
+    // Back from the person's turns, wherever one counts, to all led there.
+    const reached = new Set(
+      steps
+        .filter(
+          ({ session_id, at }) =>
+            at[3] && mine.has(`${session_id.toLowerCase()} ${at[0]}`),
+        )
+        .map(({ session_id, at }) => keyOf(session_id, at)),
+    );
+    for (const key of reached) {
+      for (const from of ledFrom.get(key) ?? []) reached.add(from);
+    }
+    theirs.set(
+      userId,
+      named.filter(({ sessionId, sequence }) =>
+        reached.has(keyOf(sessionId, [sequence, true, false, true])),
+      ),
+    );
+  }
+  return theirs;
+}
+
+/** A row of `counted`: `sequence`, `delivered`, `first`, `counts`. */
+type Step = [number, boolean, boolean, boolean];
 
 /** The turns a request's counts with, and whether another than `person` answered one. */
 const countedOfRequest = readEach(

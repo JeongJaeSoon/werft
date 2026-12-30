@@ -235,6 +235,7 @@ export * from "./memory/memory-refusal-list.ts";
 export * from "./memory/delete-lines.ts";
 export * from "./memory/memory-files.ts";
 export * from "./surface/judgment-review.ts";
+export * from "./surface/spoke-first.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/text-authors.ts";
 export * from "./conversations/message-origin.ts";

@@ -4,6 +4,7 @@ import type {
   EgressDenialSummary,
   EgressDestination,
   EgressEntryMethod,
+  EgressLogDenied,
 } from "@werft-ai/contracts";
 import {
   Checkbox,
@@ -153,7 +154,7 @@ export function RulesFields({
   const patternsId = useId();
   return (
     <details className="group flex flex-col">
-      <summary className="flex min-h-7 w-fit max-md:min-h-11 cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-7 w-fit max-lg:min-h-11 cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
         <ChevronRight
           aria-hidden="true"
           className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -461,6 +462,40 @@ export function denialFix({
 }): MessageKey | null {
   const why = last_reason ?? (reasons.length === 1 ? reasons[0] : undefined);
   return why !== undefined && Object.hasOwn(FIXES, why) ? FIXES[why] : null;
+}
+
+const KEY_RULES_FIX = {
+  workspace: "networkAccess.denied.fix.key_rules.workspace",
+  agent: "networkAccess.denied.fix.key_rules.agent",
+} as const;
+
+/**
+ * What to do about a refused address that allowing does not open, as it
+ * stands now; null for one that allowing opens.
+ */
+export function refusedTodo(
+  line: Pick<
+    EgressLogDenied,
+    | "agent_id"
+    | "blocked"
+    | "last_reason"
+    | "notice"
+    | "reasons"
+    | "secret_levels"
+  >,
+): MessageKey | null {
+  if (line.notice === "credential_route") return "accessLog.notice.credential";
+  if (line.notice !== null)
+    return line.agent_id === null
+      ? "accessLog.notice.packagesNoAgent"
+      : "accessLog.notice.packages";
+  if (line.blocked) return "networkAccess.block.noRequest";
+  const fix = denialFix(line);
+  if (fix !== "networkAccess.denied.fix.key_rules.unknown") return fix;
+  // Of a secret's own limits, by where the ones that hold it off are kept.
+  const [level, ...others] = line.secret_levels;
+  if (level === undefined) return null;
+  return others.length > 0 ? fix : KEY_RULES_FIX[level];
 }
 
 /** A reason from a newer server shows as sent. */

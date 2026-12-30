@@ -1,3 +1,0 @@
-### 도중에 붙인 저장소의 이력도 checkpoint에 넣지 않는 릴리스
-
-`vPREVIOUS` 다음 판부터 도중에 붙인 저장소에서 브랜치를 만들어 일해도 그 저장소의 이력을 checkpoint에 넣지 않고, 되살릴 때 저장소에서 다시 받는다. 설정할 것은 없다. DB migration 하나가 checkpoint 기록(`checkpoints`, `approval_checkpoints`)에 열을 더한다. 이력이 큰 저장소를 붙여 쓰면 `worker.workspace.quotaMb`에 저장소마다의 이력을 더한 만큼 여유를 둔다. `vPREVIOUS`로 되돌릴 수 있다. 다만 도중에 붙인 저장소에서 브랜치를 만들어 일하고 새 방식으로 저장된 세션은 되돌린 동안 이어지지 않고, 다시 올리면 이어 갈 수 있다. 되돌리기 전에 할 일과 그 밖에 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스)을 본다.

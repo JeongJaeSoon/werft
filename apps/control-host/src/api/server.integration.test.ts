@@ -739,7 +739,8 @@ integration("API server on PostgreSQL", () => {
         // Not ready, but still accepting until the farewell ends.
         let outcome = await connectOutcome();
         expect(outcome).toBe("connected");
-        while (outcome === "connected") {
+        // One in line as the listener closes is reset; the next is refused.
+        while (outcome === "connected" || outcome === "ECONNRESET") {
           expect(Date.now() - signalledAt).toBeLessThan(
             SHUTDOWN_FAREWELL_MS + 5_000,
           );

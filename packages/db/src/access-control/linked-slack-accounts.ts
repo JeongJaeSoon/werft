@@ -4,6 +4,7 @@ import {
   heldKindOf,
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
+  rolesHolding,
   storedStandingOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -14,9 +15,11 @@ import {
   agentIdentities,
   apiKeys,
   linkedAccounts,
+  memberships,
   slackAccountStates,
   slackInstallations,
   slackPeopleKinds,
+  users,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { findLiveRole } from "./identity-reader.ts";
@@ -73,6 +76,30 @@ export const linkSpeaks = sql`(la.status <> 'revoked' OR NOT EXISTS (
 /** Nothing is told of `la`'s account since it was linked and its apps verified. */
 const TOLD_BEFORE = sql`(told.seen_at IS NULL
   OR told.seen_at < greatest(live.since, la.verified_at))`;
+
+/**
+ * SQL: `userKindNow` says `member` of the person, and they may sign in: who is
+ * told of someone's work, judged in the statement that picks or sends it.
+ */
+export const memberNow = (workspaceId: SQL, userId: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${memberships} nm
+  JOIN ${users} nu ON nu.id = nm.user_id AND nu.disabled_at IS NULL
+  WHERE nm.workspace_id = ${workspaceId} AND nm.user_id = ${userId}
+    AND nm.disabled_at IS NULL AND nm.blocked_at IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM ${linkedAccounts} la
+      LEFT JOIN LATERAL ${toldOf(sql`la`)} told ON true
+      WHERE la.provider = 'slack' AND la.workspace_id = nm.workspace_id
+        AND la.user_id = nm.user_id AND ${linkSpeaks}
+        AND (told.kind <> 'member'
+          -- One no app has told of yet; an owner is let by, as heldKindOf has it.
+          OR (told.kind IS NULL AND la.status <> 'revoked'
+            AND NOT ${inArray(sql`nm.role`, rolesHolding("agent.manage"))}
+            AND EXISTS (
+              SELECT 1 FROM ${agentIdentities} ai
+              JOIN ${slackInstallations} i ON i.id = ai.installation_id
+              WHERE ai.workspace_id = la.workspace_id AND ai.status = 'active'
+                AND i.status = 'verified' AND i.team_id = la.external_tenant)))))`;
 
 const accountsOf = readEach(
   async (db, asked: [workspaceId: string, userId: string][]) => {

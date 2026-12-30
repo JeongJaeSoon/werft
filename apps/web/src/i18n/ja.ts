@@ -25,6 +25,7 @@ import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSettingsHistoryJa } from "./agent-settings-history.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
+import { agentSpokeFirstJa } from "./agent-spoke-first.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditExportJa } from "./audit-export.ts";
@@ -504,6 +505,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentPackagesJa,
   ...settingsTransferJa,
   ...agentOverviewJa,
+  ...agentSpokeFirstJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
   ...agentBudgetsJa,

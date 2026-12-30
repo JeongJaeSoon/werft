@@ -542,6 +542,72 @@ describe("asking to allow a refused address", () => {
     expect(await states()).toEqual([]);
   });
 
+  /** Has the member have asked for every turn of the session, theirs alone. */
+  async function askedByMember(sessionId: string) {
+    await pool.query(
+      "UPDATE turns SET requester_kind = 'user', requester_id = $1::uuid::text, actor_id = $1::uuid WHERE session_id = $2",
+      [people.member, sessionId],
+    );
+    await madePrivateBy(people.member, sessionId);
+  }
+
+  test("[보안] whoever asked for the refused turn asks from their own private session, and the owners read nothing of it", async () => {
+    const sessionId = await refused(ws.a, a1Release, [
+      ["own.example.com", 443, 7],
+    ]);
+    const title = crypto.randomUUID();
+    await pool.query("UPDATE sessions SET title = $1 WHERE id = $2", [
+      title,
+      sessionId,
+    ]);
+    // A turn nobody of them asked for is not theirs, though the session is.
+    await madePrivateBy(people.member, sessionId);
+    const own = () => ask(member(), agentsOf.a1, "own.example.com");
+    expect((await refusal(own())).code).toBe("FORBIDDEN");
+    await pool.query("DELETE FROM session_shares");
+    await askedByMember(sessionId);
+    expect(
+      (await refusal(ask(member(), agentsOf.a2, "own.example.com"))).code,
+    ).toBe("FORBIDDEN");
+    expect((await refusal(ask(member(), agentsOf.a1))).code).toBe("FORBIDDEN");
+    expect((await own()).outcome).toBe("created");
+
+    const page = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(page.items[0]).toMatchObject({
+      host: "own.example.com",
+      agents: [{ requested_by: { user_id: people.member } }],
+    });
+    for (const secret of [title, sessionId, "recorded_denied_turns"]) {
+      expect(JSON.stringify(page)).not.toContain(secret);
+    }
+  });
+
+  test("[보안] whoever asks after another joins that request, and reads of the other's ask only that it was made", async () => {
+    await askedByMember(
+      await refused(ws.a, a1Release, [["api.example.com", 443, 7]]),
+    );
+    const first = await requests.create(agentAdmin(), agentsOf.a1, {
+      host: "api.example.com",
+      port: 443,
+      note: "what the manager works on",
+    });
+    const second = await ask(member(), agentsOf.a1);
+    expect(second.outcome).toBe("already_requested");
+    expect(second.request).toMatchObject({
+      id: first.request.id,
+      state: "open",
+    });
+    expect(second.request.agents).toEqual([
+      {
+        agent_id: agentsOf.a1,
+        requested_by: null,
+        note: null,
+        requested_at: first.request.agents[0]?.requested_at ?? "",
+      },
+    ]);
+    expect(await states()).toHaveLength(1);
+  });
+
   test("[보안] another workspace's agent is no agent of this one, even to an owner", async () => {
     expect(
       await refusal(ask(admin(), agentsOf.b1, "only-b.example.com")),

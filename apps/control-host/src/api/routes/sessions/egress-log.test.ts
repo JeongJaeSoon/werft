@@ -54,6 +54,10 @@ describe("the egress-log routes", () => {
         asked.push([agentId, query]);
         return page;
       },
+      listSessionRefusedAddresses: async () => ({
+        items: [],
+        may_request_any: false,
+      }),
     });
     const query = "result=reached&from=2026-12-01&q=GitHub&limit=2&cursor=abc";
     for (const at of [
@@ -99,8 +103,10 @@ describe("the egress-log routes", () => {
       const server = app({
         listWorkspaceEgressLog: refuse,
         listAgentEgressLog: refuse,
+        listSessionRefusedAddresses: refuse,
       });
-      for (const at of [workspacePath, agentPath]) {
+      const ofSession = `/v1/sessions/${crypto.randomUUID()}/refused-addresses`;
+      for (const at of [workspacePath, agentPath, ofSession]) {
         const response = await server.request(at, { headers });
         expect(response.status).toBe(status);
       }

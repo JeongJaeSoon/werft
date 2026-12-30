@@ -3223,7 +3223,7 @@ export function confirmExecutionGone(
         await deleteUnassignedWarm(tx, executionId);
         return { sessionReleased: false, slotReleased: true };
       }
-      const bound = await lockSessionForExit(tx, input);
+      const bound = await lockSessionForExit(tx, input, sources);
       if ("settled" in bound) return bound.settled;
       const { found, ownership } = bound;
       const slotReleased = await releaseLaunchSlot(tx, executionId, now);

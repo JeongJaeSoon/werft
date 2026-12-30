@@ -25,6 +25,8 @@ export async function insertQueuedTurn(
     requesterId?: string | null;
     requesterAuth?: RequesterAuth | null;
     given: TurnGiven;
+    /** That of the lost turn this one continues; else `given` says it. */
+    ownMessageLength?: number | null;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
     /** The turn whose handed-on work came back, which this one tells of. */
@@ -72,6 +74,8 @@ export async function insertQueuedTurn(
       sources: input.given.sources,
       textAuthors: input.given.textAuthors,
       talkBefore: input.given.talkBefore ?? null,
+      ownMessageLength:
+        input.ownMessageLength ?? input.given.ownMessageLength ?? null,
       ...turnPersonFlags(input),
       ...(await newTurnQueue(tx, input)),
     })

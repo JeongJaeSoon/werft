@@ -66,6 +66,7 @@ import {
 } from "./cut-turn-retry.ts";
 import { CLOSE, openDrainReceipt, PAUSE } from "./drain.ts";
 import type { SessionRow } from "./fence.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 import type { OutsideStop, OutsideStopParticipation } from "./outside-stop.ts";
 import {
   abandonUndeliveredParked,
@@ -243,6 +244,7 @@ export async function lockLaunchForExit(
 export async function lockSessionForExit(
   tx: Database,
   input: ConfirmExecutionGoneInput,
+  work: ClosedWorkParticipation,
 ): Promise<
   Settled | { found: SessionRow | undefined; ownership: "lost" | "no" }
 > {
@@ -269,7 +271,7 @@ export async function lockSessionForExit(
     };
   }
   return {
-    found: found && (await closeIfTerminated(tx, found, input.now)),
+    found: found && (await closeIfTerminated(tx, found, input.now, work)),
     ownership,
   };
 }
@@ -1206,6 +1208,7 @@ export async function settleCloseReceipts(
 ): Promise<void> {
   const { observedAt, controlResults } = input;
   if (settlement.closedNow) {
+    await input.told.workClosed(tx, session.id);
     const [open] = await tx
       .select({
         id: receipts.id,

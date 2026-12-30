@@ -527,7 +527,7 @@ function ModelCosts({ item }: { readonly item: SettingsConnection }) {
     return <Text variant="sub">{t("settings.connections.noModels")}</Text>;
   return (
     <TableContainer label={title} framed>
-      <Table aria-label={title}>
+      <Table aria-label={title} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={1}>
@@ -551,7 +551,10 @@ function ModelCosts({ item }: { readonly item: SettingsConnection }) {
               ))
             : item.model_billing.map((entry) => (
                 <TableRow key={entry.model}>
-                  <TableCell className="whitespace-normal">
+                  <TableCell
+                    className="whitespace-normal"
+                    summary={t(modelCostText(entry))}
+                  >
                     <Code className="wrap-anywhere">{entry.model}</Code>
                   </TableCell>
                   <TableCell>

@@ -1,7 +1,0 @@
-#### Release that adds the package security screen [#패키지-보안-화면이-생기는-릴리스]
-
-From this release, workspace owners see the [security updates and blocked versions](/run-server/self-hosting/explanation/isolation#vulnerable-packages) of the packages agents install in the console. Nothing has to be done when you upgrade.
-
-- **Upgrade the api and the egress proxy before web.** This applies only when you serve the console separately. While the egress proxy is on the previous version, allowed versions stay blocked.
-- The lockfiles of repositories that are already connected are first read within a few minutes of the upgrade. Until then they are not among the security updates.
-- Before you roll back, turn off every automatic update. The previous version runs those routines as ordinary ones. The new tables and columns can stay.

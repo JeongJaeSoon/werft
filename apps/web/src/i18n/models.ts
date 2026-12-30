@@ -49,9 +49,9 @@ export const modelsKo = {
     "캐시 세 칸은 비워 두면 입력 단가를 바탕으로 계산합니다.",
   "settings.unpriced.saved": "{model}의 단가를 저장했습니다.",
   "agentCard.modelPick": "모델을 고르세요",
-  "agentCard.modelUncataloged": "{model} · 카탈로그에 없음",
+  "agentCard.modelUncataloged": "{model} · 쓸 수 없음",
   "agentCard.modelUncatalogedWarning":
-    "이 모델은 카탈로그에 없어 이 카드로는 설정을 쓸 수 없습니다. 바꾸지 않으면 그대로 저장됩니다.",
+    "이 모델은 이 연결에서 쓸 수 없어 새 세션을 시작하지 못합니다. 다른 모델을 고르세요.",
   "agentCard.modelsLoading":
     "모델 목록을 불러오는 중… 다 불러온 뒤에 저장할 수 있습니다.",
   "agentCard.modelsFailed":
@@ -71,7 +71,7 @@ export const modelsKo = {
   "agentCard.judgmentModelHint":
     "채널 글에 끼어들지 판단하고 채널 요약을 접을 때 쓰는 모델입니다. 고른 연결이 제공하는 모델 중에서 고르고, 비워 두면 카드 모델을 씁니다. 성과의 판정 모델과는 따로입니다.",
   "agentCard.judgmentModelUncatalogedWarning":
-    "이 판단 모델은 연결의 모델 목록에 없어 판단을 돌리지 않습니다. 이 카드로는 설정을 쓸 수 없으니 연결이 제공하는 모델이나 카드 모델 사용으로 바꾸세요.",
+    "이 판단 모델은 이 연결에서 쓸 수 없어 판단하지 못합니다. 다른 모델을 고르거나 위의 모델과 같게 하세요.",
   "agent.settingsHistory.judgmentModelRefused":
     "{connection} 연결이 판단 모델로 정한 {model} 모델을 제공하지 않아 이 설정을 쓸 수 없습니다. 이 연결의 모델을 고르거나 카드 모델 사용으로 바꾸세요.",
   "agent.settingsHistory.field.judgmentModel": "판단 모델",
@@ -126,9 +126,9 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
     "Leave the three cache fields empty to work them out from the input price.",
   "settings.unpriced.saved": "Saved the price of {model}.",
   "agentCard.modelPick": "Choose a model",
-  "agentCard.modelUncataloged": "{model} · not in the catalog",
+  "agentCard.modelUncataloged": "{model} · not available",
   "agentCard.modelUncatalogedWarning":
-    "This model is not in the catalog, so settings with this card cannot be used. If you leave it, it is saved as it is.",
+    "This connection doesn't offer this model, so new sessions can't start. Choose another model.",
   "agentCard.modelsLoading":
     "Loading the models… You can save once they are loaded.",
   "agentCard.modelsFailed":
@@ -148,7 +148,7 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
   "agentCard.judgmentModelHint":
     "The model that judges whether to step into channel messages and folds channel summaries. Choose among the models the chosen connection offers; left empty, the card's model is used. It is separate from the decision model of achievement judging.",
   "agentCard.judgmentModelUncatalogedWarning":
-    "This judgment model is not on the connection's model list, so no judgment runs. Settings with this card cannot be used: choose a model the connection offers, or use the card's model.",
+    "This connection doesn't offer this judgment model, so no judgment runs. Choose another model, or use the same one as above.",
   "agent.settingsHistory.judgmentModelRefused":
     "Connection {connection} does not offer the judgment model {model}, so these settings cannot be used. Choose one of its models, or use the card's model.",
   "agent.settingsHistory.field.judgmentModel": "Judgment model",
@@ -203,9 +203,9 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
     "キャッシュの3つの欄は、空のままなら入力の単価をもとに計算します。",
   "settings.unpriced.saved": "{model} の単価を保存しました。",
   "agentCard.modelPick": "モデルを選択",
-  "agentCard.modelUncataloged": "{model} · カタログにありません",
+  "agentCard.modelUncataloged": "{model} · 利用不可",
   "agentCard.modelUncatalogedWarning":
-    "このモデルはカタログにないため、このカードでは設定を使えません。そのままにすると、現在の状態で保存されます。",
+    "この接続ではこのモデルを使えないため、新しいセッションを開始できません。別のモデルを選んでください。",
   "agentCard.modelsLoading":
     "モデルを読み込み中… 読み込みが終わると保存できます。",
   "agentCard.modelsFailed":
@@ -225,7 +225,7 @@ export const modelsJa: Record<keyof typeof modelsKo, string> = {
   "agentCard.judgmentModelHint":
     "チャンネルの投稿に加わるかを判断し、チャンネルの要約をまとめるときに使うモデルです。選んだ接続が提供するモデルから選び、空のままならカードのモデルを使います。成果判定の判定モデルとは別です。",
   "agentCard.judgmentModelUncatalogedWarning":
-    "この判断モデルは接続のモデル一覧にないため、判断は実行されません。このカードでは設定を使えないので、接続が提供するモデルかカードのモデルに変更してください。",
+    "この接続ではこの判断モデルを使えないため、判断は実行されません。別のモデルを選ぶか、上のモデルと同じにしてください。",
   "agent.settingsHistory.judgmentModelRefused":
     "接続 {connection} は判断モデル {model} を提供していないため、この設定は使えません。この接続のモデルを選ぶか、カードのモデルを使ってください。",
   "agent.settingsHistory.field.judgmentModel": "判断モデル",

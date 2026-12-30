@@ -10,8 +10,8 @@ export type SwitchProps = ComponentProps<typeof SwitchPrimitive.Root>;
 
 /*
  * shadcn/ui new-york Switch. Changed from upstream: Field wiring (a FieldLabel
- * names it, a FieldDescription describes it), a 20×36 track so the thumb sits
- * on the 4px grid, the console's focus outline instead of a ring, the on
+ * names it, a FieldDescription describes it), a track sized per screen width
+ * (tokens.css), the console's focus outline instead of a ring, the on
  * track in `control-checked` and the off track in `control-unchecked` (both 3:1 against
  * the card), a card thumb, no thumb shadow and no `dark:` variants. The state
  * is `aria-checked`; any "on"/"off" words belong to the caller, outside.
@@ -32,7 +32,7 @@ export function Switch({
     <SwitchPrimitive.Root
       data-slot="switch"
       className={cn(
-        "peer inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-[background-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring aria-disabled:cursor-progress aria-disabled:opacity-50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-control-checked data-[state=unchecked]:bg-control-unchecked data-[state=checked]:enabled:not-aria-disabled:hover:bg-control-checked/80 data-[state=unchecked]:enabled:not-aria-disabled:hover:bg-subtle-foreground motion-reduce:transition-none",
+        "peer inline-flex h-(--werft-switch-height) w-(--werft-switch-width) shrink-0 items-center rounded-full border-2 border-transparent transition-[background-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring aria-disabled:cursor-progress aria-disabled:opacity-50 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-control-checked data-[state=unchecked]:bg-control-unchecked data-[state=checked]:enabled:not-aria-disabled:hover:bg-control-checked/80 data-[state=unchecked]:enabled:not-aria-disabled:hover:bg-subtle-foreground motion-reduce:transition-none",
         TOUCH_CLASS,
         className,
       )}
@@ -45,7 +45,7 @@ export function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="group pointer-events-none relative flex size-4 items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
+        className="group pointer-events-none relative flex size-[calc(var(--werft-switch-height)-4px)] items-center justify-center rounded-full bg-card transition-transform duration-[var(--werft-motion-fast)] data-[state=checked]:translate-x-[calc(var(--werft-switch-width)-var(--werft-switch-height))] data-[state=unchecked]:translate-x-0 motion-reduce:transition-none"
       >
         {busy && (
           <span

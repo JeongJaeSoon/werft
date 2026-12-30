@@ -45,6 +45,7 @@ export * from "./secrets/schema.ts";
 export * from "./secrets/schema-token-revocations.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
+export * from "./sessions/schema-allow-request-co-askers.ts";
 export * from "./sessions/schema-approval-spends.ts";
 export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-carried.ts";
