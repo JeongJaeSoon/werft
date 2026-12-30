@@ -8,8 +8,8 @@ import { z } from "zod";
 
 /**
  * Most keys one source set lists. Past it the set keeps its first keys and
- * says `overflow`; every key a turn inherits is a direct key of an earlier
- * turn of its session, so a reader of an overflowed set judges by those.
+ * says `overflow`. Most keys a turn inherits are direct keys of an earlier turn
+ * of its session; one handed on to the session is not.
  */
 export const SOURCE_SET_LIMIT = 256;
 
@@ -284,6 +284,17 @@ export function withDirectSources(
 /** The keys as a turn's tools read them. */
 export const readSources = (keys: readonly SourceKey[]): SourceKey[] =>
   keys.map((key) => ({ ...key, read: true }));
+
+/** Every source the works list; `cut` when one came from more than it lists. */
+export function sourcesOfWorks(
+  works: readonly { sources: readonly unknown[] }[],
+): { keys: SourceKey[]; cut: boolean } {
+  const sets = works.flatMap(({ sources }) => sources.map(sourceSetOf));
+  return {
+    keys: sets.flatMap(({ direct, inherited }) => [...direct, ...inherited]),
+    cut: sets.some(({ overflow }) => overflow),
+  };
+}
 
 /** A Slack message's key before its input row is known. */
 export function placeSource(place: SourcePlace): SourceKey {

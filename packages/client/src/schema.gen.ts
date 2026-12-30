@@ -3223,7 +3223,7 @@ export interface paths {
         };
         /**
          * The work agents handed each other in the session
-         * @description Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, and only `message_count` tells how much was said. An agent the caller is not told of has `agent_id` and `name` null and `agent_hidden` true. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.
+         * @description Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`; `waits_for_person` is true while the session that does the work waits for a person to allow or answer something, and absent otherwise), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, only `message_count` tells how much was said, and `waits_for_person` never says what is asked. An agent the caller is not told of has `agent_id` and `name` null and `agent_hidden` true. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -14644,6 +14644,11 @@ export interface components {
                  * @enum {string}
                  */
                 standing: "up" | "went_on" | "over";
+                /**
+                 * @description Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.
+                 * @enum {string}
+                 */
+                came_to?: "finished" | "broke_off";
                 server?: string;
                 /**
                  * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
@@ -14888,6 +14893,11 @@ export interface components {
                  * @enum {string}
                  */
                 standing: "up" | "went_on" | "over";
+                /**
+                 * @description Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.
+                 * @enum {string}
+                 */
+                came_to?: "finished" | "broke_off";
                 server?: string;
                 /**
                  * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
@@ -16292,6 +16302,11 @@ export interface components {
                          * @enum {string}
                          */
                         standing: "up" | "went_on" | "over";
+                        /**
+                         * @description Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.
+                         * @enum {string}
+                         */
+                        came_to?: "finished" | "broke_off";
                         server?: string;
                         /**
                          * @description Present on a notice for the person who asked for the turn alone: nobody else's read has it.
@@ -22634,6 +22649,8 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 ended_at: string | null;
+                /** @constant */
+                waits_for_person?: true;
                 message_count: number;
                 messages: {
                     /** Format: uuid */
@@ -22678,6 +22695,8 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 ended_at: string | null;
+                /** @constant */
+                waits_for_person?: true;
                 message_count: number;
                 messages: {
                     /** Format: uuid */

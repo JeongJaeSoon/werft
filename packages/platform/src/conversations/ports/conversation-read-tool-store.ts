@@ -274,12 +274,13 @@ export interface ConversationReadToolStore {
    * Adds what a tool read to the turn's direct sources, with who wrote each
    * post it read in Slack; false when the turn is no longer running, and
    * keeps none. `written` is empty for what Werft kept already, whose
-   * authors were kept with it.
+   * authors were kept with it. `cut`: it came from more than `keys`.
    */
   addDirectSources(
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
     written: readonly WrittenPost[],
+    cut?: boolean,
   ): Promise<boolean>;
   /** Whether the turn's sources overflowed. */
   readTooMuch(turnId: ConversationTurnId): Promise<boolean>;

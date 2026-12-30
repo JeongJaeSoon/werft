@@ -67,6 +67,12 @@ export type HandoffSources = InputSources &
       tx: Database,
       turn: { sessionId: string; sequence: number },
     ) => Promise<string | null>;
+    /** Which MCP servers the turn has no account for, and what to do then. */
+    absentConnections: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+      attemptId: string,
+    ) => Promise<string | null>;
     /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
       tx: Database,
@@ -237,6 +243,7 @@ export async function prepareTurnHandoff(
     await takenAlongLine(tx, turn, session.workspaceId, sources, reminders),
     await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
+    await sources.absentConnections(tx, turn, attempt.id),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }

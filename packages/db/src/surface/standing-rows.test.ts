@@ -713,6 +713,38 @@ test.each(SCENES)("%s", async (_, scene) => {
   expect(await settledNotices(db)).toEqual([]);
 });
 
+test("a cut-off turn's says it goes on while it does, how that came out, and no more once it is done", async () => {
+  await up(cut.tells, cut.key(), cut.row());
+  const drawn = async () =>
+    (await settledNotices(db)).map(({ standing, forNow }) =>
+      forNow ? `${standing} for now` : standing,
+    );
+  await turn("queued", false)();
+  expect(await drawn()).toEqual(["went_on for now"]);
+  for (const [status, said] of [
+    ["running", []],
+    ["failed", ["broke_off for now"]],
+    // The platform runs it again.
+    ["queued", ["went_on for now"]],
+    ["interrupted", ["broke_off for now"]],
+    ["running", ["went_on for now"]],
+    ["cancelled", ["broke_off for now"]],
+    ["needs_input", ["went_on for now"]],
+    ["completed", ["finished"]],
+    ["failed", []],
+  ] as const) {
+    await nextTurnIs(status, status !== "queued")();
+    expect([status, await drawn()]).toEqual([status, [...said]]);
+  }
+});
+
+test("a cut-off turn's says it was carried on though its session closed right after", async () => {
+  await up(cut.tells, cut.key(), cut.row());
+  await turn("completed", true)();
+  await session("closed")();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "finished" }]);
+});
+
 test("a look back's post reads as before once its work goes on, and one still to go is sent while it is held", async () => {
   await lookBack("held")();
   await up(looksBack.tells, looksBack.key(), looksBack.row());
@@ -968,7 +1000,7 @@ test.each([
   "storageUnavailable",
   "cutTurnGaveUp",
 ] as const)(
-  "%s: a next turn cancelled before it began brings the notice back, and one that begins ends it for good",
+  "%s: a next turn cancelled before it began brings the notice back, and one that completes ends it for good",
   async (tells) => {
     await up(tells, `failure:${LINK}:1`, { turn: 1 });
     await turn("queued", false)();
@@ -986,9 +1018,9 @@ test.each([
     expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
     expect(await settledNotices(db)).toEqual([]);
 
-    await next("status = 'running', started_at = now()");
+    await next("status = 'completed', started_at = now()");
     const [ended] = await settledNotices(db);
-    expect(ended).toMatchObject({ standing: "went_on" });
+    expect(ended).toMatchObject({ standing: "finished" });
     expect(ended?.forNow).toBeUndefined();
     await next("status = 'cancelled', started_at = NULL");
     expect(await settledNotices(db)).toEqual([]);

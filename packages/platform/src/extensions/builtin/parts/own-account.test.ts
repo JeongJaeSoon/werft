@@ -12,6 +12,7 @@ import {
 const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 
 let inThread: boolean;
+let inSlack: boolean;
 let usable: string[];
 let unconnected: string[];
 let waits: "goes_on" | "told";
@@ -20,6 +21,7 @@ let noted: unknown[];
 beforeEach(() => {
   waits = "goes_on";
   inThread = true;
+  inSlack = true;
   usable = ["calendar", "linear"];
   unconnected = [];
   noted = [];
@@ -29,6 +31,7 @@ const handle = createWerftMcpServer({
   parts: [
     ownAccountPart({
       needs: {
+        inSlack: async () => inSlack,
         inChannelThread: async () => inThread,
         servers: async () => usable,
         note: async ({ server, answeredRest, ...call }) => {
@@ -107,19 +110,22 @@ test("a server not in the list is an error, and names none", async () => {
 });
 
 test("a session answering in no channel's thread neither finds it nor calls it", async () => {
-  expect(await listed()).toEqual([OWN_ACCOUNT_TOOL]);
+  expect(await listed()).toContain(OWN_ACCOUNT_TOOL);
   inThread = false;
-  expect(await listed()).toEqual([]);
+  expect(await listed()).not.toContain(OWN_ACCOUNT_TOOL);
   expect((await call({ server: "calendar" })).error?.message).toBe(
     "Unknown tool",
   );
   expect(noted).toEqual([]);
 });
 
-test("a turn that lacks no connection finds no tool to say so", async () => {
-  expect(await listed()).not.toContain(CONNECTION_TOOL);
-  unconnected = ["tracker"];
+test("a session answering in Slack is listed the connection tool before a turn lacks one", async () => {
   expect(await listed()).toContain(CONNECTION_TOOL);
+  expect((await call({}, CONNECTION_TOOL)).result?.content[0]?.text).toBe(
+    "This turn waits for no connection of an MCP server.",
+  );
+  inSlack = false;
+  expect(await listed()).not.toContain(CONNECTION_TOOL);
 });
 
 test("work that stops for a connection is noted for this call, once it names one of them", async () => {

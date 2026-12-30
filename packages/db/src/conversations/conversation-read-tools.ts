@@ -41,6 +41,7 @@ import {
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
+  waitsForPerson,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -485,7 +486,7 @@ export function createPostgresConversationReadToolStore(
       return row?.closed === true;
     },
 
-    addDirectSources(turnId, keys, written) {
+    addDirectSources(turnId, keys, written, cut = false) {
       return db.transaction(async (tx) => {
         const [of] = rowsOf<{ workspace_id: string }>(
           await tx.execute(sql`
@@ -515,9 +516,14 @@ export function createPostgresConversationReadToolStore(
         if (turn === undefined) return false;
         await recordSlackPostAuthors(tx, of.workspace_id, written);
         await touchSlackPostAuthors(tx, of.workspace_id, keys);
-        const stored = storedSourceSet(
-          withDirectSources(sourceSetOf(turn.sources), readSources(keys)),
+        const set = withDirectSources(
+          sourceSetOf(turn.sources),
+          readSources(keys),
         );
+        const stored = storedSourceSet({
+          ...set,
+          overflow: set.overflow || cut,
+        });
         await tx.execute(sql`
           UPDATE conversation_turns
           SET sources = ${stored === null ? null : JSON.stringify(stored)}::jsonb
@@ -716,14 +722,20 @@ export function createPostgresConversationReadToolStore(
         await db.execute(sql`
           SELECT ${s}.id,
             CASE WHEN NOT (${toldSession(s)})
-              THEN ${toldTitle("sessions", sql`first.sources`, db, [
-                viewer ?? { userId: null, apiKeyId: null, agentIds: [] },
-                ...(askers ?? []),
-              ])} END AS title,
+              THEN ${toldTitle(
+                "sessions",
+                sourcesStand(sql`first.sources`, sql`${s}.workspace_id`),
+                db,
+                [
+                  viewer ?? { userId: null, apiKeyId: null, agentIds: [] },
+                  ...(askers ?? []),
+                ],
+              )} END AS title,
             ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${titleMade("sessions")} THEN first.sources END
               AS title_sources,
-            ${s}.status
+            CASE WHEN ${waitsForPerson(db)} THEN 'waits_for_a_person'
+              ELSE ${s}.status::text END AS status
           ${fromSessions("sessions")}
           LEFT JOIN LATERAL (${firstTurnSources("sessions")}) first ON true
           WHERE ${s}.id = ${sessionId}::uuid

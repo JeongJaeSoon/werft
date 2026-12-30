@@ -580,10 +580,21 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
     });
     const said = "새 도구 2개 · 쓰기로 바뀐 도구 1개 · 없어진 도구 1개";
     expect(list.textContent).toContain(said);
+    // On a phone, first on the row's one line of facts, which cuts its end.
+    expect(
+      list.querySelector('[data-slot="table-summary"]')?.textContent,
+    ).toStartWith("도구 4개 바뀜 · ");
     const { connection } = await opened();
     expect(connection.textContent).toContain(
       `이 서버의 도구가 바뀌었습니다${said} · 다시 읽으면 어떤 도구인지 보입니다.`,
     );
+  });
+
+  test("a link to one server opens that server's page", async () => {
+    renderAt("/settings/workspace/mcp-servers?server=wiki", routes([server()]));
+    expect(
+      await screen.findByRole("region", { name: "도구 권한" }),
+    ).toBeTruthy();
   });
 
   test("the same lists say nothing", async () => {

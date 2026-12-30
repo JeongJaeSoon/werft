@@ -47,6 +47,7 @@ export {
   refusalReasonOf,
   refusedUnlessUndecided,
   requireAllowed,
+  requireAllowedUnrecorded,
   requirePermitted,
   requirePermittedOnceConfirmed,
   requireSessionRead,

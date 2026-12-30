@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   EGRESS_CONNECTION_DENIAL_REASONS,
   EGRESS_DENIAL_REASONS,
   type EgressDenialReason,
@@ -30,7 +32,9 @@ import {
   makeFixtureRelease,
   releaseAgent,
 } from "@werft-ai/db/testing/spec-pins";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
+  type AuthorizationPolicy,
   type Caller,
   callerFor,
   createEgressAllowRequestService,
@@ -40,6 +44,10 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { fakeWebSessions } from "../../testing/web-session.ts";
+import { createApiApp } from "../app.ts";
+import { registerEgressAllowRequestRoutes } from "../routes/workers/egress-allow-requests.ts";
+import { refuseUnseenAgents } from "../unseen-agents.ts";
 
 // What a session's ended turns were refused, under its answers, over the real
 // policy and stores: whom each address is shown to, what they may do about it,
@@ -53,6 +61,7 @@ let client: PGlite;
 let db: Database;
 let release: string;
 let agentId: string;
+let authorization: AuthorizationPolicy;
 let log: ReturnType<typeof createEgressLogReadService>;
 let requests: ReturnType<typeof createEgressAllowRequestService>;
 const ws = crypto.randomUUID();
@@ -89,7 +98,7 @@ beforeAll(async () => {
     .values({ workspaceId: ws, agentId, userId: idOf(people.manager) });
   await joinFixtureTeam(db, ws, idOf(people.teammate), "member");
   const accounts = createPostgresLinkedSlackAccountStore(db);
-  const authorization = databasePolicy(db, {
+  authorization = databasePolicy(db, {
     decisions: createPostgresDecisionLog(db),
     slackGuests: { enabled: async () => guestsUse },
     linkedSlack: {
@@ -255,12 +264,13 @@ describe("who is shown what a turn was refused", () => {
   });
 
   test("[보안] each may ask for what they are shown, and is refused the rest", async () => {
-    for (const [who, other] of [
-      ["asker", "other.example.com"],
-      ["second", HOST],
-      ["teammate", HOST],
+    for (const [who, other, code] of [
+      ["asker", "other.example.com", "NOT_FOUND"],
+      ["second", HOST, "NOT_FOUND"],
+      // The team reads the agent, and may not ask for it.
+      ["teammate", HOST, "FORBIDDEN"],
     ] as const) {
-      expect(await refusal(ask(who, other))).toBe("FORBIDDEN");
+      expect(await refusal(ask(who, other))).toBe(code);
     }
     expect((await ask("asker")).outcome).toBe("created");
     expect((await ask("second", "other.example.com")).outcome).toBe("created");
@@ -294,7 +304,9 @@ describe("who is shown what a turn was refused", () => {
           });
         expect(read?.items ?? []).toEqual([]);
         expect(read?.may_request_any ?? false).toBe(false);
-        expect(await refusal(ask(who))).toBe("FORBIDDEN");
+        expect(await refusal(ask(who))).toBe(
+          who === "asker" ? "NOT_FOUND" : "FORBIDDEN",
+        );
       } finally {
         guestsUse = false;
       }
@@ -335,7 +347,7 @@ describe("who is shown what a turn was refused", () => {
     expect(
       lines.map(({ host, agent_id, action }) => [host, agent_id, action]),
     ).toEqual([[HOST, null, null]]);
-    expect(await refusal(ask("asker"))).toBe("FORBIDDEN");
+    expect(await refusal(ask("asker"))).toBe("NOT_FOUND");
     expect((await read(people.manager)).map((one) => one.agent_id)).toEqual([
       agentId,
       agentId,
@@ -347,7 +359,7 @@ describe("who is shown what a turn was refused", () => {
       idOf(people.second),
     ]);
     expect(await refusal(read(people.second))).toBe("NOT_FOUND");
-    expect(await refusal(ask("second", "other.example.com"))).toBe("FORBIDDEN");
+    expect(await refusal(ask("second", "other.example.com"))).toBe("NOT_FOUND");
     const personal = callerFor(
       {
         kind: "user",
@@ -360,6 +372,96 @@ describe("who is shown what a turn was refused", () => {
       crypto.randomUUID(),
     );
     expect(await refusal(read(personal))).toBe("FORBIDDEN");
+  });
+});
+
+describe("asking for it over the whole API app, of an agent the asker is not shown", () => {
+  const web = fakeWebSessions(ws);
+  let app: ReturnType<typeof createApiApp>;
+
+  beforeAll(() => {
+    app = createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      authorization,
+      logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+      registerRoutes: (router) => {
+        refuseUnseenAgents(router, authorization, async () => false);
+        registerEgressAllowRequestRoutes(router, requests);
+      },
+    });
+  });
+  beforeEach(async () => {
+    await refusedTurn("asker", 1);
+    await refusedTurn("second", 2, "other.example.com");
+  });
+
+  const request = async (
+    who: Who,
+    method: "GET" | "POST",
+    of: string,
+    body?: object,
+  ) => {
+    const response = await app.request(
+      `/v1/agents/${of}/egress-allow-requests`,
+      {
+        method,
+        headers: {
+          Cookie: web.cookieFor("member", { userId: idOf(people[who]) }),
+          "Content-Type": "application/json",
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        },
+        ...(body && { body: JSON.stringify(body) }),
+      },
+    );
+    const told = await response.json();
+    if (told.error) delete told.error.request_id;
+    return { status: response.status, told };
+  };
+  const press = (who: Who, of = agentId, host = HOST) =>
+    request(who, "POST", of, { host, port: 443 });
+  const asMissing = async (who: Who, host = HOST) => {
+    const missing = await press(who, crypto.randomUUID(), host);
+    expect(missing.status).toBe(404);
+    expect(await press(who, agentId, host)).toEqual(missing);
+  };
+
+  test("whoever asked for the turn it was refused in may, and is told of their own ask alone", async () => {
+    expect((await request("asker", "GET", agentId)).status).toBe(404);
+    expect(await press("asker")).toMatchObject({
+      status: 201,
+      told: { outcome: "created", request: { host: HOST, state: "open" } },
+    });
+    expect(await press("asker")).toMatchObject({
+      status: 200,
+      told: { outcome: "already_requested" },
+    });
+  });
+
+  test("[보안] of another's turn, or an address never refused, they are told what they would be of no agent", async () => {
+    await asMissing("second");
+    await asMissing("asker", "never.example.com");
+    // One not an address is refused before any agent is looked for.
+    const [hidden, missing] = await Promise.all(
+      [agentId, crypto.randomUUID()].map((of) =>
+        request("asker", "POST", of, { host: HOST }),
+      ),
+    );
+    expect(hidden?.status).toBe(400);
+    expect(hidden).toEqual(missing);
+  });
+
+  test("[보안] so they are once they may not open the session, or are a guest", async () => {
+    await run("DELETE FROM session_share_targets WHERE user_id = $1", [
+      idOf(people.second),
+    ]);
+    await asMissing("second", "other.example.com");
+    for (const kind of ["guest", "external"]) {
+      await slackSays("asker", kind);
+      await asMissing("asker");
+    }
+    await slackSays("asker", "member");
+    expect((await press("asker")).status).toBe(201);
   });
 });
 

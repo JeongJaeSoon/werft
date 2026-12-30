@@ -13,6 +13,7 @@ import {
   STANDING_RULES,
   type StandingFact,
   type SurfaceCardClaim,
+  type SurfaceCardStanding,
 } from "@werft-ai/platform";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
@@ -120,6 +121,30 @@ test("work that goes on reads the same whatever had cut it", async () => {
   expect(new Set(lines)).toEqual(new Set([slackWerftWord("ko", "wentOn")]));
 });
 
+test.each([
+  ["ko", "이어서 했어요", "이어서 하다가 멈췄어요"],
+  ["en", "Carried on and finished", "Carried on, then stopped partway"],
+  ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
+] as const)(
+  "a cut-off turn's says how what went on came out (%s)",
+  async (locale, finished, brokeOff) => {
+    const drawn = (now: SurfaceCardStanding) =>
+      slackNoticeNow(
+        claimOf("workerGone", { body: { text: SAID, locale } }),
+        "workerGone",
+        now,
+      );
+    expect(await drawn({ standing: "finished" })).toMatchObject({
+      rendered: "finished",
+      text: `${SAID}\n${finished}`,
+    });
+    expect(await drawn({ standing: "broke_off", forNow: true })).toMatchObject({
+      rendered: "now:broke_off",
+      text: `${SAID}\n${brokeOff}`,
+    });
+  },
+);
+
 test("one that still holds is left alone, and drawn again only where its post may show other words", async () => {
   const name = "mentionLate";
   const now = (over: Partial<SurfaceCardClaim>) =>
@@ -179,7 +204,9 @@ test("the first fact that holds says how it ended, whatever else does", () => {
     (fact: StandingFact) =>
       facts.includes(fact);
   expect(noticeStandingOf("ownershipLost", holds())).toBe("up");
-  expect(noticeStandingOf("ownershipLost", holds("gone_on"))).toBe("went_on");
+  expect(
+    noticeStandingOf("ownershipLost", holds("gone_on", "later_turn_open")),
+  ).toBe("went_on");
   expect(
     noticeStandingOf("ownershipLost", holds("gone_on", "session_over")),
   ).toBe("over");

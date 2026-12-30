@@ -173,6 +173,7 @@ import {
   sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
 import { accessEndsStores } from "./surface/access-ends-stores.ts";
+import { absentConnectionsLine } from "./surface/account-needs.ts";
 import {
   enqueueAddressRequestsCancelledDms,
   enqueueAddressRequestsDecidedDms,
@@ -876,6 +877,7 @@ const workerSources = {
   ...slackSessionPlaceParticipation,
   ...threadPostsParticipation,
   stoppedHandoffs: stoppedHandoffsLine,
+  absentConnections: absentConnectionsLine,
   askedLanguage: askedLanguageLine,
   ...routineCutTurnRequester,
   ...slackAskerKind,
