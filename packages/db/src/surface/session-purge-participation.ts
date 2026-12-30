@@ -5,7 +5,7 @@ import { slackOutbox, taskThreadMirrors } from "../schema.ts";
 import type { SessionPurgeParticipation } from "../sessions/index.ts";
 import { keepFileOrigins } from "./file-origins.ts";
 import { bookPostRemovals } from "./post-removals.ts";
-import { routineRowKeysOf } from "./routine-digest-rows.ts";
+import { routineRowsOf } from "./routine-digest-rows.ts";
 
 /**
  * Slack's part in the purge of a session. First, what the sessions that go on
@@ -20,10 +20,10 @@ import { routineRowKeysOf } from "./routine-digest-rows.ts";
 export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
   begin: keepFileOrigins,
   async clear(tx, session) {
-    const ofRuns = routineRowKeysOf(session.sessionId);
+    const ofRuns = sql`ANY(${`{${(await routineRowsOf(tx, session.sessionId)).join(",")}}`}::uuid[])`;
     await bookPostRemovals(
       tx,
-      sql`(o.session_id = ${session.sessionId}::uuid OR o.dedupe_key IN ${ofRuns})`,
+      sql`(o.session_id = ${session.sessionId}::uuid OR o.id = ${ofRuns})`,
     );
     const lines = await tx
       .delete(slackOutbox)
@@ -31,7 +31,7 @@ export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
       .returning({ id: slackOutbox.id });
     const told = await tx
       .delete(slackOutbox)
-      .where(sql`${slackOutbox.dedupeKey} IN ${ofRuns}`)
+      .where(sql`${slackOutbox.id} = ${ofRuns}`)
       .returning({ id: slackOutbox.id });
     const mirrors = await tx
       .delete(taskThreadMirrors)

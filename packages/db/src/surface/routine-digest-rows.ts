@@ -3,6 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { channelKindOf, openToChannel } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionCleanedUp, sessionHiddenByAdmin } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 // The outbox rows that hold a routine run's words and name no session: the
 // digest of a channel's day, and the line about work a run left undone.
@@ -21,25 +22,33 @@ export const routineDigestKey = (
   `${DIGEST}${place.agentId}:${place.installationId}:${place.channelId}:${day}`;
 
 /**
- * The keys of the rows that may hold words of the session's runs: a digest's
- * hours are a day at most, and it goes up in the routine's channel or in the
- * agent's home there.
+ * The ids of the rows that tell of the session's runs, whatever their channel
+ * and day. A digest is of the install its routines are of, which never changes.
  */
-export const routineRowKeysOf = (sessionId: string): SQL => sql`(
-  WITH runs AS (SELECT rr.id, rr.scheduled_at, r.agent_id, r.installation_id,
-      r.channel_id
-    FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
-    WHERE rr.session_id = ${sessionId}::uuid)
-  SELECT ${CONTINUE}::text || runs.id FROM runs
-  UNION ALL
-  SELECT ${DIGEST}::text || concat_ws(':', runs.agent_id, runs.installation_id,
-    place.channel_id, to_char(runs.scheduled_at AT TIME ZONE 'UTC'
-      + make_interval(days => day), 'YYYY-MM-DD'))
-  FROM runs CROSS JOIN generate_series(-1, 2) day
-  CROSS JOIN LATERAL (SELECT runs.channel_id
-    UNION SELECT b.external_surface_id FROM surface_bindings b
-    WHERE b.agent_id = runs.agent_id AND b.surface = 'slack'
-      AND b.installation_id = runs.installation_id) place)`;
+export async function routineRowsOf(
+  db: Database,
+  sessionId: string,
+): Promise<string[]> {
+  const runs = rowsOf<{ id: string; installation_id: string }>(
+    await db.execute(sql`
+      SELECT rr.id, r.installation_id
+      FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
+      WHERE rr.session_id = ${sessionId}::uuid`),
+  );
+  if (runs.length === 0) return [];
+  const ids = `{${runs.map(({ id }) => id).join(",")}}`;
+  const installations = `{${[...new Set(runs.map((run) => run.installation_id))].join(",")}}`;
+  const lines = `{${runs.map(({ id }) => routineContinueKey(id)).join(",")}}`;
+  return rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id FROM slack_outbox WHERE dedupe_key = ANY(${lines}::text[])
+      UNION ALL
+      SELECT id FROM slack_outbox
+      WHERE installation_id = ANY(${installations}::uuid[])
+        AND kind = 'routine_notice' AND dedupe_key LIKE ${`${DIGEST}%`}
+        AND body -> 'run_ids' ?| ${ids}::text[]`),
+  ).map(({ id }) => id);
+}
 
 /** The kind of `routine`'s channel now, null when none is known. */
 const kindOfChannel = (routine: SQL): SQL => sql`(

@@ -854,29 +854,38 @@ describe("what the overnight digest reads", () => {
     const { runId, sessionId } = await run(await routine());
     const other = await run(await routine());
     await line(runId, sessionId);
-    const up = await digest(new Date(NOW));
-    await db
-      .update(schema.slackOutbox)
-      .set({ status: "sent", slackTs: "62.000100" })
-      .where(eq(schema.slackOutbox.id, up));
+    const day = 24 * 60;
     await db.insert(schema.surfaceBindings).values({
       id: randomUUID(),
       workspaceId: world.workspaceId,
       agentId: world.agentId,
       surface: "slack",
       installationId: world.installationId,
-      externalSurfaceId: "CHOME",
+      externalSurfaceId: "C2",
       surfaceKind: "public_channel",
       mode: "on",
       status: "ready",
-      home: true,
       ceilingActions: [],
       ceilingDisclosure: "summary",
     });
-    await digest(new Date(NOW), "CHOME");
+    /** A digest that is up in Slack at `ts`. */
+    const up = async (ts: string, ...of: Parameters<typeof digest>) => {
+      const id = await digest(...of);
+      await db
+        .update(schema.slackOutbox)
+        .set({ status: "sent", slackTs: ts })
+        .where(eq(schema.slackOutbox.id, id));
+      return id;
+    };
+    // Its own, with another's or alone, in a channel its agent is not in too.
+    await up("62.000100", new Date(NOW), "C1", [other.runId, runId]);
+    await up("62.000200", new Date(NOW), "C9", [runId]);
+    await up("62.000300", minutesAgo(-40 * day), "C1", [runId]);
+    await digest(minutesAgo(40 * day), "C9", [runId, other.runId]);
     const stay = [
-      await digest(minutesAgo(5 * 24 * 60)),
-      await digest(new Date(NOW), "C2"),
+      await up("64.000100", minutesAgo(day), "C1", [other.runId]),
+      await up("64.000200", minutesAgo(-day), "C1", [other.runId]),
+      await up("64.000300", new Date(NOW), "C2", [other.runId]),
     ];
     await line(other.runId, other.sessionId);
     const [otherLine] = await db
@@ -889,7 +898,7 @@ describe("what the overnight digest reads", () => {
         sessionId,
         turnIds: [],
       }),
-    ).toBe(3);
+    ).toBe(5);
     expect(await kept()).toEqual([...stay, otherLine?.id as string].sort());
     // What is up in Slack of them comes down there too.
     expect(
@@ -901,6 +910,8 @@ describe("what the overnight digest reads", () => {
     ).toEqual([
       { ts: "61.000100", says: null },
       { ts: "62.000100", says: null },
+      { ts: "62.000200", says: null },
+      { ts: "62.000300", says: null },
     ]);
   });
 
