@@ -488,11 +488,22 @@ export const workspaceSchema = z
   .strict();
 
 /**
- * What ended or blocked someone's access: a manager of the workspace, or Slack
- * saying their account there is deactivated.
+ * What ended or blocked someone's access: a manager of the workspace, Slack
+ * saying their account there is deactivated, or a sign-in provider saying the
+ * same of the account it signs them in by.
  */
-export const ACCESS_ENDED_BY_VALUES = ["manager", "slack"] as const;
+export const ACCESS_ENDED_BY_VALUES = [
+  "manager",
+  "slack",
+  "login_provider",
+] as const;
 export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
+
+/**
+ * `details.reason_code` where Werft does not let someone in: a sign-in provider
+ * that is followed says their account with it is off.
+ */
+export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
 export const memberViewSchema = z
   .object({
@@ -508,11 +519,11 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
- * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_owner`: only two owners demoting or disabling each other at
- * once reach it, or a caller whose own sign-in is blocked, and the write's row
- * locks decide.
+ * the write answers with, `primary_owner` or `company_account_off` (reasons of
+ * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * change nothing. A list never says `last_owner`: only two owners demoting or
+ * disabling each other at once reach it, or a caller whose own sign-in is
+ * blocked, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
@@ -520,6 +531,7 @@ export const MEMBER_REFUSAL_VALUES = [
   "last_owner",
   "member_disabled",
   "account_disabled",
+  COMPANY_ACCOUNT_OFF,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -588,8 +600,25 @@ export const memberRowSchema = memberViewSchema
     actions: memberActionsSchema,
     blocked_at: timestampSchema.nullable().exactOptional().meta({
       description:
-        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
+        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
     }),
+    company_account: z
+      .object({
+        ended_by: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, whose word disabled or blocked the member. Null when something else did.",
+        }),
+        off_at: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does.",
+        }),
+      })
+      .strict()
+      .exactOptional()
+      .meta({
+        description:
+          "What the sign-in providers the workspace follows have to do with the member's access. Absent from a server older than the field.",
+      }),
     token_revocations: z
       .array(memberTokenRevocationSchema)
       .exactOptional()

@@ -36,6 +36,32 @@ export type MemberNotice =
       kind: "member_access_ended";
       facts: MemberAccessNotice & { member_name: string };
     }
+  /**
+   * To the other owners: what a sign-in provider's word did to members' access.
+   * One gathers what it said within a few minutes.
+   */
+  | {
+      kind: "company_accounts_off";
+      facts: {
+        provider_id: string;
+        provider_name: string;
+        /** The members' names. */
+        disabled: string[];
+        /** Only their sign-ins ended: the workspace cannot do without them. */
+        blocked: string[];
+        /** Accounts that may be more than one member's: nobody was changed. */
+        unmatched: string[];
+        /** The pending invites that ended with those disabled. */
+        invites: number;
+        /** The agents left with no active manager. */
+        agents: string[];
+      };
+    }
+  /** To the owners: a provider's accounts have not been read since `since`. */
+  | {
+      kind: "company_accounts_unread";
+      facts: { provider_id: string; provider_name: string; since: string };
+    }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -110,6 +136,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   login_method_unlinked: true,
   admin_added: true,
   member_access_ended: true,
+  company_accounts_off: true,
+  company_accounts_unread: true,
   app_disconnected: true,
   conversation_hidden: true,
   conversation_hidden_yours: true,
@@ -138,6 +166,8 @@ export type MemberNoticeInput = MemberNotice & {
   workspaceId: string;
   userId: string;
   sourceKey: string;
+  /** Not sent before this long; left out, on the next pass. */
+  delayMs?: number;
 };
 
 /**

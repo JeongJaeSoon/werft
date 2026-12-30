@@ -10,6 +10,7 @@ export * from "./authorization-requests.ts";
 export * from "./credential-lifetimes.ts";
 export * from "./departed-memory.ts";
 export * from "./linked-accounts.ts";
+export * from "./login-directories.ts";
 export * from "./login-providers.ts";
 export * from "./managing-team-change.ts";
 export * from "./managing-team-requests.ts";

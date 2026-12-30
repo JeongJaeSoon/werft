@@ -332,6 +332,7 @@ export * from "./settings/ports/installation-settings-store.ts";
 export * from "./access-control/ports/linked-account-store.ts";
 export * from "./access-control/ports/login-method-store.ts";
 export * from "./access-control/ports/reauth-proof.ts";
+export * from "./access-control/ports/login-directory-store.ts";
 export * from "./access-control/ports/login-provider-store.ts";
 export * from "./access-control/ports/login-settings-store.ts";
 export * from "./access-control/ports/profile-store.ts";

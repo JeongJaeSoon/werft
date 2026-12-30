@@ -18,6 +18,7 @@ import type {
 } from "./ports/identity-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
+  COMPANY_ACCOUNT,
   EMERGENCY_LOGIN,
   NOT_FOUND,
   PRIMARY_OWNER,
@@ -68,6 +69,7 @@ const REFUSALS = {
       undefined,
       { field: "email", reason_code: INVITE_ALREADY_MEMBER },
     ),
+  company_account_off: COMPANY_ACCOUNT,
   accepted: () =>
     new SessionServiceError("INVITE_USED", "The invite was already accepted"),
   last_owner: () =>
@@ -198,8 +200,13 @@ export function createInviteService(deps: {
           actions: memberActions(viewer, {
             ...row,
             blocked: row.blockedAt !== null,
+            companyAccountOff: row.offAtProvider !== null,
           }),
           blocked_at: row.blockedAt?.toISOString() ?? null,
+          company_account: {
+            ended_by: row.endedByProvider,
+            off_at: row.offAtProvider,
+          },
           token_revocations: row.tokenRevocations,
           assigned_agents: row.assignedAgents,
           teams: row.teams,

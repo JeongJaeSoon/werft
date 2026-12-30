@@ -53,6 +53,7 @@ describe("values already handed out", () => {
       wct_: mint("conversationTurnToken"),
       wec_: mint("conversationCallToken"),
       wet_: mint("titleToken"),
+      wdt_: mint("directoryToken"),
     };
     const odd = Object.entries(issued).filter(
       ([prefix, value]) =>

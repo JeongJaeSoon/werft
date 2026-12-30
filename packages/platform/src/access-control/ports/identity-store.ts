@@ -449,6 +449,10 @@ export type MemberRowRecord = MemberRecord & {
   primaryOwner: boolean;
   /** Since when their sign-ins are blocked, their role kept. */
   blockedAt: Date | null;
+  /** The provider that ended or blocked their access, by name. */
+  endedByProvider: string | null;
+  /** The provider that says their account with it is off, by name. */
+  offAtProvider: string | null;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
@@ -471,6 +475,8 @@ export type ActingManager = {
 export type CreateInviteResult =
   | { outcome: "created"; invite: InviteRecord }
   | { outcome: "already_member" }
+  /** A sign-in provider says the account with this address is off. */
+  | { outcome: "company_account_off" }
   | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =
@@ -486,7 +492,11 @@ export type ChangeRoleResult =
   | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
   | {
-      outcome: "self_protected" | "member_disabled" | "account_disabled";
+      outcome:
+        | "self_protected"
+        | "member_disabled"
+        | "account_disabled"
+        | "company_account_off";
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({

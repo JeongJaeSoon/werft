@@ -361,6 +361,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_login_provider",
   "disable_login_provider",
   "delete_login_provider",
+  // Following a provider: whom it turns off is turned off here. Agreeing to
+  // turn off those it had turned off before is `confirm`.
+  "connect_login_directory",
+  "confirm_login_directory",
+  "disconnect_login_directory",
   // A person's own ways to sign in. The issuer and the method's id; never
   // the subject or an address.
   "link_login_method",
