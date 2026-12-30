@@ -1,19 +1,17 @@
-// The settings menu's names before the rename. A path, link or button that
-// still says one sends people to a row that is no longer there. "연동 계정"
-// and "連携アカウント" are the personal list's own row, and the en row is
-// lowercase "App integrations", so they stay. "허용 주소" is still the tab
-// inside Website access, so only the sentences that sent people to it as
-// a row are old. The path shapes (`> 모델 연결`, 설정의 모델 연결에서, and the
-// ja pair) hold for every key, allowed or not: the keys i18n.test.ts allows to
-// say the old words use the bare noun, never a path. 설정의 연동 and 「連携」
-// are the shapes without an arrow; the new rows are "앱 연동" and 「アプリ連携」,
-// which they skip.
-// The Runtime and Workspace groups are gone, so any path through one is old,
-// and a "모델 연결 화면" is the old page however it is reached. Of the rows
-// that left Connections & tools only the path is old: "model providers" is
-// also a plain noun, and "실행 설정" still names a card on an agent's settings
-// tab. The former names a menu search still accepts are in
-// components/former-names.ts.
+// The menus' names before the renames. A path, link or button that still says
+// one sends people to a row that is no longer there. "연동 계정" and
+// "連携アカウント" are the account page's own section, so they stay. "허용 주소"
+// is still the tab inside Website access, so only the sentences that sent
+// people to it as a row are old. The path shapes (`> 모델 연결`, 설정의 모델
+// 연결에서, and the ja pair) hold for every key, allowed or not: the keys
+// i18n.test.ts allows to say the old words use the bare noun, never a path.
+// 설정의 연동 and 「連携」 are the shapes without an arrow.
+// The settings' groups are now 기본, 연결, 실행 환경 and 관리, under "워크스페이스
+// 설정": the groups before (조직 설정, 연결·도구, 시스템 설정) are old wherever a
+// path goes through them, as is a path that starts at a bare "설정". Bare
+// "시스템 설정" is still the theme that follows the computer's, and "실행 설정"
+// a card on an agent's settings tab. The former names a menu search still
+// accepts are in menu/screens.ts.
 // "Security level" read as what an agent is allowed to do; the setting is the
 // execution isolation level. tests/old-menu-names.test.ts also reads these in
 // the docs site and the session messages. "Pod Security level" is Kubernetes'.
@@ -29,17 +27,20 @@ export const OLD_MENU_NAMES = {
   ko: [
     OLD_ISOLATION_NAMES.ko,
     /에이전트 연결/,
-    /(?<!앱 )연동 >/,
-    /> 연동(?! 계정)/,
-    /^연동$/,
+    /연동 [>›→]|[>›→] 앱 연동/,
+    /[>›→] 연동(?! 계정)/,
+    /^(앱 )?연동$/,
     /> 모델 연결/,
     /설정의 모델 연결에서/,
     /설정의 연동/,
     /설정의 허용 주소/,
-    /실행 환경 >|> 실행 환경/,
+    /실행 환경 > 패키지/,
     /모델 연결 화면/,
     /워크스페이스 [>›→] /,
-    /연결·도구 [>›→] (모델 프로바이더|외부 접속 주소|패키지)/,
+    /연결·도구/,
+    /조직 설정/,
+    /시스템 설정 [>›→]|[>›→] 시스템 설정/,
+    /(?<!워크스페이스 )설정 [>›→] 실행 환경/,
     /조직 관리 키/,
     /개인 설정/,
     /실효 권한/,
@@ -49,12 +50,14 @@ export const OLD_MENU_NAMES = {
     OLD_ISOLATION_NAMES.en,
     /Agent connections/,
     /\bIntegrations\b/,
+    /App integrations/,
     /\bModel connections\b/,
     /\bAgents without admins\b/,
     /under Allowed addresses in settings/,
-    /> Runtime >|Settings > Runtime\b/,
+    /Runtime > Packages/,
     /Workspace [>›→] (?!Packages lists every bun)/,
-    /Connections & tools [>›→] (Model providers|External addresses|Packages)/,
+    /Connections & tools/,
+    /Settings [>›→] (Organization|System|Runtime)\b/,
     /Organization admin keys/,
     /Personal settings/,
     /\bWorking\b(?! (through earlier|tree|on it))/,
@@ -62,16 +65,19 @@ export const OLD_MENU_NAMES = {
   ja: [
     OLD_ISOLATION_NAMES.ja,
     /エージェント接続/,
-    /(?<!アプリ)連携 >/,
-    /> 連携(?!アカウント|・ツール)/,
+    /連携 [>›→]|[>›→] アプリ連携/,
+    /[>›→] 連携(?!アカウント|・ツール)/,
     /> モデル接続/,
     /設定のモデル接続で/,
     /「連携」/,
     /設定の「許可するアドレス」/,
-    /実行環境 >|> 実行環境/,
+    /実行環境 > パッケージ/,
     /モデル接続(の)?画面/,
     /ワークスペース [>›→] /,
-    /接続・ツール/,
+    /[接連][続携]・ツール/,
+    /組織設定/,
+    /システム設定 [>›→]|[>›→] システム設定/,
+    /(?<!ワークスペース)設定 [>›→] 実行環境/,
     /組織管理キー/,
     /個人設定/,
     /作業中(?!の(ターン|返信|スレッド))/,

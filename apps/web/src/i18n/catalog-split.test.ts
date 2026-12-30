@@ -95,7 +95,7 @@ const parts = {
 } as const;
 
 // The skills and agents catalogs once lived in two files; the snapshot holds
-// their (key, value) pairs from before the split, so a moved sentence or a
+// their (key, value) pairs across the split, so a moved sentence or a
 // dropped key shows up here.
 describe("skills and agents catalogs after the split", () => {
   test.each(["ko", "en", "ja"] as const)(

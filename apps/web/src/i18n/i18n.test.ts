@@ -190,6 +190,7 @@ import {
   memoryAccessJa,
   memoryAccessKo,
 } from "./memory-access.ts";
+import { menuEn, menuJa, menuKo } from "./menu.ts";
 import { modelsEn, modelsJa, modelsKo } from "./models.ts";
 import { monitoringEn, monitoringJa, monitoringKo } from "./monitoring.ts";
 import {
@@ -444,29 +445,32 @@ describe("i18n", () => {
     }
   });
 
-  test("the system settings group and the guidance that names it read the same in each locale", () => {
-    // A key-set comparison passes when every locale drops or misspells a
-    // value together, so the words themselves are pinned.
-    const group = {
-      ko: "시스템 설정",
-      en: "System",
-      ja: "システム設定",
-    };
-    const row = {
-      ko: "AI 모델",
-      en: "AI models",
-      ja: "AI モデル",
-    };
+  test("a sentence says a menu's name where the message names the menu", () => {
+    // The words themselves are pinned: a comparison with the table alone
+    // passes when both are wrong together.
     const guidance = {
-      ko: "설정 > 시스템 설정 > AI 모델",
-      en: "Settings > System > AI models",
-      ja: "設定 > システム設定 > AI モデル",
+      ko: "워크스페이스 설정 > 기본 > AI 모델",
+      en: "Workspace settings > Basics > AI models",
+      ja: "ワークスペース設定 > 基本 > AI モデル",
     };
-    for (const locale of LOCALES) {
-      const catalog = catalogs[locale];
-      expect(catalog["shell.group.system"]).toBe(group[locale]);
-      expect(catalog["settings.connections.nav"]).toBe(row[locale]);
-      expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
+    for (const locale of LOCALES)
+      expect(translate(locale, "agentCard.connectionNone")).toContain(
+        guidance[locale],
+      );
+  });
+
+  test("every menu or role a message names is one, and the same in every locale", () => {
+    const named = (text: string) =>
+      [...new Set(text.match(/\{\w+\.[\w.]+\}/g) ?? [])].sort();
+    for (const [key, text] of Object.entries(ko)) {
+      for (const name of named(text))
+        expect([key, name, name.slice(1, -1) in ko]).toEqual([key, name, true]);
+      for (const locale of LOCALES)
+        expect([
+          locale,
+          key,
+          named(catalogs[locale][key as keyof typeof ko]),
+        ]).toEqual([locale, key, named(text)]);
     }
   });
 
@@ -478,7 +482,7 @@ describe("i18n", () => {
       const catalog = catalogs[locale];
       const text = catalog["error.LOGIN_LINK_REQUIRED"];
       expect(text).toContain(
-        `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`,
+        `${catalog["menu.account"]} > ${catalog["menu.loginMethods"]}`,
       );
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
@@ -497,9 +501,9 @@ describe("i18n", () => {
     {
       name: "the webhook-failed hint for a member asks an owner, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 워크스페이스 설정 > 연결 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Workspace settings > Connections > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに ワークスペース設定 > 接続 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -508,9 +512,8 @@ describe("i18n", () => {
   });
 
   test.each(ADMIN_ONLY_HINTS)("$name", (hint) => {
-    expect(ko[hint.key]).toBe(hint.ko);
-    expect(en[hint.key]).toBe(hint.en);
-    expect(ja[hint.key]).toBe(hint.ja);
+    for (const locale of LOCALES)
+      expect(translate(locale, hint.key)).toBe(hint[locale]);
   });
 
   test("ja names the workspace role apart from the agent manager in one sentence", () => {
@@ -530,33 +533,13 @@ describe("i18n", () => {
     expect(withChevron).toEqual([]);
   });
 
-  // The page and its sidebar row are one name: an h1 that keeps the old word
-  // beside a renamed row reads as another page.
-  test.each([
-    "networkAccess",
-    "settings.connections",
-    "agentsWithoutManager",
-    "integrations",
-  ] as const)(
-    "the %s page is titled with its sidebar row's name, in every locale",
-    (page) => {
-      for (const locale of LOCALES) {
-        const catalog = catalogs[locale];
-        expect([locale, catalog[`${page}.title`]]).toEqual([
-          locale,
-          catalog[`${page}.nav`],
-        ]);
-      }
-    },
-  );
-
-  // Old row names that are also plain nouns: a model connection is what a
-  // provider holds, and an agent can have no owner. They are old only where
-  // they name the row, so the keys below, which use them as nouns, stay.
+  // An old row name that is also a plain noun: a model connection is what a
+  // provider holds. It is old only where it names the row, so the keys below,
+  // which use it as a noun, stay.
   const OLD_MENU_WORDS = {
-    ko: [/모델 연결/, /관리자 없는 에이전트/],
+    ko: [/모델 연결/],
     en: [],
-    ja: [/モデル接続/, /管理者のいないエージェント/],
+    ja: [/モデル接続/],
   } as const;
   const MENU_WORDS_AS_NOUNS = new Set([
     "slack.settingsUnavailable.body",
@@ -596,9 +579,6 @@ describe("i18n", () => {
     "decisionModel.add",
     "error.CATALOG_MISMATCH",
     "error.AGENT_SETTINGS_UNAVAILABLE",
-    "permission.agent.without_manager.assign",
-    "agentsWithoutManager.empty",
-    "error.LAST_AGENT_MANAGER",
   ]);
 
   test("no message names a settings menu by its old name", () => {
@@ -634,12 +614,15 @@ describe("i18n", () => {
       "ko",
       "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 오너가 설정의 허용 주소에서 바꿉니다.",
     ],
-    ["ko", "설정 > 실행 환경 > 패키지"],
+    ["ko", "앱 연동"],
+    ["ko", "앱 연동 > GitHub에서 등록한다."],
+    ["ko", "설정 > 연결·도구 > MCP 서버"],
+    ["ko", "설정 > 조직 설정 > 일반"],
+    ["ko", "설정 > 시스템 설정 > AI 모델"],
     ["ko", "설정 > 실행 환경"],
     ["ko", "실행 환경 > 패키지"],
     ["ko", "본인의 API key는 콘솔의 모델 연결 화면에서 넣는다."],
     ["ko", "모델 연결 화면으로 가세요"],
-    ["ko", "설정 > 워크스페이스 > 앱 연동 > GitHub에서 등록한다."],
     ["ko", "설정 > 워크스페이스 > 모델 프로바이더"],
     ["ko", "설정 > 워크스페이스 > MCP 서버"],
     ["ko", "설정 > 워크스페이스 > 외부 접속 주소"],
@@ -663,10 +646,11 @@ describe("i18n", () => {
       "en",
       "The addresses this agent may reach without a credential. Workspace owners change them under Allowed addresses in settings.",
     ],
-    ["en", "Settings > Runtime > Packages: what the worker images can run"],
+    ["en", "App integrations > Slack"],
+    ["en", "Settings > Organization > General"],
+    ["en", "Settings > System > AI models"],
     ["en", "Pick the images under Settings > Runtime."],
     ["en", "Console > Runtime > Packages"],
-    ["en", "Settings > Workspace > App integrations > Slack"],
     ["en", "Settings > Workspace > Model providers"],
     ["en", "Settings > Workspace > MCP servers"],
     ["en", "Settings > Workspace > External addresses"],
@@ -694,13 +678,15 @@ describe("i18n", () => {
       "ja",
       "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースオーナーが設定の「許可するアドレス」で変更します。",
     ],
-    ["ja", "設定 > 実行環境 > パッケージ"],
+    ["ja", "アプリ連携 > GitHub"],
+    ["ja", "設定 > 連携・ツール > MCP サーバー"],
+    ["ja", "設定 > 組織設定 > 一般"],
+    ["ja", "設定 > システム設定 > AI モデル"],
     ["ja", "設定 > 実行環境"],
     ["ja", "実行環境 > パッケージ"],
     ["ja", "コンソールのモデル接続画面でキーを入れます。"],
     ["ja", "モデル接続画面"],
     ["ja", "モデル接続の画面でキーを入れます。"],
-    ["ja", "設定 > ワークスペース > アプリ連携 > GitHub"],
     ["ja", "設定 > ワークスペース > モデルプロバイダー"],
     ["ja", "設定 > ワークスペース > MCP サーバー"],
     ["ja", "設定 > ワークスペース > 外部接続先"],
@@ -753,25 +739,12 @@ describe("i18n", () => {
 
   test.each([
     ["ko", "모델 연결"],
-    ["ko", "관리자 없는 에이전트"],
     ["ja", "モデル接続"],
-    ["ja", "管理者のいないエージェント"],
   ] as const)("the old words catch the %s word %p", (locale, old) => {
     const caught = OLD_MENU_WORDS[locale].filter((pattern) =>
       pattern.test(old),
     );
     expect(caught).toHaveLength(1);
-  });
-
-  // The button on the home checklist is the providers page's name; as a bare
-  // "모델 연결" it passes the word check above only where a key is allowed.
-  test("the home checklist button to the model providers page reads the page's name", () => {
-    for (const locale of LOCALES) {
-      expect([locale, catalogs[locale]["home.setup.toConnections"]]).toEqual([
-        locale,
-        catalogs[locale]["settings.connections.nav"],
-      ]);
-    }
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
@@ -1030,6 +1003,7 @@ describe("i18n", () => {
         agentMenuKo,
         accessLogKo,
         memoryAccessKo,
+        menuKo,
         usageKo,
         usingAgentsKo,
         achievementsKo,
@@ -1127,6 +1101,7 @@ describe("i18n", () => {
         agentMenuJa,
         accessLogJa,
         memoryAccessJa,
+        menuJa,
         usageJa,
         usingAgentsJa,
         achievementsJa,
@@ -1224,6 +1199,7 @@ describe("i18n", () => {
         agentMenuEn,
         accessLogEn,
         memoryAccessEn,
+        menuEn,
         usageEn,
         usingAgentsEn,
         achievementsEn,
