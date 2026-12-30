@@ -378,8 +378,9 @@ export function wiredProposalPresses(
   db: Database,
   stage: ProposalPressStage,
   /** The policy's answer to a request; allow by default. */
-  decide: (request: AuthorizationRequest) => AuthorizationDecision = () =>
-    allow,
+  decide: (
+    request: AuthorizationRequest,
+  ) => AuthorizationDecision | Promise<AuthorizationDecision> = () => allow,
 ) {
   const signingSecret = randomUUID();
   const slackAppId = randomUUID();
@@ -412,8 +413,6 @@ export function wiredProposalPresses(
   const sharingAsks: string[][] = [];
   /** Who Slack says is in a channel. */
   let guests: "absent" | "present" | "unknown" = "absent";
-  /** The accounts the policy reads as a guest's. */
-  const guestIds = new Set<string>();
   /** What each window opened, and each change of it, showed. */
   const views: Record<string, unknown>[] = [];
   const asked: AuthorizationRequest[] = [];
@@ -586,14 +585,6 @@ export function wiredProposalPresses(
         if (options?.record === false) unrecorded.push(request);
         return decide(request);
       },
-      conversationViewerOf: async (subject: { actor_user_id?: string }) => ({
-        userId: subject.actor_user_id ?? null,
-        agentIds: [],
-        presentIn: [],
-        ...(guestIds.has(subject.actor_user_id ?? "") && {
-          guest: { publicIn: [], dms: true },
-        }),
-      }),
       refuse: async () => {
         throw new Error("no press here is refused before the policy");
       },
@@ -801,10 +792,6 @@ export function wiredProposalPresses(
     /** Slack says the channel's guests are `now` from now on. */
     guestsAre: (now: typeof guests) => {
       guests = now;
-    },
-    /** The policy reads `userId` as a guest from now on. */
-    guestIs: (userId: string) => {
-      guestIds.add(userId);
     },
     reply,
     web,

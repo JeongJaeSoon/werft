@@ -47,6 +47,7 @@ export const ROUTINE_PROPOSAL_NOTICES: Record<
 > = {
   started: null,
   started_unposted: "routineProposalStartedUnposted",
+  started_home: "routineProposalStartedHome",
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",

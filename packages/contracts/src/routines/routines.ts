@@ -126,6 +126,8 @@ export type LookBackStopResult =
  */
 export type RoutineResumeResult =
   | "resumed"
+  /** On again, and its runs post nothing in its channel. */
+  | "resumed_unposted"
   | "already_on"
   | "deleted"
   | "unlinked"

@@ -429,13 +429,15 @@ export function createPostgresLookAroundProposals(
 /**
  * Whether what the run `rr` of the routine `r` says is kept from guests, and
  * goes up in the agent's home channel alone: it watched a channel other than
- * the routine's own, or was told what a package update closed to guests says.
+ * the routine's own, or was told what a package update closed to guests says,
+ * as its routine may be before any run has a session.
  */
 // A function, as `lookAroundPlace` is: the module of the judgment it asks may
 // be read before that one is.
 export const keptFromGuests = () => sql`(EXISTS (
   SELECT 1 FROM look_around_channels lc
   WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)
+  OR r.told_updates IS NOT NULL
   OR ${updateWorkClosedToGuests(sql`rr.session_id`)})`;
 
 /** The channels the run `rr` read, by id and name, in id order. */

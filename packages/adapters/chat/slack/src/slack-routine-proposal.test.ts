@@ -435,10 +435,29 @@ describe("a routine's draft card", () => {
     );
   });
 
-  test("a long task is cut to what one section holds", () => {
-    const long = card({ instructions: "x".repeat(5000) });
-    expect([...(blocksOf(long)[2]?.text?.text ?? "")].length).toBe(3000);
-  });
+  test.each([
+    ["one word", "x".repeat(4000), ""],
+    ["characters of two halves", "🗂".repeat(2000), ""],
+    ["sentences", `${"Look again. ".repeat(330)}The end.`, " "],
+    ["lines", `${"Look at one more place\n".repeat(170)}The end.`, "\n"],
+  ])(
+    "a long task of %s is read to its end, over as many sections as it takes",
+    (_, instructions, cut) => {
+      const texts = blocksOf(card({ instructions }))
+        .slice(2)
+        .flatMap(({ type, text }) => (type === "section" && text ? text : []));
+      expect(texts.length).toBeGreaterThan(1);
+      for (const { type, text } of texts) {
+        expect(type).toBe("plain_text");
+        expect(text.length).toBeLessThanOrEqual(3000);
+        // No half of a character on its own.
+        expect(text).not.toMatch(/\p{Surrogate}/u);
+      }
+      expect(texts.map(({ text }) => text).join(cut)).toBe(
+        `할 일\n${instructions}`,
+      );
+    },
+  );
 });
 
 describe("the card once its time to start passed", () => {

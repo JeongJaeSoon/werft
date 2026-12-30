@@ -45,7 +45,8 @@ const slackUser = (id: string) => ({
 });
 const secrets = () => ({ get: async () => randomUUID() }) as never;
 
-function wired() {
+/** `guests`: who Slack says is in every channel. */
+function wired(guests: "absent" | "present" | "unknown" = "absent") {
   const { authorization, channelMembers } = wireAuthorization({
     db,
     apiUrl: "https://slack.example/api",
@@ -83,6 +84,8 @@ function wired() {
       botName: async () => null,
     },
     logger,
+    sharing: { sharingOf: async () => "internal" as const },
+    guestsIn: async () => guests,
     consoleOrigin: "https://console.example",
     followUps: "on" as const,
   };
@@ -439,6 +442,42 @@ describe("turning a routine back on in words", () => {
     expect(await pauser.resume(press(people.team, id))).toBe("refused");
     expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
   }, 30_000);
+});
+
+describe("a routine no guest is to know of, turned back on from Slack", () => {
+  test.each([
+    ["present", true, "_unposted"],
+    ["unknown", true, "_unposted"],
+    ["absent", true, ""],
+    ["present", false, ""],
+  ] as const)(
+    "with guests %s in its channel (told of an update: %s), tells its presser as the console does whether its runs are posted there",
+    async (guests, told, suffix) => {
+      const { pauser, home } = wired(guests);
+      const paused = async () => {
+        const id = await routine("paused");
+        if (told) {
+          await client.query(
+            "UPDATE routines SET told_updates = '[]' WHERE id = $1",
+            [id],
+          );
+        }
+        return id;
+      };
+      expect(await pauser.resume(press(people.admin, await paused()))).toBe(
+        `resumed${suffix}`,
+      );
+      const { userId } = people.admin;
+      expect(
+        await home.move(
+          { kind: "confirmed", userId, role: "owner" },
+          at(people.admin),
+          { act: "routine_resume", id: await paused() },
+        ),
+      ).toBe(`moved${suffix}`);
+    },
+    30_000,
+  );
 });
 
 describe("the line of a paused routine, once it is back on", () => {

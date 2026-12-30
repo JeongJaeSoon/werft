@@ -11,7 +11,9 @@ import {
 import type { RoutineProposalView } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import type { SlackBotApi } from "./slack-config-api.ts";
+import { homeLinkButton } from "./slack-home-view.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
+import { isSafeLink } from "./slack-presentation.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
 import { plain } from "./slack-prompts.ts";
 import type { ProposalPress } from "./slack-proposal-notice.ts";
@@ -24,14 +26,31 @@ import { slackMaskedBody } from "./slack-secret-mask.ts";
 // Slack's limit on a window's title and buttons.
 const LABEL_MAX = 24;
 
-const COPY: Readonly<Record<UserLocale, { title: string; refused: string }>> = {
-  ko: { title: "루틴 제안", refused: "볼 수 없어요" },
-  ja: { title: "ルーティンの提案", refused: "表示できません" },
-  en: { title: "Routine proposal", refused: "You can't view this" },
+const COPY: Readonly<
+  Record<UserLocale, { title: string; refused: string; unlinked: string }>
+> = {
+  ko: {
+    title: "루틴 제안",
+    refused: "볼 수 없어요",
+    unlinked:
+      "Slack 계정을 연결한 사람만 볼 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
+  },
+  ja: {
+    title: "ルーティンの提案",
+    refused: "表示できません",
+    unlinked:
+      "Slackアカウントを連携した人だけが表示できます。WebコンソールでSlackアカウントを連携してください",
+  },
+  en: {
+    title: "Routine proposal",
+    refused: "You can't view this",
+    unlinked:
+      "Only someone who linked their Slack account can view this. Link yours in the web console",
+  },
 };
 
 const NOTICES: Record<
-  Exclude<RoutineProposalView["status"], "open" | "refused">,
+  Exclude<RoutineProposalView["status"], "open" | "refused" | "unlinked">,
   SlackNoticeMessage
 > = {
   expired: "proposalExpired",
@@ -53,9 +72,22 @@ const only = (locale: UserLocale, text: string) =>
 async function drawn(
   locale: UserLocale,
   view: RoutineProposalView,
+  connectUrl: string,
   at?: { p: string; c: string; m: string; t: string },
 ) {
   if (view.status === "refused") return only(locale, COPY[locale].refused);
+  if (view.status === "unlinked") {
+    const label = SLACK_NOTICE_MESSAGES[locale].connectInConsole;
+    return windowOf(locale, [
+      {
+        type: "section",
+        text: plain(COPY[locale].unlinked),
+        ...(isSafeLink(connectUrl) && {
+          accessory: homeLinkButton(label, connectUrl),
+        }),
+      },
+    ]);
+  }
   if (view.status !== "open") {
     return only(locale, SLACK_NOTICE_MESSAGES[locale][NOTICES[view.status]]);
   }
@@ -73,7 +105,7 @@ async function drawn(
         ...slackRoutineDraftOf(routine_proposal),
         // A member asked to read it, alone.
         saysWhy: true,
-        unposted: view.unposted,
+        postsAt: view.postsAt,
       }),
     ),
     callback_id: SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK,
@@ -95,6 +127,8 @@ export function createRoutineProposalViewPress(
   host: PressHost,
   deps: {
     routineDrafts?: RoutineProposalViewer;
+    /** The web page where a person links their accounts; empty with no console. */
+    connectUrl: string;
     slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
     channelLeftFor(
       agentId: string,
@@ -160,13 +194,16 @@ export function createRoutineProposalViewPress(
           })) ?? view;
         await deps.slack.updateView(botToken, {
           viewId,
-          view: await drawn(locale, view, at),
+          view: await drawn(locale, view, deps.connectUrl, at),
         });
       } catch (error) {
         view = { status: "unavailable" };
         host.failed(pressed, error);
         await deps.slack
-          .updateView(botToken, { viewId, view: await drawn(locale, view) })
+          .updateView(botToken, {
+            viewId,
+            view: await drawn(locale, view, deps.connectUrl),
+          })
           .catch(() => {});
       }
       host.handled(agentId, host.ok(`routine_proposal_view:${view.status}`));

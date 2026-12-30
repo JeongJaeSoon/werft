@@ -61,6 +61,7 @@ export const ROUTINE_PRESSES: ReadonlyMap<string, keyof RoutinePauser> =
 const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
   {
     resumed: "routineResumed",
+    resumed_unposted: "routineResumedUnposted",
     already_on: "routineAlreadyOn",
     deleted: "routineDeleted",
     unlinked: "routineResumeUnlinked",

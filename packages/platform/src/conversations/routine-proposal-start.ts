@@ -15,22 +15,35 @@ import type {
 /**
  * What a press on a routine draft's [Start] came to: as a task proposal's,
  * a look-around whose channel Slack would not say who shares, or one turned
- * on that posts nothing in its channel (`keptOffChannel`).
+ * on that posts nothing in its channel, or posts in the agent's home channel
+ * (`postsAt`).
  */
 export type RoutineProposalStartResult =
   | TaskProposalStartResult
   | "started_unposted"
+  | "started_home"
   | "sharing_unconfirmed";
+
+/** Where its runs post: as its draft says, nowhere, or the agent's home channel. */
+export type RoutineProposalPostsAt = "drafted" | "nowhere" | "home";
 
 /** What a press of [View] on a routine draft's card may be shown. */
 export type RoutineProposalView =
   | {
       status: "open";
       card: NonNullable<StartableRoutineProposal["card"]>;
-      /** Its runs would post nothing in the channel, as of now. */
-      unposted: boolean;
+      /** As of now. */
+      postsAt: RoutineProposalPostsAt;
     }
-  | { status: "refused" | "expired" | "already_started" | "unavailable" };
+  | {
+      /** `unlinked`: a member's, who has yet to link their Slack account. */
+      status:
+        | "refused"
+        | "unlinked"
+        | "expired"
+        | "already_started"
+        | "unavailable";
+    };
 
 /** A press of a routine draft's [Start], as Slack sent it. */
 export type RoutineProposalPress = {
@@ -43,12 +56,13 @@ export type RoutineProposalPress = {
 
 /**
  * The presser judged as a message of theirs in the channel is, against the
- * channel's binding: `dropped` when the press reached no agent of the app.
+ * channel's binding: `dropped` when the press reached no agent of the app,
+ * `unlinked` for a member refused for want of a live Slack link alone.
  * An allowed presser with no linked account has no `userId`.
  */
 export type RoutineProposalPresserJudgment =
   | { status: "dropped" }
-  | { status: "refused" }
+  | { status: "refused" | "unlinked" }
   | {
       status: "allowed";
       principal: Principal;
@@ -70,8 +84,28 @@ type JudgeDeps = {
   };
 };
 
+/**
+ * What a look-around no guest is to know of finds goes up in the agent's home
+ * channel, whoever is in its own.
+ */
+const postsAt = async (
+  deps: JudgeDeps,
+  proposal: StartableRoutineProposal,
+): Promise<RoutineProposalPostsAt> =>
+  proposal.closedToGuests && proposal.draft.sources !== undefined
+    ? "home"
+    : (await keptOffChannel(deps, proposal.closedToGuests, proposal))
+      ? "nowhere"
+      : "drafted";
+
+const STARTED = {
+  drafted: "started",
+  nowhere: "started_unposted",
+  home: "started_home",
+} as const satisfies Record<RoutineProposalPostsAt, RoutineProposalStartResult>;
+
 type JudgedPress =
-  | { not: "expired" | "unavailable" | "refused"; reason: string }
+  | { not: "expired" | "unavailable" | "refused" | "unlinked"; reason: string }
   | {
       not: null;
       proposal: StartableRoutineProposal;
@@ -104,8 +138,8 @@ async function judgedPress(
   if (judged.status === "dropped") {
     return { not: "unavailable", reason: "dropped" };
   }
-  if (judged.status === "refused") {
-    return { not: "refused", reason: "refused" };
+  if (judged.status !== "allowed") {
+    return { not: judged.status, reason: judged.status };
   }
   const { userId, principal } = judged;
   if (userId === null) return { not: "refused", reason: "unlinked" };
@@ -136,7 +170,7 @@ export async function viewRoutineProposal(
   return {
     status: "open",
     card: proposal.card,
-    unposted: await keptOffChannel(deps, proposal.closedToGuests, proposal),
+    postsAt: await postsAt(deps, proposal),
   };
 }
 
@@ -162,14 +196,22 @@ export async function startRoutineProposal(
 ): Promise<RoutineProposalStartResult> {
   const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
   const not = (
-    result: Exclude<RoutineProposalStartResult, "started" | "started_unposted">,
+    result: Exclude<
+      RoutineProposalStartResult,
+      (typeof STARTED)[keyof typeof STARTED]
+    >,
     reason: string,
   ) => {
     deps.logger.info("Routine proposal not started", { ...ids, reason });
     return result;
   };
   const judged = await judgedPress(deps, press);
-  if (judged.not !== null) return not(judged.not, judged.reason);
+  if (judged.not !== null) {
+    return not(
+      judged.not === "unlinked" ? "refused" : judged.not,
+      judged.reason,
+    );
+  }
   const { proposal } = judged;
   if (proposal.draft.sources !== undefined) {
     const sharing = await deps.sharingOf(proposal, "listen");
@@ -188,11 +230,7 @@ export async function startRoutineProposal(
   if ("problem" in read || first === null) {
     return not("expired", "no_run_left");
   }
-  const unposted = await keptOffChannel(
-    deps,
-    proposal.closedToGuests,
-    proposal,
-  );
+  const place = await postsAt(deps, proposal);
   const started = await deps.store.start({
     workspaceId: press.workspaceId,
     proposalId: proposal.id,
@@ -215,5 +253,5 @@ export async function startRoutineProposal(
         error,
       });
     });
-  return unposted ? "started_unposted" : "started";
+  return STARTED[place];
 }

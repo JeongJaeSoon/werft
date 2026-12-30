@@ -1041,7 +1041,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         slackNoticeSaid(pressed.locale, {
           message: notices[result] ?? "routineResumeUnavailable",
         }),
-        ["paused", "already_paused", "resumed", "already_on"].includes(result)
+        [
+          "paused",
+          "already_paused",
+          "resumed",
+          "resumed_unposted",
+          "already_on",
+        ].includes(result)
           ? routineUrl(origin, agentId, routineId)
           : result === "unlinked"
             ? deps.connectUrl

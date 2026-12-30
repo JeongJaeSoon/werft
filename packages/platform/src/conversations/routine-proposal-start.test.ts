@@ -186,6 +186,7 @@ describe("a press of a routine draft's [Start]", () => {
   test.each([
     ["a press that reached no agent", { status: "dropped" }, "unavailable"],
     ["a presser refused", { status: "refused" }, "refused"],
+    ["a member with no account linked", { status: "unlinked" }, "refused"],
     [
       "a presser allowed with no linked account",
       {
@@ -258,12 +259,28 @@ describe("[보안] a draft no guest is to know of", () => {
       expect(await w.view()).toEqual({
         status: "open",
         card: CLOSED.card as never,
-        unposted,
+        postsAt: unposted ? "nowhere" : "drafted",
       });
       expect(await w.press()).toBe(unposted ? "started_unposted" : "started");
       expect(w.starts).toHaveLength(1);
     },
   );
+
+  test("a look-around posts in the agent's home channel, whoever is in its own", async () => {
+    const proposal = {
+      ...CLOSED,
+      draft: { ...CLOSED.draft, sources: [{ kind: "past_tasks" as const }] },
+    };
+    for (const guests of ["present", "absent"] as const) {
+      const w = world({ proposal, sharing: "internal", guests });
+      expect(await w.view()).toMatchObject({ postsAt: "home" });
+      expect(await w.press()).toBe("started_home");
+    }
+    const open = { ...proposal, closedToGuests: false };
+    const w = world({ proposal: open, sharing: "internal" });
+    expect(await w.view()).toMatchObject({ postsAt: "drafted" });
+    expect(await w.press()).toBe("started");
+  });
 
   test("asks no one who is in a direct message", async () => {
     const channelId = "D0TALK";
@@ -285,6 +302,11 @@ describe("[보안] a draft no guest is to know of", () => {
 
   test.each([
     ["one refused", { judged: { status: "refused" } }, "refused"],
+    [
+      "one its member has to link an account for",
+      { judged: { status: "unlinked" } },
+      "unlinked",
+    ],
     ["one gone", { proposal: null }, "expired"],
     ["one closed", { proposal: { ...CLOSED, state: "expired" } }, "expired"],
     [

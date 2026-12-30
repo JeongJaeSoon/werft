@@ -24,6 +24,7 @@ import {
   routinePausedKey,
   routinePauseMentions,
 } from "./routine-run-notices.ts";
+import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 describe("a routine's pause line", () => {
@@ -208,6 +209,7 @@ describe("a routine's pause line", () => {
   test("[보안] every line about a routine no guest is to know of is for members alone, but in a direct message", async () => {
     const made = await routineMadeBy(await member("U0MAKER"));
     const outbox = createPostgresSlackOutboxStore(db);
+    const scheduled = createPostgresScheduledWork(db);
     const { rows: apps } = await client.query<{ id: string; release: string }>(
       `SELECT sa.id, a.active_release_id AS release
        FROM slack_apps sa JOIN agents a ON a.id = sa.agent_id`,
@@ -240,10 +242,22 @@ describe("a routine's pause line", () => {
         again: false,
       });
       await createPostgresRoutinePausedLines(db, outbox)(routine, run);
+      // Asked for in words, and stopped by a person.
+      const { workspaceId, agentId, channelId, closedToGuests } = routine;
+      const [work] = await scheduled.routines(workspaceId, agentId);
+      if (work === undefined) throw new Error("no routine");
+      const by = { stopped: { by: "U0MAKER", at: new Date() } };
+      for (const line of [{}, by]) {
+        await scheduled.say(
+          { workspaceId, agentId, teamId: "T1", channelId, threadTs: "" },
+          { ...work, closedToGuests } as typeof work,
+          { ...line, userId: null, dedupeKey: randomUUID() },
+        );
+      }
       const { rows } = await client.query<{ alone: boolean }>(
         "SELECT body ? 'members_only' AS alone FROM slack_outbox",
       );
-      expect(rows).toEqual(Array(4).fill({ alone }));
+      expect(rows).toEqual(Array(6).fill({ alone }));
     }
   });
 

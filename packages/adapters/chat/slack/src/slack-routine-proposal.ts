@@ -9,6 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  RoutineProposalPostsAt,
   SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
@@ -43,8 +44,8 @@ export type SlackRoutineDraft = {
    * Else it says only that there are some.
    */
   saysWhy?: boolean;
-  /** Its runs post nothing in the channel: said in the place of where they do. */
-  unposted?: boolean;
+  /** Said in the place of the channel when its runs post elsewhere. */
+  postsAt?: RoutineProposalPostsAt;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -182,6 +183,7 @@ const COPY: Readonly<
         sources: string;
         place: string;
         placeChannel: string;
+        placeHome: string;
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
@@ -233,6 +235,8 @@ const COPY: Readonly<
       sources: "볼 곳",
       place: "제안 자리",
       placeChannel: "이 채널에, 할 만한 일을 찾았을 때만",
+      placeHome:
+        "에이전트의 홈 채널에, 할 만한 일을 찾았을 때만. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있어요",
       readsOnly:
         "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
       source: {
@@ -293,6 +297,8 @@ const COPY: Readonly<
       sources: "見る場所",
       place: "提案の場所",
       placeChannel: "このチャンネルに、やる価値のある作業を見つけたときだけ",
+      placeHome:
+        "エージェントのホームチャンネルに、やる価値のある作業を見つけたときだけ。投稿できなかったときはコンソールの実行記録で確認できます",
       readsOnly:
         "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません",
       source: {
@@ -353,6 +359,8 @@ const COPY: Readonly<
       sources: "Looks at",
       place: "Proposals go to",
       placeChannel: "This channel, only when it finds work worth doing",
+      placeHome:
+        "The agent's home channel, only when it finds work worth doing. If it can't be posted there, see its runs in the console",
       readsOnly:
         "It only reads. Work it finds is proposed, and starts only when someone presses [Start]",
       source: {
@@ -448,6 +456,32 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+// A section's text holds 3,000 characters.
+const SECTION_MAX = 3000;
+/**
+ * The whole text in as many sections as it takes, so nobody starts a task
+ * they could not read to its end: cut at a line's end or a space when one is
+ * near, else between two characters. Only what it is cut at is left out.
+ */
+function wholeSections(text: string): unknown[] {
+  const pieces: string[] = [];
+  let left = text;
+  while (left.length > SECTION_MAX) {
+    const at = ["\n", " "]
+      .map((mark) => left.lastIndexOf(mark, SECTION_MAX))
+      .find((found) => found > SECTION_MAX / 2);
+    // Never between the halves of one character.
+    const half = /[\uD800-\uDBFF]/.test(left.charAt(SECTION_MAX - 1));
+    const end = at ?? SECTION_MAX - (half ? 1 : 0);
+    pieces.push(left.slice(0, end));
+    left = left.slice(at === undefined ? end : end + 1);
+  }
+  // Slack refuses a section of nothing but space.
+  return [...pieces, left]
+    .filter((piece) => piece.trim() !== "")
+    .map((piece) => ({ type: "section", text: plain(piece, SECTION_MAX) }));
+}
+
 type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
 const unreadNow = (
   source: DraftSource,
@@ -495,18 +529,20 @@ export function slackRoutineDraftBlocks(
         draft.sources === undefined
           ? field(
               copy.place,
-              draft.unposted
+              draft.postsAt === "nowhere"
                 ? copy.unposted
                 : draft.threadTs === null
                   ? runs.placeChannel
                   : runs.placeThread,
             )
-          : draft.unposted
-            ? field(lookAround.place, copy.unposted)
-            : field(
-                lookAround.place,
-                once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
-              ),
+          : field(
+              lookAround.place,
+              draft.postsAt === "home"
+                ? lookAround.placeHome
+                : once
+                  ? onlyOnce.lookAroundPlace
+                  : lookAround.placeChannel,
+            ),
       ],
     },
     ...(draft.sources === undefined
@@ -545,10 +581,7 @@ export function slackRoutineDraftBlocks(
             ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
             : []),
         ]),
-    {
-      type: "section",
-      text: plain(`${copy.instructions}\n${draft.instructions}`),
-    },
+    ...wholeSections(`${copy.instructions}\n${draft.instructions}`),
     ...(draft.foundBySearch === undefined
       ? []
       : [

@@ -11,7 +11,6 @@ import {
   type ChannelGuestsReadable,
   type ChannelSharingReadable,
   channelSharingNow,
-  conversationViewerFor,
   type LinkedAccountStore,
   type RoutineProposalPress,
   type RoutineProposalPresserJudgment,
@@ -84,18 +83,20 @@ export function slackRoutineProposalStarter(deps: {
         connectUrl: slackConnectUrl(deps.consoleOrigin),
       });
       if (decision.status === "dropped") return { status: "dropped" };
-      if (decision.decision.outcome !== "allow") {
-        return { status: "refused" };
+      const guest = decision.subject.surface.slack_user_kind !== "member";
+      const { outcome, reason_code } = decision.decision;
+      if (outcome !== "allow") {
+        const toLink =
+          reason_code === "unlinked" || reason_code === "stale_link";
+        return { status: toLink && !guest ? "unlinked" : "refused" };
       }
       const caller = slackCallerOf(decision, requestId);
-      const viewer = await conversationViewerFor(deps.authorization, caller, [
-        press.agentId,
-      ]);
       return {
         status: "allowed",
         principal: caller,
         userId: decision.actorUserId ?? null,
-        guest: viewer.guest !== undefined || viewer.userId === null,
+        // As Slack says of them now: a guest the workspace lets in is allowed.
+        guest,
       };
     },
   });
