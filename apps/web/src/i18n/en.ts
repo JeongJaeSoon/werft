@@ -47,6 +47,7 @@ import { homeEn } from "./home.ts";
 import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
+import { loginDirectoryEn } from "./login-directory.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
@@ -517,6 +518,7 @@ export const en: Record<MessageKey, string> = {
   ...linkedEn,
   ...personalMcpEn,
   ...loginMethodsEn,
+  ...loginDirectoryEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
   ...dmEn,

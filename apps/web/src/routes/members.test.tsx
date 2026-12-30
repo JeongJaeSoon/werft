@@ -709,6 +709,75 @@ describe("멤버 화면", () => {
     await screen.findByRole("button", { name: "Gone 관리" });
   });
 
+  describe("회사 계정이 꺼진 사람", () => {
+    const refused = {
+      allowed: false,
+      reason: "company_account_off",
+    } as const;
+    const account = { ended_by: "OneLogin", off_at: "OneLogin" };
+    const rows = (...people: MemberRow[]) => ({
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: people, next_cursor: null })),
+      ...noInvites,
+    });
+    const [ownerRow, goneRow] = memberPage({
+      items: [owner, gone],
+      next_cursor: null,
+    }).items as [MemberRow, MemberRow];
+
+    test.each([
+      [
+        "비활성화된 사람의 [다시 활성화]",
+        "다시 활성화",
+        {
+          ...goneRow,
+          actions: { ...goneRow.actions, enable: refused },
+        },
+      ],
+      [
+        "로그인이 막힌 오너의 [로그인 막은 것 풀기]",
+        "로그인 막은 것 풀기",
+        {
+          ...goneRow,
+          disabled_at: null,
+          blocked_at: "2026-10-11T00:00:00.000Z",
+          actions: { ...goneRow.actions, unblock: refused },
+        },
+      ],
+    ])("%s는 보내지 않고 어디서 켜야 하는지 말한다", async (_, item, row) => {
+      const { api } = renderAt(
+        "/members",
+        rows(ownerRow, { ...row, company_account: account }),
+      );
+      const user = await setupUser();
+      await choose(user, "Gone", item);
+      const dialog = await screen.findByRole("dialog", {
+        name: "OneLogin에서 먼저 활성화하세요",
+      });
+      expect(dialog.textContent).toContain("Gone 님의 회사 계정");
+      expect(rowOf("Gone").textContent).toContain("OneLogin에서 비활성화됨");
+      await user.click(within(dialog).getByRole("button", { name: "확인" }));
+      expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+    });
+
+    test("프라이머리 오너면 역할을 넘겨야 비활성화된다고 위에 알린다", async () => {
+      renderAt(
+        "/members",
+        rows({
+          ...ownerRow,
+          primary_owner: true,
+          blocked_at: "2026-10-11T00:00:00.000Z",
+          company_account: account,
+        }),
+      );
+      const link = await screen.findByRole("link", { name: /넘기는 법/ });
+      expect(link.closest("[data-slot=alert]")?.textContent).toContain(
+        "Owner 님의 회사 계정이 비활성화되었습니다.",
+      );
+    });
+  });
+
   test("직접 끊었다는 말이 거절되면 이유가 창 안의 그 버튼 곁에 나온다", async () => {
     const left = (service: string) => ({
       id: crypto.randomUUID(),

@@ -154,6 +154,11 @@ import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
 import {
+  loginDirectoryEn,
+  loginDirectoryJa,
+  loginDirectoryKo,
+} from "./login-directory.ts";
+import {
   loginMethodsEn,
   loginMethodsJa,
   loginMethodsKo,
@@ -959,6 +964,7 @@ describe("i18n", () => {
         linkedKo,
         personalMcpKo,
         loginMethodsKo,
+        loginDirectoryKo,
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
@@ -1051,6 +1057,7 @@ describe("i18n", () => {
         linkedJa,
         personalMcpJa,
         loginMethodsJa,
+        loginDirectoryJa,
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
@@ -1143,6 +1150,7 @@ describe("i18n", () => {
         linkedEn,
         personalMcpEn,
         loginMethodsEn,
+        loginDirectoryEn,
         loginProvidersEn,
         loginSessionsEn,
         dmEn,

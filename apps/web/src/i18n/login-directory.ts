@@ -1,0 +1,244 @@
+/**
+ * Settings > Organization > Login > one provider: whether whoever it turns off
+ * is turned off here, and what that says of people elsewhere.
+ */
+export const loginDirectoryKo = {
+  "loginDirectory.title": "자동 비활성화",
+  "loginDirectory.description":
+    "{name}에서 비활성화된 사람을 Werft에서도 비활성화하고, 다시 활성화되면 되돌립니다.",
+  "loginDirectory.row": "{name} 계정을 따라 비활성화",
+  "loginDirectory.off": "지금은 멤버 화면에서 직접 비활성화합니다.",
+  "loginDirectory.providerOff": "로그인 서비스를 켠 뒤에 쓸 수 있습니다.",
+  "loginDirectory.howTo": "설정하는 법",
+  "loginDirectory.url": "SCIM 주소",
+  "loginDirectory.token": "토큰",
+  "loginDirectory.tokenOnce":
+    "지금만 보입니다. {name}의 SCIM 앱에 주소와 함께 넣으세요.",
+  "loginDirectory.tokenKept": "만들 때 한 번만 보입니다. 만료되지 않습니다.",
+  "loginDirectory.tokenNew": "새로 만들기",
+  "loginDirectory.tokenNewTitle": "토큰을 새로 만들까요?",
+  "loginDirectory.tokenNewStops": "지금 토큰은 바로 쓸 수 없게 됩니다.",
+  "loginDirectory.tokenNewUntil":
+    "{name}에 새 토큰을 넣을 때까지 비활성화가 전달되지 않습니다.",
+  "loginDirectory.heard": "마지막으로 받은 알림",
+  "loginDirectory.heardNone":
+    "아직 없습니다. 앱을 켜면 {name}에서 확인 요청이 옵니다.",
+  "loginDirectory.google.off":
+    "Google Workspace 관리자가 한 번 허용하면 1시간마다 계정 상태를 확인합니다.",
+  "loginDirectory.google.connect": "Google 관리자로 연결",
+  "loginDirectory.google.again": "다시 연결",
+  "loginDirectory.google.disconnect": "연결 해제",
+  "loginDirectory.google.account": "확인하는 계정",
+  "loginDirectory.google.checked": "마지막 확인",
+  "loginDirectory.google.checking": "첫 확인을 하고 있습니다.",
+  "loginDirectory.google.refused":
+    "그 뒤로 확인하지 못했습니다. Google 관리자가 다시 연결해야 합니다.",
+  "loginDirectory.google.unreachable":
+    "그 뒤로 Google에서 답을 받지 못했습니다. 계속 다시 시도합니다.",
+  "loginDirectory.google.review": "확인하기",
+  "loginDirectory.state.on": "켜짐",
+  "loginDirectory.state.checking": "확인 중",
+  "loginDirectory.state.confirm": "확인 필요",
+  "loginDirectory.state.broken": "다시 연결 필요",
+  "loginDirectory.offTitle": "자동 비활성화를 끌까요?",
+  "loginDirectory.offStays": "이미 비활성화된 사람은 그대로입니다.",
+  "loginDirectory.offByHand":
+    "앞으로 {name}에서 비활성화된 사람은 멤버 화면에서 직접 비활성화해야 합니다.",
+  "loginDirectory.turnOff": "끄기",
+  "loginDirectory.confirmTitle": "{name}에서 비활성화된 {count}명이 있습니다",
+  "loginDirectory.confirmPeople": "{people} 님을 Werft에서도 비활성화합니다.",
+  "loginDirectory.confirmAfter":
+    "앞으로는 묻지 않고 비활성화한 뒤 오너에게 알립니다.",
+  "loginDirectory.confirm": "비활성화하고 켜기",
+  "loginDirectory.peopleChanged":
+    "그사이 비활성화된 사람이 바뀌었습니다. 다시 확인하세요.",
+  "loginDirectory.done.connected":
+    "Google에 연결했습니다. 첫 확인을 하고 있습니다.",
+  "loginDirectory.done.off": "자동 비활성화를 껐습니다.",
+  "loginDirectory.done.confirmed": "{count}명을 비활성화하고 켰습니다.",
+  "loginDirectory.refused.cancelled": "Google 연결을 마치지 않았습니다.",
+  "loginDirectory.refused.consent_not_proven":
+    "Google 연결을 확인하지 못했습니다. 처음부터 다시 연결하세요.",
+  "loginDirectory.refused.permission_missing":
+    "Google에서 사용자 정보 보기 권한을 허용하지 않았습니다. 다시 연결하면서 허용하세요.",
+  "loginDirectory.refused.consent_not_lasting":
+    "Google에서 계속 쓸 수 있는 허용을 받지 못했습니다. 다시 연결하세요.",
+  "loginDirectory.refused.not_an_administrator":
+    "이 Google 계정으로는 회사의 계정 상태를 볼 수 없습니다. Google Workspace 관리자로 연결하세요.",
+  "loginDirectory.refused.admin_api_off":
+    "Google Cloud 프로젝트에서 Admin SDK API가 꺼져 있습니다. 켠 뒤 다시 연결하세요.",
+  "loginDirectory.refused.unavailable":
+    "Google에서 답을 받지 못했습니다. 잠시 뒤 다시 연결하세요.",
+  "members.companyAccount.from": "{provider}에서 비활성화됨",
+  "members.companyAccount.title": "{provider}에서 먼저 활성화하세요",
+  "members.companyAccount.why":
+    "{name} 님의 회사 계정이 비활성화되어 있어 Werft에서만 활성화할 수 없습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
+  "members.companyAccount.off":
+    "이 사람의 회사 계정이 비활성화되어 있습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
+  "members.companyAccount.ok": "확인",
+  "members.companyAccount.kept":
+    "{name} 님의 회사 계정이 비활성화되었습니다. 로그인은 끊었지만 프라이머리 오너여서 역할은 남아 있습니다. 서버 운영자가 다른 오너에게 넘기면 비활성화됩니다.",
+  "members.companyAccount.keptHow": "넘기는 법",
+} as const;
+
+export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
+  "loginDirectory.title": "Automatic deactivation",
+  "loginDirectory.description":
+    "People deactivated in {name} are deactivated in Werft too, and restored when they are active there again.",
+  "loginDirectory.row": "Follow {name} accounts",
+  "loginDirectory.off":
+    "For now, deactivate people yourself on the Members page.",
+  "loginDirectory.providerOff": "Available once this login service is on.",
+  "loginDirectory.howTo": "How to set it up",
+  "loginDirectory.url": "SCIM address",
+  "loginDirectory.token": "Token",
+  "loginDirectory.tokenOnce":
+    "Shown only now. Enter it with the address in the SCIM app of {name}.",
+  "loginDirectory.tokenKept":
+    "Shown once, when it is made. It does not expire.",
+  "loginDirectory.tokenNew": "Make a new one",
+  "loginDirectory.tokenNewTitle": "Make a new token?",
+  "loginDirectory.tokenNewStops": "The current token stops working at once.",
+  "loginDirectory.tokenNewUntil":
+    "Until the new one is entered in {name}, deactivations are not passed on.",
+  "loginDirectory.heard": "Last update received",
+  "loginDirectory.heardNone":
+    "Nothing yet. {name} sends a check when the app is turned on.",
+  "loginDirectory.google.off":
+    "Once a Google Workspace admin allows it, Werft checks the accounts every hour.",
+  "loginDirectory.google.connect": "Connect as a Google admin",
+  "loginDirectory.google.again": "Reconnect",
+  "loginDirectory.google.disconnect": "Disconnect",
+  "loginDirectory.google.account": "Account used",
+  "loginDirectory.google.checked": "Last check",
+  "loginDirectory.google.checking": "The first check is running.",
+  "loginDirectory.google.refused":
+    "It could not check since. A Google admin has to connect again.",
+  "loginDirectory.google.unreachable":
+    "Google has not answered since. Werft keeps trying.",
+  "loginDirectory.google.review": "Review",
+  "loginDirectory.state.on": "On",
+  "loginDirectory.state.checking": "Checking",
+  "loginDirectory.state.confirm": "Needs review",
+  "loginDirectory.state.broken": "Reconnect needed",
+  "loginDirectory.offTitle": "Turn automatic deactivation off?",
+  "loginDirectory.offStays": "People already deactivated stay that way.",
+  "loginDirectory.offByHand":
+    "From now on, deactivate people yourself on the Members page when they are deactivated in {name}.",
+  "loginDirectory.turnOff": "Turn off",
+  "loginDirectory.confirmTitle": "Already deactivated in {name}: {count}",
+  "loginDirectory.confirmPeople":
+    "Werft deactivates these people too: {people}.",
+  "loginDirectory.confirmAfter":
+    "From now on, Werft does this without asking and tells the owners.",
+  "loginDirectory.confirm": "Deactivate and turn on",
+  "loginDirectory.peopleChanged":
+    "Who is deactivated changed in the meantime. Review it again.",
+  "loginDirectory.done.connected":
+    "Connected to Google. The first check is running.",
+  "loginDirectory.done.off": "Automatic deactivation is off.",
+  "loginDirectory.done.confirmed": "Turned on. People deactivated: {count}.",
+  "loginDirectory.refused.cancelled": "The Google connection was not finished.",
+  "loginDirectory.refused.consent_not_proven":
+    "The Google connection could not be confirmed. Start connecting again.",
+  "loginDirectory.refused.permission_missing":
+    "Google was not allowed to show user information. Connect again and allow it.",
+  "loginDirectory.refused.consent_not_lasting":
+    "Google gave no lasting permission. Connect again.",
+  "loginDirectory.refused.not_an_administrator":
+    "This Google account cannot see the company's accounts. Connect as a Google Workspace admin.",
+  "loginDirectory.refused.admin_api_off":
+    "The Admin SDK API is off in the Google Cloud project. Turn it on, then connect again.",
+  "loginDirectory.refused.unavailable":
+    "Google did not answer. Connect again in a moment.",
+  "members.companyAccount.from": "Deactivated in {provider}",
+  "members.companyAccount.title": "Reactivate the account in {provider} first",
+  "members.companyAccount.why":
+    "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account and this comes back by itself.",
+  "members.companyAccount.off":
+    "This person's company account is deactivated. Reactivate the company account and this comes back by itself.",
+  "members.companyAccount.ok": "OK",
+  "members.companyAccount.kept":
+    "{name}'s company account was deactivated. They were signed out, but they are still the primary owner. They are deactivated once the server operator gives the role to another owner.",
+  "members.companyAccount.keptHow": "How to give it over",
+};
+
+export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
+  "loginDirectory.title": "自動無効化",
+  "loginDirectory.description":
+    "{name} で無効になった人を Werft でも無効にし、再び有効になれば元に戻します。",
+  "loginDirectory.row": "{name} のアカウントに合わせて無効にする",
+  "loginDirectory.off": "現在は、メンバー画面で手動で無効にします。",
+  "loginDirectory.providerOff": "ログインサービスを有効にすると使えます。",
+  "loginDirectory.howTo": "設定方法",
+  "loginDirectory.url": "SCIM アドレス",
+  "loginDirectory.token": "トークン",
+  "loginDirectory.tokenOnce":
+    "今だけ表示されます。アドレスと一緒に {name} の SCIM アプリに入力してください。",
+  "loginDirectory.tokenKept":
+    "作成したときに一度だけ表示されます。有効期限はありません。",
+  "loginDirectory.tokenNew": "作り直す",
+  "loginDirectory.tokenNewTitle": "トークンを作り直しますか？",
+  "loginDirectory.tokenNewStops": "現在のトークンはすぐに使えなくなります。",
+  "loginDirectory.tokenNewUntil":
+    "{name} に新しいトークンを入力するまで、無効化は伝わりません。",
+  "loginDirectory.heard": "最後に受け取った通知",
+  "loginDirectory.heardNone":
+    "まだありません。アプリを有効にすると、{name} から確認のリクエストが届きます。",
+  "loginDirectory.google.off":
+    "Google Workspace の管理者が一度許可すると、1時間ごとにアカウントの状態を確認します。",
+  "loginDirectory.google.connect": "Google 管理者として接続",
+  "loginDirectory.google.again": "再接続",
+  "loginDirectory.google.disconnect": "接続を解除",
+  "loginDirectory.google.account": "確認に使うアカウント",
+  "loginDirectory.google.checked": "最後の確認",
+  "loginDirectory.google.checking": "最初の確認をしています。",
+  "loginDirectory.google.refused":
+    "それ以降は確認できていません。Google 管理者が再接続する必要があります。",
+  "loginDirectory.google.unreachable":
+    "それ以降 Google から応答がありません。引き続き再試行します。",
+  "loginDirectory.google.review": "確認する",
+  "loginDirectory.state.on": "オン",
+  "loginDirectory.state.checking": "確認中",
+  "loginDirectory.state.confirm": "確認が必要",
+  "loginDirectory.state.broken": "再接続が必要",
+  "loginDirectory.offTitle": "自動無効化をオフにしますか？",
+  "loginDirectory.offStays": "すでに無効になっている人はそのままです。",
+  "loginDirectory.offByHand":
+    "今後 {name} で無効になった人は、メンバー画面で手動で無効にする必要があります。",
+  "loginDirectory.turnOff": "オフにする",
+  "loginDirectory.confirmTitle": "{name} で無効になっている人が{count}人います",
+  "loginDirectory.confirmPeople": "{people} さんを Werft でも無効にします。",
+  "loginDirectory.confirmAfter":
+    "今後は確認せずに無効にし、オーナーに知らせます。",
+  "loginDirectory.confirm": "無効にしてオンにする",
+  "loginDirectory.peopleChanged":
+    "その間に無効になっている人が変わりました。もう一度確認してください。",
+  "loginDirectory.done.connected":
+    "Google に接続しました。最初の確認をしています。",
+  "loginDirectory.done.off": "自動無効化をオフにしました。",
+  "loginDirectory.done.confirmed": "{count}人を無効にしてオンにしました。",
+  "loginDirectory.refused.cancelled": "Google との接続が完了していません。",
+  "loginDirectory.refused.consent_not_proven":
+    "Google との接続を確認できませんでした。最初から接続し直してください。",
+  "loginDirectory.refused.permission_missing":
+    "Google でユーザー情報の表示が許可されませんでした。もう一度接続して許可してください。",
+  "loginDirectory.refused.consent_not_lasting":
+    "Google から継続して使える許可を受け取れませんでした。もう一度接続してください。",
+  "loginDirectory.refused.not_an_administrator":
+    "この Google アカウントでは会社のアカウントの状態を見られません。Google Workspace の管理者で接続してください。",
+  "loginDirectory.refused.admin_api_off":
+    "Google Cloud プロジェクトで Admin SDK API がオフになっています。オンにしてから接続し直してください。",
+  "loginDirectory.refused.unavailable":
+    "Google から応答がありませんでした。しばらくしてからもう一度接続してください。",
+  "members.companyAccount.from": "{provider} で無効",
+  "members.companyAccount.title": "先に {provider} で有効にしてください",
+  "members.companyAccount.why":
+    "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。会社アカウントを有効にすると、ここも自動で元に戻ります。",
+  "members.companyAccount.off":
+    "この人の会社アカウントは無効になっています。会社アカウントを有効にすると、ここも自動で元に戻ります。",
+  "members.companyAccount.ok": "OK",
+  "members.companyAccount.kept":
+    "{name} さんの会社アカウントが無効になりました。ログインは切断しましたが、プライマリーオーナーのままです。サーバーの運用者が別のオーナーに役割を移すと無効になります。",
+  "members.companyAccount.keptHow": "移し方",
+};

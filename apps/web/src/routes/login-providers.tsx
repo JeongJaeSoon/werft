@@ -82,6 +82,7 @@ import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import { AutomaticDeactivation } from "./login-directory.tsx";
 import { LoginJoinSettings } from "./login-join.tsx";
 import {
   CredentialLifetimeSettings,
@@ -1084,6 +1085,12 @@ function ProviderSettings({
             )}
           </>
         }
+      />
+      <AutomaticDeactivation
+        key={provider.id}
+        provider={provider}
+        on={on}
+        withheld={withheld}
       />
       <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
