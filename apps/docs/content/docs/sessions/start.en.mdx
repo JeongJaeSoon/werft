@@ -15,6 +15,8 @@ A session is a conversation that runs on an agent's current settings, the ones s
 
 You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Responsible team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
 
+Find agents, sessions and screens by name with the search in the sidebar or ⌘K (Ctrl K on Windows and Linux). On a phone, a tab line at the bottom replaces the sidebar, and the owner screens and **My account** are under **More**.
+
 ## Start on a large repository [#large-repository]
 
 When GitHub says a repository is 200 MB or larger, a new session starts with its commit history and current files only. The contents of old files are downloaded from the repository when one of the agent's commands reads them. The first answer comes sooner by that much. Werft decides from the size, so there is nothing to set.
