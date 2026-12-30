@@ -401,6 +401,9 @@ export function reach(
     const path = normalize(join(root, target));
     return isFile(path) ? path : undefined;
   };
+  // Listing a package's files is most of a reach, and many modules import the
+  // same package.
+  const listed = new Set<string>();
   const seen = new Set<string>();
   const reached = new Set<string>();
   const stack = [...entries];
@@ -466,7 +469,10 @@ export function reach(
         // Else all of what it exports, and through it what that imports in
         // turn.
         if (entry) stack.push(entry);
-        else stack.push(...source(pkg.dir));
+        else if (!listed.has(pkg.dir)) {
+          listed.add(pkg.dir);
+          stack.push(...source(pkg.dir));
+        }
       }
     }
     for (const path of ownPaths(file, text).paths)
