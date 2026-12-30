@@ -12,7 +12,13 @@ import {
 } from "@werft-ai/db/testing/follow-ups";
 import { idOf, person, teamPerson } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
-import { callerFor, createRoutineService } from "@werft-ai/platform";
+import {
+  callerFor,
+  createConversationTurnListService,
+  createManagingTeamService,
+  createRoutineService,
+  viewerFor,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import {
@@ -59,13 +65,18 @@ async function updateSession() {
   return id;
 }
 
+/** The channel the update is of, which the turn was told of with its words. */
+const TOLD_CHANNEL = "C0PRIVATE";
 const tell = async (turnId: ConversationTurnId, workId: string) =>
   expect(
-    await schema
-      .createPostgresWorkReadStore(w.db)
-      .keepForTurn(turnId, [
-        { id: workId, channels: [], sources: [], staysPrivate: false },
-      ]),
+    await schema.createPostgresWorkReadStore(w.db).keepForTurn(turnId, [
+      {
+        id: workId,
+        channels: [TOLD_CHANNEL],
+        sources: [],
+        staysPrivate: false,
+      },
+    ]),
   ).toBe(true);
 
 /** Queues the turn as the person's message in the topic. */
@@ -297,6 +308,12 @@ async function startedRoutine(toldOf: string | null) {
       openForMs: async () => 86_400_000,
     })
     .propose(turnId);
+  const { rows: cards } = await w.client.query<{ members_only: boolean }>(
+    `SELECT body->'routine_proposal' ? 'members_only' AS members_only
+     FROM slack_outbox WHERE conversation_turn_id = $1`,
+    [turnId],
+  );
+  expect(cards).toEqual([{ members_only: toldOf !== null }]);
   const { rows } = await w.client.query<{ id: string }>(
     "SELECT id FROM routine_proposals WHERE turn_id = $1",
     [turnId],
@@ -336,14 +353,11 @@ async function startedRoutine(toldOf: string | null) {
   return made[0]?.routine_id ?? "";
 }
 
-test("[보안] a routine proposed by a turn told of an update is there for members alone, whoever edits it since, and any other for guests too", async () => {
-  const { workspaceId, agentId } = w.world;
-  const closed = await startedRoutine(await updateSession());
-  const open = await startedRoutine(null);
-  const [guest, member] = [
-    await person(w.db, workspaceId, "member"),
-    await person(w.db, workspaceId, "member"),
-  ];
+/** A guest and a member on the agent's team, in its channel, and their policy. */
+async function people() {
+  const { workspaceId, agentId, conversationId } = w.world;
+  const guest = await person(w.db, workspaceId, "member");
+  const member = await person(w.db, workspaceId, "member");
   for (const one of [guest, member]) {
     await joinFixtureTeam(w.db, workspaceId, idOf(one), "member");
   }
@@ -357,25 +371,48 @@ test("[보안] a routine proposed by a turn told of an update is there for membe
     verifiedVia: "slack_oidc",
     verifiedAt: new Date(),
   });
+  const policy = databasePolicy(w.db, {
+    conversations: {
+      privatePlaces: async () => [],
+      publicPlaces: async () => [
+        { conversationId, agentId, channelId: FOLLOW_UP_CHANNEL },
+      ],
+      placeOf: async () => ({
+        agentId,
+        kind: "channel",
+        channelId: FOLLOW_UP_CHANNEL,
+        private: false,
+      }),
+      slackLinked: async () => true,
+      isMember: async () => true,
+      archived: async () => false,
+      listening: async () => "mentions",
+    } as never,
+    channelMembers: {
+      isMember: async () => true,
+      cachedMembership: async () => "member",
+    } as never,
+    slackGuests: { enabled: async () => true },
+    linkedSlack: {
+      kindOf: async ({ userId }: { userId: string }) => ({
+        kind: userId === idOf(guest) ? "guest" : "member",
+      }),
+    } as never,
+  });
+  return { guest, member, policy };
+}
+
+test("[보안] a routine proposed by a turn told of an update is there for members alone, whoever edits it since, and any other for guests too", async () => {
+  const { agentId } = w.world;
+  const closed = await startedRoutine(await updateSession());
+  const open = await startedRoutine(null);
+  const { guest, member, policy } = await people();
   const unused = () => {
     throw new Error("not asked");
   };
   const outside = async () => "not_member" as const;
   const service = createRoutineService({
-    authorization: databasePolicy(w.db, {
-      conversations: {
-        privatePlaces: async () => [],
-        publicPlaces: async () => [],
-        placeOf: async () => null,
-        isMember: async () => false,
-      } as never,
-      slackGuests: { enabled: async () => true },
-      linkedSlack: {
-        kindOf: async ({ userId }: { userId: string }) => ({
-          kind: userId === idOf(guest) ? "guest" : "member",
-        }),
-      } as never,
-    }),
+    authorization: policy,
     store: schema.createPostgresRoutineStore(w.db),
     bindings: schema.createPostgresSurfaceBindingStore(w.db),
     github: schema.createPostgresAgentGitHubStore(w.db),
@@ -410,4 +447,221 @@ test("[보안] a routine proposed by a turn told of an update is there for membe
       ({ code }: { code?: string }) => code,
     ),
   ).toBe("NOT_FOUND");
+});
+
+test("[보안] a routine keeps the channels and words its turn was told of, and is there for members alone among what the agent does at set times", async () => {
+  const update = await updateSession();
+  const closed = await startedRoutine(update);
+  const open = await startedRoutine(null);
+  const { rows } = await w.client.query(
+    "SELECT told_updates FROM routines WHERE id = $1",
+    [closed],
+  );
+  expect(rows).toEqual([
+    {
+      told_updates: [
+        { work_id: update, channel_ids: [TOLD_CHANNEL], told_words: true },
+      ],
+    },
+  ]);
+  const work = await schema
+    .createPostgresScheduledWork(w.db)
+    .routines(w.world.workspaceId, w.world.agentId);
+  expect(
+    Object.fromEntries(
+      work.map((one) => [
+        one.id,
+        "closedToGuests" in one && one.closedToGuests,
+      ]),
+    ),
+  ).toEqual({ [closed]: true, [open]: false });
+});
+
+test("[보안] a run of a routine told of an update opens a session for members alone, with no thread to open it in", async () => {
+  const { workspaceId, agentId } = w.world;
+  const { rows } = await w.client.query<{ id: string }>(
+    "SELECT active_release_id AS id FROM agents WHERE id = $1",
+    [agentId],
+  );
+  const closedBy = async (routineId: string) => {
+    const accepted = await schema
+      .createPostgresSessionUnitOfWork(w.db)
+      .acceptInputAtomic({
+        limits: { storageLimitBytes: 1e15 },
+        principal: {
+          ownerId: workspaceId,
+          actor: {
+            principal: { kind: "installation", id: w.place.installationId },
+            userId: null,
+            workspaceId,
+            apiKeyId: null,
+            agentId,
+            routineId,
+          },
+        },
+        channel: "slack",
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        agentReleaseId: rows[0]?.id,
+        model: "claude-haiku-4-5",
+        repository: "none",
+        message: "Your routine is due.",
+        title: "Weekly check",
+      } as never);
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    const [made] = await w.db
+      .select({ closed: schema.sessions.closedToGuests })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, accepted.response.session_id));
+    return made?.closed;
+  };
+  expect(await closedBy(await startedRoutine(await updateSession()))).toBe(
+    true,
+  );
+  expect(await closedBy(await startedRoutine(null))).toBe(false);
+});
+
+test("[보안] neither the names in the audit log nor a receipt tell a guest of a routine they are not to know of", async () => {
+  const { workspaceId, agentId } = w.world;
+  const closed = await startedRoutine(await updateSession());
+  const open = await startedRoutine(null);
+  const { guest, member, policy } = await people();
+  const told = async (who: typeof guest) => {
+    const { viewer } = await viewerFor(policy, who);
+    const names = await schema.auditTargetNames(
+      w.db,
+      workspaceId,
+      viewer,
+      [closed, open].map((id) => ({ kind: "routine", id })),
+    );
+    const reader = schema.createPostgresSessionReader(w.db);
+    const receipts = await Promise.all(
+      [closed, open].map(async (routineId) => {
+        const { agentIds } = await reader.hiddenAgentRefs(workspaceId, viewer, {
+          agentIds: [],
+          releaseIds: [],
+          sessionId: null,
+          routineId,
+        });
+        return !agentIds.has(agentId);
+      }),
+    );
+    return { names: names.map(({ name }) => name), receipts };
+  };
+  const name = "Weekly check";
+  expect(await told(member)).toEqual({
+    names: [name, name],
+    receipts: [true, true],
+  });
+  expect(await told(guest)).toEqual({
+    names: [null, name],
+    receipts: [false, true],
+  });
+});
+
+test("[보안] a turn told of an update gives a guest neither its reason nor what it proposed, and a member both", async () => {
+  const { agentId } = w.world;
+  await startedRoutine(await updateSession());
+  const { rows } = await w.client.query<{ id: ConversationTurnId }>(
+    "SELECT id FROM conversation_turns WHERE decision = 'propose_routine'",
+  );
+  const routineTurn = rows[0]?.id as ConversationTurnId;
+  const decided = async (decision: object, toldOf: string | null) => {
+    const { topicId } = await w.newThread();
+    const { turnId } = await w.askedTurn(topicId);
+    if (toldOf !== null) await tell(turnId, toldOf);
+    await h.within(turnId, async (held) => {
+      const { outcome } = await schema
+        .createPostgresConversationReadToolStore(w.db)
+        .recordDecision({ ...held, decision } as never);
+      expect(outcome).toBe("recorded");
+    });
+    return turnId;
+  };
+  const { rows: updates } = await w.client.query<{ session_id: string }>(
+    "SELECT session_id FROM package_update_sessions",
+  );
+  const update = updates[0]?.session_id ?? null;
+  const task = {
+    tool: "propose_task",
+    goal: `Fix: ${WORDS}`,
+    done_when: "green",
+    body: `May I? ${WORDS}`,
+    reason: WORDS,
+  };
+  const reply = { tool: "reply", body: "Yes, one is left.", reason: WORDS };
+  const taskTurn = await decided(task, update);
+  const replyTurn = await decided(reply, update);
+  const otherTurn = await decided(reply, null);
+  const { guest, member, policy } = await people();
+  const service = createConversationTurnListService({
+    authorization: policy,
+    agents: { get: async () => ({ id: agentId }) },
+    store: schema.createPostgresConversationTurnListStore(w.db),
+    postTexts: { texts: async () => new Map() },
+    auditPostTexts: { texts: async () => new Map() },
+    channels: async (_caller: unknown, turns: unknown[]) =>
+      turns.map(() => ({
+        id: FOLLOW_UP_CHANNEL,
+        name: "ops",
+        is_private: false,
+      })),
+  } as never);
+  const read = (who: typeof guest, turnId: ConversationTurnId) =>
+    service.readConversationTurn(who, agentId, turnId).then(
+      (one) => JSON.stringify(one),
+      ({ code }: { code?: string }) => code ?? "",
+    );
+  const listed = async (who: typeof guest) =>
+    (
+      await service.listConversationTurns(who, agentId, { limit: 50 } as never)
+    ).items.map(({ id }) => id);
+
+  expect(await listed(member)).toContain(routineTurn);
+  expect(await listed(guest)).not.toContain(routineTurn);
+  expect(await listed(guest)).toContain(replyTurn);
+  expect(await read(guest, routineTurn)).toBe("NOT_FOUND");
+  expect(await read(guest, taskTurn)).not.toContain("acme/app");
+  const replied = await read(guest, replyTurn);
+  expect(replied).not.toContain("acme/app");
+  expect(replied).toContain("Yes, one is left.");
+  expect(await read(guest, otherTurn)).toContain("acme/app");
+  expect(await read(member, routineTurn)).toContain("propose_routine");
+  for (const turnId of [taskTurn, replyTurn]) {
+    expect(await read(member, turnId)).toContain("acme/app");
+  }
+});
+
+test("[보안] a change of managing team counts for a guest only the routines they may know of", async () => {
+  const { workspaceId, agentId } = w.world;
+  await startedRoutine(await updateSession());
+  await startedRoutine(null);
+  const { guest, member, policy } = await people();
+  const team = randomUUID();
+  await w.client.query(
+    "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'Next')",
+    [team, workspaceId],
+  );
+  for (const one of [guest, member]) {
+    await w.client.query(
+      "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+      [workspaceId, agentId, idOf(one)],
+    );
+    await w.client.query(
+      `INSERT INTO member_team_members (id, team_id, workspace_id, user_id, role)
+       VALUES (gen_random_uuid(), $1, $2, $3, 'manager')`,
+      [team, workspaceId, idOf(one)],
+    );
+  }
+  const service = createManagingTeamService({
+    authorization: policy,
+    store: schema.createPostgresManagingTeamStore(w.db),
+  } as never);
+  const on = async (who: typeof guest) =>
+    (await service.preview(who, agentId, team)).routines_on;
+  expect([await on(guest), await on(member)]).toEqual([1, 2]);
+  await service.set(member, agentId, { team_id: team } as never);
+  const stopped = async (who: typeof guest) =>
+    (await service.review(who, agentId)).review?.paused_routine_count;
+  expect([await stopped(guest), await stopped(member)]).toEqual([1, 2]);
 });

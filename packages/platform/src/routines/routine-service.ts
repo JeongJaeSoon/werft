@@ -55,6 +55,7 @@ import type {
   SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
+import { onlyMembersIn } from "./kept-off-channel.ts";
 import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
@@ -66,7 +67,6 @@ import type {
   RoutineTurnOn,
 } from "./ports/routine-store.ts";
 import { packagesToUpdate, type RoutinePassDeps } from "./routine-pass.ts";
-import { onlyMembersIn } from "./routine-run-place.ts";
 import {
   nextRunAt,
   readRoutineSchedule,

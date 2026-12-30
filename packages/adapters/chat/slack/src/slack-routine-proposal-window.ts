@@ -1,0 +1,176 @@
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_HANDOFF_MESSAGES,
+  SLACK_NOTICE_MESSAGES,
+  SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK,
+  type SlackBlockActionsPayload,
+  type SlackNoticeMessage,
+  slackProposalValueSchema,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import type { RoutineProposalView } from "@werft-ai/platform";
+import { checkedAside } from "@werft-ai/system";
+import type { SlackBotApi } from "./slack-config-api.ts";
+import type { SlackInteractionOutcome } from "./slack-interactions.ts";
+import type { PressApp, PressHost } from "./slack-press-host.ts";
+import { plain } from "./slack-prompts.ts";
+import type { ProposalPress } from "./slack-proposal-notice.ts";
+import {
+  slackRoutineDraftBlocks,
+  slackRoutineDraftOf,
+} from "./slack-routine-proposal.ts";
+import { slackMaskedBody } from "./slack-secret-mask.ts";
+
+// Slack's limit on a window's title and buttons.
+const LABEL_MAX = 24;
+
+const COPY: Readonly<Record<UserLocale, { title: string; refused: string }>> = {
+  ko: { title: "루틴 제안", refused: "볼 수 없어요" },
+  ja: { title: "ルーティンの提案", refused: "表示できません" },
+  en: { title: "Routine proposal", refused: "You can't view this" },
+};
+
+const NOTICES: Record<
+  Exclude<RoutineProposalView["status"], "open" | "refused">,
+  SlackNoticeMessage
+> = {
+  expired: "proposalExpired",
+  already_started: "routineProposalAlreadyStarted",
+  unavailable: "proposalUnavailable",
+};
+
+const windowOf = (locale: UserLocale, blocks: unknown[]) => ({
+  type: "modal",
+  title: plain(COPY[locale].title, LABEL_MAX),
+  close: plain(SLACK_HANDOFF_MESSAGES[locale].close, LABEL_MAX),
+  blocks,
+});
+
+const only = (locale: UserLocale, text: string) =>
+  windowOf(locale, [{ type: "section", text: plain(text) }]);
+
+/** The draft as the presser may read it; its submit is the card's [Start]. */
+async function drawn(
+  locale: UserLocale,
+  view: RoutineProposalView,
+  at?: { p: string; c: string; m: string; t: string },
+) {
+  if (view.status === "refused") return only(locale, COPY[locale].refused);
+  if (view.status !== "open") {
+    return only(locale, SLACK_NOTICE_MESSAGES[locale][NOTICES[view.status]]);
+  }
+  const { text, routine_proposal = view.card.draft } = await checkedAside(() =>
+    slackMaskedBody({
+      text: view.card.text,
+      routine_proposal: view.card.draft,
+      locale,
+    }),
+  );
+  return {
+    ...windowOf(
+      locale,
+      slackRoutineDraftBlocks(locale, text, {
+        ...slackRoutineDraftOf(routine_proposal),
+        // A member asked to read it, alone.
+        saysWhy: true,
+        unposted: view.unposted,
+      }),
+    ),
+    callback_id: SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK,
+    private_metadata: JSON.stringify(at),
+    submit: plain(SLACK_NOTICE_MESSAGES[locale].proposalStart, LABEL_MAX),
+  };
+}
+
+/** Judges the presser as [Start] does, and hands back the draft to read. */
+export type RoutineProposalViewer = {
+  view(press: ProposalPress): Promise<RoutineProposalView>;
+};
+
+/**
+ * [View] on a routine draft's card: a window opened at once, as Slack asks,
+ * and filled once the presser is judged. The channel sees nothing of it.
+ */
+export function createRoutineProposalViewPress(
+  host: PressHost,
+  deps: {
+    routineDrafts?: RoutineProposalViewer;
+    slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
+    channelLeftFor(
+      agentId: string,
+      app: PressApp,
+      input: { teamId: string; channelId: string },
+    ): Promise<boolean>;
+  },
+) {
+  return async function pressRoutineProposalView(
+    agentId: string,
+    app: PressApp,
+    payload: SlackBlockActionsPayload,
+    raw: string | undefined,
+  ): Promise<SlackInteractionOutcome> {
+    let proposalId: string;
+    try {
+      proposalId = slackProposalValueSchema.parse(JSON.parse(raw ?? "")).p;
+    } catch {
+      return host.ok("ignored");
+    }
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: payload.message.thread_ts ?? payload.message.ts,
+    };
+    if (await deps.channelLeftFor(agentId, app, input)) {
+      return host.ok("refused:channel_left");
+    }
+    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return host.ok("refused:no_bot_token");
+    // The trigger lasts three seconds: no language is read before it opens.
+    const { viewId } = await deps.slack.openView(botToken, {
+      triggerId: payload.trigger_id,
+      view: only(
+        DEFAULT_USER_LOCALE,
+        SLACK_HANDOFF_MESSAGES[DEFAULT_USER_LOCALE].loading,
+      ),
+    });
+    host.defer(async () => {
+      const at = {
+        p: proposalId,
+        c: input.channelId,
+        m: payload.message.ts,
+        t: input.threadTs,
+      };
+      const locale = await host.localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      let view: RoutineProposalView = { status: "unavailable" };
+      try {
+        view =
+          (await deps.routineDrafts?.view({
+            agentId,
+            workspaceId: app.workspaceId,
+            slackAppId: app.slackAppId,
+            appId: app.appId,
+            teamId: input.teamId,
+            slackUserId: input.userId,
+            channelId: input.channelId,
+            threadTs: input.threadTs,
+            messageTs: payload.message.ts,
+            proposalId,
+          })) ?? view;
+        await deps.slack.updateView(botToken, {
+          viewId,
+          view: await drawn(locale, view, at),
+        });
+      } catch (error) {
+        view = { status: "unavailable" };
+        host.failed(pressed, error);
+        await deps.slack
+          .updateView(botToken, { viewId, view: await drawn(locale, view) })
+          .catch(() => {});
+      }
+      host.handled(agentId, host.ok(`routine_proposal_view:${view.status}`));
+    });
+    return host.ok("view_opened");
+  };
+}

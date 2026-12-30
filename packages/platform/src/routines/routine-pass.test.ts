@@ -38,6 +38,7 @@ import type {
 import {
   LOOK_AROUND_RUN_FIRST_LINE,
   lookAroundRunInput,
+  QUIET_ROUTINE_RUN_FIRST_LINE,
   ROUTINE_RUN_FIRST_LINE,
   ROUTINE_RUN_GRACE_MS,
   type RoutinePassDeps,
@@ -3097,6 +3098,69 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     world.watched = [];
     world.channels = [channelRead()];
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+});
+
+describe("[보안] runRoutinePass, a run that says nothing in its channel", () => {
+  const quiet = (threadTs: string | null = null) =>
+    stage({
+      routine: { threadTs, closedToGuests: true },
+      place: { quiet: true },
+    });
+
+  test.each([null, THREAD])(
+    "opens a session of its own keyed by the run, with no line and no thread: made in %p",
+    async (threadTs) => {
+      const { world, pass } = quiet(threadTs);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+      const said = [world.noticed, world.queued, world.reserved, world.opened];
+      expect(said).toEqual([[], [], [], []]);
+      const [caller, input] = world.created[0] ?? [];
+      expect({ ...caller, requestId: "" }).toEqual({
+        ...routineRunCaller(world.routine, PLACE, ""),
+      });
+      expect(input).toEqual({
+        idempotencyKey: world.runs[0]?.id as string,
+        body: {
+          agent_release_id: PLACE.releaseId,
+          message: routineRunInput(world.routine.instructions, [], true),
+          title: world.routine.name,
+        },
+        parentConversationId: world.conversationId as never,
+      });
+      expect(input?.body.message).toStartWith(QUIET_ROUTINE_RUN_FIRST_LINE);
+      expect(world.runs).toMatchObject([{ noticeTs: null, turnSequence: 1 }]);
+      world.turns = ["completed"];
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    },
+  );
+
+  test("too late to start is skipped as the server's down time, with no line", async () => {
+    const { world, pass } = quiet();
+    world.createRefusal = new SessionServiceError("BACKEND_UNAVAILABLE", "x");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    world.nowMs += ROUTINE_RUN_GRACE_MS;
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([{ reason: "server_down" }]);
+    expect(world.downLines).toEqual([]);
+  });
+
+  test("leaves the line of a thread its run waited in", async () => {
+    const { world, deps, pass } = stage({ routine: { closedToGuests: true } });
+    world.ahead = true;
+    await pass();
+    expect(world.tries).toMatchObject([{ state: "running" }]);
+    const { placeOf } = deps;
+    deps.placeOf = async (routine) => {
+      const at = await placeOf(routine);
+      return at.block === null
+        ? { block: null, place: { ...at.place, quiet: true } }
+        : at;
+    };
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.tries).toMatchObject([
+      { state: "no_decision", endReason: "stale" },
+    ]);
   });
 });
 

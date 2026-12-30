@@ -9,19 +9,22 @@ import type { RoutineProposalStartResult } from "@werft-ai/platform";
  * The press is only read here; the judgment and the start are behind it.
  */
 export type TaskProposalStarter<Result = TaskProposalStartResult> = {
-  start(input: {
-    agentId: string;
-    workspaceId: string;
-    /** The agent's Slack app as Werft keeps it, and its id at Slack. */
-    slackAppId: string;
-    appId: string;
-    teamId: string;
-    slackUserId: string;
-    channelId: string;
-    threadTs: string;
-    messageTs: string;
-    proposalId: string;
-  }): Promise<Result>;
+  start(input: ProposalPress): Promise<Result>;
+};
+
+/** A press on a proposal's card, by whom and on which. */
+export type ProposalPress = {
+  agentId: string;
+  workspaceId: string;
+  /** The agent's Slack app as Werft keeps it, and its id at Slack. */
+  slackAppId: string;
+  appId: string;
+  teamId: string;
+  slackUserId: string;
+  channelId: string;
+  threadTs: string;
+  messageTs: string;
+  proposalId: string;
 };
 
 // What the presser alone is told when [Start] started nothing. A refused
@@ -43,6 +46,7 @@ export const ROUTINE_PROPOSAL_NOTICES: Record<
   SlackNoticeMessage | null
 > = {
   started: null,
+  started_unposted: "routineProposalStartedUnposted",
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",

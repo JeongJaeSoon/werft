@@ -207,11 +207,7 @@ export function createScheduledWorkTool(deps: {
       ]);
       return {
         covers: "all_the_asker_may_see",
-        // The console leaves out for a guest what is for members alone.
-        items: all.filter(
-          (work) =>
-            ids.has(work.id) || (work.public && !toldToMembersAlone(work)),
-        ),
+        items: all.filter((work) => ids.has(work.id) || work.public),
         unread,
       };
     }

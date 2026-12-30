@@ -213,12 +213,24 @@ describe("a routine no guest is to know of", () => {
     },
   );
 
-  test("is told in a direct message to whom the console lists it for alone", async () => {
-    const unlisted = rig(work, { place: DM, shown: [here.id] });
-    expect(names(await unlisted.list())).toEqual(["Here"]);
-    const listed = rig(work, { place: DM, shown: [here.id, closed.id] });
-    expect(names(await listed.list())).toEqual(["Here", "Members"]);
-    expect(listed.seen.kept).toEqual([closed.id]);
+  test("is told in a direct message to whoever is known to be a member, whether or not the console lists it for them", async () => {
+    for (const asker of [
+      { shown: [here.id] },
+      { shown: [here.id, closed.id] },
+      { standing: "unlinked" as const },
+    ]) {
+      const told = rig([{ ...here, public: true }, closed], {
+        place: DM,
+        ...asker,
+      });
+      expect(names(await told.list())).toEqual(["Here", "Members"]);
+      expect(told.seen.kept).toEqual([closed.id]);
+    }
+    const unknown = rig([closed], { place: DM, standing: "unconfirmed" });
+    expect(await unknown.call({ action: "list" })).toEqual({
+      outcome: "refused",
+      reason: "person_unconfirmed",
+    });
   });
 });
 

@@ -1,16 +1,36 @@
 import type { TaskProposalStartResult } from "@werft-ai/contracts";
 import type { Principal } from "../access-control/index.ts";
-import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import {
+  keptOffChannel,
+  nextRunAt,
+  readRoutineSchedule,
+} from "../routines/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
-import type { RoutineProposalStartStore } from "./ports/conversation-proposal-store.ts";
+import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readable.ts";
+import type {
+  RoutineProposalStartStore,
+  StartableRoutineProposal,
+} from "./ports/conversation-proposal-store.ts";
 
 /**
  * What a press on a routine draft's [Start] came to: as a task proposal's,
- * or a look-around whose channel Slack would not say who shares.
+ * a look-around whose channel Slack would not say who shares, or one turned
+ * on that posts nothing in its channel (`keptOffChannel`).
  */
 export type RoutineProposalStartResult =
   | TaskProposalStartResult
+  | "started_unposted"
   | "sharing_unconfirmed";
+
+/** What a press of [View] on a routine draft's card may be shown. */
+export type RoutineProposalView =
+  | {
+      status: "open";
+      card: NonNullable<StartableRoutineProposal["card"]>;
+      /** Its runs would post nothing in the channel, as of now. */
+      unposted: boolean;
+    }
+  | { status: "refused" | "expired" | "already_started" | "unavailable" };
 
 /** A press of a routine draft's [Start], as Slack sent it. */
 export type RoutineProposalPress = {
@@ -29,7 +49,96 @@ export type RoutineProposalPress = {
 export type RoutineProposalPresserJudgment =
   | { status: "dropped" }
   | { status: "refused" }
-  | { status: "allowed"; principal: Principal; userId: string | null };
+  | {
+      status: "allowed";
+      principal: Principal;
+      userId: string | null;
+      /** Of the workspace as a guest, or not known to be a member. */
+      guest: boolean;
+    };
+
+type JudgeDeps = {
+  store: Pick<RoutineProposalStartStore, "startable">;
+  judgePresser(
+    press: RoutineProposalPress,
+  ): Promise<RoutineProposalPresserJudgment>;
+  guestsIn: ChannelGuestsReadable["guestsIn"];
+  sharingOf: ChannelSharingNow;
+  logger: {
+    info(message: string, fields?: Record<string, unknown>): void;
+    warn(message: string, fields?: Record<string, unknown>): void;
+  };
+};
+
+type JudgedPress =
+  | { not: "expired" | "unavailable" | "refused"; reason: string }
+  | {
+      not: null;
+      proposal: StartableRoutineProposal;
+      principal: Principal;
+      userId: string;
+    };
+
+/** The draft a press names, for one who may start work in its channel. */
+async function judgedPress(
+  deps: JudgeDeps,
+  press: RoutineProposalPress,
+): Promise<JudgedPress> {
+  const proposal = await deps.store.startable(
+    press.workspaceId,
+    press.proposalId,
+  );
+  // Its row is gone: pressing again does not bring it back.
+  if (proposal === null) return { not: "expired", reason: "gone" };
+  if (proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()) {
+    return { not: "unavailable", reason: "unknown_proposal" };
+  }
+  // A press from a message outside the card's own thread turns nothing on.
+  if (
+    proposal.channelId !== press.channelId ||
+    proposal.cardThreadTs !== press.threadTs
+  ) {
+    return { not: "unavailable", reason: "other_thread" };
+  }
+  const judged = await deps.judgePresser(press);
+  if (judged.status === "dropped") {
+    return { not: "unavailable", reason: "dropped" };
+  }
+  if (judged.status === "refused") {
+    return { not: "refused", reason: "refused" };
+  }
+  const { userId, principal } = judged;
+  if (userId === null) return { not: "refused", reason: "unlinked" };
+  if (proposal.closedToGuests && judged.guest) {
+    return { not: "refused", reason: "guest" };
+  }
+  return { not: null, proposal, principal, userId };
+}
+
+/** The draft itself, for a member who asks to read it before it is started. */
+export async function viewRoutineProposal(
+  deps: JudgeDeps,
+  press: RoutineProposalPress,
+): Promise<RoutineProposalView> {
+  const judged = await judgedPress(deps, press);
+  if (judged.not !== null) {
+    deps.logger.info("Routine proposal not shown", {
+      proposal_id: press.proposalId,
+      agent_id: press.agentId,
+      reason: judged.reason,
+    });
+    return { status: judged.not };
+  }
+  const { proposal } = judged;
+  if (proposal.state === "started") return { status: "already_started" };
+  if (proposal.state === "expired") return { status: "expired" };
+  if (proposal.card === null) return { status: "unavailable" };
+  return {
+    status: "open",
+    card: proposal.card,
+    unposted: await keptOffChannel(deps, proposal.closedToGuests, proposal),
+  };
+}
 
 /**
  * A press of a routine draft's [Start]: anyone who may start work in the
@@ -38,13 +147,8 @@ export type RoutineProposalPresserJudgment =
  * the proposal's time turns nothing on and closes it.
  */
 export async function startRoutineProposal(
-  deps: {
+  deps: JudgeDeps & {
     store: RoutineProposalStartStore;
-    judgePresser(
-      press: RoutineProposalPress,
-    ): Promise<RoutineProposalPresserJudgment>;
-    /** Asked for a look-around's draft alone. */
-    sharingOf: ChannelSharingNow;
     /** Redraws its card as started, with no [Start] left on it. */
     messages: {
       closeStarted(proposal: {
@@ -53,42 +157,20 @@ export async function startRoutineProposal(
       }): Promise<void>;
     };
     now?: () => number;
-    logger: {
-      info(message: string, fields?: Record<string, unknown>): void;
-      warn(message: string, fields?: Record<string, unknown>): void;
-    };
   },
   press: RoutineProposalPress,
 ): Promise<RoutineProposalStartResult> {
   const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
   const not = (
-    result: Exclude<RoutineProposalStartResult, "started">,
+    result: Exclude<RoutineProposalStartResult, "started" | "started_unposted">,
     reason: string,
   ) => {
     deps.logger.info("Routine proposal not started", { ...ids, reason });
     return result;
   };
-  const proposal = await deps.store.startable(
-    press.workspaceId,
-    press.proposalId,
-  );
-  // Its row is gone: pressing again does not bring it back.
-  if (proposal === null) return not("expired", "gone");
-  if (proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()) {
-    return not("unavailable", "unknown_proposal");
-  }
-  // A press from a message outside the card's own thread turns nothing on.
-  if (
-    proposal.channelId !== press.channelId ||
-    proposal.cardThreadTs !== press.threadTs
-  ) {
-    return not("unavailable", "other_thread");
-  }
-  const judged = await deps.judgePresser(press);
-  if (judged.status === "dropped") return not("unavailable", "dropped");
-  if (judged.status === "refused" || judged.userId === null) {
-    return not("refused", judged.status === "refused" ? "refused" : "unlinked");
-  }
+  const judged = await judgedPress(deps, press);
+  if (judged.not !== null) return not(judged.not, judged.reason);
+  const { proposal } = judged;
   if (proposal.draft.sources !== undefined) {
     const sharing = await deps.sharingOf(proposal, "listen");
     if (sharing === null) return not("sharing_unconfirmed", "unconfirmed");
@@ -106,6 +188,11 @@ export async function startRoutineProposal(
   if ("problem" in read || first === null) {
     return not("expired", "no_run_left");
   }
+  const unposted = await keptOffChannel(
+    deps,
+    proposal.closedToGuests,
+    proposal,
+  );
   const started = await deps.store.start({
     workspaceId: press.workspaceId,
     proposalId: proposal.id,
@@ -128,5 +215,5 @@ export async function startRoutineProposal(
         error,
       });
     });
-  return "started";
+  return unposted ? "started_unposted" : "started";
 }

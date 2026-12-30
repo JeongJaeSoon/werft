@@ -453,6 +453,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // What the presser of a routine draft's [Start] alone is told, besides the
   // proposal's own expired and unavailable lines.
   routineProposalAlreadyStarted: "이 루틴은 이미 켜졌어요",
+  routineProposalStartedUnposted:
+    "루틴을 켰어요. 이 채널에는 시작과 결과를 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
   routineProposalNoRight:
     "이 채널에서 루틴을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routineProposalSharingUnconfirmed:
@@ -833,6 +835,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "今はルーティンを停止できませんでした。しばらくしてからもう一度押してください",
     routineProposalAlreadyStarted: "このルーティンはすでに開始されています",
+    routineProposalStartedUnposted:
+      "ルーティンを開始しました。このチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
     routineProposalNoRight:
       "このチャンネルでルーティンを開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routineProposalSharingUnconfirmed:
@@ -1195,6 +1199,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The routine couldn't be paused right now. Press again in a moment",
     routineProposalAlreadyStarted: "This routine is already on",
+    routineProposalStartedUnposted:
+      "The routine is on. Its starts and results are not posted in this channel. See its runs in the console",
     routineProposalNoRight:
       "You don't have permission to turn on a routine in this channel. Ask the agent's managing team to turn it on",
     routineProposalSharingUnconfirmed:

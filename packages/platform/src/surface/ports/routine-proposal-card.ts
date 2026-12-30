@@ -24,6 +24,11 @@ export type SurfaceRoutineProposalCard = {
   on_count: number;
   runs_within_day: number;
   run_token_max: number | null;
+  /**
+   * No guest is to know of the routine. Where anyone but members may read the
+   * card it says only that there is one, and a member opens the draft from it.
+   */
+  members_only?: true;
   /** Put on as it is sent where members alone read it; never stored. */
   says_why?: true;
   sources?:

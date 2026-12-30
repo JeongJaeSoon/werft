@@ -378,6 +378,7 @@ export const SLACK_NOTICE_KINDS = {
   routinePauseUnavailable: own("not_done"),
   routinePauseRunOver: own("note"),
   routineProposalAlreadyStarted: own("note"),
+  routineProposalStartedUnposted: own("done"),
   routineProposalNoRight: own("not_done"),
   routineProposalSharingUnconfirmed: own("not_done"),
   routineResumed: own("done"),

@@ -19,6 +19,7 @@ import type { Database } from "../queries.ts";
 import { type BudgetEnd, budgetEndTold, turnError } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
+import { membersOnlyLine } from "./routine-run-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** One "stopped" line per look back, wherever it was stopped from. */
@@ -252,7 +253,13 @@ export function createPostgresScheduledWork(db: Database) {
             ? {}
             : { mention_user_ids: [stopped.by], under_stop: "goes" }),
           ...(work.kind === "routine"
-            ? { resume_routine_id: work.id }
+            ? {
+                resume_routine_id: work.id,
+                ...membersOnlyLine({
+                  closedToGuests: work.closedToGuests,
+                  channelId: thread.channelId,
+                }),
+              }
             : stopped === undefined
               ? { stop_follow_up_id: work.id }
               : {}),

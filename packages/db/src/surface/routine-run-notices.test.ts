@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
-import type { RoutineRecord, RoutineRunRecord } from "@werft-ai/platform";
+import type {
+  RoutineRecord,
+  RoutineRunPlace,
+  RoutineRunRecord,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -15,6 +19,8 @@ import {
 } from "../testing/routines.ts";
 import {
   createPostgresRoutinePausedLines,
+  createPostgresRoutineRunLines,
+  createPostgresRoutineRunNotices,
   routinePausedKey,
   routinePauseMentions,
 } from "./routine-run-notices.ts";
@@ -197,6 +203,48 @@ describe("a routine's pause line", () => {
         mention_user_ids: ["U0ADMIN", "U0MAKER"],
       },
     });
+  });
+
+  test("[보안] every line about a routine no guest is to know of is for members alone, but in a direct message", async () => {
+    const made = await routineMadeBy(await member("U0MAKER"));
+    const outbox = createPostgresSlackOutboxStore(db);
+    const { rows: apps } = await client.query<{ id: string; release: string }>(
+      `SELECT sa.id, a.active_release_id AS release
+       FROM slack_apps sa JOIN agents a ON a.id = sa.agent_id`,
+    );
+    const place = {
+      slackAppId: apps[0]?.id,
+      releaseId: apps[0]?.release,
+    } as RoutineRunPlace;
+    for (const [change, alone] of [
+      [{ closedToGuests: true }, true],
+      [
+        {
+          closedToGuests: true,
+          channelId: "D0TALK",
+          threadTs: "1792700000.000900",
+        },
+        false,
+      ],
+      [{}, false],
+    ] as const) {
+      await client.query("DELETE FROM slack_outbox");
+      const routine = { ...made, consecutiveMisses: 3, ...change };
+      const run = pausedRun(routine);
+      const open = { routine, run, createdByName: "Kim" };
+      await createPostgresRoutineRunNotices(db, outbox)(open, place);
+      const said = createPostgresRoutineRunLines(db, outbox);
+      await said.serverDown(open, place, "1792800000.000100");
+      await said.codeChannelHeld(open, place, "1792800000.000100", {
+        sessionId: randomUUID(),
+        again: false,
+      });
+      await createPostgresRoutinePausedLines(db, outbox)(routine, run);
+      const { rows } = await client.query<{ alone: boolean }>(
+        "SELECT body ? 'members_only' AS alone FROM slack_outbox",
+      );
+      expect(rows).toEqual(Array(4).fill({ alone }));
+    }
   });
 
   test("goes in the thread of a routine made in a thread, and with no one to call carries no mentions", async () => {

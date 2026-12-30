@@ -93,6 +93,8 @@ type World = {
   sharing: Awaited<ReturnType<Deps["sharingOf"]>>;
   /** Whether the routine updates a repository's packages. */
   updates: boolean;
+  /** Whether no guest is to know of the routine. */
+  closed: boolean;
   guests: Awaited<ReturnType<Deps["guestsIn"]>>;
 };
 
@@ -121,6 +123,7 @@ function placesOf(change: Partial<World> = {}) {
     refused: false,
     sharing: "internal",
     updates: false,
+    closed: false,
     guests: "absent",
     ...change,
   };
@@ -207,6 +210,7 @@ function placesOf(change: Partial<World> = {}) {
         createdByUserId: world.maker,
         threadTs: world.threadTs,
         updatesRepositoryId: world.updates ? "app" : null,
+        closedToGuests: world.closed,
       }),
     asked,
   };
@@ -437,7 +441,23 @@ describe("routineRunPlaces", () => {
     },
   );
 
-  test("the guests of the channel are asked of one that updates packages alone", async () => {
+  test.each([
+    ["members alone are in", {}, undefined],
+    ["a guest is in", { guests: "present" }, true],
+    ["who is in is not known", { guests: "unknown" }, true],
+  ] as const)(
+    "[보안] one no guest is to know of opens where %s, and is quiet but among members",
+    async (_, change, quiet) => {
+      const threadTs = "1792700000.000900";
+      const { read, asked } = placesOf({ closed: true, threadTs, ...change });
+      const at = await read();
+      expect(at.block === null && at.place.quiet).toBe(quiet as never);
+      // A quiet run has no thread, so what stands in it is not asked.
+      expect(asked.some((line) => line.startsWith("thread"))).toBe(!quiet);
+    },
+  );
+
+  test("the guests of the channel are asked of one that updates packages, not of any other", async () => {
     const guests = `guests ${ids.workspaceId} ${ids.agentId} C0OPS`;
     const updating = placesOf({ updates: true });
     await updating.read();

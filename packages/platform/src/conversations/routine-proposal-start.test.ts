@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   RoutineProposalStartStore,
   StartableRoutineProposal,
@@ -7,6 +8,7 @@ import type {
 import {
   type RoutineProposalPresserJudgment,
   startRoutineProposal,
+  viewRoutineProposal,
 } from "./routine-proposal-start.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -33,7 +35,14 @@ const PROPOSAL: StartableRoutineProposal = {
     runTokenMax: null,
   },
   teamChangedAt: "2026-12-14 00:00:00.000001+00",
+  state: "open",
+  closedToGuests: false,
+  card: {
+    text: "I can post it nightly.",
+    draft: { name: "Nightly report" } as SurfaceRoutineProposalCard,
+  },
 };
+const CLOSED = { ...PROPOSAL, closedToGuests: true };
 
 const PRESS = {
   proposalId: PROPOSAL.id,
@@ -47,6 +56,7 @@ const ALLOWED: RoutineProposalPresserJudgment = {
   status: "allowed",
   principal: { ownerId: WORKSPACE },
   userId: PRESSER,
+  guest: false,
 };
 
 function world(
@@ -55,6 +65,8 @@ function world(
     judged?: RoutineProposalPresserJudgment;
     started?: Awaited<ReturnType<RoutineProposalStartStore["start"]>>;
     closeFails?: boolean;
+    guests?: "absent" | "present" | "unknown";
+    sharing?: "internal" | "external" | null;
   } = {},
 ) {
   const starts: Parameters<RoutineProposalStartStore["start"]>[0][] = [];
@@ -75,8 +87,12 @@ function world(
       return input.judged ?? ALLOWED;
     },
     sharingOf: async () => {
-      throw new Error("a task's draft asks no one who shares its channel");
+      if (input.sharing === undefined) {
+        throw new Error("a task's draft asks no one who shares its channel");
+      }
+      return input.sharing;
     },
+    guestsIn: async () => input.guests ?? "absent",
     messages: {
       async closeStarted(proposal: unknown) {
         closed.push(proposal);
@@ -93,6 +109,7 @@ function world(
   };
   return {
     press: (press = PRESS) => startRoutineProposal(deps, press),
+    view: () => viewRoutineProposal(deps, PRESS),
     starts,
     judged,
     closed,
@@ -171,7 +188,12 @@ describe("a press of a routine draft's [Start]", () => {
     ["a presser refused", { status: "refused" }, "refused"],
     [
       "a presser allowed with no linked account",
-      { status: "allowed", principal: { ownerId: WORKSPACE }, userId: null },
+      {
+        status: "allowed",
+        principal: { ownerId: WORKSPACE },
+        userId: null,
+        guest: true,
+      },
       "refused",
     ],
   ] as const)("%s turns nothing on", async (_, judged, result) => {
@@ -214,4 +236,68 @@ describe("a press of a routine draft's [Start]", () => {
       expect(w.closed).toEqual([]);
     },
   );
+});
+
+const PLACES = [
+  ["of members alone", { sharing: "internal", guests: "absent" }, false],
+  ["a guest is in", { sharing: "internal", guests: "present" }, true],
+  [
+    "whose people are not known",
+    { sharing: "internal", guests: "unknown" },
+    true,
+  ],
+  ["another organization shares", { sharing: "external" }, true],
+  ["whose sharing is not known", { sharing: null }, true],
+] as const;
+
+describe("[보안] a draft no guest is to know of", () => {
+  test.each(PLACES)(
+    "is read and turned on by a member, who is told whether its channel %s gets its runs",
+    async (_, place, unposted) => {
+      const w = world({ proposal: CLOSED, ...place });
+      expect(await w.view()).toEqual({
+        status: "open",
+        card: CLOSED.card as never,
+        unposted,
+      });
+      expect(await w.press()).toBe(unposted ? "started_unposted" : "started");
+      expect(w.starts).toHaveLength(1);
+    },
+  );
+
+  test("asks no one who is in a direct message", async () => {
+    const channelId = "D0TALK";
+    const w = world({ proposal: { ...CLOSED, channelId } });
+    expect(await w.press({ ...PRESS, channelId })).toBe("started");
+  });
+
+  test("is neither read nor turned on by a guest", async () => {
+    const w = world({ proposal: CLOSED, judged: { ...ALLOWED, guest: true } });
+    expect(await w.view()).toEqual({ status: "refused" });
+    expect(await w.press()).toBe("refused");
+    expect(w.starts).toEqual([]);
+  });
+
+  test("any other is turned on by a guest who may start work there", async () => {
+    const w = world({ judged: { ...ALLOWED, guest: true } });
+    expect(await w.press()).toBe("started");
+  });
+
+  test.each([
+    ["one refused", { judged: { status: "refused" } }, "refused"],
+    ["one gone", { proposal: null }, "expired"],
+    ["one closed", { proposal: { ...CLOSED, state: "expired" } }, "expired"],
+    [
+      "one turned on",
+      { proposal: { ...CLOSED, state: "started" } },
+      "already_started",
+    ],
+    [
+      "one with no card",
+      { proposal: { ...CLOSED, card: null } },
+      "unavailable",
+    ],
+  ] as const)("shows nothing of %s", async (_, input, status) => {
+    expect(await world(input).view()).toEqual({ status });
+  });
 });

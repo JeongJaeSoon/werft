@@ -378,4 +378,122 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });
+
+  /** The stage's card of a draft whose turn was told of a package update. */
+  async function hiddenCard(stage: ProposalPressStage) {
+    const card = await routineCard(stage);
+    const update = randomUUID();
+    await db.execute(sql`
+      INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+        closed_to_guests, told_channel_ids)
+      VALUES (${update}::uuid, ${stage.workspaceId}::uuid, ${stage.workspaceId},
+        'none', true, '{}')`);
+    await db.execute(sql`
+      INSERT INTO agent_work_reads (turn_id, work_id, of_update)
+      SELECT turn_id, ${update}::uuid, true FROM routine_proposals
+      WHERE id = ${card.proposalId}::uuid`);
+    const body = {
+      text: "I can post it nightly.",
+      locale: "en",
+      routine_proposal: {
+        id: card.proposalId,
+        name: DRAFT.name,
+        instructions: DRAFT.instructions,
+        schedule: DRAFT.schedule,
+        time_zone: DRAFT.timeZone,
+        next_run_at: "2026-12-18T00:00:00.000Z",
+        thread_ts: null,
+        on_count: 1,
+        runs_within_day: 1,
+        run_token_max: DRAFT.runTokenMax,
+        members_only: true,
+      },
+    };
+    await db.execute(sql`
+      UPDATE slack_outbox SET body = ${JSON.stringify(body)}::jsonb
+      WHERE slack_ts = ${card.press.ts}`);
+    return {
+      ...card,
+      view: {
+        ...card.press,
+        actionId: SLACK_INTERACTION_ACTIONS.routineProposalView,
+      },
+    };
+  }
+
+  test("[보안] a member reads a hidden draft in a window of their own, turns it on from there, and is told its runs are not posted where a guest may be", async () => {
+    for (const guests of ["present", "unknown", "absent"] as const) {
+      const stage = await proposalPressStage(db);
+      const { userId, slackUserId } = await stage.member();
+      const card = await hiddenCard(stage);
+      const wired = wiredProposalPresses(db, stage);
+      wired.guestsAre(guests);
+      const quiet = guests !== "absent";
+
+      await wired.press(slackUserId, card.view);
+      expect(await wired.results(1)).toEqual(["routine_proposal_view:open"]);
+      const window = JSON.stringify(wired.views.at(-1));
+      expect(window).toContain(DRAFT.name);
+      expect(window).toContain(DRAFT.instructions);
+      expect(window.includes("Not posted in this channel")).toBe(quiet);
+      expect(await routinesOf(stage.workspaceId)).toEqual([]);
+
+      const answer = await wired.submit(slackUserId);
+      expect(answer).toMatchObject({ body: { response_action: "clear" } });
+      const started = quiet ? "started_unposted" : "started";
+      expect(await wired.results(2)).toContain(`proposal:${started}`);
+      expect(await routinesOf(stage.workspaceId)).toMatchObject([
+        { created_by_user_id: userId, name: DRAFT.name },
+      ]);
+      expect((await cardOf(card.proposalId))?.settle_state).toBe("due");
+      expect(wired.ephemerals).toEqual(
+        quiet
+          ? [
+              {
+                userId: slackUserId,
+                text: SLACK_NOTICE_MESSAGES.en.routineProposalStartedUnposted,
+              },
+            ]
+          : [],
+      );
+    }
+  });
+
+  test("[보안] a guest is told only that they cannot view a hidden draft, and turns nothing on", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId, slackUserId } = await stage.member();
+    const card = await hiddenCard(stage);
+    const wired = wiredProposalPresses(db, stage);
+    wired.guestIs(userId);
+
+    await wired.press(slackUserId, card.view);
+    expect(await wired.results(1)).toEqual(["routine_proposal_view:refused"]);
+    const window = wired.views.at(-1);
+    expect(window).toMatchObject({
+      blocks: [{ type: "section", text: { text: "You can't view this" } }],
+    });
+    expect(window).not.toHaveProperty("submit");
+    expect(JSON.stringify(window)).not.toContain(DRAFT.name);
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(2)).toContain("proposal:refused");
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+  });
+
+  test("a window of a draft turned on since says so and starts no second one", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await hiddenCard(stage);
+    const wired = wiredProposalPresses(db, stage);
+    await wired.press(slackUserId, card.view);
+    await wired.results(1);
+    await wired.submit(slackUserId);
+    await wired.results(2);
+    await wired.submit(slackUserId);
+    expect(await wired.results(3)).toContain("proposal:already_started");
+    await wired.press(slackUserId, card.view);
+    expect(await wired.results(4)).toContain(
+      "routine_proposal_view:already_started",
+    );
+    expect(await routinesOf(stage.workspaceId)).toHaveLength(1);
+  });
 });

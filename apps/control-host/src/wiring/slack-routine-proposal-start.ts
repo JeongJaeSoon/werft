@@ -8,17 +8,24 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
+  type ChannelGuestsReadable,
   type ChannelSharingReadable,
   channelSharingNow,
+  conversationViewerFor,
   type LinkedAccountStore,
+  type RoutineProposalPress,
+  type RoutineProposalPresserJudgment,
   type RoutineProposalStartResult,
   type SecretStore,
   type SurfaceBindingStore,
   startRoutineProposal,
+  viewRoutineProposal,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
   type createSlackBotApi,
+  type ProposalPress,
+  type RoutineProposalViewer,
   slackBotToken,
   slackCallerOf,
   type TaskProposalStarter,
@@ -29,7 +36,7 @@ import { slackConnectUrl } from "./slack-shared.ts";
  * What a press of a routine draft's [Start] does: the presser is judged in
  * that channel as one who makes a routine in the console is, and the routine
  * turned on as theirs, with its receipt. Only a press from the card's own thread, on
- * its own agent's app, reaches it.
+ * its own agent's app, reaches it. [View] judges the same and shows the draft.
  */
 export function slackRoutineProposalStarter(deps: {
   db: Database;
@@ -40,59 +47,60 @@ export function slackRoutineProposalStarter(deps: {
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: SurfaceBindingStore;
   sharing: ChannelSharingReadable;
+  guestsIn: ChannelGuestsReadable["guestsIn"];
   consoleOrigin: string | null;
   logger: StructuredLogger;
-}): TaskProposalStarter<RoutineProposalStartResult> {
+}): TaskProposalStarter<RoutineProposalStartResult> & RoutineProposalViewer {
+  const judging = (pressed: ProposalPress) => ({
+    store: createPostgresRoutineProposalStarts(deps.db),
+    messages: createPostgresRoutineProposalMessages(deps.db),
+    logger: deps.logger,
+    guestsIn: deps.guestsIn,
+    sharingOf: channelSharingNow({
+      ...deps,
+      switchesOf: createPostgresSharedChannelReader(deps.db).switchesOf,
+    }),
+    async judgePresser(
+      press: RoutineProposalPress,
+    ): Promise<RoutineProposalPresserJudgment> {
+      const botToken = await slackBotToken(
+        deps.secrets(),
+        pressed.workspaceId,
+        pressed.slackAppId,
+      );
+      if (botToken === null) return { status: "dropped" };
+      const requestId = crypto.randomUUID();
+      const decision = await authorizeSlackInput(deps, {
+        event: {
+          appId: pressed.appId,
+          teamId: pressed.teamId,
+          agentId: press.agentId,
+        },
+        user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
+        action: "session.submit",
+        channel: { id: press.channelId, dm: false },
+        resource: { kind: "surface_binding", channelChange: true },
+        requestId,
+        connectUrl: slackConnectUrl(deps.consoleOrigin),
+      });
+      if (decision.status === "dropped") return { status: "dropped" };
+      if (decision.decision.outcome !== "allow") {
+        return { status: "refused" };
+      }
+      const caller = slackCallerOf(decision, requestId);
+      const viewer = await conversationViewerFor(deps.authorization, caller, [
+        press.agentId,
+      ]);
+      return {
+        status: "allowed",
+        principal: caller,
+        userId: decision.actorUserId ?? null,
+        guest: viewer.guest !== undefined || viewer.userId === null,
+      };
+    },
+  });
   return {
-    start: (pressed) =>
-      startRoutineProposal(
-        {
-          store: createPostgresRoutineProposalStarts(deps.db),
-          messages: createPostgresRoutineProposalMessages(deps.db),
-          logger: deps.logger,
-          sharingOf: channelSharingNow({
-            ...deps,
-            switchesOf: createPostgresSharedChannelReader(deps.db).switchesOf,
-          }),
-          async judgePresser(press) {
-            const botToken = await slackBotToken(
-              deps.secrets(),
-              pressed.workspaceId,
-              pressed.slackAppId,
-            );
-            if (botToken === null) return { status: "dropped" };
-            const requestId = crypto.randomUUID();
-            const decision = await authorizeSlackInput(deps, {
-              event: {
-                appId: pressed.appId,
-                teamId: pressed.teamId,
-                agentId: press.agentId,
-              },
-              user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
-              action: "session.submit",
-              channel: { id: press.channelId, dm: false },
-              resource: { kind: "surface_binding", channelChange: true },
-              requestId,
-              connectUrl: slackConnectUrl(deps.consoleOrigin),
-            });
-            if (decision.status === "dropped") return { status: "dropped" };
-            if (decision.decision.outcome !== "allow") {
-              return { status: "refused" };
-            }
-            return {
-              status: "allowed",
-              principal: slackCallerOf(decision, requestId),
-              userId: decision.actorUserId ?? null,
-            };
-          },
-        },
-        {
-          proposalId: pressed.proposalId,
-          agentId: pressed.agentId,
-          workspaceId: pressed.workspaceId,
-          channelId: pressed.channelId,
-          threadTs: pressed.threadTs,
-        },
-      ),
+    start: (pressed) => startRoutineProposal(judging(pressed), pressed),
+    view: (pressed) => viewRoutineProposal(judging(pressed), pressed),
   };
 }

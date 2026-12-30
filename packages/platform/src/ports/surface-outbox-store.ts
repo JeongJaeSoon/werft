@@ -488,7 +488,8 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   looked_at?: string[];
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
+   * other than its own, and on a `routine_notice` of a routine no guest is to
+   * know of: it goes up only where nobody is a guest or of another
    * organization, judged at each try to send. On a `thread_post`, an earlier
    * release's mark that no person approved it: it does not go up.
    */

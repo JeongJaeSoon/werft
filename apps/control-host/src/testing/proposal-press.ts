@@ -410,6 +410,12 @@ export function wiredProposalPresses(
   /** Who Slack says shares a channel; null when it does not say. */
   let sharing: SlackChannelSharing | null = "internal";
   const sharingAsks: string[][] = [];
+  /** Who Slack says is in a channel. */
+  let guests: "absent" | "present" | "unknown" = "absent";
+  /** The accounts the policy reads as a guest's. */
+  const guestIds = new Set<string>();
+  /** What each window opened, and each change of it, showed. */
+  const views: Record<string, unknown>[] = [];
   const asked: AuthorizationRequest[] = [];
   /** The requests of `asked` whose decision was not to be recorded. */
   const unrecorded: AuthorizationRequest[] = [];
@@ -519,6 +525,13 @@ export function wiredProposalPresses(
         return { sharing, organizations: [] };
       },
       botUserOf: async () => "U0BOT",
+      openView: async (_token: string, opened: { view: never }) => {
+        views.push(opened.view);
+        return { viewId: "V0WINDOW" };
+      },
+      updateView: async (_token: string, changed: { view: never }) => {
+        views.push(changed.view);
+      },
       postEphemeral: async (
         _token: string,
         message: { userId: string; text: string; username?: string },
@@ -573,6 +586,14 @@ export function wiredProposalPresses(
         if (options?.record === false) unrecorded.push(request);
         return decide(request);
       },
+      conversationViewerOf: async (subject: { actor_user_id?: string }) => ({
+        userId: subject.actor_user_id ?? null,
+        agentIds: [],
+        presentIn: [],
+        ...(guestIds.has(subject.actor_user_id ?? "") && {
+          guest: { publicIn: [], dms: true },
+        }),
+      }),
       refuse: async () => {
         throw new Error("no press here is refused before the policy");
       },
@@ -603,6 +624,7 @@ export function wiredProposalPresses(
         return sharing;
       },
     },
+    guestsIn: async () => guests,
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
     catalog: PRESS_CATALOG,
@@ -661,6 +683,22 @@ export function wiredProposalPresses(
         },
       ],
     };
+    return send(payload);
+  }
+
+  /** `slackUserId`'s submit of the window last shown. */
+  function submit(slackUserId: string) {
+    const { callback_id, private_metadata } = views.at(-1) ?? {};
+    return send({
+      type: "view_submission",
+      api_app_id: stage.appId,
+      team: { id: TEAM },
+      user: { id: slackUserId },
+      view: { callback_id, private_metadata, state: { values: {} } },
+    });
+  }
+
+  function send(payload: object) {
     const body = `payload=${encodeURIComponent(JSON.stringify(payload))}`;
     const at = Math.floor(Date.now() / 1000);
     return service.receive({
@@ -758,6 +796,16 @@ export function wiredProposalPresses(
 
   return {
     press,
+    submit,
+    views,
+    /** Slack says the channel's guests are `now` from now on. */
+    guestsAre: (now: typeof guests) => {
+      guests = now;
+    },
+    /** The policy reads `userId` as a guest from now on. */
+    guestIs: (userId: string) => {
+      guestIds.add(userId);
+    },
     reply,
     web,
     results,

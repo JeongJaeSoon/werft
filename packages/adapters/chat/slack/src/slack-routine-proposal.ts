@@ -9,6 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
@@ -42,6 +43,8 @@ export type SlackRoutineDraft = {
    * Else it says only that there are some.
    */
   saysWhy?: boolean;
+  /** Its runs post nothing in the channel: said in the place of where they do. */
+  unposted?: boolean;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -63,6 +66,61 @@ export function slackRoutineDraftOf(
   };
 }
 
+// The card's words are for members alone, and others may read it here.
+const forMembersElsewhere = (card: SurfaceRoutineProposalCard | undefined) =>
+  card?.members_only === true && card.says_why !== true;
+
+/**
+ * The body with nothing of its draft where not only members read it: the
+ * words the card stands for go nowhere, its fallback text included.
+ */
+export const slackRoutineProposalBody = (
+  body: SurfaceOutboxBody,
+): SurfaceOutboxBody =>
+  forMembersElsewhere(body.routine_proposal)
+    ? { ...body, text: COPY[body.locale ?? DEFAULT_USER_LOCALE].proposed }
+    : body;
+
+/**
+ * The card where its words are for members alone: that there is a proposal,
+ * and [View], which opens it for a member. With no `proposalId`, over: how it
+ * ended is not said either.
+ */
+function slackRoutineProposalLine(
+  { locale = DEFAULT_USER_LOCALE }: Pick<SurfaceOutboxBody, "locale">,
+  proposalId: string | null,
+): { text: string; blocks: unknown[] } {
+  const { proposed, view } = COPY[locale];
+  return {
+    text: proposed,
+    blocks: [
+      { type: "section", text: plain(proposed) },
+      ...(proposalId === null
+        ? []
+        : [
+            {
+              type: "actions",
+              elements: [
+                button(
+                  view,
+                  SLACK_INTERACTION_ACTIONS.routineProposalView,
+                  JSON.stringify({
+                    p: proposalId,
+                  } satisfies SlackProposalValue),
+                ),
+              ],
+            },
+          ]),
+    ],
+  };
+}
+
+/** The card once it is over, where its words are for members alone. */
+export const slackOverRoutineProposalLine = (body: SurfaceOutboxBody) =>
+  forMembersElsewhere(body.routine_proposal)
+    ? slackRoutineProposalLine(body, null)
+    : null;
+
 /**
  * A `routine_proposal` outbox row's draft card with its [Start]; null for
  * any other row, and for one that holds no draft.
@@ -72,6 +130,9 @@ export function slackRoutineProposalRowBlocks(
 ): unknown[] | null {
   const card = claim.body.routine_proposal;
   if (claim.kind !== "routine_proposal" || card === undefined) return null;
+  if (forMembersElsewhere(card)) {
+    return slackRoutineProposalLine(claim.body, card.id).blocks;
+  }
   return slackRoutineProposalMessage({
     locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
     proposalId: card.id,
@@ -85,6 +146,9 @@ const COPY: Readonly<
   Record<
     UserLocale,
     {
+      proposed: string;
+      view: string;
+      unposted: string;
       title: string;
       name: string;
       instructions: string;
@@ -132,6 +196,10 @@ const COPY: Readonly<
   >
 > = {
   ko: {
+    proposed: "루틴을 제안했습니다",
+    view: "보기",
+    unposted:
+      "이 채널에는 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
     title: "루틴 초안: {name}",
     name: "이름",
     instructions: "할 일",
@@ -185,6 +253,10 @@ const COPY: Readonly<
     },
   },
   ja: {
+    proposed: "ルーティンを提案しました",
+    view: "表示",
+    unposted:
+      "このチャンネルには投稿しません。コンソールの実行記録で確認できます",
     title: "ルーティンの下書き: {name}",
     name: "名前",
     instructions: "やること",
@@ -241,6 +313,9 @@ const COPY: Readonly<
     },
   },
   en: {
+    proposed: "Proposed a routine",
+    view: "View",
+    unposted: "Not posted in this channel. See its runs in the console",
     title: "Routine draft: {name}",
     name: "Name",
     instructions: "Task",
@@ -385,7 +460,7 @@ const unreadNow = (
  * plain text, so nothing the model wrote mentions anyone or links. Where a
  * search found it is the server's own line, its channels linked.
  */
-function draftBlocks(
+export function slackRoutineDraftBlocks(
   locale: UserLocale,
   text: string,
   draft: SlackRoutineDraft,
@@ -420,12 +495,18 @@ function draftBlocks(
         draft.sources === undefined
           ? field(
               copy.place,
-              draft.threadTs === null ? runs.placeChannel : runs.placeThread,
+              draft.unposted
+                ? copy.unposted
+                : draft.threadTs === null
+                  ? runs.placeChannel
+                  : runs.placeThread,
             )
-          : field(
-              lookAround.place,
-              once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
-            ),
+          : draft.unposted
+            ? field(lookAround.place, copy.unposted)
+            : field(
+                lookAround.place,
+                once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
+              ),
       ],
     },
     ...(draft.sources === undefined
@@ -505,7 +586,7 @@ export function slackRoutineProposalMessage(input: {
   return {
     text: fallbackOf(input.locale, input.draft),
     blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
+      ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
       {
         type: "actions",
         elements: [
@@ -530,7 +611,7 @@ const overMessage = (
 ): { text: string; blocks: unknown[] } => ({
   text: fallbackOf(input.locale, input.draft),
   blocks: [
-    ...draftBlocks(input.locale, input.text, input.draft),
+    ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
     { type: "context", elements: [plain(how)] },
   ],
 });
@@ -562,7 +643,7 @@ export function slackStartedRoutineProposalMessage(input: {
   return {
     text: fallbackOf(input.locale, input.draft),
     blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
+      ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
       {
         type: "context",
         elements: [
