@@ -306,12 +306,14 @@ export async function readFollowedPullRequest(
     await spend(grant, 1);
     const { pullRequest } = await api.getPullRequest(number);
     const { headSha, githubRepositoryId = null } = pullRequest;
-    if (pullRequest.state === "closed" && !look.asked) {
+    const closed = pullRequest.state === "closed";
+    if (closed && !look.asked) {
       return { kind: "over", merged: pullRequest.mergedAt !== null };
     }
     await readReviews();
     await readComments();
-    const checks = await readChecks(headSha);
+    // No one fixes the checks of a pull request that is over.
+    const checks = closed ? null : await readChecks(headSha);
     return {
       kind: "followed",
       githubRepositoryId,

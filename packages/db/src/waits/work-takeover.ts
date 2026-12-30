@@ -4,6 +4,7 @@ import type { GitHubWorkTakeOver, WorkTakenOver } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import {
+  commitsPushedFor,
   endWork,
   type GitHubWorkRow,
   githubNumberOf,
@@ -55,41 +56,56 @@ async function atWork(tx: Database, sessionId: string): Promise<boolean> {
   return turn !== undefined;
 }
 
-/** Whether a session of the workspace ever had the pull request. */
+/**
+ * Whether a session of the workspace opened the pull request, or had it as its
+ * work. One that only found it open did neither.
+ */
 async function wasWorkHere(
   tx: Database,
   workspaceId: string,
+  githubRepositoryId: number,
   { repositoryId, number }: TakeOver,
 ): Promise<boolean> {
   const [row] = rowsOf<{ had: boolean }>(
     await tx.execute(sql`
       SELECT EXISTS (SELECT 1 FROM pull_requests p
         JOIN sessions s ON s.id = p.session_id
+        JOIN receipts r ON r.id = p.receipt_id
         WHERE p.repository_id = ${repositoryId} AND p.number = ${number}
-          AND s.workspace_id = ${workspaceId}::uuid) AS had`),
+          AND s.workspace_id = ${workspaceId}::uuid
+          AND r.operation = 'open_pull_request'
+          AND r.result ->> 'created' = 'true')
+      OR EXISTS (SELECT 1 FROM github_work k
+        WHERE k.github_repository_id = ${githubRepositoryId}
+          AND k.pull_request_number = ${number} AND k.role = 'holder'
+          AND k.workspace_id = ${workspaceId}::uuid) AS had`),
   );
   return row?.had === true;
 }
 
 /**
- * Ends what waits on the pull request in the session that had it, and the
- * turns queued for that. Returns from where the session that follows reads:
- * what no turn was done with there is news to it.
+ * Ends what waits on the pull request in the session that had it, on a commit
+ * of its branch alone too, and the turns queued for that. Returns from where
+ * the session that follows reads: what no turn was done with there is news to
+ * it.
  */
 async function endWaitsOn(
   tx: Database,
   work: GitHubWorkRow,
+  headSha: string,
   parts: WaitArmParts,
   now: Date,
 ): Promise<Record<string, number>> {
   const { sessionId, startedAt } = work;
   const open = rowsOf<WaitRow>(
     await tx.execute(sql`
-      SELECT * FROM agent_waits
-      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'
-        AND repository_id = ${work.repositoryId}
-        AND pull_request_number = ${work.pullRequestNumber}
-      ORDER BY id FOR UPDATE`),
+      SELECT w.* FROM agent_waits w JOIN github_work k ON k.id = ${work.id}
+      WHERE w.session_id = ${sessionId}::uuid AND w.state <> 'ended'
+        AND w.repository_id = ${work.repositoryId}
+        AND (w.pull_request_number = ${work.pullRequestNumber}
+          OR (w.pull_request_number = 0 AND (w.commit_sha = ${headSha}
+            OR w.commit_sha IN ${commitsPushedFor(sql`k`)})))
+      ORDER BY w.id FOR UPDATE OF w`),
   )
     .map(recordOf)
     .filter(isSessionWait);
@@ -134,7 +150,7 @@ export function createPostgresWorkTakeOver(
     const { workspaceId, agentId } = owner;
     if (
       before === null
-        ? !(await wasWorkHere(tx, workspaceId, input))
+        ? !(await wasWorkHere(tx, workspaceId, githubRepositoryId, input))
         : before.workspaceId !== workspaceId
     ) {
       return "unknown";
@@ -145,7 +161,7 @@ export function createPostgresWorkTakeOver(
     let baseline: Record<string, number> = {};
     if (before !== null) {
       if (await atWork(tx, before.sessionId)) return "busy";
-      baseline = await endWaitsOn(tx, before, parts, now);
+      baseline = await endWaitsOn(tx, before, input.headSha, parts, now);
       await endWork(tx, before.id, "taken_over", now);
     }
     const held = await holdPullRequest(tx, {

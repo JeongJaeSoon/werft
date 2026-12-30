@@ -104,6 +104,7 @@ const DROP_LABEL = {
   nothing_to_do: "waits.drop.nothing_to_do",
   not_own_commit: "waits.drop.not_own_commit",
   fix_limit: "waits.drop.fix_limit",
+  commit_limit: "waits.drop.commit_limit",
 } as const satisfies Record<InboundDropReason, MessageKey>;
 
 const REVIEW_LABEL = {

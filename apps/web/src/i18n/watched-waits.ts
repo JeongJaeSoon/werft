@@ -165,6 +165,7 @@ export const watchedWaitsKo = {
   "waits.drop.nothing_to_do": "고칠 것이 없음",
   "waits.drop.not_own_commit": "다른 사람이 올린 commit",
   "waits.drop.fix_limit": "세 번 고쳐도 실패해 멈춤",
+  "waits.drop.commit_limit": "같은 commit의 실패를 이미 두 번 봄",
   "waits.next.follows":
     "의견이 있는 리뷰가 달리거나 이 세션이 올린 commit의 CI가 실패하면 저절로 이어서 고칩니다. {date}까지 소식이 없으면 저절로 이어 가는 것이 끝납니다.",
   "waits.next.expiredFollows":
@@ -355,6 +356,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.drop.nothing_to_do": "nothing to fix",
   "waits.drop.not_own_commit": "a commit someone else pushed",
   "waits.drop.fix_limit": "stopped after three failed fixes",
+  "waits.drop.commit_limit":
+    "this commit's failures were looked at twice already",
   "waits.next.follows":
     "When a review has comments, or CI fails on a commit this session pushed, it goes on to fix it by itself. If nothing comes by {date}, that ends.",
   "waits.next.expiredFollows":
@@ -545,6 +548,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.drop.nothing_to_do": "直すものがない",
   "waits.drop.not_own_commit": "ほかの人がプッシュしたコミット",
   "waits.drop.fix_limit": "3 回直しても失敗したため停止",
+  "waits.drop.commit_limit": "同じコミットの失敗はすでに 2 回確認済み",
   "waits.next.follows":
     "意見のあるレビューが付くか、このセッションがプッシュしたコミットの CI が失敗すると、自動で続けて直します。{date}までに何も届かなければ、自動で続けるのは終わります。",
   "waits.next.expiredFollows":

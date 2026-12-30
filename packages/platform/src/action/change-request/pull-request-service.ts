@@ -604,6 +604,7 @@ export function createPullRequestService(
             repositoryId,
             githubRepositoryId: before.githubRepositoryId ?? null,
             number: before.number,
+            headSha: before.headSha,
             follow: input.follow === true,
           });
           if (taken === "busy") {

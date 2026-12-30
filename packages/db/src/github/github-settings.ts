@@ -47,7 +47,7 @@ import {
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
-import { sessionNeverMerges } from "./routine-of-turn.ts";
+import { sessionNeverMerges, sessionUnasked } from "./routine-of-turn.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
@@ -420,6 +420,7 @@ export function createPostgresGitHubGateStore(
         emergencyStopped,
         adminEnded: row.adminStop !== null,
         neverMerges: await sessionNeverMerges(db, sessionId),
+        unasked: await sessionUnasked(db, sessionId),
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

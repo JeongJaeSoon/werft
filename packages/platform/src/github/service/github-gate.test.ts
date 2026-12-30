@@ -313,6 +313,7 @@ function harness(
     policy: options.policy,
     writesStopped: options.writesStopped === true,
     neverMerges: false,
+    unasked: false,
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -353,6 +354,7 @@ function harness(
             sourceDeleted: options.sourceDeleted === true,
             writesStopped: state.writesStopped,
             neverMerges: state.neverMerges,
+            unasked: state.unasked,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1721,6 +1723,20 @@ describe("merge", () => {
         "mergeOff",
       );
     }
+  });
+
+  test("a push of a turn no person asked for is told so, with the switches on; a person's is told nothing", async () => {
+    const { grant, state } = harness({ github: MERGE_ON, ceiling: ALL_ON });
+    state.unasked = true;
+    expect(await grant({ purpose: "push" })).toMatchObject({
+      mergeOff: true,
+      unasked: true,
+    });
+    expect(await grant({ purpose: "pull_request" })).not.toHaveProperty(
+      "mergeOff",
+    );
+    state.unasked = false;
+    expect(await grant({ purpose: "push" })).not.toHaveProperty("mergeOff");
   });
 
   test("the agent's merge switch gives no other work a wider token", async () => {

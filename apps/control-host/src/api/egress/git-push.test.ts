@@ -103,6 +103,8 @@ type Session = {
   merge: { agent: boolean; workspace: boolean };
   /** It updates packages for a routine, or goes on from one that does. */
   neverMerges: boolean;
+  /** No person asked for the turn that runs. */
+  unasked: boolean;
   ceiling: GitHubCeiling;
   /** The catalog's own branch of the repository. */
   base: string;
@@ -212,6 +214,7 @@ async function session(
     workflows: false,
     merge: { agent: true, workspace: true },
     neverMerges: false,
+    unasked: false,
     ceiling: GITHUB_CEILING_NONE,
     base: "main",
     git: defaultGitRunner,
@@ -291,6 +294,7 @@ async function session(
         ownerId: "owner-a",
         sessionId,
         neverMerges: settings.neverMerges,
+        unasked: settings.unasked,
         repositoryId: "app",
         attachedRepositoryIds: null,
         repository: { url: entry.url, branch: entry.branch },
@@ -1677,6 +1681,21 @@ describe("a session's own git push", () => {
       expect((await own.remote())["refs/heads/main"]).toBe(own.first);
       await own.commit({ "b.txt": "b\n" });
       expect((await own.gitPush("HEAD:refs/heads/work")).code).toBe(0);
+    });
+
+    test("a turn no person asked for does not either, with both on, and still pushes its own branch; a person's does", async () => {
+      const change = { unasked: true };
+      const own = await session(change);
+      const head = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/work")).code).toBe(0);
+      await own.openPull("main", "work");
+      const { code, said } = await own.gitPush("HEAD:refs/heads/main");
+      expect(code).toBe(1);
+      expect(said).toContain("no person asked for it");
+      expect((await own.remote())["refs/heads/main"]).toBe(own.first);
+      own.settings.unasked = false;
+      expect((await own.gitPush("HEAD:refs/heads/main")).code).toBe(0);
+      expect((await own.remote())["refs/heads/main"]).toBe(head);
     });
 
     test("when the open pull requests cannot be read, nothing goes", async () => {

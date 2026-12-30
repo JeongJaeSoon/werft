@@ -173,5 +173,7 @@ export const INBOUND_DROP_REASON_VALUES = [
   "not_own_commit",
   // Checks that failed after the agent stopped mending them.
   "fix_limit",
+  // Checks run again on a commit whose failures were looked at twice.
+  "commit_limit",
 ] as const;
 export type InboundDropReason = (typeof INBOUND_DROP_REASON_VALUES)[number];

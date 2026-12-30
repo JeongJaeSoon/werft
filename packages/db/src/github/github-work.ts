@@ -7,7 +7,16 @@ import {
   type GitHubWorkEnd,
   type GitHubWorkStart,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  lte,
+  min,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -15,6 +24,7 @@ import {
   agents,
   catalogRepositories,
   githubWork,
+  sessionPushes,
   sessions,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -51,6 +61,28 @@ export async function lockWork(
     .select()
     .from(githubWork)
     .where(openWorkOf(of))
+    .for("update");
+  return row ?? null;
+}
+
+/** The session's newest row of the pull request, one that ended too, locked. */
+export async function lockLastWork(
+  tx: Database,
+  of: WorkedPullRequest,
+): Promise<GitHubWorkRow | null> {
+  const [row] = await tx
+    .select()
+    .from(githubWork)
+    .where(
+      and(
+        eq(githubWork.sessionId, of.sessionId),
+        eq(githubWork.repositoryId, of.repositoryId),
+        eq(githubWork.pullRequestNumber, of.pullRequestNumber),
+        eq(githubWork.role, "holder"),
+      ),
+    )
+    .orderBy(sql`${githubWork.endedAt} DESC NULLS FIRST`)
+    .limit(1)
     .for("update");
   return row ?? null;
 }
@@ -231,6 +263,36 @@ export async function endWork(
 }
 
 /**
+ * The commits the session of a row of work `k` pushed to the branch of its
+ * pull request, as a subquery: another session may have opened that one.
+ */
+export const commitsPushedFor = (k: SQL) => sql`(
+  SELECT p.commit FROM pull_requests r JOIN session_pushes p
+    ON p.repository_id = r.repository_id AND p.ref = 'refs/heads/' || r.head
+  WHERE r.repository_id = ${k}.repository_id
+    AND r.number = ${k}.pull_request_number
+    AND p.session_id = ${k}.session_id AND p.commit IS NOT NULL)`;
+
+/** Whether the session first pushed the commit after the last counted failure. */
+async function firstPushedSince(
+  tx: Database,
+  { sessionId, repositoryId, failedAt }: GitHubWorkRow,
+  commit: string,
+): Promise<boolean> {
+  const [first] = await tx
+    .select({ at: min(sessionPushes.sentAt) })
+    .from(sessionPushes)
+    .where(
+      and(
+        eq(sessionPushes.sessionId, sessionId),
+        eq(sessionPushes.repositoryId, repositoryId),
+        eq(sessionPushes.commit, commit),
+      ),
+    );
+  return failedAt !== null && first?.at != null && first.at > failedAt;
+}
+
+/**
  * Counts a finished run of checks on the session's own commit, by the number
  * that tells a failure from any other, null for checks that passed. Once a
  * person has had the session at work since the last one, the count starts
@@ -239,7 +301,7 @@ export async function endWork(
 export async function countChecks(
   tx: Database,
   work: GitHubWorkRow,
-  failure: number | null,
+  { headSha, failure }: { headSha: string; failure: number | null },
   /** When a person last had a turn of the session's. */
   lastPersonAt: Date | null,
 ): Promise<{ stopped: boolean; stoppedNow: boolean }> {
@@ -253,7 +315,12 @@ export async function countChecks(
         last: work.failedChecks,
         stopped: work.ciStoppedAt !== null,
       };
-  const after = ciFixesAfter(before, failure);
+  const ofFix =
+    failure !== null &&
+    before.last !== null &&
+    failure !== before.last &&
+    (await firstPushedSince(tx, work, headSha));
+  const after = ciFixesAfter(before, failure, ofFix);
   const stoppedNow = after.stopped && !before.stopped;
   if (after === before && !startedOver) {
     return { stopped: after.stopped, stoppedNow };
@@ -264,7 +331,8 @@ export async function countChecks(
     .set({
       fixesFailed: after.failed,
       failedChecks: after.last,
-      failedAt: after.last === before.last ? work.failedAt : now,
+      // One run again is the same commit's: what is pushed for it still counts.
+      failedAt: before.last !== null && !ofFix ? work.failedAt : now,
       ciStoppedAt: after.stopped ? (work.ciStoppedAt ?? now) : null,
       ...(stoppedNow ? { ciTellAt: now } : {}),
     })

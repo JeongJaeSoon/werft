@@ -306,7 +306,13 @@ describe("a pull request that is open already", () => {
           pull_request: { number: 3 },
         });
         expect(world.takeOvers).toMatchObject([
-          { sessionId: SESSION, attemptId: ATTEMPT, number: 3, follow: true },
+          {
+            sessionId: SESSION,
+            attemptId: ATTEMPT,
+            number: 3,
+            headSha: world.pulls.get(3)?.headSha,
+            follow: true,
+          },
         ]);
         expect(world.pulls.get(3)?.title).toBe("Theirs");
       }

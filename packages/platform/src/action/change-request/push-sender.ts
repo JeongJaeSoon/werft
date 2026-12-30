@@ -211,6 +211,7 @@ export function createPushSender(deps: {
       return {
         ...refuse("github_refused", "merge_off"),
         ...(grant.neverMerges === true ? { neverMerges: true as const } : {}),
+        ...(grant.unasked === true ? { unasked: true as const } : {}),
       };
     }
     // The token asks for `workflows` only when the agent's settings and

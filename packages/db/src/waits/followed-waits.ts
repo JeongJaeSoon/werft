@@ -1,22 +1,26 @@
 import { randomUUID } from "node:crypto";
 import type { InboundDropReason } from "@werft-ai/contracts";
 import {
+  CI_COMMIT_FAILURES_MAX,
   type FollowedChecks,
   type FollowedLook,
   type FollowedNews,
   type FollowedReading,
   type InboundEvent,
   inboundDedupeKey,
+  waitsForNextTurn,
 } from "@werft-ai/platform";
 import { and, eq, max, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import {
+  commitsPushedFor,
   countChecks,
   endWork,
   type GitHubWorkRow,
   githubNumberOf,
   holderOf,
   holdPullRequest,
+  lockLastWork,
   lockWork,
   updateWork,
   webhookTells,
@@ -71,9 +75,24 @@ export async function followedLookOf(
 }
 
 /**
- * The wait's row of work, locked, made here for a wait an earlier version
- * armed. `elsewhere`: another session has the pull request now. Null where
- * GitHub's number of the repository is not known.
+ * What an ended row says of a wait that follows its pull request: `elsewhere`
+ * where another session has it, or had it after this one. `over`: it was
+ * merged or closed, and only GitHub opening it again makes it work again.
+ */
+async function endedAs(
+  tx: Database,
+  { githubRepositoryId, pullRequestNumber, endReason }: GitHubWorkRow,
+): Promise<"over" | "elsewhere"> {
+  if (endReason !== "merged" && endReason !== "closed") return "elsewhere";
+  const holder = await holderOf(tx, { githubRepositoryId, pullRequestNumber });
+  return holder === null ? "over" : "elsewhere";
+}
+
+/**
+ * The wait's row of work, locked, one that is over too. Made here only for a
+ * wait an earlier version armed, whose pull request had none yet.
+ * `elsewhere`: another session has the pull request now. Null where GitHub's
+ * number of the repository is not known.
  */
 async function heldBy(
   tx: Database,
@@ -82,8 +101,12 @@ async function heldBy(
   now: Date,
 ): Promise<GitHubWorkRow | "elsewhere" | null> {
   const of = workedBy(wait);
-  const open = await lockWork(tx, of);
-  if (open !== null) return open;
+  const last = await lockLastWork(tx, of);
+  if (last !== null) {
+    const elsewhere =
+      last.endedAt !== null && (await endedAs(tx, last)) === "elsewhere";
+    return elsewhere ? "elsewhere" : last;
+  }
   const number =
     githubRepositoryId ?? (await githubNumberOf(tx, of.repositoryId));
   if (number === null) return null;
@@ -130,13 +153,15 @@ async function pushedIt(
 }
 
 /**
- * What the session's own wait for the checks of the commit does about them:
- * it is still open, or woke a turn for them already. One turn is enough.
+ * What the session's own wait for the checks of the commit does about this
+ * failure: it is still open, or woke a turn for it already. One turn is
+ * enough.
  */
 async function otherWaitOn(
   tx: Database,
   sessionId: string,
   headSha: string,
+  failure: number,
 ): Promise<"open" | "woke" | null> {
   const [row] = rowsOf<{ open: boolean; woke: boolean }>(
     await tx.execute(sql`
@@ -146,10 +171,36 @@ async function otherWaitOn(
       EXISTS (SELECT 1 FROM agent_waits w
         JOIN inbound_events e ON e.target_id = w.id
         WHERE w.session_id = ${sessionId}::uuid AND w.target_kind = 'pr_checks'
-          AND e.state = 'delivered'
-          AND e.facts ->> 'head_sha' = ${headSha}) AS woke`),
+          AND e.state = 'delivered' AND e.facts ->> 'head_sha' = ${headSha}
+          -- An event of an earlier version does not say which failure.
+          AND coalesce(e.facts ->> 'checks', ${String(failure)}) = ${String(failure)}
+      ) AS woke`),
   );
   return row?.woke ? "woke" : row?.open ? "open" : null;
+}
+
+/**
+ * Whether turns looked at as many failures of the commit already as they may
+ * (`CI_COMMIT_FAILURES_MAX`), this one not among them. A person's word starts
+ * the count over.
+ */
+async function commitUsedUp(
+  tx: Database,
+  sessionId: string,
+  headSha: string,
+  failure: number,
+  lastPersonAt: Date | null,
+): Promise<boolean> {
+  const [row] = rowsOf<{ failures: number }>(
+    await tx.execute(sql`
+      SELECT count(DISTINCT e.facts ->> 'checks')::integer AS failures
+      FROM agent_waits w JOIN inbound_events e ON e.target_id = w.id
+      WHERE w.session_id = ${sessionId}::uuid AND e.state = 'delivered'
+        AND e.kind = 'pr_checks' AND e.facts ->> 'head_sha' = ${headSha}
+        AND e.facts ->> 'checks' <> ${String(failure)}
+        AND e.settled_at > ${lastPersonAt?.toISOString() ?? "-infinity"}::timestamptz`),
+  );
+  return (row?.failures ?? 0) >= CI_COMMIT_FAILURES_MAX;
 }
 
 /** What tells one thing on a pull request from another, as its facts say. */
@@ -173,20 +224,17 @@ async function checksBecome(
   if (!(await pushedIt(tx, of, headSha))) {
     return failure === null ? "nothing_to_do" : "not_own_commit";
   }
-  const counted = work
-    ? await countChecks(
-        tx,
-        work,
-        failure,
-        await lastPersonTurnAt(tx, of.sessionId),
-      )
-    : null;
+  const personAt = await lastPersonTurnAt(tx, of.sessionId);
+  const counted = work ? await countChecks(tx, work, checks, personAt) : null;
   if (failure === null) return "nothing_to_do";
   if (counted?.stoppedNow) await tell(tx, wait, { is: "ci_stopped" }, now);
   if (counted?.stopped) return "fix_limit";
-  const other = await otherWaitOn(tx, of.sessionId, headSha);
+  const other = await otherWaitOn(tx, of.sessionId, headSha, failure);
   if (other === "open") return null;
-  return other === "woke" ? "already_a_turn" : "turn";
+  if (other === "woke") return "already_a_turn";
+  return (await commitUsedUp(tx, of.sessionId, headSha, failure, personAt))
+    ? "commit_limit"
+    : "turn";
 }
 
 export type FollowedRecorded =
@@ -199,7 +247,15 @@ export type FollowedRecorded =
       baseline: Record<string, number>;
     };
 
-/** Keeps what a read of a session's own pull request saw, once each. */
+/** Whether a turn may come of it, now or with the next one there is. */
+const isKept = ({ becomes }: FollowedNews) =>
+  becomes === "turn" || becomes === "next_turn";
+
+/**
+ * Keeps what a read of a session's own pull request saw, once each. What was
+ * open before stays so only where this read says the same of it: a turn comes
+ * of nothing else.
+ */
 export async function recordFollowed(
   tx: Database,
   wait: SessionWait,
@@ -211,27 +267,13 @@ export async function recordFollowed(
   if (work === "elsewhere") return { is: "elsewhere" };
   const events = createPostgresInboundEventStore(tx);
   const { allOpen, ended } = await events.ofWait(wait.workspaceId, wait.id);
-  const open: InboundEvent[] = [];
-  for (const event of allOpen) {
-    // Checks of a commit that is not the newest any more.
-    const stale =
-      event.kind === "pr_checks" && event.facts.head_sha !== reading.headSha;
-    if (!stale) open.push(event);
-    else {
-      await events.settle(wait.workspaceId, event.id, {
-        state: "dropped",
-        reason: "superseded",
-        now,
-      });
-    }
-  }
   const news = [...reading.news];
   const baseline: Record<string, number> = {
     ...wait.baseline,
     ...reading.baseline,
   };
   const { checks } = reading;
-  if (checks !== null) {
+  if (checks !== null && work?.endedAt == null) {
     const becomes = await checksBecome(tx, wait, work, checks, tell, now);
     if (becomes !== null) {
       const { headSha, failure, facts } = checks;
@@ -245,11 +287,30 @@ export async function recordFollowed(
       if (failure !== null && becomes !== "turn") baseline.checks = failure;
     }
   }
-  let turn = open.some(({ facts }) => facts.comment_id === undefined);
+  const open: InboundEvent[] = [];
+  const told = new Set<FollowedNews>();
+  for (const event of allOpen) {
+    const same = news.find((one) => sameNews(event, one));
+    if (same !== undefined) told.add(same);
+    if (same !== undefined && isKept(same)) {
+      open.push(event);
+      continue;
+    }
+    await events.settle(wait.workspaceId, event.id, {
+      state: "dropped",
+      reason:
+        same !== undefined
+          ? (same.becomes as InboundDropReason)
+          : // Checks of an older commit, or run again; or a review taken back.
+            event.kind === "pr_checks"
+            ? "superseded"
+            : "nothing_to_do",
+      now,
+    });
+  }
   for (const [n, one] of news.entries()) {
-    const kept = one.becomes === "turn" || one.becomes === "next_turn";
-    if (one.becomes === "turn") turn = true;
-    if (kept && open.some((event) => sameNews(event, one))) continue;
+    if (told.has(one)) continue;
+    const kept = isKept(one);
     const event = await events.record({
       id: randomUUID(),
       workspaceId: wait.workspaceId,
@@ -269,7 +330,8 @@ export async function recordFollowed(
       now: new Date(now.getTime() + n),
     });
     if (event === null) throw new Error(`wait ${wait.id}: event refused`);
-    if (!kept) {
+    if (kept) open.push(event);
+    else {
       await events.settle(wait.workspaceId, event.id, {
         state: "dropped",
         reason: one.becomes as InboundDropReason,
@@ -281,7 +343,10 @@ export async function recordFollowed(
   return {
     is: "recorded",
     baseline,
-    nextCheckAt: turn
+    // Nothing to look at only while an open event is there to be judged.
+    nextCheckAt: open.some(
+      (event) => event.state === "received" && !waitsForNextTurn(event),
+    )
       ? null
       : toldSince
         ? readAt
@@ -304,23 +369,16 @@ async function endRead(tx: Database, work: GitHubWorkRow | null, now: Date) {
 }
 
 /**
- * A read GitHub gave no answer to: whether what is known already is to wake a
- * turn all the same.
+ * A read that was refused, or that GitHub gave no answer to. What is known
+ * already waits for one that does.
  */
 export async function followedUnread(
   tx: Database,
   wait: SessionWait,
-  now: Date,
-): Promise<boolean> {
-  if (!isFollowed(wait)) return false;
+): Promise<void> {
+  if (!isFollowed(wait)) return;
   const work = await lockWork(tx, workedBy(wait));
-  // Or it would be read anew again before each try to wake for it.
-  if (work !== null) {
-    await updateWork(tx, work.id, { readingSince: null, readAt: now });
-  }
-  const events = createPostgresInboundEventStore(tx);
-  const { open } = await events.ofWait(wait.workspaceId, wait.id);
-  return open !== null;
+  if (work !== null) await updateWork(tx, work.id, { readingSince: null });
 }
 
 /** The pull request is merged or closed: it is no session's work any more. */
@@ -337,16 +395,42 @@ export async function endFollowed(
   }
 }
 
-/** What the count of failed fixes says of the agent's own wait for checks. */
+/**
+ * The pull request the agent's own wait for checks is of: one armed before it
+ * was opened names the commit alone.
+ */
+async function pullRequestOfChecks(tx: Database, wait: SessionWait) {
+  const named = workOf(wait);
+  const { target, place } = wait;
+  if (named !== null || target.kind !== "pr_checks" || !target.commitSha) {
+    return named;
+  }
+  const { sessionId } = place;
+  const { repositoryId, commitSha } = target;
+  const [row] = rowsOf<{ number: number }>(
+    await tx.execute(sql`
+      SELECT k.pull_request_number AS number FROM github_work k
+      WHERE k.session_id = ${sessionId}::uuid AND k.ended_at IS NULL
+        AND k.repository_id = ${repositoryId}
+        AND ${commitSha} IN ${commitsPushedFor(sql`k`)}
+      LIMIT 1`),
+  );
+  return row
+    ? { sessionId, repositoryId, pullRequestNumber: row.number }
+    : null;
+}
+
+/** What the counts of failed checks say of the agent's own wait for them. */
 async function ownChecksStand(
   tx: Database,
   wait: SessionWait,
   { kind, facts }: InboundEvent,
   tell: WaitNotices,
   now: Date,
-): Promise<"stands" | "fixes_stopped"> {
-  const of = workOf(wait);
-  if (kind !== "pr_checks" || of === null) return "stands";
+): Promise<"stands" | ChecksLimit> {
+  if (kind !== "pr_checks") return "stands";
+  const of = await pullRequestOfChecks(tx, wait);
+  if (of === null) return "stands";
   const work = await lockWork(tx, of);
   if (work === null || work.repliesOffAt !== null) return "stands";
   const failure =
@@ -356,18 +440,34 @@ async function ownChecksStand(
         ? null
         : undefined;
   if (failure === undefined) return "stands";
-  const personAt = await lastPersonTurnAt(tx, of.sessionId);
-  const counted = await countChecks(tx, work, failure, personAt);
+  const { sessionId } = of;
+  const headSha = String(facts.head_sha);
+  const personAt = await lastPersonTurnAt(tx, sessionId);
+  const checks = { headSha, failure };
+  const counted = await countChecks(tx, work, checks, personAt);
   if (counted.stoppedNow) await tell(tx, wait, { is: "ci_stopped" }, now);
-  return failure !== null && counted.stopped ? "fixes_stopped" : "stands";
+  if (failure === null) return "stands";
+  if (counted.stopped) return "fix_limit";
+  return (await commitUsedUp(tx, sessionId, headSha, failure, personAt))
+    ? "commit_limit"
+    : "stands";
 }
+
+/** How long what a read saw may start a turn: past it, it is read again. */
+const READ_STANDS_MS = 5 * 60_000;
+
+/** The counts of failed checks that keep one more from a turn. */
+export type ChecksLimit = Extract<
+  InboundDropReason,
+  "fix_limit" | "commit_limit"
+>;
 
 /**
  * Whether a turn is to come of the wait's events now: `gone` when the session
- * has the pull request as its work no more, `read_again` when its last turn
- * ended after they were read, so they may be dealt with or not be all. The
- * agent's own wait for checks of that pull request counts to the same fixes:
- * `fixes_stopped` once they are used up.
+ * has the pull request as its work no more, `read_again` when they were read
+ * a while ago, or before its last turn ended, so they may be dealt with, not
+ * stand any more or not be all. The agent's own wait for checks of that pull
+ * request counts to the same limits.
  */
 export async function followedStands(
   tx: Database,
@@ -375,10 +475,15 @@ export async function followedStands(
   event: InboundEvent,
   tell: WaitNotices,
   now: Date,
-): Promise<"stands" | "gone" | "read_again" | "fixes_stopped"> {
+): Promise<"stands" | "gone" | "read_again" | ChecksLimit> {
   if (!isFollowed(wait)) return ownChecksStand(tx, wait, event, tell, now);
   const of = workedBy(wait);
-  const work = await lockWork(tx, of);
+  const work = await lockLastWork(tx, of);
+  if (work !== null && work.endedAt !== null) {
+    // A person's own ask for its reviews outlasts the work.
+    const asked = !isUnasked(wait) && event.kind === "pr_review";
+    if (!asked || (await endedAs(tx, work)) === "elsewhere") return "gone";
+  }
   if (work === null) {
     const number = await githubNumberOf(tx, of.repositoryId);
     const holder =
@@ -391,7 +496,10 @@ export async function followedStands(
     .select({ endedAt: max(turns.endedAt) })
     .from(turns)
     .where(eq(turns.sessionId, of.sessionId));
-  return work.readAt !== null && last?.endedAt && last.endedAt > work.readAt
-    ? "read_again"
-    : "stands";
+  const { readAt } = work;
+  const stands =
+    readAt !== null &&
+    now.getTime() - readAt.getTime() < READ_STANDS_MS &&
+    !(last?.endedAt && last.endedAt > readAt);
+  return stands ? "stands" : "read_again";
 }

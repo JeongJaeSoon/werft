@@ -143,6 +143,8 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     method: z.literal("wait"),
     wait_id: waitIdSchema,
     root: pushRootSchema,
+    /** No person asked for what it waited for: the turn merges nothing. */
+    unasked: z.literal(true).optional(),
     ...carried,
   }),
   // As a wait's, of what a conversation turn that a follow-up woke started.

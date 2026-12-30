@@ -23,7 +23,7 @@ export type GitHubWorkEnd = (typeof GITHUB_WORK_ENDS)[number];
  * What came of a session taking over a pull request another one had, or had
  * had, as its work. `own`: it is this session's already. `busy`: the other is
  * at work, so nothing changed. `not_asked`: no person asked for the turn.
- * `unknown`: no session of the workspace ever had it.
+ * `unknown`: no session of the workspace opened it or ever had it.
  */
 export type WorkTakenOver = "taken" | "own" | "busy" | "not_asked" | "unknown";
 
@@ -40,6 +40,8 @@ export interface GitHubWorkTakeOver {
     repositoryId: string;
     githubRepositoryId: number | null;
     number: number;
+    /** The commit it holds now, whoever pushed it. */
+    headSha: string;
     /** Whether this session goes on with what comes in for it. */
     follow: boolean;
   }): Promise<WorkTakenOver>;
@@ -50,6 +52,12 @@ export interface GitHubWorkTakeOver {
  * before the agent stops and a person is told.
  */
 export const CI_FIXES_FAILED_MAX = 3;
+
+/**
+ * How many failures of one commit's checks, run again with nothing pushed,
+ * the agent looks at before a person writes.
+ */
+export const CI_COMMIT_FAILURES_MAX = 2;
 
 /** How a session's failed checks have gone so far. */
 export type CiFixes = {
@@ -63,12 +71,17 @@ export type CiFixes = {
 /**
  * What one more finished run of checks does to the count, by the number that
  * tells a failure from any other (`failure`), null for checks that passed.
- * The first failure is no failed fix. The same one read again counts once,
- * and once stopped only a person starts the count over.
+ * Only a commit pushed since the failure before (`ofFix`) is a fix that
+ * failed: not the first one, nor one run again. The same one read again counts
+ * once, and once stopped only a person starts the count over.
  */
-export function ciFixesAfter(before: CiFixes, failure: number | null): CiFixes {
+export function ciFixesAfter(
+  before: CiFixes,
+  failure: number | null,
+  ofFix: boolean,
+): CiFixes {
   if (failure === null) return { ...before, failed: 0, last: null };
   if (before.stopped || failure === before.last) return before;
-  const failed = before.last === null ? 0 : before.failed + 1;
+  const failed = before.failed + (ofFix && before.last !== null ? 1 : 0);
   return { failed, last: failure, stopped: failed >= CI_FIXES_FAILED_MAX };
 }

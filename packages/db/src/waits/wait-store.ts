@@ -84,6 +84,8 @@ export type WaitRecord = {
   note: string | null;
   /** Armed by the server on a pull request its session opened. */
   followsReviews: boolean;
+  /** Armed by a turn that no person asked for (`ofNoPerson`). */
+  unasked: boolean;
   state: WaitState;
   askedBy: WaitAsker;
   toldAt: Date | null;
@@ -129,6 +131,14 @@ export const isUnasked = (
   wait: Pick<WaitRecord, "followsReviews" | "note">,
 ): boolean => wait.followsReviews && wait.note === null;
 
+/**
+ * Whether the turn the wait wakes is one no person asked for: Werft merges
+ * nothing in it.
+ */
+export const ofNoPerson = (
+  wait: Pick<WaitRecord, "followsReviews" | "note" | "unasked">,
+): boolean => wait.unasked || isUnasked(wait);
+
 /** The baseline of a wait for a reply: posts after `at` count. */
 export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
@@ -161,6 +171,7 @@ export type WaitRow = {
   baseline: Record<string, number>;
   note: string | null;
   follows_reviews: boolean;
+  unasked: boolean;
   state: WaitState;
   asked_by_kind: WaitAsker["kind"];
   asked_by_id: string;
@@ -235,6 +246,7 @@ export function recordOf(row: WaitRow): WaitRecord {
     baseline: row.baseline,
     note: row.note,
     followsReviews: row.follows_reviews,
+    unasked: row.unasked,
     state: row.state,
     askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
     toldAt: atOrNull(row.told_at),
@@ -287,6 +299,11 @@ export type WaitArmInput = {
   note: string | null;
   /** What a new row starts with; one armed again keeps its own. */
   followsReviews?: boolean;
+  /**
+   * The arming turn is one no person asked for. What a person waits for stays
+   * theirs, with their note: such a turn only moves it to another commit.
+   */
+  unasked?: boolean;
   askedBy: WaitAsker;
   /** The end date as armed; see `expiresAtOnArm` for what it is. */
   expiresAt: Date;
@@ -382,7 +399,7 @@ export async function armWait(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
-        pull_request_number, commit_sha, slack_thread_key, baseline, note, follows_reviews, state,
+        pull_request_number, commit_sha, slack_thread_key, baseline, note, follows_reviews, unasked, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         due_at, due_check_at, created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
@@ -390,7 +407,7 @@ export async function armWait(
         ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
         ${topic?.sourceTs ?? null}, ${storedWaitKind(target.kind)}, ${repositoryId},
         ${number}::integer, ${pullRequest?.commitSha ?? null}, ${thread},
-        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, 'waiting',
+        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, ${input.unasked ?? false}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
         ${timestampOrNull(dueAt === null ? input.nextCheckAt : input.expiresAt)},
@@ -412,7 +429,11 @@ export async function armWait(
             sql`t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}) OR ${didItsWork}`,
           )} THEN ${reviewDealtWith}
           ELSE agent_waits.baseline END,
-        note = EXCLUDED.note,
+        follows_reviews = agent_waits.follows_reviews OR EXCLUDED.follows_reviews,
+        -- What a person asked for stays as it is, whatever arms it by itself.
+        note = CASE WHEN EXCLUDED.follows_reviews OR (EXCLUDED.unasked AND NOT agent_waits.unasked)
+          THEN coalesce(agent_waits.note, EXCLUDED.note) ELSE EXCLUDED.note END,
+        unasked = EXCLUDED.unasked AND (agent_waits.unasked OR agent_waits.note IS NULL),
         state = 'waiting', ${LEAVES_STOP},
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,

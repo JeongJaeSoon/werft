@@ -192,6 +192,9 @@ const switchView = (
   if (state === "never_here") {
     return { state: "off", reason: agentError("MERGES_NOT_HERE").message };
   }
+  if (state === "not_asked") {
+    return { state: "off", reason: agentError("MERGE_NOT_ASKED").message };
+  }
   const { message, who, where } = agentError(code, {
     place,
     ...(state === "off_for_workspace"

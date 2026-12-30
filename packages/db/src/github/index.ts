@@ -15,6 +15,7 @@ export {
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
 export {
+  commitsPushedFor,
   countChecks,
   createPostgresCiStopStore,
   endWork,
@@ -23,6 +24,7 @@ export {
   holderOf,
   holdOpened,
   holdPullRequest,
+  lockLastWork,
   lockWork,
   settleWork,
   turnRepliesOff,
@@ -43,6 +45,7 @@ export {
   routineOfTurn,
   sessionNeverMerges,
   sessionReadsOnly,
+  sessionUnasked,
   type TurnCause,
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";

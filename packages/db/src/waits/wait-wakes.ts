@@ -103,6 +103,7 @@ import {
   isUnasked,
   moveWait,
   nextLookColumns,
+  ofNoPerson,
   pullRequestOf,
   recordOf,
   type SessionWait,
@@ -615,11 +616,8 @@ export function createPostgresWaitReadStore(
             WHERE id = ${wait.id}::uuid`);
         };
         if (reading.kind === "unread") {
-          const goOn =
-            isSessionWait(wait) && (await followedUnread(tx, wait, now));
-          return next(
-            goOn ? null : new Date(now.getTime() + reading.againInMs),
-          );
+          if (isSessionWait(wait)) await followedUnread(tx, wait);
+          return next(new Date(now.getTime() + reading.againInMs));
         }
         if (reading.kind === "followed") {
           if (!isSessionWait(wait)) throw new Error("no session follows it");
@@ -863,6 +861,7 @@ async function queueWokenTurn(
     method: "wait",
     wait_id: wait.id,
     root,
+    ...(ofNoPerson(wait) ? { unasked: true as const } : {}),
     carried_from: { turn: String(armedBy.sequence), reason: "wait" },
   };
   // The agent's own turn: no person sent it.
@@ -1283,12 +1282,13 @@ async function judgeHappened(
   // The turn before it may do this one's work too: judged once it ended.
   if (!(facts.takes || facts.stopped || overLimit)) return null;
   const stands = await followedStands(tx, wait, event, parts.tell, now);
-  if (stands === "gone" || stands === "fixes_stopped") {
-    if (stands === "fixes_stopped") {
-      await dropOpenEvent(tx, workspaceId, id, "fix_limit", now);
-    }
-    const reason = stands === "gone" ? "place_gone" : "done";
-    await endWait(tx, wait, reason, parts, now);
+  if (stands === "gone") {
+    await endWait(tx, wait, "place_gone", parts, now);
+    return "ended";
+  }
+  if (stands === "fix_limit" || stands === "commit_limit") {
+    await dropOpenEvent(tx, workspaceId, id, stands, now);
+    await endWait(tx, wait, "done", parts, now);
     return "ended";
   }
   if (stands === "read_again") {

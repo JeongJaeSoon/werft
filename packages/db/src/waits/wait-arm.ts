@@ -31,6 +31,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import {
   causeOfTurn,
+  lockWork,
   updateWork,
   workArmed,
   worksToArm,
@@ -330,6 +331,7 @@ export function armingWith(db: Database, parts: WaitArmParts) {
       turn,
       wokenBy,
       askedBy,
+      ofNoPerson: auth?.method === "wait" && auth.unasked === true,
     };
   };
 
@@ -375,6 +377,7 @@ export function armingWith(db: Database, parts: WaitArmParts) {
         baseline: reading.baseline,
         note,
         followsReviews: note === null,
+        unasked: note === null || arming.ofNoPerson,
         askedBy,
         expiresAt,
         byWokenTurn,
@@ -530,6 +533,7 @@ export function createPostgresWaitArmStore(
           target: { kind: "time", dueAt },
           baseline: {},
           note,
+          unasked: arming.ofNoPerson,
           askedBy,
           expiresAt: new Date(dueAt.getTime() + WAIT_TIME_GRACE_MS),
           byWokenTurn: false,
@@ -587,6 +591,54 @@ export function createPostgresWaitArmStore(
       }),
 
     followReviews: follow,
+
+    followAgain: (call, { id, ...pullRequest }) =>
+      db.transaction(async (tx) => {
+        const { sessionId } = call;
+        await lockedAgentOf(tx, sessionId);
+        const [asked] = await tx
+          .select({ sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, sessionId),
+              eq(turns.attemptId, call.attemptId),
+              eq(turns.status, "running"),
+              personWaitsOnTurn,
+            ),
+          );
+        if (asked === undefined) {
+          return { outcome: "refused", reason: "not_asked_now" };
+        }
+        const work = await lockWork(tx, { sessionId, ...pullRequest });
+        if (work === null) {
+          return { outcome: "refused", reason: "not_its_work" };
+        }
+        const [before] = await tx
+          .select({ baseline: agentWaits.baseline })
+          .from(agentWaits)
+          .where(
+            and(
+              eq(agentWaits.sessionId, sessionId as SessionId),
+              eq(agentWaits.followsReviews, true),
+              eq(agentWaits.repositoryId, pullRequest.repositoryId),
+              eq(agentWaits.pullRequestNumber, pullRequest.pullRequestNumber),
+            ),
+          )
+          .orderBy(desc(agentWaits.createdAt))
+          .limit(1);
+        const armed = await armingWith(tx, parts).arm(call, {
+          id,
+          target: { kind: "pr_review", ...pullRequest },
+          reading: { baseline: before?.baseline ?? {}, againInMs: 0 },
+          note: null,
+          until: null,
+        });
+        if (armed.outcome === "armed") {
+          await updateWork(tx, work.id, { repliesOffAt: null, armAt: null });
+        }
+        return armed;
+      }),
 
     takeBack: (call, target) =>
       db.transaction(async (tx) => {

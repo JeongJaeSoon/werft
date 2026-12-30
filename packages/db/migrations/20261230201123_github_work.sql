@@ -44,8 +44,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "github_work_agent_uniq" ON "github_work" USIN
 CREATE INDEX IF NOT EXISTS "github_work_session_idx" ON "github_work" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "github_work_arm_idx" ON "github_work" USING btree ("arm_at") WHERE "github_work"."arm_at" IS NOT NULL AND "github_work"."ended_at" IS NULL;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "github_work_tell_idx" ON "github_work" USING btree ("ci_tell_at") WHERE "github_work"."ci_tell_at" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "agent_waits" ADD COLUMN IF NOT EXISTS "unasked" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "inbound_events" DROP CONSTRAINT IF EXISTS "inbound_events_reason_check", ADD CONSTRAINT "inbound_events_reason_check" CHECK (CASE "inbound_events"."state"
-        WHEN 'dropped' THEN "inbound_events"."reason" IS NOT NULL AND "inbound_events"."reason" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone','needs_person','nothing_to_do','not_own_commit','fix_limit')
+        WHEN 'dropped' THEN "inbound_events"."reason" IS NOT NULL AND "inbound_events"."reason" IN ('not_repository_writer','not_a_person','already_a_turn','target_ended','expired','superseded','asker_gone','needs_person','nothing_to_do','not_own_commit','fix_limit','commit_limit')
         WHEN 'failed' THEN "inbound_events"."reason" IS NOT NULL AND char_length("inbound_events"."reason") BETWEEN 1 AND 64
         ELSE "inbound_events"."reason" IS NULL
       END) NOT VALID;--> statement-breakpoint

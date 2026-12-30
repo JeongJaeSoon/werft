@@ -241,6 +241,16 @@ describe("the reviews of a session's own pull request", () => {
       expect(asked).toEqual(["pull"]);
     }
   });
+
+  test("where a person asked for its reviews, one that is over is read for them, and not for its checks", async () => {
+    const { state, read, asked } = world();
+    state.reviews = [review(5, person("mina"), at(1))];
+    state.pull = { state: "closed", mergedAt: NOW.toISOString() };
+    const reading = await read({}, { asked: true });
+    expect(becomes(reading)).toEqual([[5, "turn"]]);
+    expect(reading.checks).toBeNull();
+    expect(asked).not.toContain("ci");
+  });
 });
 
 describe("the comments on it as a whole", () => {
