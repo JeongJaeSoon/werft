@@ -21,6 +21,7 @@ import {
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { copyFirstTurn } from "../testing/copy-first-turn.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -52,6 +53,7 @@ useSlack({
   settingsDocument,
   settingsCatalog,
   TEST_RUNTIMES,
+  copyFirstTurn,
 });
 
 describe.each(ENGINES)("a link's posting columns on %s", (engine) => {

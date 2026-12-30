@@ -32,6 +32,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { copyFirstTurn } from "../testing/copy-first-turn.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -69,6 +70,7 @@ useSlack({
   settingsDocument,
   settingsCatalog,
   TEST_RUNTIMES,
+  copyFirstTurn,
 });
 
 describe.each(ENGINES)("the Slack outbox on %s", (engine) => {

@@ -40,6 +40,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { copyFirstTurn } from "../testing/copy-first-turn.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -84,6 +85,7 @@ useSlack({
   settingsDocument,
   settingsCatalog,
   TEST_RUNTIMES,
+  copyFirstTurn,
 });
 
 describe.each(ENGINES)("the Slack outbox on %s", (engine) => {

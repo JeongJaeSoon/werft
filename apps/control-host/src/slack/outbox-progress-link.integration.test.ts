@@ -40,6 +40,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { copyFirstTurn } from "../testing/copy-first-turn.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -86,6 +87,7 @@ useSlack({
   settingsDocument,
   settingsCatalog,
   TEST_RUNTIMES,
+  copyFirstTurn,
 });
 
 describe("the outbox plan check", () => {

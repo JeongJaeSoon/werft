@@ -99,7 +99,13 @@ interface StackHelpers {
     db: Database,
   ): Promise<Parameters<typeof createAgentService>[0]["catalog"]>;
   TEST_RUNTIMES: Parameters<typeof createAgentService>[0]["runtimes"];
+  copyFirstTurn(
+    db: Database,
+    sessionId: string,
+    sequence: number,
+  ): Promise<void>;
 }
+let copyFirstTurn: StackHelpers["copyFirstTurn"];
 let settleSession: StackHelpers["settleSession"];
 let seedSettings: StackHelpers["seedSettings"];
 let settingsDocument: StackHelpers["settingsDocument"];
@@ -118,6 +124,7 @@ function useSlack(helpers: StackHelpers) {
     settingsDocument,
     settingsCatalog,
     TEST_RUNTIMES,
+    copyFirstTurn,
   } = helpers);
   const fake = startFakeSlackApi({ teamId: TEAM });
   fake.apps.set(APP_ID, {
@@ -465,19 +472,7 @@ function outboxPass(
 
 // A copy of the session's first turn as turn `sequence`, still running.
 async function addTurn(sessionId: string, sequence: number) {
-  const { rows: columns } = (await db.execute(
-    sql`SELECT column_name FROM information_schema.columns
-        WHERE table_name = 'turns'
-          AND column_name NOT IN ('id', 'sequence', 'attempt_id', 'status', 'ended_at')
-        ORDER BY ordinal_position`,
-  )) as unknown as { rows: { column_name: string }[] };
-  const copied = columns.map(({ column_name }) => `"${column_name}"`);
-  await db.execute(
-    sql.raw(`INSERT INTO turns (sequence, status, ${copied.join(", ")})
-      SELECT ${sequence}, 'running', ${copied.map((column) => `t.${column}`).join(", ")}
-      FROM turns t WHERE t.session_id = '${sessionId}' AND t.sequence = 1`),
-  );
-  await settleSession(db, sessionId);
+  await copyFirstTurn(db, sessionId, sequence);
 }
 
 async function answeredThrough() {
