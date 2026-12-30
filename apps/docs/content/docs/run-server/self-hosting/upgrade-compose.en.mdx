@@ -150,7 +150,7 @@ Operator tasks for releases after `v0.6.21` follow below.
 
 Read this only if you are going to roll back from this release to `v0.8.0`. If you only upgrade, you have nothing to do.
 
-**Before you roll back**, commit every change that sessions must keep and push it to the repository, and tell your users what not to do below.
+**Before you roll back**, commit every change that sessions must keep and push it to the repository, and tell your users what not to do below. Keep the backups taken from the checkout of this release, and do not delete them.
 
 **What not to do while you are rolled back.** This holds in the console, in Slack and in the API.
 
@@ -175,7 +175,11 @@ The list of sessions that the first run shows may name every saved session. When
 
 The server stops for a short while and opens again on this release. LocalStack was not recreated, so the files are still there, and no `pending.json` is left. Keep running this release.
 
-**Sessions that do not go on while you are rolled back.** A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`. That includes a session with no repository. This release removes one GitHub tool, so the tool list written in the checkpoint does not match that of `v0.8.0`. The checkpoint is not damaged. Sessions of an agent with GitHub off go on.
+If you only switch the checkout in the same folder, `upgrade` does not stop. The first run ends with exit code 3 and lists every saved session. When you approve the list and run again, it ends with exit code 0.
+
+**When `backup` fails after you roll back.** If a session that worked on a branch in a repository attached along the way has been saved on this release, the `backup` of `v0.8.0` says `Unrecognized key: "attached"` and ends with exit code 1. The server is open, but no usable backup is left (its name ends in `.failed`). This was confirmed by running it on LocalStack. It was not run on AWS S3, where the code suggests the same. Before you roll back, keep the backups taken from the checkout of this release, and do not delete them. After you upgrade to this release again, `backup` works.
+
+**Sessions that do not go on while you are rolled back.** A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`. That includes a session with no repository. This release removes one GitHub tool, so the tool list written in the checkpoint does not match that of `v0.8.0`. The checkpoint is not damaged. Sessions of an agent with GitHub off go on, and so does a session that was saved on `v0.8.0` and not saved again on this release.
 
 **A session that you already resumed and that stopped in "Needs recovery":** do not choose **Start over**, and leave it as it is. Starting over does not bring back changes in the workspace that were not pushed. This session refuses both a resume and a message, and does not offer **Retry the restore** even after you upgrade again. Its checkpoint is still there, and the session goes on after you upgrade to a release that fixes this.
 
