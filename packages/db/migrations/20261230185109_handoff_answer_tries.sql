@@ -1,0 +1,2 @@
+ALTER TABLE "agent_handoffs" ADD COLUMN "answer_tries" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "agent_handoffs" ADD CONSTRAINT "agent_handoffs_answer_tries_check" CHECK ("agent_handoffs"."answer_tries" >= 0);

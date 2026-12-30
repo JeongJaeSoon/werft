@@ -206,17 +206,21 @@ const cutOffName = (work: EndingWork): string => {
 
 /**
  * What the giver reads of how a handoff ended. The work outside that nobody
- * could confirm, and the call a person refused, go unnamed where the reader
- * may not be told of it.
+ * could confirm, the call a person refused and the session that holds an
+ * answer go unnamed where the reader may not be told of it.
  */
 export function handoffEndWords(
   {
     endReason,
     cutOff,
     denied,
-  }: Pick<HandoffBack, "endReason" | "cutOff" | "denied">,
+    unchecked,
+  }: Pick<HandoffBack, "endReason" | "cutOff" | "denied" | "unchecked">,
   named = true,
 ): string {
+  if (unchecked !== undefined) {
+    return `It answered, but its answer could not be checked for secrets in time, so nothing of it is told here. ${named ? `The answer stands in its session, ${unchecked.sessionId}, for people who may open that` : "People who may open its session can read it there"}: say so, and do not hand the same work on again unless the person asks for it.`;
+  }
   if (denied !== undefined) {
     const who =
       named && denied.by !== null ? quotedName(denied.by) : "a person";

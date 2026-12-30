@@ -34,6 +34,7 @@ import {
   lockHandoff,
   markTaken,
   moveHandoff,
+  uncheckedAnswerOf,
 } from "./handoff-rows.ts";
 
 // What the receivers wrote back, as the giver is told of it: once for each,
@@ -249,6 +250,7 @@ function backOf({
     endReason: endReasonOf(handoff),
     cutOff,
     denied,
+    unchecked: uncheckedAnswerOf(handoff),
     text: word?.body ?? null,
     // An emptied word says nothing of the deleted post it came from.
     sources: word?.body == null ? null : word.sources,

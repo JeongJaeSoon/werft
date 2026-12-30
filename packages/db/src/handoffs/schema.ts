@@ -93,6 +93,8 @@ export const agentHandoffs = pgTable(
     // Set each time the pass takes it up, so that one it can do nothing for
     // yet lets the others by; null once it moves on, to be looked at at once.
     lookAgainAt: timestamp("look_again_at", { withTimezone: true }),
+    // How often the answer the work came to could not be checked for secrets.
+    answerTries: integer("answer_tries").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -171,6 +173,7 @@ export const agentHandoffs = pgTable(
       sql`${table.title} IS NULL OR char_length(${table.title}) BETWEEN 1 AND ${sql.raw(String(HANDOFF_TITLE_MAX))}`,
     ),
     check("agent_handoffs_open_tries_check", sql`${table.openTries} >= 0`),
+    check("agent_handoffs_answer_tries_check", sql`${table.answerTries} >= 0`),
     // Between opening and its end the work has a session; an end may come
     // before one ever opened.
     check(

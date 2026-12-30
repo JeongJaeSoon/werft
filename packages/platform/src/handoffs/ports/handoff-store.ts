@@ -104,6 +104,9 @@ export type HandoffAnswer = {
 /** A call refused in another agent's session: its tool, never what it was for. */
 export type DeniedCall = { tool: string; by: string | null };
 
+/** An answer kept back unread, and the session a person can read it in. */
+export type UncheckedAnswer = { sessionId: SessionId };
+
 /** What came back of one handoff, as the giver is told of it once. */
 export type HandoffReturnRef = {
   id: HandoffId;
@@ -126,6 +129,8 @@ export type HandoffBack = HandoffReturnRef & {
   cutOff: readonly EndingWork[] | null;
   /** The call a person refused, which ended its work; unset: none did. */
   denied?: DeniedCall | undefined;
+  /** The session whose answer could not be checked for secrets; unset: none. */
+  unchecked?: UncheckedAnswer | undefined;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;

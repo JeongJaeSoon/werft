@@ -39,7 +39,7 @@ import {
   lastWordOfEach,
   receiverName,
 } from "./handoff-returns.ts";
-import { endReasonOf } from "./handoff-rows.ts";
+import { endReasonOf, uncheckedAnswerOf } from "./handoff-rows.ts";
 import { handoffUnconfirmed } from "./silent-handoffs.ts";
 
 // What the tools of a session read of the turn that calls them.
@@ -204,6 +204,7 @@ export const createHandoffCallStore = (
         endToldAt: agentHandoffs.endToldAt,
         endedAt: agentHandoffs.endedAt,
         receiverSessionId: agentHandoffs.receiverSessionId,
+        answerTries: agentHandoffs.answerTries,
         unconfirmed: handoffUnconfirmed(sql`agent_handoffs`),
       })
       .from(agentHandoffs)
@@ -223,7 +224,14 @@ export const createHandoffCallStore = (
     const cutOffOf = await cutOffOfEach(db, rows);
     const deniedOf = await deniedOfEach(db, rows);
     return rows.map(
-      ({ endToldAt, endedAt: _, endDetail, receiverSessionId, ...row }) => {
+      ({
+        endToldAt,
+        endedAt: _,
+        endDetail,
+        receiverSessionId,
+        answerTries,
+        ...row
+      }) => {
         const word = words.get(row.id);
         // What a stop left untold wakes no turn: it is there to be read.
         const settled = endToldAt !== null || row.endReason === "giver_stopped";
@@ -232,6 +240,11 @@ export const createHandoffCallStore = (
           endReason: endReasonOf({ endReason: row.endReason, endDetail }),
           cutOff: cutOffOf({ receiverSessionId }),
           denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
+          unchecked: uncheckedAnswerOf({
+            receiverSessionId,
+            answerTries,
+            endReason: row.endReason,
+          }),
           word:
             word === undefined
               ? null
