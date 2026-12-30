@@ -237,6 +237,24 @@ describe("what an agent was told of its other work", () => {
     ]);
   });
 
+  test("[보안] the asking turn's list is cut once a work it is told of has a cut one, though it names nothing", async () => {
+    const call = await running();
+    const overflow = async () => {
+      const [turn] = await db
+        .select({ sources: schema.turns.sources })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, call.sessionId));
+      return sourceSetOf(turn?.sources).overflow;
+    };
+    const uncut = { direct: [], inherited: [] };
+    await store().keepForSession(call, [told(["C1"], { sources: [uncut] })]);
+    expect(await overflow()).toBe(false);
+    await store().keepForSession(call, [
+      told(["C1"], { sources: [{ ...uncut, overflow: true }] }),
+    ]);
+    expect(await overflow()).toBe(true);
+  });
+
   test("the calling turn is known by who asked it and who reads its session", async () => {
     const call = await running();
     expect(await store().callingTurn(call)).toEqual({

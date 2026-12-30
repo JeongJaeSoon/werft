@@ -924,6 +924,12 @@ describe("an agent finds its own work", () => {
       expect(await stops()).toEqual(none);
       await goneUnlisted();
       expect(await stops()).toEqual([true, true, true, false, false]);
+      // One whose list names no post, of web inputs alone, is stopped too.
+      await db
+        .update(schema.turns)
+        .set({ sources: sourcesOf([], [], CUT) } as never)
+        .where(eq(schema.turns.sessionId, of[1] as string));
+      expect(await stopped(of[1] as string)).toBe(true);
       expect(await answerOf(of[0] as string)).toBeNull();
       expect(await answerOf(of[1] as string)).toBeNull();
       expect(await answerOf(other)).toBe("As that work said.");
