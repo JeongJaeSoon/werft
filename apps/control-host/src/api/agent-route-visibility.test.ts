@@ -90,6 +90,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/slack/judgments": "404",
   "GET /v1/agents/{id}/slack/notice": "404",
   "GET /v1/agents/{id}/slack/proactive": "404",
+  "GET /v1/agents/{id}/spoke-first": "404",
   "GET /v1/agents/{id}/usage": "404",
   "GET /v1/agents/{id}/web-search": "404",
   "PATCH /v1/agents/{id}": "404",

@@ -85,6 +85,7 @@ import type {
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
+  SpokeFirstService,
   StoppedWaitService,
   SurfaceBindingService,
   TaskProposalListService,
@@ -224,6 +225,7 @@ import {
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
+import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
@@ -309,6 +311,7 @@ function apiApp() {
         service: {} as SlackChannelSearchService,
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
+      registerSpokeFirstRoutes(router, {} as SpokeFirstService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
       registerEgressLogRoutes(router, {} as EgressLogReadService);
