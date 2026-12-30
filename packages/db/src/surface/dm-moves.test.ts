@@ -421,7 +421,7 @@ describe("moving a message of the talk", () => {
     "out of a thread at rest since %s",
     (since) => {
       const restsNow = (sessionId: string) =>
-        createPostgresDmMoveStore(db).rests(sessionId, null);
+        createPostgresDmMoveStore(db).rests(sessionId);
 
       const handedOut = (sessionId: string, turn: number) =>
         client.query(
@@ -511,7 +511,7 @@ describe("moving a message of the talk", () => {
 
         await move(dm, inputId, first.topicId, { kind: "talk" });
         expect((await turnsOf(sessionId))[2]?.message).toEndWith(STAY_STOPPED);
-        await endedAs(sessionId, 2, "cancelled");
+        await endedAs(sessionId, 2, "interrupted", "interrupted");
         expect(await restsNow(sessionId)).toBe(true);
       });
 
@@ -893,8 +893,8 @@ describe("[보안] a thread's files go with the messages they came of", () => {
     await work.saidInThread(dm, sessionId, "something else");
     expect(await turnsOf(sessionId)).toHaveLength(5);
 
-    expect(await goneWith(dm, sessionId, other)).toEqual(ofOther);
-    expect(await goneWith(dm, sessionId, message)).toEqual(ofMessage);
+    expect(await goneWith(dm, sessionId, other)).toEqual([...ofOther]);
+    expect(await goneWith(dm, sessionId, message)).toEqual([...ofMessage]);
     expect(await goneWith(dm, sessionId, { ts: world.nextTs() })).toEqual([]);
   });
 

@@ -65,10 +65,10 @@ export interface DmMoveStore {
     key: string;
   }): Promise<string | null>;
   /**
-   * Whether the session's work stays stopped until a person speaks, once the
-   * turn `stopping`, if any, has ended.
+   * Whether the session's work stays stopped until a person speaks, who took
+   * out what they had said since or not.
    */
-  rests(sessionId: string, stopping: string | null): Promise<boolean>;
+  rests(sessionId: string): Promise<boolean>;
   /** The language the person reads in; null when they chose none. */
   localeOf(userId: UserId): Promise<UserLocale | null>;
   /**
@@ -242,7 +242,7 @@ export function createDmMoves(deps: {
           message: undoRequest(
             await store.localeOf(given.userId),
             given.words,
-            await store.rests(sessionId, stopped.runningTurnId),
+            await store.rests(sessionId),
           ),
           mode: "enqueue",
         },
@@ -372,13 +372,13 @@ export function createDmMoves(deps: {
           requesterUserId: dm.userId,
           sources,
         });
-        const told = reads.open
-          ? await toldTalkBefore(deps, { ...ask, ...known }, words)
-          : { message: words, ...known };
+        const { talkBefore, ...told } = await toldTalkBefore(
+          reads.open ? deps : {},
+          { ...ask, ...known },
+        );
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
-          body: { agent_release_id: dm.releaseId, message: told.message },
-          titleFrom: words,
+          body: { agent_release_id: dm.releaseId, message: words },
           task: taskTerms(words, {
             goal: words,
             doneWhen: REQUEST_DONE_WHEN,
@@ -392,7 +392,10 @@ export function createDmMoves(deps: {
             closedToGuests: { channels: reads.open ? reads.channels : [] },
           }),
           ...(reads.open && reads.found && { foundBySearch: reads.found }),
-          readBefore: await readBefore(told.sources ?? sources),
+          readBefore: {
+            ...(await readBefore(told.sources ?? sources)),
+            ...(talkBefore && { talkBefore }),
+          },
         });
         return {
           sessionId: parseSessionId(created.session_id),

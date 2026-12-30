@@ -41,14 +41,25 @@ export const undoing = (t: SQL) =>
   sql`(${t}.requester_auth -> 'undoes' IS NOT NULL)`;
 
 /**
+ * Whether turn `t` is of a message its person took out of the work, however
+ * the turn ended, or has yet to; with `before`, whether it was by then.
+ */
+export const takenOut = (t: SQL, before?: SQL) => sql`EXISTS (
+  SELECT 1 FROM session_stops ts WHERE ts.session_id = ${t}.session_id
+    AND ts.taken_out = coalesce(${t}.asked_sequence, ${t}.sequence)
+    ${before === undefined ? sql`` : sql`AND ts.created_at < ${before}`})`;
+
+/**
  * Whether turn `t` is the word the hold `d` waits for: a person's, sent here
  * or to the thread and handed on from it, or, where a key's it was, the same
  * key's. What another agent passed on (`via`) is that agent's word, and a turn
- * carried on from another says nothing new, nor does one that only undoes.
+ * carried on from another says nothing new, nor does one that only undoes, or
+ * one taken out, by the time `before` where it is given.
  */
-const wordFor = (t: SQL, d: SQL) => sql`(
+const wordFor = (t: SQL, d: SQL, before?: SQL) => sql`(
   ${t}.requester_auth -> 'carried_from' IS NULL
   AND NOT ${undoing(t)}
+  AND NOT ${takenOut(t, before)}
   AND coalesce(${t}.requester_auth -> 'via', '[]'::jsonb) = '[]'::jsonb
   AND (${t}.sent_by_person OR ${t}.from_person_message
     OR (${t}.requester_kind = 'api_key' AND ${d}.held_by #>> '{principal,id}' = ${t}.requester_id)))`;
@@ -114,7 +125,11 @@ const handedBefore = (t: SQL, d: SQL) => sql`EXISTS (SELECT 1 FROM turns r
  * Whether turn `t` is the word `d` waits for, said since: words handed out
  * before it are none, however late a run of them is.
  */
-const saidSince = (t: SQL, d: SQL) => sql`(${wordFor(t, d)}
+const saidSince = (
+  t: SQL,
+  d: SQL,
+  before?: SQL,
+) => sql`(${wordFor(t, d, before)}
   AND NOT ${handedBefore(t, d)})`;
 
 /**
@@ -134,11 +149,10 @@ const holdsOf = (session: SQL) => sql`(
 
 /**
  * The holds of `session` that stand, as rows of `d`: no word they wait for
- * was handed out since, or in vain; with `before`, as it was at that time, and
- * with `without`, as if the turn of that sequence were no word. Words the
- * platform lost end it still, where the next turn goes on from them.
+ * was handed out since, or in vain; with `before`, as it was at that time.
+ * Words the platform lost end it still, where the next turn goes on from them.
  */
-export const standingHolds = (session: SQL, before?: SQL, without?: SQL) => sql`
+export const standingHolds = (session: SQL, before?: SQL) => sql`
   FROM ${holdsOf(session)} d
   WHERE ${before === undefined ? sql`true` : sql`d.held_at < ${before}`}
     AND NOT EXISTS (
@@ -146,16 +160,12 @@ export const standingHolds = (session: SQL, before?: SQL, without?: SQL) => sql`
       WHERE lt.session_id = d.session_id
         AND lt.delivery_started_at > d.held_at
         ${before === undefined ? sql`` : sql`AND lt.delivery_started_at < ${before}`}
-        ${without === undefined ? sql`` : sql`AND lt.sequence <> ${without}`}
         AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
-        AND ${saidSince(sql.raw("lt"), sql.raw("d"))})`;
+        AND ${saidSince(sql.raw("lt"), sql.raw("d"), before)})`;
 
-/**
- * Whether `session` rests: nothing but the word a hold waits for wakes it.
- * With `without`, whether it does once that turn, being stopped, has ended.
- */
-export const sessionRests = (session: SQL, without?: SQL) =>
-  sql<boolean>`EXISTS (SELECT 1 ${standingHolds(session, undefined, without)})`;
+/** Whether `session` rests: nothing but the word a hold waits for wakes it. */
+export const sessionRests = (session: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 ${standingHolds(session)})`;
 
 /**
  * Whether session `s` rests where input is taken: what comes for it without a
@@ -208,7 +218,7 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
  */
 export const leavesNoRest = (t: SQL, before?: SQL) => sql`
   NOT EXISTS (SELECT 1 ${standingHolds(sql`${t}.session_id`, before)}
-    AND NOT ${saidSince(t, sql.raw("d"))})`;
+    AND NOT ${saidSince(t, sql.raw("d"), before)})`;
 
 /**
  * Whether what turn `sequence` of `session` hung on outside is held: someone

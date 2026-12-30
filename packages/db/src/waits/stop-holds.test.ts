@@ -16,6 +16,7 @@ import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import {
   createPostgresSessionControl,
+  createPostgresSessionStops,
   createPostgresWaitReadStore,
   runWaitWakes,
 } from "../index.ts";
@@ -371,6 +372,24 @@ describe("who has a stopped wait go on", () => {
       undoes: 1,
     });
     await endLast("completed");
+    expect(await wake()).toEqual(NOTHING);
+    expect(await waitOf(id)).toMatchObject(STOPPED);
+    await goesOn();
+    expect((await wake()).waiting).toBe(1);
+  });
+
+  test("not a message its person took out", async () => {
+    const id = await armedWait(db, world);
+    await stopped();
+    await lifted();
+    await goesOn();
+    const { outcome } = await createPostgresSessionStops(db).cancelQueued({
+      principal: world.asker,
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      turn: "2",
+    });
+    expect(outcome).toBe("cancelled");
     expect(await wake()).toEqual(NOTHING);
     expect(await waitOf(id)).toMatchObject(STOPPED);
     await goesOn();

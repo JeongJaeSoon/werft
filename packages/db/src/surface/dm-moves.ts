@@ -41,13 +41,10 @@ export function createPostgresDmMoveStore(db: Database): DmMoveStore {
     undoAsked: ({ workspaceId, sessionId, key }) =>
       turnAskedUnderKey(db, { principal: workspaceId, sessionId, key }),
 
-    async rests(sessionId, stopping) {
+    async rests(sessionId) {
       const [row] = rowsOf<{ rests: boolean }>(
         await db.execute(sql`
-          SELECT ${sessionRests(
-            sql`${sessionId}::uuid`,
-            stopping === null ? undefined : sql`${Number(stopping)}::int`,
-          )} AS rests`),
+          SELECT ${sessionRests(sql`${sessionId}::uuid`)} AS rests`),
       );
       return row?.rests === true;
     },

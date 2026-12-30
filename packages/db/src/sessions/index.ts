@@ -412,6 +412,7 @@ export {
   handedInVain,
   heldWithTurn,
   sessionRests,
+  takenOut,
   takesSetAside,
   undoing,
 } from "./session-rest.ts";

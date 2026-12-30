@@ -10,6 +10,7 @@ import {
   personWaitsOnTurn,
   type SubmittedTurn,
   submitterStands,
+  takenOut,
   takesUpEarlierMessage,
   undoing,
 } from "../sessions/index.ts";
@@ -105,13 +106,13 @@ export async function holdWaitsGivenUp(
 
 /**
  * The turns people sent `session` since the stop held `w`. One that takes up
- * a message from before by itself is nobody's word since, nor is one that only
- * undoes a message taken out.
+ * a message from before by itself is nobody's word since, nor is one its person
+ * took out, or that only undoes such a message.
  */
 const sentSinceStop = (session: SQL) => sql`FROM turns
   WHERE turns.session_id = ${session} AND turns.created_at > w.held_at
     AND ${personWaitsOnTurn} AND NOT ${takesUpEarlierMessage()}
-    AND NOT ${undoing(sql.raw("turns"))}`;
+    AND NOT ${undoing(sql.raw("turns"))} AND NOT ${takenOut(sql.raw("turns"))}`;
 
 /** What people did since to put it back to work: a resume, or a recovery. */
 const resumedSinceStop = (session: SQL) => sql`FROM receipts r

@@ -299,6 +299,7 @@ export function createPostgresSessionStops(
           askedBy: input.principal.actor?.userId ?? null,
           // By when turns were handed out before it or since.
           createdAt: now,
+          takenOut: askedAs ?? null,
         } as const;
         const heldBy = holds ? receiptActorOf(input.principal) : null;
         const waitingBefore = await inputWaitBefore(tx, session, now);
