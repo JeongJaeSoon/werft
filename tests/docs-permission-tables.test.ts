@@ -81,7 +81,7 @@ const pageOf = (name: string) =>
     ]),
   ) as Record<Locale, string>;
 const roles = pageOf("roles-and-permissions");
-const agentPermissions = pageOf("agents/permissions");
+const agentPermissions = pageOf("agents/managers");
 
 /** The body rows of every table under the `##` heading with this id. */
 function rowsUnder(locale: Locale, id: string): string[][] {

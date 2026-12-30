@@ -130,7 +130,7 @@ For an address with at least one entry that picks methods or sets path patterns 
 - An address written as an IP address cannot be opened, so narrowing it refuses its HTTPS. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Keep an IP address as **All requests** with no paths. The console's add and allow windows say so under the form when an IP address is on **Read only** (the default) or **Custom**, or has a path pattern.
 - Java and JVM tools (Maven, Gradle) and tools that pin certificates fail at an address Werft opens. Do not narrow an address such tools use. Per-tool behavior is in the table under [HTTPS inspection](#https-inspection).
 - When refused, the tool gets `403` and JSON that gives the reason: who stopped the request, whether trying again helps, and who can change it on which screen. The agent reads it and tells the person. Open connections are checked again every 30 seconds and closed if the address's entries now point to different methods or paths than when the connection opened.
-- Of what an address's entries open, a [look-around run](/agents/permissions) sends only requests that read. During a run, even an address you did not narrow is opened to check this, so the limits above on websocket, IP addresses, and JVM tools apply to it.
+- Of what an address's entries open, a [look-around run](/agents/mcp-servers#identity-boundary) sends only requests that read. During a run, even an address you did not narrow is opened to check this, so the limits above on websocket, IP addresses, and JVM tools apply to it.
 
 ### Open git fetch only [#git-fetch-only]
 
@@ -250,7 +250,7 @@ You can also ask from the conversation. When an address is blocked while the age
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
-When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace owner sees all of them ([When the responsible team changes](/agents/permissions#change-team)).
+When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace owner sees all of them ([When the responsible team changes](/agents/managers#change-team)).
 
 ### Workspace owners: review and decide requests [#workspace-admins-review-and-decide-requests]
 
@@ -307,6 +307,6 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 
 - [Web reading and search](/agents/web-reading): public web reading, public package downloads, and web search
 - [Secrets and API connections](/agents/secrets): external APIs that need a key
-- [Permissions](/agents/permissions): tool permission modes, agent managers, and workspace MCP servers
+- [Tool permissions and approval](/agents/permissions): tool permission modes and human approval
 - [Status and lifecycle](/sessions/lifecycle): inspecting blocked destinations in session history
 - [Isolation](/run-server/self-hosting/explanation/isolation): egress proxy judging and token binding

@@ -52,7 +52,7 @@ Slack 채널의 대화에 끼어들지 판단할 때는 에이전트 지침을 �
 
 **답변 언어**는 카드에서 고른 언어, 지침에 적힌 답하는 언어, 사용자의 마지막 글의 언어 차례로 정한다. 도구 결과나 저장소 파일이 다른 언어여도 바뀌지 않는다. "이 글을 영어로 써 줘"처럼 부탁한 결과물은 부탁한 언어로 쓴다.
 
-**도구**는 고르지 않는다. 저장한 설정에 내장 도구가 모두 들어간다([권한](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)에서 정하고, 에이전트의 **MCP 서버** 화면에서 끈다.
+**도구**는 고르지 않는다. 저장한 설정에 내장 도구가 모두 들어간다([도구 권한과 승인](/agents/permissions)). MCP 서버와 도구 권한은 [워크스페이스 MCP 서버](/agents/mcp-servers#workspace-mcp-servers)에서 정하고, 에이전트의 **MCP 서버** 화면에서 끈다.
 
 **에이전트 지침**에는 누구인지, 역할과 말투, 맡는 일과 하지 말 일을 적는다. UTF-8로 256 KiB를 넘으면 `400`으로 거절된다. 요청 본문은 워크스페이스 오너이면 320 KiB, member면 64 KiB까지 받고 넘으면 `413`이다. 콘솔에 로그인한 세션으로만 저장할 수 있고, API 키는 `403 web_session_required`로 거절된다.
 
@@ -103,4 +103,6 @@ Werft는 엔진의 기본 시스템 프롬프트 뒤에 다음을 이 차례로 
 ## 다음 단계
 
 - [모델 연결](/run-server/self-hosting/model-connections): 에이전트가 고르는 연결과 모델 목록
-- [권한](/agents/permissions): 도구 권한 모드, 워크스페이스 MCP 서버, 에이전트 관리자
+- [도구 권한과 승인](/agents/permissions): 도구 권한 모드
+- [MCP 서버 연결](/agents/mcp-servers): 워크스페이스 MCP 서버
+- [에이전트 관리자와 에이전트 멤버](/agents/managers): 에이전트 관리자

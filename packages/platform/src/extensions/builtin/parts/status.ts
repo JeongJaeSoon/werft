@@ -71,7 +71,7 @@ function setupOf(agentId: string) {
     mcp: {
       menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
       path: agent("mcp"),
-      docs: docsOf("agents/permissions"),
+      docs: docsOf("agents/mcp-servers"),
     },
     ownMcp: {
       menu: "My account > Linked accounts > MCP servers",
@@ -81,7 +81,7 @@ function setupOf(agentId: string) {
     skills: {
       menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
       path: agent("skills"),
-      docs: docsOf("agents/permissions"),
+      docs: docsOf("agents/skills"),
     },
     tools: {
       menu: "Agents > this agent > Change history",
