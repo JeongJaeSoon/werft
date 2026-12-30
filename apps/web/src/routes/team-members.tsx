@@ -428,7 +428,14 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                       summary={<TableFacts facts={[status, member.email]} />}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <Text as="span" weight="medium" truncate>
+                        <Text
+                          as="span"
+                          weight="medium"
+                          truncate
+                          className="min-w-12"
+                          data-gives=""
+                          title={name}
+                        >
                           {name}
                         </Text>
                         {member.role === "manager" ? (

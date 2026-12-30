@@ -17588,6 +17588,17 @@ export interface components {
                 receipt_id: string;
                 repository: string;
             }[];
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
+            }[];
         };
         ReceiptAcceptedResponse: {
             /** Format: uuid */

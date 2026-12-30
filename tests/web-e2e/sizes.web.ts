@@ -83,7 +83,9 @@ beforeAll(async () => {
   const renamed = JSON.parse(
     JSON.stringify(DEMO_FIXTURES)
       .replaceAll("배포 지기", LONG_AGENT)
-      .replaceAll("김도현", LONG_PERSON),
+      .replaceAll("김도현", LONG_PERSON)
+      .replaceAll("정서윤", "아주 긴 이름을 쓰는 첫 번째 관리자")
+      .replaceAll("박하린", "아주 긴 이름을 쓰는 두 번째 관리자"),
   ) as typeof DEMO_FIXTURES;
   [site, longNames] = await Promise.all([
     startConsole({ fixtures: withThreadsAndChanges(), now: () => NOW }),
@@ -525,6 +527,49 @@ describe("room", () => {
     expect(agent === false || agent > 100).toBe(true);
     await page.context().close();
   });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a long name gives way before the role beside it: %s",
+    async (locale) => {
+      const page = await open("/members", 768, { on: longNames, locale });
+      for (const width of [768, 820, 1023, 1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        // The table is fitted in a frame of its own.
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            ),
+        );
+        const roles = await page
+          .locator('main tbody [data-slot="badge"]')
+          .evaluateAll((all) =>
+            all.map((badge) => {
+              const cell = badge.closest("td") as HTMLElement;
+              const name = cell.querySelector("[data-gives]") as HTMLElement;
+              return {
+                past: Math.max(
+                  0,
+                  badge.getBoundingClientRect().right -
+                    cell.getBoundingClientRect().right,
+                ),
+                cut: badge.scrollWidth > badge.clientWidth,
+                name: name.clientWidth >= 48 && name.title.length > 10,
+              };
+            }),
+          );
+        // The primary owner, who is the reader ("(나)"), and another owner.
+        expect([width, roles]).toEqual([
+          width,
+          [
+            { past: 0, cut: false, name: true },
+            { past: 0, cut: false, name: true },
+          ],
+        ]);
+      }
+      await page.context().close();
+    },
+  );
 });
 
 describe("motion", () => {

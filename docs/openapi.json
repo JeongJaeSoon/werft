@@ -29928,6 +29928,41 @@
               ],
               "additionalProperties": false
             }
+          },
+          "people": {
+            "description": "The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "display_name": {
+                  "description": "Null for a person with no display name of their own.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean",
+                  "description": "False once their membership of the workspace, or their account, is disabled."
+                }
+              },
+              "required": [
+                "user_id",
+                "display_name",
+                "active"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

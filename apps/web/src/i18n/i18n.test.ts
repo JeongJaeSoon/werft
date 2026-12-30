@@ -843,7 +843,6 @@ describe("i18n", () => {
     const keys = [
       "agent.settingsHistory.changesFirst",
       "agent.settingsHistory.changesNone",
-      "agent.settingsHistory.changesSummary",
       "agent.settingsHistory.changesTitle",
       "agent.settingsHistory.changesAgainst",
       "agent.settingsHistory.byUnknown",
