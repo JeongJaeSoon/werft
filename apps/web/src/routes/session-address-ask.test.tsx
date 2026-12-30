@@ -137,6 +137,7 @@ const refused = (
 
 function routes({
   readable = true,
+  asksAny = undefined as boolean | undefined,
   state = "active",
   result = card as unknown,
   name = ADDRESS_ASK_EVENT_TOOL,
@@ -152,7 +153,7 @@ function routes({
       json(200, { answerable: true, items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: offered(result, name),
     [`GET /v1/sessions/${SESSION_ID}/refused-addresses`]: () =>
-      json(200, { items: own }),
+      json(200, { items: own, may_request_any: asksAny ?? readable }),
     [`GET ${ASKS}`]: () => json(200, { items: asked, next_cursor: null }),
     [`POST ${ASKS}`]: () =>
       json(200, { outcome: "created", request: requested("open", null) }),
@@ -247,6 +248,7 @@ describe("세션 화면: 막힌 주소의 허용을 요청하는 카드", () => 
 
   test.each([
     ["막힌 주소를 볼 수 없는 사람", { readable: false }],
+    ["접속 기록은 보지만 요청할 수 없는 사람", { asksAny: false }],
     [
       "다른 주소만 막힌 멤버",
       {

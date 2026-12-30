@@ -25,6 +25,7 @@ const turn = (
   state: "completed",
   requesterSlackUserId: "U0ASKER",
   events: [{ type: "assistant", payload: { text: "done" } }],
+  ...(over.egressDenied && { egressPageOpens: true }),
   ...over,
 });
 
@@ -206,6 +207,21 @@ test("a page Werft links is shown by its name, alone and in a direct message, an
   }
   expect(alone?.replaceAll(/<https?:[^|>]+\|[^>]+>/g, "")).not.toContain("://");
   expect(direct).toContain("My account (<https://elsewhere.example/in>)");
+});
+
+test("[보안] the page is linked only for a person who may open the session, alone and in a direct message", async () => {
+  const went = {
+    egressDenied: [{ host: "api.example.com", port: 443 }],
+    egressPageOpens: null,
+  };
+  const said = await textsFor([
+    turn(1, went),
+    turn(2, { ...went, channelId: "D0ASKER" }),
+  ]);
+  const text = JSON.stringify(said);
+  expect(text.split("api.example.com:443")).toHaveLength(3);
+  expect(text).not.toContain("/sessions/");
+  expect(text).not.toContain("웹에서 열기");
 });
 
 test("past five addresses the line counts the rest, and with no console it names no page", async () => {

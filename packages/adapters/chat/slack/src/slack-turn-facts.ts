@@ -67,7 +67,10 @@ export function slackTurnFacts(
   links: string[];
 } {
   const accounts = ownAccountsUrl(consoleOrigin);
-  const refused = refusedUrl(consoleOrigin, turn.sessionId);
+  const refused =
+    turn.egressPageOpens === true
+      ? refusedUrl(consoleOrigin, turn.sessionId)
+      : undefined;
   const direct = turn.channelId.startsWith("D");
   const asker = turn.requesterSlackUserId;
   const line = (

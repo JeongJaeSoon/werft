@@ -210,7 +210,7 @@ function sharedWith(viewer: SessionViewerIdentity): SQL[] {
   return userId === null ? [] : sharedWithPerson(userId);
 }
 
-function sharedWithPerson(userId: string | SQL): SQL[] {
+export function sharedWithPerson(userId: string | SQL): SQL[] {
   return [
     sql`(${shareScope} = 'people' AND EXISTS (SELECT 1 FROM session_share_targets st WHERE st.session_id = ${sessions.id} AND st.user_id = ${userId}))`,
     sql`(${shareScope} = 'team' AND EXISTS (SELECT 1 FROM session_share_targets st JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL WHERE st.session_id = ${sessions.id} AND mm.user_id = ${userId}))`,

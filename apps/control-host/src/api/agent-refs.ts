@@ -23,6 +23,7 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
     agents: ["achievement.agent_id"],
     releases: ["achievement.agent_settings_id"],
   },
+  listSessionRefusedAddresses: { agents: ["items.*.agent_id"] },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },

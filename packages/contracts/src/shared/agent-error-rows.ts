@@ -23,7 +23,7 @@ export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
 export const AGENT_WHO = {
   workspace_owner: "a workspace owner",
   address_opener:
-    "Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else. Can send the owner a request: the person who asked for this work, most often the one you are answering, and also a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Tell the person all of this",
+    "Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else. Can send the owner a request: the person who asked for this work, most often the one you are answering, only if they are a member of the workspace (in Korean 멤버, in Japanese メンバー): a guest or someone from another organization cannot, and asks a manager to. Also a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Tell the person all of this, and that it takes a member",
   agent_manager: "a manager of this agent or a workspace owner",
   agent_team:
     "a manager of this agent, someone in a team it is assigned to, or a workspace owner",

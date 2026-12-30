@@ -23,6 +23,8 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
@@ -57,7 +59,34 @@ async function asker(slackUserId: string | null) {
   return who;
 }
 
+/** A turn `who` asked for in the session they are shown, refused the address. */
+const refused = (who: Caller, host: string) =>
+  client.exec(`
+    SET session_replication_role = replica;
+    UPDATE sessions SET workspace_id = '${world.workspaceId}'
+    WHERE id = '${world.sessionId}';
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, 'people' FROM sessions
+    WHERE id = '${world.sessionId}'
+    ON CONFLICT (session_id) DO UPDATE SET scope = 'people';
+    INSERT INTO session_share_targets (id, workspace_id, session_id, user_id)
+    VALUES (gen_random_uuid(), '${world.workspaceId}', '${world.sessionId}',
+      '${idOf(who)}') ON CONFLICT DO NOTHING;
+    WITH t AS (
+      INSERT INTO turns (session_id, sequence, message, status, attempt_id,
+        requester_kind, requester_id, requester_auth, ended_at)
+      SELECT '${world.sessionId}', coalesce(max(sequence), 0) + 1, 'look it up',
+        'completed', 'att-refused', 'user', '${idOf(who)}',
+        '{"method":"web_session"}', now()
+      FROM turns WHERE session_id = '${world.sessionId}'
+      RETURNING id)
+    INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port)
+    SELECT gen_random_uuid(), '${world.sessionId}', 'att-refused', id,
+      '${host}', 443 FROM t;
+    SET session_replication_role = DEFAULT;`);
+
 async function asked(who: Caller, host: string, state?: "returned") {
+  await refused(who, host);
   const id = randomUUID();
   const { workspaceId, agentId } = world;
   await db.insert(egressAllowRequests).values({
@@ -185,7 +214,9 @@ test("someone with no linked Slack account, or who left the workspace, is left o
   ).toEqual(["cancelled", "cancelled"]);
 });
 
-const after = async (who: Caller, requestId: string) => {
+/** Asks as well, for the address `a.example.com` their own turn was refused. */
+const after = async (who: Caller, requestId: string, ofTurn = true) => {
+  if (ofTurn) await refused(who, "a.example.com");
   const { workspaceId, agentId } = world;
   await db
     .insert(egressAllowRequestCoAskers)
@@ -266,36 +297,105 @@ test("every open request returned at once is one message to each who asked", asy
   ]);
 });
 
-test("the ask of someone who loses access goes on as the next one's who has it, and ends with the last", async () => {
+const cut = (who: Caller) =>
+  createPostgresMemberStore(db).setAccess({
+    decision: allowFor(acting(admin)),
+    actor: acting(admin),
+    userId: idOf(who),
+    scope: "membership",
+    disabled: true,
+    reason: null,
+    receiptId: randomUUID(),
+  });
+const askNow = async () => {
+  const [request] = await db.select().from(egressAllowRequests);
+  const [ask] = await db.select().from(egressAllowRequestAgents);
+  return [request?.state, ask?.requestedByUserId, ask?.note];
+};
+
+test("the ask of someone who loses access goes on as the next one's who has it, without the note, and ends with the last", async () => {
   const [one, gone, two] = [
     await asker("U0ONE"),
     await asker("U0GONE"),
     await asker("U0TWO"),
   ];
   const id = await asked(one, "a.example.com");
+  await db.update(egressAllowRequestAgents).set({ note: "of one's work" });
   await after(gone, id);
   await after(two, id);
-  const cut = (who: Caller) =>
-    createPostgresMemberStore(db).setAccess({
-      decision: allowFor(acting(admin)),
-      actor: acting(admin),
-      userId: idOf(who),
-      scope: "membership",
-      disabled: true,
-      reason: null,
-      receiptId: randomUUID(),
-    });
-  const now = async () => {
-    const [request] = await db.select().from(egressAllowRequests);
-    const [ask] = await db.select().from(egressAllowRequestAgents);
-    return [request?.state, ask?.requestedByUserId];
-  };
   await cut(gone);
+  expect(await askNow()).toEqual(["open", idOf(one), "of one's work"]);
   await cut(one);
-  expect(await now()).toEqual(["open", idOf(two)]);
+  expect(await askNow()).toEqual(["open", idOf(two), null]);
   expect(await db.select().from(egressAllowRequestCoAskers)).toEqual([]);
   await cut(two);
-  expect((await now())[0]).toBe("cancelled");
+  expect((await askNow())[0]).toBe("cancelled");
+});
+
+test("[보안] an ask goes on only as someone's who may ask for the address then", async () => {
+  const one = await asker("U0ONE");
+  const id = await asked(one, "a.example.com");
+  const kinds: Record<string, string> = {
+    U0GUEST: "guest",
+    U0OTHER: "external",
+    U0NOTURN: "member",
+    U0NEXT: "member",
+  };
+  const people = new Map<string, Caller>();
+  for (const [slackId, kind] of Object.entries(kinds)) {
+    const who = await asker(slackId);
+    people.set(slackId, who);
+    await client.query(
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, $3, now())",
+      [world.installationId, slackId, kind],
+    );
+    await after(who, id, slackId !== "U0NOTURN");
+  }
+  await cut(one);
+  const next = people.get("U0NEXT");
+  if (next === undefined) throw new Error("no one is next");
+  expect(await askNow()).toEqual(["open", idOf(next), null]);
+  await cut(next);
+  expect((await askNow())[0]).toBe("cancelled");
+});
+
+test("no one who asked for an agent archived since is told the address is allowed", async () => {
+  const one = await asker("U0ONE");
+  const id = await asked(one, "a.example.com");
+  // Another agent's ask keeps the request one that can be allowed.
+  await db.insert(egressAllowRequestAgents).values({
+    requestId: id,
+    workspaceId: world.workspaceId,
+    agentId: await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      slug: "another-agent",
+      name: "another agent",
+      managingTeamId: await fixtureTeam(db, world.workspaceId),
+    }),
+    requestedByUserId: idOf(one),
+    firstDeniedAt: new Date(),
+    lastDeniedAt: new Date(),
+    recordedDeniedTurns: 1,
+  });
+  await client.query("UPDATE agents SET status = 'archived' WHERE id = $1", [
+    world.agentId,
+  ]);
+  const by = {
+    principal: admin,
+    actorUserId: idOf(admin),
+    workspaceId: world.workspaceId,
+    viewer: { userId: idOf(admin), apiKeyId: null, agentIds: [] },
+  };
+  const { outcome } = await createPostgresEgressAllowRequestStore(db).allow({
+    ...by,
+    id,
+    scope: "agent",
+    network: "public",
+    methods: null,
+    newId: () => randomUUID() as EgressDestinationId,
+  });
+  expect([outcome, await dms()]).toEqual(["allowed", []]);
 });
 
 test("a change with no address asked for tells no one", async () => {

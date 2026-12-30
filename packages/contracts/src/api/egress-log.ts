@@ -141,6 +141,11 @@ export type SessionRefusedAddress = z.infer<typeof sessionRefusedAddressSchema>;
 
 export const listSessionRefusedAddressesResponseSchema = z.object({
   items: z.array(sessionRefusedAddressSchema),
+  /**
+   * The reader may ask for any address the session's agent was refused, not
+   * only for one an item says so of: they manage the agent or the workspace.
+   */
+  may_request_any: z.boolean(),
 });
 export type ListSessionRefusedAddressesResponse = z.infer<
   typeof listSessionRefusedAddressesResponseSchema

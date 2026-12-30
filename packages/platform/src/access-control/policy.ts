@@ -31,6 +31,7 @@ import {
   AGENT_READ_ACTIONS,
   authorityScopes,
   CONVERSATION_ACTIONS,
+  MEMBERS_ONLY_ACTIONS,
   type Needs,
   namesChange,
   needsOf,
@@ -1024,6 +1025,15 @@ export function createAuthorizationPolicy(
         ))
       ) {
         return ["role", scopes];
+      }
+      if (MEMBERS_ONLY_ACTIONS.has(action)) {
+        const who = await outsiderOf(reading, surface);
+        if (
+          who.guest?.reason === "guest_disabled" ||
+          who.externalUserId !== undefined
+        ) {
+          return ["role", scopes];
+        }
       }
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];

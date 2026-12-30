@@ -569,9 +569,15 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
    */
   session_id?: string;
   /**
-   * On an `approval_dm` about work of private channels: the sender asks Slack
-   * before it goes and sends only to a member of every one. Without it, no
-   * such message about work of a private channel goes.
+   * On an `agent_admin_dm` that tells someone what an owner answered about an
+   * address they asked for: the session they asked from, which they have to see
+   * as it goes. Absent for one who has to manage the agent instead.
+   */
+  asked_in_session_id?: string;
+  /**
+   * On an `approval_dm` or `agent_admin_dm` about work of private channels: the
+   * sender asks Slack before it goes and sends only to a member of every one.
+   * Without it, no such message about work of a private channel goes.
    */
   member_of?: {
     user_id: string;

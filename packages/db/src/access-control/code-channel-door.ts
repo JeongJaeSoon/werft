@@ -32,15 +32,20 @@ const ofPrivateOrigin = () =>
 
 /**
  * Beside the door of where `session`, a session's id, was asked for: work a
- * private channel moved to a code channel is seen by those in both.
+ * private channel moved to a code channel is seen by those in both. `presentIn`
+ * is the channels someone is in, or SQL that says it of a conversation's id.
  */
 export const codeChannelOpenTo = (
   session: SQL,
-  presentIn: readonly string[],
+  presentIn: readonly string[] | ((conversationId: SQL) => SQL),
 ): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM code_channels cc
     WHERE cc.session_id = ${session} AND ${ofPrivateOrigin()}
-      AND NOT ${uuidIn(sql`cc.conversation_id`, presentIn)})`;
+      AND NOT ${
+        typeof presentIn === "function"
+          ? presentIn(sql`cc.conversation_id`)
+          : uuidIn(sql`cc.conversation_id`, presentIn)
+      })`;
 
 /**
  * Whether `cc`, a `code_channels` row, is one `codeChannelOpenTo` asks about

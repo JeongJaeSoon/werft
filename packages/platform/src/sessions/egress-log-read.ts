@@ -283,8 +283,9 @@ export function createEgressLogReadService(deps: {
         readerId: person.id,
         ownOnly: !manages,
       });
-      if (refusals.length === 0) return { items: [] };
-      return { items: refusals.map(await judge(caller, true)) };
+      const asks = { may_request_any: manages };
+      if (refusals.length === 0) return { items: [], ...asks };
+      return { items: refusals.map(await judge(caller, true)), ...asks };
     },
 
     /** Every agent's lines, or one's: the workspace's owners only. */

@@ -136,7 +136,6 @@ export function useSessionChatProps(id: string): {
             sessionId={id}
             agentId={session.agent.id}
             ask={ask}
-            manages={session.egress_denials_readable === true}
             over={session.admission_state === "closed"}
           />
         ) : null,

@@ -137,7 +137,8 @@ function open(
         }),
         { headers: { "content-type": "text/event-stream" } },
       ),
-    [`GET ${REFUSED}`]: () => json(200, { items: items() }),
+    [`GET ${REFUSED}`]: () =>
+      json(200, { items: items(), may_request_any: role === "owner" }),
     [`POST ${ASKS}`]: () =>
       json(200, {
         outcome: "created",
@@ -233,6 +234,13 @@ describe("세션 화면: 답 아래의 막힌 주소", () => {
     expect(within(under).queryAllByRole("button")).toHaveLength(buttons);
     if (text === "거절")
       expect(within(under).getByText(/사내 문서로 하세요/)).toBeTruthy();
+  });
+
+  test("[보안] 에이전트를 알리지 않은 줄에는 단추가 없다", async () => {
+    open(() => [line({ agent_id: null, action: null })]);
+    const under = await section();
+    expect(within(under).getByText("docs.example.com:443")).toBeTruthy();
+    expect(within(under).queryAllByRole("button")).toHaveLength(0);
   });
 
   test("서버가 보이지 않은 사람에게는 구역이 없다", async () => {

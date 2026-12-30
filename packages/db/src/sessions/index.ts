@@ -101,7 +101,11 @@ export {
 } from "./egress-forward.ts";
 export { type RefusedAddress, refusedAddressIn } from "./egress-log-reads.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
-export { refusedTurnAskedBy } from "./egress-turn-refusals.ts";
+export {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,

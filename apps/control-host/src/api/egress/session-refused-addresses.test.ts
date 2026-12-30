@@ -18,6 +18,8 @@ import {
   createPostgresDecisionLog,
   createPostgresEgressAllowRequestStore,
   createPostgresEgressLogRead,
+  createPostgresLinkedSlackAccountStore,
+  createPostgresSlackOutboxStore,
   type Database,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
@@ -34,6 +36,7 @@ import {
   createEgressAllowRequestService,
   createEgressLogReadService,
   SessionServiceError,
+  storedStandingOf,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -57,6 +60,8 @@ const installation = crypto.randomUUID();
 const people = {} as Record<Who, Caller>;
 let sessionId = "";
 let attemptId = "";
+/** The workspace lets Slack guests use its agents. */
+let guestsUse = false;
 
 const run = <T>(text: string, values: unknown[] = []) =>
   client.query<T>(text, values);
@@ -83,8 +88,14 @@ beforeAll(async () => {
     .insert(schema.agentAdmins)
     .values({ workspaceId: ws, agentId, userId: idOf(people.manager) });
   await joinFixtureTeam(db, ws, idOf(people.teammate), "member");
+  const accounts = createPostgresLinkedSlackAccountStore(db);
   const authorization = databasePolicy(db, {
     decisions: createPostgresDecisionLog(db),
+    slackGuests: { enabled: async () => guestsUse },
+    linkedSlack: {
+      kindOf: async ({ workspaceId, userId }) =>
+        storedStandingOf(await accounts.accountsOf(workspaceId, userId)),
+    },
   });
   log = createEgressLogReadService({
     authorization,
@@ -107,7 +118,7 @@ afterAll(() => client.close());
 /** A session the first asker made, shared with the people of the workspace. */
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM slack_people_kinds; DELETE FROM egress_denials; DELETE FROM egress_allow_request_co_askers; DELETE FROM egress_allow_request_agents; DELETE FROM egress_allow_requests; DELETE FROM egress_bundle_places; DELETE FROM egress_bundle_entries; DELETE FROM egress_bundles",
+    "DELETE FROM agent_usage; DELETE FROM slack_outbox; DELETE FROM slack_people_kinds; DELETE FROM egress_denials; DELETE FROM egress_allow_request_co_askers; DELETE FROM egress_allow_request_agents; DELETE FROM egress_allow_requests; DELETE FROM egress_bundle_places; DELETE FROM egress_bundle_entries; DELETE FROM egress_bundles",
   );
   for (const who of WHO) await slackSays(who, "member");
   sessionId = crypto.randomUUID();
@@ -137,6 +148,13 @@ const slackSays = (who: Who, kind: string) =>
   run(
     "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, $3, now()) ON CONFLICT (installation_id, slack_user_id) DO UPDATE SET kind = excluded.kind",
     [installation, `U0${who}`, kind],
+  );
+
+/** The agent is told of to its managers alone. */
+const closeAgent = () =>
+  run(
+    "INSERT INTO agent_usage (agent_id, workspace_id, scope) VALUES ($1, $2, 'private')",
+    [agentId, ws],
   );
 
 /** A turn `who` asked for, refused the host; ended unless told not to. */
@@ -256,18 +274,73 @@ describe("who is shown what a turn was refused", () => {
     );
   });
 
-  test.each(["guest", "external"])(
-    "[보안] a %s is shown nothing and may not ask, though the turn was theirs",
-    async (kind) => {
-      await slackSays("asker", kind);
-      const items = await read(people.asker).catch((error) => {
-        if (error instanceof SessionServiceError) return [];
-        throw error;
-      });
-      expect(items).toEqual([]);
-      expect(await refusal(ask("asker"))).toBe("FORBIDDEN");
+  test.each(
+    (["asker", "manager", "owner"] as const).flatMap((who) =>
+      ["guest", "external"].flatMap((kind) =>
+        [false, true].map((use) => [who, kind, use] as const),
+      ),
+    ),
+  )(
+    "[보안] the %s is shown nothing and may not ask as a %s, guests' use of agents on: %p",
+    async (who, kind, use) => {
+      await slackSays(who, kind);
+      guestsUse = use;
+      try {
+        const read = await log
+          .listSessionRefusedAddresses(people[who], sessionId)
+          .catch((error) => {
+            if (error instanceof SessionServiceError) return null;
+            throw error;
+          });
+        expect(read?.items ?? []).toEqual([]);
+        expect(read?.may_request_any ?? false).toBe(false);
+        expect(await refusal(ask(who))).toBe("FORBIDDEN");
+      } finally {
+        guestsUse = false;
+      }
     },
   );
+
+  test("[보안] the store itself takes no ask of a guest who manages the agent", async () => {
+    await slackSays("manager", "guest");
+    const asked = await createPostgresEgressAllowRequestStore(db).create({
+      principal: people.manager,
+      actorUserId: idOf(people.manager),
+      workspaceId: ws,
+      agentId,
+      presentTeamOnly: false,
+      viewer: { userId: idOf(people.manager), apiKeyId: null, agentIds: [] },
+      host: HOST,
+      port: 443,
+      note: null,
+      newId: () => crypto.randomUUID(),
+    } as never);
+    expect(asked.outcome).toBe("agent_not_found");
+  });
+
+  test("whoever manages the agent may ask for any address, and whoever asked for a turn for its own", async () => {
+    const any = await Promise.all(
+      WHO.map(
+        async (who) =>
+          (await log.listSessionRefusedAddresses(people[who], sessionId))
+            .may_request_any,
+      ),
+    );
+    expect(any).toEqual([false, false, false, true, true]);
+  });
+
+  test("[보안] someone not told of the agent reads no agent, is offered nothing and may not ask", async () => {
+    await closeAgent();
+    const lines = await read(people.asker);
+    expect(
+      lines.map(({ host, agent_id, action }) => [host, agent_id, action]),
+    ).toEqual([[HOST, null, null]]);
+    expect(await refusal(ask("asker"))).toBe("FORBIDDEN");
+    expect((await read(people.manager)).map((one) => one.agent_id)).toEqual([
+      agentId,
+      agentId,
+    ]);
+  });
 
   test("[보안] whoever may not open the session is told there is none, and a key is refused", async () => {
     await run("DELETE FROM session_share_targets WHERE user_id = $1", [
@@ -362,6 +435,180 @@ describe("where asking for it stands", () => {
     for (const who of ["asker", "manager", "owner"] as const) {
       expect(await standing(who)).toEqual(["allowed", null, null]);
     }
+  });
+});
+
+describe("who is told what an owner answered", () => {
+  beforeAll(async () => {
+    await run(
+      "INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url) VALUES (gen_random_uuid(), $1, 'agent', $2, 'created', 'A0APP', 'c1', 'https://example.test')",
+      [ws, agentId],
+    );
+    await run(
+      "UPDATE slack_installations SET status = 'verified', bot_user_id = 'U0BOT', verified_at = now() WHERE id = $1",
+      [installation],
+    );
+  });
+  beforeEach(async () => {
+    await refusedTurn("asker", 1);
+    await refusedTurn("second", 2);
+  });
+
+  const decided = async (...asking: Who[]) => {
+    const asked: Awaited<ReturnType<typeof ask>>[] = [];
+    for (const who of asking) asked.push(await ask(who));
+    return (between: () => Promise<unknown> = async () => {}) =>
+      between().then(() =>
+        requests.decide(people.owner, asked[0]?.request.id ?? "", {
+          decision: "return",
+          reason: "not needed",
+        }),
+      );
+  };
+  const written = async () => {
+    const { rows } = await run<{ to: string; body: { member_of?: unknown } }>(
+      'SELECT channel_id AS "to", body FROM slack_outbox ORDER BY channel_id',
+    );
+    return rows;
+  };
+  const sent = async () =>
+    (
+      await createPostgresSlackOutboxStore(db).claim({
+        limit: 10,
+        leaseMs: 30_000,
+      })
+    )
+      .map((claim) => claim.channelId)
+      .sort();
+  const unshare = (who: Who) =>
+    run("DELETE FROM session_share_targets WHERE user_id = $1", [
+      idOf(people[who]),
+    ]);
+
+  const LOST: [string, () => Promise<unknown>][] = [
+    ["became a guest", () => slackSays("second", "guest")],
+    ["is of another organization now", () => slackSays("second", "external")],
+    [
+      "was blocked",
+      () =>
+        run(
+          "UPDATE memberships SET blocked_at = now(), blocked_via = 'slack' WHERE user_id = $1",
+          [idOf(people.second)],
+        ),
+    ],
+    ["may not open the session any more", () => unshare("second")],
+  ];
+  const unblock = () =>
+    run(
+      "UPDATE memberships SET blocked_at = NULL, blocked_via = NULL WHERE user_id = $1",
+      [idOf(people.second)],
+    );
+
+  test("everyone who asked, from the session they asked in", async () => {
+    await (await decided("asker", "second"))();
+    expect((await written()).map((row) => row.to)).toEqual([
+      "U0asker",
+      "U0second",
+    ]);
+    expect(await sent()).toEqual(["U0asker", "U0second"]);
+  });
+
+  test.each(LOST)(
+    "[보안] not whoever %s, as it is written or as it goes",
+    async (_what, lose) => {
+      try {
+        await (await decided("asker", "second"))(lose);
+        expect((await written()).map((row) => row.to)).toEqual(["U0asker"]);
+        await unblock();
+        await client.exec(
+          "DELETE FROM slack_outbox; DELETE FROM egress_allow_request_co_askers; DELETE FROM egress_allow_request_agents; DELETE FROM egress_allow_requests",
+        );
+        await slackSays("second", "member");
+        await run(
+          "INSERT INTO session_share_targets (id, workspace_id, session_id, user_id) VALUES (gen_random_uuid(), $1, $2, $3) ON CONFLICT DO NOTHING",
+          [ws, sessionId, idOf(people.second)],
+        );
+        await (await decided("asker", "second"))();
+        expect(await written()).toHaveLength(2);
+        await lose();
+        expect(await sent()).toEqual(["U0asker"]);
+      } finally {
+        await unblock();
+      }
+    },
+  );
+
+  test.each<[string, () => Promise<unknown>]>([
+    ["an agent they are not told of", closeAgent],
+    [
+      "a session hidden since",
+      () =>
+        run(
+          "INSERT INTO hidden_sessions (session_id, hidden_id, relation) VALUES ($1, gen_random_uuid(), 'own')",
+          [sessionId],
+        ),
+    ],
+  ])(
+    "[보안] of %s, no one but who manages it, as it is written or as it goes",
+    async (_what, hide) => {
+      await (await decided("asker", "manager"))();
+      expect(await written()).toHaveLength(2);
+      const again = await decided("asker", "manager");
+      await hide();
+      expect(await sent()).toEqual(["U0manager"]);
+      await client.exec("DELETE FROM slack_outbox");
+      await again();
+      expect((await written()).map((row) => row.to)).toEqual(["U0manager"]);
+    },
+  );
+
+  test("[보안] of a private channel's session, only with the channel Slack is asked of", async () => {
+    const decide = await decided("second", "manager");
+    const channel = crypto.randomUUID();
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', 'T0ACME', 'C0PRIV')",
+      [channel, ws, agentId],
+    );
+    await run("UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1", [
+      sessionId,
+      channel,
+    ]);
+    await run(
+      "UPDATE session_shares SET scope = 'private_channel' WHERE session_id = $1",
+      [sessionId],
+    );
+    await decide();
+    expect(
+      (await written()).map(({ to, body }) => [to, body.member_of ?? null]),
+    ).toEqual([
+      ["U0manager", null],
+      [
+        "U0second",
+        {
+          user_id: idOf(people.second),
+          channels: [{ agent_id: agentId, channel_id: "C0PRIV" }],
+        },
+      ],
+    ]);
+    expect(await sent()).toEqual(["U0manager", "U0second"]);
+  });
+
+  test("[보안] nor of a session a private channel took since it was written, unless it names the channel", async () => {
+    await (await decided("second"))();
+    const channel = crypto.randomUUID();
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', 'T0ACME', 'C0LATER')",
+      [channel, ws, agentId],
+    );
+    await run("UPDATE sessions SET parent_conversation_id = $2 WHERE id = $1", [
+      sessionId,
+      channel,
+    ]);
+    await run(
+      "UPDATE session_shares SET scope = 'private_channel' WHERE session_id = $1",
+      [sessionId],
+    );
+    expect(await sent()).toEqual([]);
   });
 });
 

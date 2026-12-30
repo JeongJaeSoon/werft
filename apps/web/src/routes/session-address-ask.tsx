@@ -22,22 +22,20 @@ export function SessionAddressAsk({
   sessionId,
   agentId,
   ask: { host, port, why, at },
-  manages,
   over,
 }: {
   readonly sessionId: string;
   readonly agentId: string;
   readonly ask: AddressAsk;
-  /** The reader may read the agent's requests, not their own turns' alone. */
-  readonly manages: boolean;
   /** The session is closed: nothing is offered in it any more. */
   readonly over: boolean;
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const address = addressOf(host, port);
-  const latest = useAgentRequests(agentId, manages)?.get(address);
   const refused = useRefusedAddresses(sessionId);
+  const manages = refused.data?.may_request_any === true;
+  const latest = useAgentRequests(agentId, manages)?.get(address);
   // Anyone else is offered what the server shows them as their own to ask for.
   const own = refused.data?.items.find(
     (line) => addressOf(line.host, line.port) === address,

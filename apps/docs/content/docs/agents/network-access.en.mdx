@@ -155,7 +155,7 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn ends after an address was refused, the web session shows the `host:port` and the reason under that answer. Paths and queries are not shown. A turn asked for in Slack shows them too once its session is opened on the web.
 
-- **Who sees them**: workspace owners and the agent's managers see those of every turn. The member who asked for the work sees only those of the turns they asked for. Anyone else who can open the session, guests, and people of other organizations do not see the section.
+- **Who sees them**: workspace owners and the agent's managers see those of every turn. The member who asked for the work sees only those of the turns they asked for. Anyone else who can open the session, guests, and people of other organizations do not see the section. A guest or a person of another organization can neither see nor ask, even as a manager of the agent or an owner.
 - **Button**: owners get **Allow**. Managers and the member who asked for the work get **Ask to allow**. A refusal that allowing would not end shows what to do instead of a button.
 - **Status**: an address that was asked for shows where the request stands now: **Requested**, **Allowed**, or **Declined**.
 
@@ -163,7 +163,7 @@ When a turn ends after an address was refused, the web session shows the `host:p
 
 ### Under an answer in Slack [#refused-in-slack]
 
-When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. **Open on the web** on that line opens the session, where you can ask to allow the address. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
+When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. **Open on the web** on that line opens the session, where you can ask to allow the address. The button is there only when the person reading the line can open that session on the web. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
 Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent manager can see them in the console under Access log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent manager or a workspace owner reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
@@ -270,7 +270,7 @@ You can also ask from the conversation. When an address is blocked while the age
 - No card is put up where guests or people from another organization can read.
 - After a request is declined, no new card for it is put up in the same session. You can ask again in the console. No card is put up for an address that allowing would not open.
 
-A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate. A second person who asks for the same agent is added to the request as well, and everyone who asked gets the owner's decision in a Slack direct message. It does not go to people who are deactivated or blocked.
+A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate. A second person who asks for the same agent is added to the request as well, and everyone who asked gets the owner's decision in a Slack direct message. It does not go to anyone who is not a member when it is sent (deactivated, blocked, a guest, or of another organization) or who cannot see the agent. Unless they manage the agent, they must also still be able to view the session they asked from.
 
 When a request comes from a session the owner cannot view, the session's title, content and link are not shown. The owner sees only the address, the agent, who asked, and the note.
 

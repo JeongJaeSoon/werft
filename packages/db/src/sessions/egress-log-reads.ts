@@ -14,6 +14,7 @@ import {
 import { egressHostsOpening } from "@werft-ai/system/entry-rules";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
+  agentsNamedInSessions,
   presentTeamSince,
   sessionShownTo,
   userKindNow,
@@ -33,7 +34,7 @@ import {
   sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnAskersOf } from "./attempt-requesters.ts";
+import { turnsAskedByEach } from "./attempt-requesters.ts";
 import { askersOf } from "./egress-allow-requests.ts";
 import { plainAllow } from "./egress-bundle-match.ts";
 import {
@@ -98,19 +99,15 @@ async function turnsAskedBy(
   sequences: Iterable<number>,
   userId: string,
 ): Promise<Set<number>> {
-  const theirs = new Set<number>();
-  if ((await userKindNow(db, workspaceId, userId)) !== "member") return theirs;
-  for (const sequence of new Set(sequences)) {
-    const { askers } = await turnAskersOf(db, {
-      sessionId,
-      sequence,
-      prepended: null,
-    });
-    if (askers.some((asker) => asker.toLowerCase() === userId)) {
-      theirs.add(sequence);
-    }
+  if ((await userKindNow(db, workspaceId, userId)) !== "member") {
+    return new Set();
   }
-  return theirs;
+  const named = [...new Set(sequences)].map((sequence) => ({
+    sessionId,
+    sequence,
+  }));
+  const theirs = await turnsAskedByEach(db, named, [userId]);
+  return new Set(theirs.get(userId)?.map(({ sequence }) => sequence));
 }
 
 export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
@@ -172,6 +169,9 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
         db,
         states.flatMap(({ request }) => request?.id ?? []),
       );
+      const told = await agentsNamedInSessions(db, { userId: readerId }, [
+        input.agentId,
+      ]);
       return lines.map(({ detail, last_at: _, ...line }, n) => {
         const { request, ...state } = states[n] as (typeof states)[number];
         const { last_reason, ...refusal } = foldedReasons(detail);
@@ -183,6 +183,8 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
         );
         return {
           ...line,
+          // Without it nothing is asked for: the ask itself is refused too.
+          agent_id: told.size > 0 ? line.agent_id : null,
           ...refusal,
           last_reason: last_reason ?? null,
           ...state,

@@ -16,6 +16,7 @@ import {
   lockPeople,
   presentTeamSince,
   userDisplayName,
+  userKindNow,
 } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
@@ -41,7 +42,11 @@ import {
   refusalsOfAddress,
 } from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
-import { refusedTurnAskedBy } from "./egress-turn-refusals.ts";
+import {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 import { viewedTurns } from "./egress-viewed-turns.ts";
 import { lockInstallationConfig } from "./installation-config-lock.ts";
 
@@ -527,8 +532,9 @@ async function settledAddress(
 }
 
 /**
- * Cancels what the person asked for, whichever agents it was for. An ask
- * someone else made after them stays open as that person's, without the note.
+ * Cancels what the person asked for, whichever agents it was for. An ask made
+ * after them by someone it may still stand as (`addressAskersNow`) stays open
+ * as the first such person's, without the note.
  */
 export async function cancelAddressRequestsOfPerson(
   tx: Database,
@@ -553,20 +559,25 @@ export async function cancelAddressRequestsOfPerson(
     const asks = await openAsksOf(tx, agentId, theirs)
       .orderBy(asc(egressAllowRequests.id))
       .for("update", { of: egressAllowRequests });
-    for (const { id } of asks) {
+    for (const { id, host, port } of asks) {
       const ofAsk = and(
         eq(egressAllowRequestCoAskers.requestId, id),
         eq(egressAllowRequestCoAskers.agentId, agentId),
       );
-      const [next] = await tx
+      const after = await tx
         .select({ userId: egressAllowRequestCoAskers.userId })
         .from(egressAllowRequestCoAskers)
         .where(ofAsk)
         .orderBy(
           asc(egressAllowRequestCoAskers.createdAt),
           asc(egressAllowRequestCoAskers.userId),
-        )
-        .limit(1);
+        );
+      const standing = await addressAskersNow(
+        tx,
+        { workspaceId, agentId, address: { host, port } },
+        after.map((one) => one.userId),
+      );
+      const next = after.find((one) => standing.has(one.userId));
       if (next === undefined) continue;
       await tx
         .delete(egressAllowRequestCoAskers)
@@ -601,7 +612,8 @@ export type DecidedAddressRequests = {
     agentId: string;
     host: string;
     port: number;
-    askedBy: string[];
+    /** Everyone it may be told to (`addressAskersNow`), but whoever decided. */
+    askedBy: { userId: string; askedIn: AskedIn | null }[];
   }[];
 };
 
@@ -620,22 +632,31 @@ export function createEgressAllowRequestStoreWith(
       tx,
       requests.map(({ id }) => id),
     );
-    const asks = requests.flatMap(({ id, host, port }) => {
+    const asks: DecidedAddressRequests["asks"] = [];
+    for (const { id, host, port } of requests) {
       const ofRequest = people.filter(
         (one) => one.request_id === id && toAgent(one.agent_id),
       );
-      return [...new Set(ofRequest.map((one) => one.agent_id))].map(
-        (agentId) => ({
-          requestId: id,
-          agentId,
-          host,
-          port,
-          askedBy: ofRequest
+      for (const agentId of new Set(ofRequest.map((one) => one.agent_id))) {
+        const now = await addressAskersNow(
+          tx,
+          {
+            workspaceId: decided.workspaceId,
+            agentId,
+            address: { host, port },
+          },
+          ofRequest
             .filter((one) => one.agent_id === agentId)
-            .map((one) => one.user_id),
-        }),
-      );
-    });
+            .map((one) => one.user_id)
+            .filter((userId) => userId !== decided.decidedBy),
+        );
+        const askedBy = [...now].map(([userId, askedIn]) => ({
+          userId,
+          askedIn,
+        }));
+        asks.push({ requestId: id, agentId, host, port, askedBy });
+      }
+    }
     await tell(tx, { ...decided, asks });
   };
   return {
@@ -655,8 +676,11 @@ export function createEgressAllowRequestStoreWith(
           principal: input.principal,
         };
         const address = { host: input.host, port: input.port };
+        const kind = await userKindNow(tx, ws, input.actorUserId);
         const mayAsk =
-          (await actorMayManage(tx, actor, people, agentId)) === "yes" ||
+          (kind !== "guest" &&
+            kind !== "external" &&
+            (await actorMayManage(tx, actor, people, agentId)) === "yes") ||
           (await refusedTurnAskedBy(tx, {
             workspaceId: ws,
             agentId,
