@@ -138,15 +138,16 @@ describe("a routine's card", () => {
       },
     } as unknown as Parameters<typeof createRoutineService>[0]);
 
-  const service = () => {
+  const parts = () => {
     const routines = createPostgresRoutineStore(db);
-    return createRoutineCards({
+    return {
       cards,
       routines,
       consoleOver: console_,
       console: console_(routines),
-    });
+    };
   };
+  const service = () => createRoutineCards(parts());
 
   const caller = () =>
     callerFor(
@@ -389,6 +390,61 @@ describe("a routine's card", () => {
       name: "renamed",
       schedule: TEN,
     });
+  });
+
+  test.each(["run_now", "resume"] as const)(
+    "to %s a routine saved elsewhere since does not, and shows it anew",
+    async (act) => {
+      const routine = await routineOf();
+      if (act === "resume") {
+        const store = createPostgresRoutineStore(db);
+        await console_(store).pause(caller(), routine.id);
+      }
+      const before = await receipts(routine);
+      const { card } = await offered({
+        act,
+        place: place(),
+        routineId: routine.id,
+      });
+      await client.query(
+        "UPDATE routines SET name = 'renamed', revision = revision + 1 WHERE id = $1",
+        [routine.id],
+      );
+      expect(await press(card)).toMatchObject({
+        outcome: "changed",
+        card: { state: "open", version: 2, before: { name: "renamed" } },
+      });
+      expect(await receipts(routine)).toEqual(before);
+    },
+  );
+
+  test("asked for again as it is pressed, does not do what it said before", async () => {
+    const routine = await routineOf();
+    const asked = (name: string) =>
+      offered({
+        act: "change",
+        place: place(),
+        routineId: routine.id,
+        changes: { name },
+      });
+    const first = await asked("weekly");
+    await asked("monthly");
+    let reads = 0;
+    const pressing = createRoutineCards({
+      ...parts(),
+      cards: {
+        ...cards,
+        find: async (workspaceId, id) =>
+          reads++ === 0 ? first.card : cards.find(workspaceId, id),
+      },
+    });
+    const { outcome } = await pressing.press(
+      caller(),
+      first.card.id,
+      first.card.version,
+    );
+    expect(outcome).toBe("changed");
+    expect(await now(routine)).toEqual(routine);
   });
 
   test("[보안] pressed by one the console refuses, changes nothing and stays up for one it does not", async () => {
