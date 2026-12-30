@@ -41,12 +41,8 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
-import {
-  assistantQuery,
-  connectionsQuery,
-  queryKeysOf,
-  scopedKey,
-} from "../api/queries.ts";
+import { assistantQuery } from "../api/assistant.ts";
+import { connectionsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import {
   refusalText,
   useHasPermission,

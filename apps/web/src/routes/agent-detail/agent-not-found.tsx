@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate } from "@tanstack/react-router";
 import { useWerft } from "@werft-ai/react";
 import { buttonVariants, Page } from "@werft-ai/ui";
-import { assistantQuery } from "../../api/queries.ts";
+import { assistantQuery } from "../../api/assistant.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";

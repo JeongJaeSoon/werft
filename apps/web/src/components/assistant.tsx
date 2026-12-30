@@ -14,7 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { ChevronRight, CircleUser, Lock } from "lucide-react";
 import type { ReactNode } from "react";
-import { assistantQuery } from "../api/queries.ts";
+import { assistantQuery } from "../api/assistant.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { Dash } from "./agent-columns.tsx";

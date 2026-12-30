@@ -44,7 +44,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { agentQuery, agentsQuery, assistantQuery } from "../api/queries.ts";
+import { assistantQuery } from "../api/assistant.ts";
+import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";

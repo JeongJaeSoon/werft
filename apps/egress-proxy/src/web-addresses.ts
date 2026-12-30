@@ -99,17 +99,20 @@ const lettersOf = (text: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
 
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
+/** `text` with its escapes read, each run on its own: a broken one is left out. */
+const decoded = (text: string) =>
+  text.replace(/(?:%[0-9a-f]{2})+/gi, (run) =>
+    new TextDecoder().decode(Buffer.from(run.replaceAll("%", ""), "hex")),
+  );
+
+/** `text` as if it had been escaped once, however often it was. */
+const escapedOnce = (text: string) =>
+  text.replace(/%(?:25)+(?=[0-9a-f]{2})/gi, "%");
 
 /**
  * Whether what was searched for may have made the address found: it names the
- * address's site or a page of any, or stands whole behind the address's `?`.
+ * address's site or a page of any, or the address holds all its words,
+ * wherever they stand and in whatever order.
  */
 export function mayComeOf(query: string, address: string): boolean {
   const asked = decoded(query.normalize("NFKC")).toLowerCase();
@@ -118,13 +121,18 @@ export function mayComeOf(query: string, address: string): boolean {
     const { pathname, search } = new URL(named);
     if (pathname !== "/" || search !== "") return true;
   }
-  const { hostname, search } = new URL(address);
+  const { hostname, pathname, search, hash } = new URL(address);
   const site = hostname.replace(/\.$/, "").split(".").slice(-2).join(".");
   if (asked.includes(site) || asked.includes(domainToUnicode(site))) {
     return true;
   }
-  const letters = lettersOf(asked);
-  return lettersOf(decoded(search)).includes(letters) && search !== "";
+  const page = pathname + search + hash;
+  const held = lettersOf(
+    `${domainToUnicode(hostname)}${decoded(page)} ${decoded(escapedOnce(page))}`,
+  );
+  return asked
+    .split(/[^\p{L}\p{N}\p{M}]+/u)
+    .every((word) => held.includes(lettersOf(word)));
 }
 
 /**

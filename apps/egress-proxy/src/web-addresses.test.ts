@@ -298,7 +298,7 @@ describe("the addresses a web search finds", () => {
   test("are met, past the meter's own line limit", async () => {
     const hits = [hit(PAGE, { encrypted_content: "e".repeat(400_000) })];
     const proxy = before(() =>
-      streamed(events(...searched("a page"), found(hits), ...text(NOTE))),
+      streamed(events(...searched("weekly notes"), found(hits), ...text(NOTE))),
     );
     const answer = await (await proxy.ask()).text();
     expect(answer.length).toBeGreaterThan(400_000);
@@ -325,7 +325,7 @@ describe("the addresses a web search finds", () => {
     const unknown = [told({ ask: [PAGE, made] })];
     expect(await asks(null)).toEqual(unknown);
     expect(await asks("")).toEqual(unknown);
-    expect(await asks("a page", "srv_2")).toEqual(unknown);
+    expect(await asks("weekly notes", "srv_2")).toEqual(unknown);
   });
 
   test("are told of an answer that is one JSON value too", async () => {
@@ -337,7 +337,7 @@ describe("the addresses a web search finds", () => {
             type: "server_tool_use",
             id: "srv_1",
             name: "web_search",
-            input: { query: "a page on note.example" },
+            input: { query: "weekly notes on note.example" },
           },
           {
             type: "web_search_tool_result",
@@ -366,7 +366,7 @@ describe("the addresses a web search finds", () => {
 
   test("nor any in another agent's session", async () => {
     const proxy = before(
-      () => streamed(events(...searched("a page"), found([hit(PAGE)]))),
+      () => streamed(events(...searched("weekly notes"), found([hit(PAGE)]))),
       { assistant: false },
     );
     expect(await (await proxy.ask()).text()).toContain(PAGE);
@@ -374,13 +374,45 @@ describe("the addresses a web search finds", () => {
   });
 });
 
+const TWICE = encodeURIComponent(encodeURIComponent("분기 매출"));
+
 test.each([
   ["how to read a page", PAGE, false],
-  ["docs", "https://docs.example/docs/pay", false],
+  ["docs", "https://docs.example/docs/pay", true],
   ["what is example of", "https://a.other.org/example?of=1", false],
   ["quarterly numbers", "https://a.example/?q=quarterly+numbers", true],
   ["Quarterly, NUMBERS", "https://a.example/?q=quarterlynumbers&p=2", true],
+  ["quarterly", "https://a.example/quarterly", true],
   ["quarterly numbers", "https://a.example/quarterly", false],
+  ["quarterly numbers", "https://a.example/Quarterly_Numbers.html", true],
+  [
+    "quarterly numbers march",
+    "https://a.example/march/numbers#quarterly",
+    true,
+  ],
+  [
+    "quarterly numbers march",
+    "https://quarterly-numbers-march.a.example/",
+    true,
+  ],
+  [
+    "quarterly numbers march",
+    "https://quarterly.a.example/numbers?m=march",
+    true,
+  ],
+  ["quarterly%20numbers", "https://a.example/quarterly%2Dnumbers", true],
+  ["분기 매출", "https://a.example/분기-매출", true],
+  ["분기 매출", "https://a.example/매출/2026/분기", true],
+  ["분기 매출", "https://a.example/?q=분기+매출&x=100%", true],
+  ["분기 매출", "https://a.example/?x=%ff분기%2F매출", true],
+  ["분기 매출", "https://분기-매출.a.example/", true],
+  ["분기 매출", "https://a.example/분기", false],
+  ["분기 매출", `https://a.example/${TWICE}`, true],
+  ["東京 ランチ", "https://a.example/ﾗﾝﾁ/東京", true],
+  ["東京 ランチ", "https://a.example/?q=%&w=東京ランチ", true],
+  ["東京 ランチ", "https://a.example/東京", false],
+  ["100% date", "https://a.example/100%25date", true],
+  ["???", PAGE, true],
   ["site:page.example more", PAGE, true],
   ["about sub.page.example", PAGE, true],
   ["open https://elsewhere.org", PAGE, true],
@@ -388,5 +420,5 @@ test.each([
   ["https%3A%2F%2Felsewhere.org", PAGE, true],
   ["한국.example 소식", "https://xn--3e0b707e.example/", true],
 ])("[보안] whether %p may have made %p: %p", (query, address, own) => {
-  expect(mayComeOf(query, address)).toBe(own);
+  expect(mayComeOf(query, new URL(address).href)).toBe(own);
 });

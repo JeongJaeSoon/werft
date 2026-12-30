@@ -120,16 +120,6 @@ exports[`query keys 1`] = `
     },
     "assigned-agents",
   ],
-  "assistant": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "agents",
-    {
-      "assistant": true,
-    },
-  ],
   "connections": [
     {
       "actor": "user:u-1",
@@ -246,13 +236,6 @@ exports[`query keys 1`] = `
     "sessions",
     "id-1",
     "pending-requests",
-  ],
-  "personRoutines": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "person-routines",
   ],
   "repositoryDockerNotices": [
     {
@@ -777,26 +760,6 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
-  "assistantQuery": {
-    "calls": [
-      [
-        "/v1/assistant",
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "agents",
-        {
-          "assistant": true,
-        },
-      ],
-      "retry": false,
-    },
-  },
   "connectionsQuery": {
     "calls": [
       [
@@ -1128,23 +1091,6 @@ exports[`query options and the request each query makes 1`] = `
         "pending-requests",
       ],
       "refetchInterval": 5000,
-      "retry": false,
-    },
-  },
-  "personRoutinesQuery": {
-    "calls": [
-      [
-        "/v1/assistant/routines",
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "person-routines",
-      ],
       "retry": false,
     },
   },

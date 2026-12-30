@@ -70,6 +70,8 @@ export function TaskDraft({
           aria-label={t("dm.draft.text")}
           autoFocus
           dir="auto"
+          // All of it is what is started, so none of it scrolls out of sight.
+          className="max-h-none"
           value={edited}
           disabled={busy}
           onChange={(event) => setEdited(event.target.value)}

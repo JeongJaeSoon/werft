@@ -18,7 +18,8 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { agentsQuery, assistantQuery } from "../api/queries.ts";
+import { assistantQuery } from "../api/assistant.ts";
+import { agentsQuery } from "../api/queries.ts";
 import { RosterStateText, rosterState } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";

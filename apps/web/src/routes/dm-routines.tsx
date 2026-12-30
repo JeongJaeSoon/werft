@@ -21,7 +21,7 @@ import {
   VisibleText,
 } from "@werft-ai/ui";
 import { type ReactNode, useId, useRef, useState } from "react";
-import { personRoutinesQuery } from "../api/queries.ts";
+import { personRoutinesQuery } from "../api/assistant.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   type ScreenWriteRules,
