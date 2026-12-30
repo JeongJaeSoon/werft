@@ -94,10 +94,8 @@ describe("에이전트가 쓰는 할 일 목록", () => {
   });
 
   test("진행 글의 단계는 받아들여진 마지막 것이 지금의 목록이다", () => {
-    const noted = (error: boolean, ...states: string[]) => {
-      const made = call("mcp__werft__update_progress", {
-        steps: states.map((state, n) => ({ title: `단계 ${n}`, state })),
-      });
+    const written = (error: boolean, input: Record<string, unknown>) => {
+      const made = call("mcp__werft__update_progress", input);
       return [
         made.frame,
         frame("tool_result", {
@@ -109,11 +107,17 @@ describe("에이전트가 쓰는 할 일 목록", () => {
         }),
       ];
     };
+    const noted = (error: boolean, ...states: string[]) =>
+      written(error, {
+        steps: states.map((state, n) => ({ title: `단계 ${n}`, state })),
+      });
     expect(
       shown(
         ...noted(false, "now", "left", "left"),
         ...noted(false, "done", "now", "left"),
         ...noted(true, "done", "done", "done"),
+        // An engine started before an upgrade still writes a note this way.
+        ...written(false, { now: "PR 열기" }),
       ),
     ).toEqual(["completed 단계 0", "in_progress 단계 1", "pending 단계 2"]);
   });
