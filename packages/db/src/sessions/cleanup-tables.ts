@@ -42,6 +42,9 @@ export const SESSION_TABLES_ON_PURGE = {
   code_channels: "keep",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // What a session was told goes with its conversation's turn. The note, its
+  // one text, is empty once that turn has had it, or its session closed.
+  conversation_follow_ups: "keep",
   // Who asked to have it hidden and what became of it: ids and times.
   conversation_hide_requests: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's
