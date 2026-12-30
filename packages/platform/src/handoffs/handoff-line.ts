@@ -12,6 +12,7 @@ import {
 /** One handoff of those a turn made, as the thread's line tells of it. */
 export type HandoffLineWork = {
   id: HandoffId;
+  receiverId: string;
   receiverName: string | null;
   standing: HandoffLineStanding;
   /**
@@ -97,17 +98,16 @@ export const handoffLineOutside = (line: HandoffLine): HandoffLine => ({
 
 const KEPT: Partial<Record<HandoffLineStanding, HandoffLineStanding>> = {
   receiver: "handed",
-  approval: "handed",
   giver: "asked",
   asker: "asked",
 };
 
 /**
  * The line as it stands in Slack until the next edit. An edit folds what a
- * reader has open, so only four things make one: work handed on, an answer
- * come back, a question asked, and the end. What changes between them, that
- * the work goes on, waits for an approval or for whose answer, is left out:
- * the line says what happened, which stays true.
+ * reader has open, so only these make one: work handed on, a person waited
+ * for and no more, an answer come back, a question asked, and the end. What
+ * else changes between them, that the work goes on or waits for whose answer,
+ * is left out: the line says what happened, which stays true.
  */
 export const handoffLineKept = (line: HandoffLine): HandoffLine => ({
   ...line,
@@ -131,11 +131,15 @@ const SAID_FIRST: readonly HandoffLineStanding[] = [
   "stopped",
 ];
 
-/** What the line's first words say of all of its work, and of which agents. */
+/**
+ * What the line's first words say of all of its work, and of which agents,
+ * each once: once it is over, of all of them, with how much was not done.
+ */
 export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
   standing: HandoffLineStanding;
   agents: (string | null)[];
   person: string | null;
+  notDone: number;
   messages: number;
 } {
   const standing =
@@ -146,10 +150,19 @@ export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
     agents:
       standing === "giver"
         ? [giverName]
-        : works
-            .filter((work) => work.standing === standing)
-            .map(({ receiverName }) => receiverName),
+        : [
+            ...new Map(
+              works
+                .filter(
+                  (work) => handoffOver(standing) || work.standing === standing,
+                )
+                .map((work) => [work.receiverId, work.receiverName]),
+            ).values(),
+          ],
     person: askerName,
+    notDone: works.filter(
+      (work) => work.standing === "failed" || work.standing === "stopped",
+    ).length,
     messages: works.reduce((sum, { messages }) => sum + messages.length, 0),
   };
 }

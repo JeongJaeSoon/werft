@@ -177,7 +177,9 @@ function open(
     turns = [turn("1", 0, "릴리스를 준비해 주세요")],
     path = "",
     routes = {},
+    locale = "ko",
   }: {
+    locale?: "ko" | "en" | "ja";
     session?: Partial<SessionDetail>;
     turns?: TurnSummary[];
     path?: string;
@@ -185,7 +187,7 @@ function open(
   } = {},
 ) {
   const own = `/v1/sessions/${SESSION_ID}`;
-  return renderAt(`/sessions/${SESSION_ID}${path}`, {
+  const answers = {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${own}`]: () => json(200, detail(SESSION_ID, session)),
@@ -205,7 +207,8 @@ function open(
             }),
         }),
     ...routes,
-  });
+  };
+  return renderAt(`/sessions/${SESSION_ID}${path}`, answers, locale);
 }
 
 const line = () =>
@@ -268,6 +271,55 @@ describe("the session that handed work on", () => {
       "에이전트 둘에게 맡긴 일 끝남 · 메시지 3개",
     );
   });
+
+  test.each([
+    ["ko", "에이전트 둘에게 맡긴 일 끝남 · 1개는 하지 못함 · 메시지 3개"],
+    ["en", "Work handed to 2 agents is over · 1 not done · 3 messages"],
+    ["ja", "2つのエージェントへの依頼が終了 · 1件は未完了 · メッセージ 3件"],
+  ] as const)(
+    "says how many of several were not done: %s",
+    async (locale, words) => {
+      const refused = docs({
+        state: "ended",
+        end_reason: "stopped",
+        ended_at: at(9),
+      });
+      open({ given: [done(), refused] }, { locale });
+      expect((await line()).querySelector("summary")?.textContent).toBe(words);
+    },
+  );
+
+  test.each([
+    ["ko", "문서 지기에게 맡긴 일이 사람의 답을 기다리는 중 · 메시지 2개"],
+    ["en", "Work handed to 문서 지기 waits for a person · 2 messages"],
+    ["ja", "문서 지기に依頼した作業が人の回答を待っています · メッセージ 2件"],
+  ] as const)(
+    "names the work that waits for a person, also to one who may not see its session: %s",
+    async (locale, words) => {
+      const waits = docs({
+        waits_for_person: true,
+        readable: false,
+        title: null,
+        messages: null,
+        message_count: 1,
+        receiver: {
+          agent_id: randomUUID(),
+          name: "문서 지기",
+          session: null,
+        } as HandoffView["receiver"],
+      });
+      open({ given: [handoff(), waits] }, { locale });
+      expect((await line()).querySelector("summary")?.textContent).toBe(words);
+      const row = document.querySelectorAll(
+        "[data-slot=session-handoffs] li [data-slot=handoff-standing]",
+      )[1];
+      expect(row?.textContent).toBe(
+        { ko: "답변 대기", en: "Waiting for an answer", ja: "回答待ち" }[
+          locale
+        ],
+      );
+    },
+  );
 
   test.each([
     ["no_budget", "남은 예산이 없어"],

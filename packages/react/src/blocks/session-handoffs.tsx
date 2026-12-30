@@ -249,11 +249,16 @@ export function HandedOn({
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
   const standing = lineStanding(handoffs);
-  const waits = standing === "waiting" || standing === "held";
+  const waits =
+    standing === "approval" || standing === "waiting" || standing === "held";
   // While some still work, the line names those alone.
-  const named = waits
-    ? handoffs.filter(({ state }) => state !== "ended")
-    : handoffs;
+  const named =
+    standing === "approval"
+      ? handoffs.filter((one) => one.waits_for_person)
+      : waits
+        ? handoffs.filter(({ state }) => state !== "ended")
+        : handoffs;
+  const notDone = handoffs.filter((one) => standingOf(one) !== "done").length;
   const count = handoffs.reduce((sum, one) => sum + one.message_count, 0);
   const many = receiversOf(handoffs).size > 1;
   const messages = handoffs
@@ -284,7 +289,11 @@ export function HandedOn({
           aria-hidden="true"
         />
         <span className="min-w-0 truncate" role={waits ? "status" : undefined}>
-          {t(`session.handoff.${standing}`, { agents: agentsText(t, named) })} ·{" "}
+          {t(`session.handoff.${standing}`, {
+            agents: agentsText(t, named),
+            count: notDone,
+          })}{" "}
+          ·{" "}
           {count === 1
             ? t("session.handoff.oneMessage")
             : t("session.handoff.messages", { count })}
@@ -440,7 +449,7 @@ function HandedRow({
   const { session } = handoff.receiver;
   const agent = nameOf(t, handoff.receiver);
   // One that waits on a person's approval says that before anything.
-  const awaits = session?.status === "needs_input";
+  const awaits = handoff.waits_for_person || session?.status === "needs_input";
   const standing = standingOf(handoff);
   const took = formatDuration(
     (handoff.ended_at === null ? now : Date.parse(handoff.ended_at)) -

@@ -547,13 +547,29 @@ describe("the line of handed-on work", () => {
       return { ...made, sessionId, wait };
     }
 
-    test("is not edited, and says no more than that it was handed on", async () => {
+    test("says in its one post that a person is waited for, and no longer once they allowed it", async () => {
       const { post, wait } = await waiting();
       expect(post.title).toContain(HANDED);
-      expect(post.tasks.map(({ status }) => status)).toEqual(["complete"]);
+      const waits = only(await soon());
+      expect(waits.edits).toBe(post.edits);
+      expect(waits.title).toContain(
+        words.head.approval.replace(/^.*\{agents\}/, ""),
+      );
+      expect(holds(waits, "|Open on the web>")).toBe(true);
+      expect(waits.tasks.map(({ status }) => status)).toEqual(["complete"]);
+      // What is to be allowed is not for the thread.
+      expect(holds(waits, "the-old-report")).toBe(false);
+      expect(holds(waits, "Bash")).toBe(false);
       expect(await soon()).toEqual([]);
       await wait.park();
       await h.apiPass();
+      expect(await soon()).toEqual([]);
+
+      await wait.answer(askerNow(), "allow");
+      const allowed = only(await soon());
+      expect(allowed.edits).toBe(post.edits);
+      expect(allowed.title).toBe(post.title);
+      expect(holds(allowed, "|Open on the web>")).toBe(false);
       expect(await soon()).toEqual([]);
     });
 
