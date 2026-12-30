@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -8,6 +15,9 @@ import {
 } from "@werft-ai/contracts";
 import {
   createWorkFinder,
+  placeSource,
+  readSources,
+  SOURCE_SET_LIMIT,
   type StoredWork,
   sourceSetOf,
   type WorkPlace,
@@ -17,11 +27,16 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeEventCursor } from "../cursors.ts";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkReadStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { addTurnSources } from "./answer-posts.ts";
+import { lockedDeletedSource } from "./deleted-sources.ts";
 import { createPostgresWorkStore } from "./find-work.ts";
 
 const TEAM = "T0WORK";
@@ -53,6 +68,8 @@ describe("an agent finds its own work", () => {
     title?: string;
     request?: string;
     answer?: string | undefined;
+    /** Said once what it left running in the background ended. */
+    after?: string;
     /** The status of its last turn. */
     ended?: string;
     errorCode?: string;
@@ -65,6 +82,7 @@ describe("an agent finds its own work", () => {
     title = `work ${randomUUID()}`,
     request = "do it",
     answer,
+    after,
     ended = "completed",
     errorCode,
     channelId = PUBLIC,
@@ -124,9 +142,9 @@ describe("an agent finds its own work", () => {
         said("from a subagent", {
           payload: { type: "assistant", parent_tool_use_id: "t1" },
         }),
-        said("after the turn", {
-          neutral: { text: "after the turn", after_turn: 1 },
-        }),
+        ...(after === undefined
+          ? []
+          : [said(after, { neutral: { text: after, after_turn: 1 } })]),
       ] as never);
     }
     return id;
@@ -284,7 +302,7 @@ describe("an agent finds its own work", () => {
     ]);
     expect(titles(await search({ words: ["자산 실사"] }))).toHaveLength(2);
     expect(titles(await search({ words: ["장비를"] }))).toEqual(["다른 일"]);
-    // Its own last words, and not a subagent's or what came after the turn.
+    // Its own last words, and not a subagent's.
     expect(await search({ words: ["표를"] })).toMatchObject([
       { answer: `표를 만들었다 ${mark}` },
     ]);
@@ -729,12 +747,9 @@ describe("an agent finds its own work", () => {
     };
     const FIRST = ["title", "request", "first answer"];
     const stepsOf = (first: boolean, last: boolean) => [
-      ...[
-        "first a look around",
-        "It is 5 minutes.",
-        "from a subagent",
-        "after the turn",
-      ].map((text) => (first ? text : null)),
+      ...["first a look around", "It is 5 minutes.", "from a subagent"].map(
+        (text) => (first ? text : null),
+      ),
       last ? "I could not look that up." : null,
     ];
     expect(await told(null)).toEqual({
@@ -761,6 +776,397 @@ describe("an agent finds its own work", () => {
         ...none,
       });
     }
+  });
+
+  test("what it said once its background work ended is its last answer", async () => {
+    const mark = `later${randomUUID().slice(0, 8)}`;
+    const id = await work({
+      answer: "I started the count.",
+      after: `The count came to 11. ${mark}`,
+    });
+    expect(await search({ words: [mark] })).toMatchObject([
+      { id, answer: `The count came to 11. ${mark}` },
+    ]);
+  });
+
+  test("[보안] work that read more posts than one set lists is told while none was deleted, and says why it is not once one was or they are not known", async () => {
+    // Those of other tests.
+    await client.query("DELETE FROM deleted_sources");
+    const LONG = Array.from({ length: SOURCE_SET_LIMIT }, nextTs);
+    const asked = nextTs();
+    const cut = { overflow: true } as const;
+    /** The second turn's set was cut: of what it inherits, `asked` is left out. */
+    const inheriting = await answeredTwice(
+      { sources: sourcesOf([asked]) },
+      sourcesOf(LONG.slice(0, 2), LONG.slice(2), cut),
+    );
+    /** One turn alone read more than a set lists. */
+    const reading = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf(LONG, [], cut),
+      session: { createdAt: new Date() },
+    });
+    const unknown = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf([nextTs()], [], cut),
+    });
+    // Told elsewhere, nothing of it is said here, that included.
+    const elsewhere = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf([nextTs()], [], cut),
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    expect(
+      (await search({})).find((one) => one.id === elsewhere),
+    ).toMatchObject({ request: null, answer: null, unverified: false });
+    const told = async () => {
+      const works = await search({});
+      return [inheriting, reading, unknown].map((id) => {
+        const one = works.find((each) => each.id === id);
+        return [one?.request != null, one?.answer != null, one?.unverified];
+      });
+    };
+    const [whole, none] = [
+      [true, true, false],
+      [false, false, true],
+    ];
+    expect(await told()).toEqual([whole, whole, none]);
+    // One the turn before it lists: of the other, it may be one past its list.
+    await deleted(asked);
+    expect(await told()).toEqual([none, none, none]);
+  });
+
+  describe("work that read more posts than one list holds", () => {
+    const CUT = { overflow: true } as const;
+    const ANSWER = "It is 5 minutes.";
+    const many = (length = SOURCE_SET_LIMIT) => Array.from({ length }, nextTs);
+    const cutWork = (over: Work = {}) =>
+      work({
+        answer: ANSWER,
+        sources: sourcesOf(many(), [], CUT),
+        session: { createdAt: new Date() },
+        ...over,
+      });
+    /** A post no list names, gone from a channel nothing else speaks of. */
+    const goneUnlisted = (hoursAgo = 0, ts = nextTs(), channel = "D0FAR") =>
+      client.query(
+        "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at, marked_at) VALUES ($1, $2, $3, $4, now(), now() - $5 * interval '1 hour')",
+        [ws, TEAM, channel, ts, hoursAgo],
+      );
+    const answerOf = async (id: string, place = inPublic()) =>
+      (await search({}, place)).find((one) => one.id === id)?.answer ?? null;
+    const turnOf = async (sessionId: string) => {
+      const [turn] = await db
+        .select()
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, sessionId));
+      if (turn === undefined) throw new Error("no turn");
+      return turn;
+    };
+    const carried = (sessionId: string, from: string, hoursAgo: number) =>
+      db.insert(schema.sessionCarriedTurns).values({
+        sessionId,
+        position: 0,
+        fromSessionId: from,
+        asked: "q",
+        answered: "a",
+        saidAt: new Date(Date.now() - hoursAgo * 3_600_000),
+      } as never);
+
+    beforeEach(() => client.query("DELETE FROM deleted_sources"));
+
+    test("[보안] is told no more once any post of the workspace was deleted since it began, in a channel known or not", async () => {
+      for (const channel of [PUBLIC, "D0FAR", "C0NOTKNOWN"]) {
+        const id = await cutWork();
+        expect(await answerOf(id)).toBe(ANSWER);
+        await goneUnlisted(0, nextTs(), channel);
+        expect(await answerOf(id)).toBeNull();
+        await client.query("DELETE FROM deleted_sources");
+      }
+    });
+
+    test("[보안] counts as such from the one post past what a list holds, as a turn's reads fill it", async () => {
+      const reads = async (count: number) => {
+        const id = await cutWork({
+          sources: sourcesOf([nextTs()], [nextTs()]),
+        });
+        await addTurnSources(
+          db,
+          { sessionId: id, turnRowId: (await turnOf(id)).id },
+          readSources(
+            many(count).map((ts) =>
+              placeSource({ teamId: TEAM, channelId: PUBLIC, ts }),
+            ),
+          ),
+        );
+        return id;
+      };
+      const full = await reads(SOURCE_SET_LIMIT - 2);
+      const past = await reads(SOURCE_SET_LIMIT - 1);
+      const told = () => Promise.all([full, past].map((id) => answerOf(id)));
+      expect(await told()).toEqual([ANSWER, ANSWER]);
+      await goneUnlisted();
+      expect(await told()).toEqual([ANSWER, null]);
+    });
+
+    test("is told whatever was deleted before it began, or posted after it ended", async () => {
+      const id = await cutWork();
+      await goneUnlisted(1);
+      await goneUnlisted(0, `${Math.floor(Date.now() / 1000)}.000100`);
+      expect(await answerOf(id)).toBe(ANSWER);
+    });
+
+    test("[보안] is held to what was deleted since the oldest of the talk it carries on", async () => {
+      const [from, first, second] = [
+        await cutWork(),
+        await cutWork(),
+        await cutWork(),
+      ];
+      await carried(first, from, 3);
+      await carried(second, first, 0);
+      await goneUnlisted(4);
+      expect(await answerOf(second)).toBe(ANSWER);
+      await goneUnlisted(2);
+      expect(await answerOf(from)).toBe(ANSWER);
+      expect(await answerOf(first)).toBeNull();
+      expect(await answerOf(second)).toBeNull();
+    });
+
+    test("[보안] is held to what was deleted since the session it carries on began", async () => {
+      const from = await cutWork({
+        session: { createdAt: new Date(Date.now() - 3 * 3_600_000) },
+      });
+      const id = await cutWork();
+      await carried(id, from, 0);
+      await goneUnlisted(2);
+      expect(await answerOf(id)).toBeNull();
+    });
+
+    test("[보안] is told nowhere once an agent handed something on in it or in what it carries on, for when that was read is not known", async () => {
+      for (const receives of [true, false]) {
+        const [from, id] = [await cutWork(), await cutWork()];
+        await carried(id, from, 0);
+        expect(await answerOf(id)).toBe(ANSWER);
+        const other = randomUUID();
+        await client.query(
+          `INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id, receiver_agent_id, giver_turn_sequence, send_key, asked_by_user_id, person_wrote_at, opened_at, state, giver_session_id, receiver_session_id)
+           VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 1, 'send', $3, now(), now(), 'working', $4, $5)`,
+          [ws, agentId, asker, ...(receives ? [other, from] : [from, other])],
+        );
+        expect(await answerOf(from)).toBeNull();
+        expect(await answerOf(id)).toBeNull();
+      }
+    });
+
+    /** A session's running turn that is told of the works, then answers. */
+    async function toldOf(works: string[], sources: unknown = null) {
+      const id = await cutWork({
+        answer: "As that work said.",
+        ended: "running",
+        sources,
+        session: { createdAt: new Date(), status: "running" },
+      });
+      const found = (await search({})).filter((one) => works.includes(one.id));
+      expect(found).toHaveLength(works.length);
+      const { attemptId } = await turnOf(id);
+      expect(
+        await createPostgresWorkReadStore(db).keepForSession(
+          { sessionId: id, attemptId: attemptId as string },
+          found,
+        ),
+      ).toBe(true);
+      await client.query(
+        "UPDATE turns SET status = 'completed' WHERE session_id = $1",
+        [id],
+      );
+      return id;
+    }
+    /** As the outbox judges an answer right before it is sent. */
+    const stopped = async (id: string) => {
+      const { sources } = await turnOf(id);
+      return (
+        (await db.transaction((tx) =>
+          lockedDeletedSource(tx, {
+            workspaceId: ws,
+            sessionId: id,
+            sources,
+            throughTurn: 1,
+          }),
+        )) !== null
+      );
+    };
+
+    test("[보안] an answer told of such work is neither sent nor told on once a post of it may be gone", async () => {
+      const cut = await cutWork();
+      const known = await work({
+        answer: ANSWER,
+        sources: sourcesOf([nextTs()]),
+      });
+      // One with sources of its own, and one with none.
+      const of = [
+        await toldOf([cut], sourcesOf([nextTs()])),
+        await toldOf([cut]),
+      ];
+      const other = await toldOf([known], sourcesOf([nextTs()]));
+      // Its own list was cut, and that of the work it was told of was not.
+      const long = await toldOf([known], sourcesOf(many(), [], CUT));
+      // What it is told on with goes on from it.
+      const after = await cutWork();
+      await carried(after, of[0] as string, 0);
+      const all = [...of, after, other, long];
+      const stops = () => Promise.all(all.map(stopped));
+      const none = all.map(() => false);
+      expect(await stops()).toEqual(none);
+      await goneUnlisted(1);
+      // Posted once that work had ended.
+      await goneUnlisted(0, `${Math.floor(Date.now() / 1000)}.000100`);
+      expect(await stops()).toEqual(none);
+      await goneUnlisted();
+      expect(await stops()).toEqual([true, true, true, false, false]);
+      // One whose list names no post, of web inputs alone, is stopped too.
+      await db
+        .update(schema.turns)
+        .set({ sources: sourcesOf([], [], CUT) } as never)
+        .where(eq(schema.turns.sessionId, of[1] as string));
+      expect(await stopped(of[1] as string)).toBe(true);
+      expect(await answerOf(of[0] as string)).toBeNull();
+      expect(await answerOf(of[1] as string)).toBeNull();
+      expect(await answerOf(other)).toBe("As that work said.");
+    });
+
+    const secondsAgo = (seconds: number) =>
+      `${Math.floor(Date.now() / 1000) - seconds}.000100`;
+
+    test("[보안] is told no more, nor an answer told of it sent, once words typed on the web are deleted in Slack, whenever they were posted there", async () => {
+      const cut = await cutWork();
+      const answer = await toldOf([cut]);
+      const tells = async () => [await answerOf(cut), await stopped(answer)];
+      const inputOf = async (ts: string, web: boolean) => {
+        await client.query(
+          `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, requester_kind, requester_id, seq, slack_team_id, slack_channel_id, slack_ts, client_message_id, slack_mirror, conversation_turn_id, body_sha256, turn_id)
+           VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'user', $3, 1, $4, 'D0FAR', $5, $6, $7,
+             CASE WHEN $8 THEN gen_random_uuid() END, CASE WHEN $8 THEN decode(repeat('00', 32), 'hex') END, CASE WHEN $8 THEN NULL ELSE 1 END)`,
+          [
+            ws,
+            agentId,
+            asker,
+            TEAM,
+            ts,
+            ...(web ? [`typed-${randomUUID()}`, "pending"] : [null, null]),
+            web,
+          ],
+        );
+        await goneUnlisted(0, ts);
+      };
+      // Said in Slack once the work had ended.
+      await inputOf(secondsAgo(30), false);
+      expect(await tells()).toEqual([ANSWER, false]);
+      await inputOf(secondsAgo(20), true);
+      expect(await tells()).toEqual([null, true]);
+    });
+
+    test("[보안] is told no more once a conversation was deleted whole, for which of its posts were typed on the web is no longer known", async () => {
+      const cut = await cutWork();
+      await goneUnlisted(0, secondsAgo(30));
+      expect(await answerOf(cut)).toBe(ANSWER);
+      await client.query("UPDATE deleted_sources SET reason = 'admin_deleted'");
+      expect(await answerOf(cut)).toBeNull();
+    });
+
+    test("[보안] an answer told of work still going is held to what was posted since its last ended turn", async () => {
+      const going = await cutWork();
+      await db.insert(schema.turns).values({
+        sessionId: going,
+        sequence: 2,
+        message: "and then",
+        status: "running",
+        attemptId: `att_${randomUUID()}`,
+        sources: sourcesOf(many(), [], CUT),
+      } as never);
+      const answer = await toldOf([going]);
+      expect(await stopped(answer)).toBe(false);
+      await goneUnlisted(0, secondsAgo(60));
+      expect(await stopped(answer)).toBe(true);
+    });
+  });
+
+  test("[보안] work that waits for a person says so wherever it is told of, and what it asks only where its words are told", async () => {
+    // What it asks is all it says: its title is Werft's own.
+    const id = await work({
+      session: { status: "running" },
+      ended: "running",
+      title:
+        "Update the vulnerable packages of acme/app to their fixed versions.",
+      request: "",
+    });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, id));
+    const asksFor = (kind: string, payload: object, minutesAgo: number) =>
+      client.query(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at, created_at)
+         SELECT $1, session_id, id, 'att', $3, $4::jsonb, 'h', now() + interval '1 hour', now(), now() - $5 * interval '1 minute'
+         FROM turns WHERE session_id = $2`,
+        [
+          randomUUID(),
+          id,
+          kind,
+          JSON.stringify({ kind, ...payload }),
+          minutesAgo,
+        ],
+      );
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ('att', $1, 'exe', 1, 1, 0, 'lost', now())",
+      [id],
+    );
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(schema.sessions.id, id));
+    await asksFor("permission", { tool: "Bash", input: { command: "ls" } }, 2);
+    const question = { questions: [{ question: "Which of the two?" }] };
+    await asksFor("question", question, 1);
+    const told = async (place: WorkPlace): Promise<unknown[]> => {
+      const one = (await search({}, place)).find((each) => each.id === id);
+      return [
+        one?.state,
+        one?.waitsFor.map(({ what }) => what),
+        one?.statusOnly ?? false,
+      ];
+    };
+    const whole = ["waits_for_a_person", ["Bash", "Which of the two?"], false];
+    expect(await told(inPublic())).toEqual(whole);
+    expect(await told(inDm())).toEqual(whole);
+    // Told of, it rests on what that turn read.
+    const read = nextTs();
+    const of = eq(schema.turns.sessionId, id);
+    await db
+      .update(schema.turns)
+      .set({ sequence: 2, sources: sourcesOf([read]) } as never)
+      .where(of);
+    expect(
+      listed((await search({})).find((each) => each.id === id)?.sources),
+    ).toEqual([read]);
+    await db
+      .update(schema.turns)
+      .set({ sequence: 1 } as never)
+      .where(of);
+    // A question is of what its turn read; that turn's posts are known no more.
+    await db
+      .update(schema.turns)
+      .set({ sources: sourcesOf([nextTs()], [], { overflow: true }) } as never)
+      .where(eq(schema.turns.sessionId, id));
+    expect(await told(inPublic())).toEqual([
+      "waits_for_a_person",
+      ["Bash", null],
+      true,
+    ]);
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C0OTHER"] })
+      .where(eq(schema.sessions.id, id));
+    expect(await told(inPublic())).toEqual(["waits_for_a_person", [], true]);
   });
 
   test("the answer to its first request too, when it answered another after it", async () => {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
@@ -14,6 +14,7 @@ import type {
   ExternalSignInInput,
   ExternalSignInResult,
   IdentityStore,
+  LoginDirectoryStore,
   LoginProvider,
   LoginProviderAdminStore,
   LoginProviderEntryPreview,
@@ -952,6 +953,55 @@ describe("provider test sign-in", () => {
   });
 });
 
+describe("the account's id beside its subject", () => {
+  const entra = `https://login.microsoftonline.com/${randomUUID()}/v2.0`;
+  test.each([
+    ["Entra ID", entra, true],
+    ["another service", null, false],
+  ])("a test asks by it at %s", async (_at, issuer, asks) => {
+    const { admin } = adminOf(issuer === null ? {} : { issuer });
+    const row = providerFor({
+      enabled: false,
+      ...(issuer !== null && { issuer }),
+    });
+    const asked: unknown[] = [];
+    const login = createProviderLogin({
+      providers: storeOf([row], CLIENT_SECRET),
+      admin: {
+        ...admin,
+        previewEntry: async ({ accountId }) => {
+          asked.push(accountId);
+          return "none";
+        },
+      },
+      consoleOrigin: CONSOLE_ORIGIN,
+      flowKey: FLOW_KEY,
+    });
+    const started = await login.startTest({
+      providerId: PROVIDER_ID,
+      userId: OWNER.userId,
+      sessionId: OWNER.sessionId,
+    });
+    const oid = randomUUID();
+    const back = await idp.authorize(started.authorizationUrl, {
+      ...alice,
+      oid,
+      ...(issuer !== null && { iss: issuer }),
+    });
+    await login.finishTest({
+      cookieValue: started.cookieValue,
+      providerId: PROVIDER_ID,
+      code: back.code,
+      state: back.state,
+      responseIssuer: undefined,
+      owner: OWNER,
+      receiptId: RECEIPT_ID,
+      requestId: REQUEST_ID,
+    });
+    expect(asked).toEqual([asks ? oid : null]);
+  });
+});
+
 describe("provider sign-in routes", () => {
   const signedIn: ExternalSignInResult = {
     outcome: "signed_in",
@@ -973,6 +1023,7 @@ describe("provider sign-in routes", () => {
       /** Whom the console session cookie of a request resolves to. */
       session?: ResolvedWebSession | null;
       authorization?: AuthorizationPolicy;
+      addressHeld?: LoginDirectoryStore["addressHeld"];
     } = {},
   ) {
     const calls: ExternalSignInInput[] = [];
@@ -1007,6 +1058,9 @@ describe("provider sign-in routes", () => {
             options.authorization ??
             createAuthorizationPolicy({ identity: adminIsPrimaryOwner }),
           ...(providers ? { providers } : {}),
+          ...(options.addressHeld
+            ? { directories: { addressHeld: options.addressHeld } }
+            : {}),
           ...(options.providerWork
             ? { providerWork: options.providerWork }
             : {}),
@@ -1136,6 +1190,19 @@ describe("provider sign-in routes", () => {
     });
   });
 
+  test("a sign-in at Entra ID passes the account's id down, and another service's does not", async () => {
+    const issuer = `https://login.microsoftonline.com/${randomUUID()}/v2.0`;
+    const oid = randomUUID();
+    const entra = harness({ provider: { issuer } });
+    expect((await entra.signIn({ ...alice, iss: issuer, oid })).status).toBe(
+      200,
+    );
+    expect(entra.calls[0]?.accountId).toBe(oid);
+    const other = harness();
+    await other.signIn({ ...alice, oid });
+    expect(other.calls[0]?.accountId).toBeNull();
+  });
+
   test("JIT passes the member role down; a nameless account is named by its address", async () => {
     const { signIn, calls } = harness({
       provider: { allowedDomains: ["example.com"], jitRole: "member" },
@@ -1178,9 +1245,41 @@ describe("provider sign-in routes", () => {
     ).toBe(false);
   });
 
+  test("an address that stays with somebody else's account answers to ask an owner and says no more; the owners are told", async () => {
+    const told: unknown[] = [];
+    const h = harness({
+      result: { outcome: "address_held" },
+      addressHeld: async (held) => void told.push(held),
+    });
+    const response = await h.signIn(alice);
+    expect(response.status).toBe(401);
+    expect(await errorOf(response)).toMatchObject({
+      code: "UNAUTHORIZED",
+      details: { reason_code: "ask_owner" },
+    });
+    expect(clearsFlowCookie(response)).toBe(true);
+    expect(told).toEqual([
+      { issuer: idp.issuer, address: "alice@example.com" },
+    ]);
+    expect(JSON.stringify(h.sink.records)).not.toContain("alice@example.com");
+
+    // The answer is the same when the owners could not be told.
+    const failing = harness({
+      result: { outcome: "address_held" },
+      addressHeld: async () => {
+        throw new Error("the database is away");
+      },
+    });
+    expect((await failing.signIn(alice)).status).toBe(401);
+  });
+
   test("every refusal reads the same and says nothing of why, but a flow not brought back; the log does", async () => {
     const byRules = harness({ result: { outcome: "rejected" } });
-    const responses: Response[] = [await byRules.signIn(alice)];
+    const byList = harness({ result: { outcome: "listed_as_member" } });
+    const responses: Response[] = [
+      await byRules.signIn(alice),
+      await byList.signIn(alice),
+    ];
 
     const h = harness();
     responses.push(await h.signIn({ ...alice, email_verified: false }));
@@ -1242,11 +1341,13 @@ describe("provider sign-in routes", () => {
       });
     }
 
-    const reasons = [...byRules.sink.records, ...h.sink.records]
+    const reasons = [byRules, byList, h]
+      .flatMap(({ sink }) => sink.records)
       .map((record) => JSON.stringify(record))
       .filter((line) => line.includes("Provider sign-in refused"));
     for (const reason of [
       "no_rule_admits",
+      "listed_as_member",
       "flow_missing",
       "state_mismatch",
       "config_changed",

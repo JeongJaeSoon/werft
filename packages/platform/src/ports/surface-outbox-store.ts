@@ -404,8 +404,13 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   /**
    * On the line to a person who can connect the server their work waits for:
    * whose connection it is, for its button. `again`: one that had ended.
+   * `server` is its name; rows of an earlier release have none.
    */
-  connects?: { account: "own" | "agent" | "workspace"; again: boolean };
+  connects?: {
+    account: "own" | "agent" | "workspace";
+    again: boolean;
+    server?: string;
+  };
   locale?: UserLocale;
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */

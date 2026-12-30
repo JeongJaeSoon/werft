@@ -185,6 +185,7 @@ export function createTalkRecordTool(deps: {
             turn.turnId,
             keys,
             [],
+            false,
             answersOf,
           )))
       ) {

@@ -118,6 +118,7 @@ const said = (kind: HandoffMessageKind, text: string | null) => ({
 
 const work = (over: Partial<HandoffLineWork> = {}): HandoffLineWork => ({
   id: crypto.randomUUID() as HandoffId,
+  receiverId: crypto.randomUUID(),
   receiverName: "Numbers",
   standing: "handed",
   readable: true,
@@ -405,14 +406,46 @@ describe("[보안] a line not everyone in the channel may read", () => {
     );
   });
 
-  test("in its window says that the work waits for an approval, read as it is pressed", () => {
+  test.each([
+    ["ko", "Numbers에게 맡긴 일이 사람의 답을 기다리는 중", "웹에서 열기"],
+    ["en", "Work handed to Numbers waits for a person", "Open on the web"],
+    ["ja", "Numbers に依頼した作業が人の回答を待っています", "Webで開く"],
+  ] as const)(
+    "says that a person is waited for and links where they answer, naming no session they may not see: %s",
+    (locale, title, label) => {
+      const waits = (...works: HandoffLineWork[]) => {
+        const [plan, link] = slackHandoffLineBlocks({
+          locale,
+          line: lineOf(...works),
+          lineId: LINE,
+          consoleOrigin: "https://werft.example",
+        }) as [{ title: string }, unknown];
+        expect(plan.title).toStartWith(title);
+        return link;
+      };
+      const link = (path: string) => ({
+        type: "context",
+        elements: [
+          { type: "mrkdwn", text: `<https://werft.example${path}|${label}>` },
+        ],
+      });
+      const open = work({ standing: "approval" });
+      expect(waits(open, closed())).toEqual(link(`/sessions/${SESSION}`));
+      expect(waits(closed({ standing: "approval" }))).toEqual(link("/inbox"));
+      // Two wait: no one session has both.
+      const same = { ...open, id: crypto.randomUUID() as HandoffId };
+      expect(waits(open, same)).toEqual(link("/inbox"));
+    },
+  );
+
+  test("in its window says that the work waits for a person, read as it is pressed", () => {
     const { blocks } = slackHandoffWindow({
       locale: "en",
       line: lineOf(work({ standing: "approval" })),
       consoleOrigin: "https://werft.example",
     });
     expect(JSON.stringify(blocks)).toContain(
-      "Work handed to Numbers waits for an approval",
+      "Work handed to Numbers waits for a person",
     );
   });
 });

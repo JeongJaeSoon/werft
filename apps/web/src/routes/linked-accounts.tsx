@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type { LinkedAccount, PersonalMcpConnection } from "@werft-ai/contracts";
 import { FOLLOW_UP_WAKING } from "@werft-ai/core";
@@ -34,7 +35,10 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
-import { mcpToolsUnreadText } from "../components/mcp-tool-changes.tsx";
+import {
+  mcpToolsUnreadSum,
+  mcpToolsUnreadText,
+} from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -146,6 +150,19 @@ export function LinkedAccounts() {
   };
   const leftCount = left.services.length + left.servers.length;
   const opened = rows.find(({ id }) => id === openedId) ?? null;
+
+  // A link opens the page at one server, with what connecting it asks.
+  const { server: asked } = useSearch({ strict: false });
+  const [shownFor, setShownFor] = useState<string>();
+  const at = mcp.find(({ name }) => name === asked);
+  if (at !== undefined && shownFor !== asked) {
+    setShownFor(asked);
+    if (at.connection.state !== "none" && !connectsAgain(at))
+      setOpenedId(at.server_id);
+    else if (waysInto(at).length > 0) setConnecting(at);
+    // Its row there says who has to set it up first.
+    else setPicking(true);
+  }
 
   const focusedRow = useFocusOfLeavingRow(listRef, headingRef);
 
@@ -477,8 +494,15 @@ function AccountRow({
           <StatusText status={state[0]} className="flex-none text-description">
             {t(state[1])}
           </StatusText>
-        ) : toolsUnread !== null ? (
-          <Badge variant="blue">{toolsUnread}</Badge>
+        ) : row.kind === "mcp" && toolsUnread !== null ? (
+          <>
+            <Badge variant="blue" className="md:hidden">
+              {mcpToolsUnreadSum(t, row.server.tools_unread)}
+            </Badge>
+            <Badge variant="blue" className="max-md:hidden">
+              {toolsUnread}
+            </Badge>
+          </>
         ) : null
       }
       onOpen={(event) => onOpen(event.currentTarget)}

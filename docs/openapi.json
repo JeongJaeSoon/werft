@@ -5313,6 +5313,48 @@
         },
         "additionalProperties": false
       },
+      "FinishDirectoryConnectRequest": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "iss": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "state",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "ConfirmDirectoryRequest": {
+        "type": "object",
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "Everyone the owner was shown. Refused when somebody else is off by now."
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "additionalProperties": false
+      },
       "UpdateLoginSettingsRequest": {
         "type": "object",
         "properties": {
@@ -15825,6 +15867,14 @@
                   ],
                   "description": "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on."
                 },
+                "came_to": {
+                  "description": "Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.",
+                  "type": "string",
+                  "enum": [
+                    "finished",
+                    "broke_off"
+                  ]
+                },
                 "server": {
                   "type": "string"
                 },
@@ -16726,6 +16776,14 @@
                     "over"
                   ],
                   "description": "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on."
+                },
+                "came_to": {
+                  "description": "Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.",
+                  "type": "string",
+                  "enum": [
+                    "finished",
+                    "broke_off"
+                  ]
                 },
                 "server": {
                   "type": "string"
@@ -21832,6 +21890,14 @@
                             ],
                             "description": "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on."
                           },
+                          "came_to": {
+                            "description": "Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.",
+                            "type": "string",
+                            "enum": [
+                              "finished",
+                              "broke_off"
+                            ]
+                          },
                           "server": {
                             "type": "string"
                           },
@@ -24383,6 +24449,7 @@
                                     "last_owner",
                                     "member_disabled",
                                     "account_disabled",
+                                    "company_account_off",
                                     "unchanged"
                                   ]
                                 }
@@ -24425,6 +24492,7 @@
                                     "last_owner",
                                     "member_disabled",
                                     "account_disabled",
+                                    "company_account_off",
                                     "unchanged"
                                   ]
                                 }
@@ -24474,6 +24542,7 @@
                                 "last_owner",
                                 "member_disabled",
                                 "account_disabled",
+                                "company_account_off",
                                 "unchanged"
                               ]
                             }
@@ -24516,6 +24585,7 @@
                                 "last_owner",
                                 "member_disabled",
                                 "account_disabled",
+                                "company_account_off",
                                 "unchanged"
                               ]
                             }
@@ -24558,6 +24628,7 @@
                                 "last_owner",
                                 "member_disabled",
                                 "account_disabled",
+                                "company_account_off",
                                 "unchanged"
                               ]
                             }
@@ -24579,7 +24650,7 @@
                   "additionalProperties": false
                 },
                 "blocked_at": {
-                  "description": "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
+                  "description": "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -24590,6 +24661,66 @@
                       "type": "null"
                     }
                   ]
+                },
+                "company_account": {
+                  "description": "What the sign-in providers the workspace follows have to do with the member's access. Absent from a server older than the field.",
+                  "type": "object",
+                  "properties": {
+                    "ended_by": {
+                      "description": "The sign-in provider, by name, whose word disabled or blocked the member. Null when something else did.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "off_at": {
+                      "description": "The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "new_account": {
+                      "type": "boolean",
+                      "description": "Whether a sign-in provider's list has an account with the disabled member's address that is not known to be theirs. Enabling them does not link it: they sign in as before and connect it themselves."
+                    },
+                    "unlinked_from": {
+                      "description": "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "to_connect": {
+                      "type": "boolean",
+                      "description": "Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at."
+                    },
+                    "way_in": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "connect",
+                            "earlier",
+                            "none"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in."
+                    }
+                  },
+                  "required": [
+                    "ended_by",
+                    "off_at",
+                    "new_account",
+                    "unlinked_from",
+                    "to_connect",
+                    "way_in"
+                  ],
+                  "additionalProperties": false
                 },
                 "token_revocations": {
                   "description": "Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field.",
@@ -30539,6 +30670,7 @@
               "unblock_member",
               "finish_disable_member",
               "note_slack_deactivation",
+              "unlink_company_account",
               "delete_departed_memory",
               "revoke_mcp_token",
               "confirm_mcp_token_revoked",
@@ -30699,6 +30831,9 @@
               "enable_login_provider",
               "disable_login_provider",
               "delete_login_provider",
+              "connect_login_directory",
+              "confirm_login_directory",
+              "disconnect_login_directory",
               "link_login_method",
               "unlink_login_method",
               "rename_self",
@@ -32386,6 +32521,359 @@
         },
         "required": [
           "provider"
+        ],
+        "additionalProperties": false
+      },
+      "LoginDirectoryResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "scim",
+              "google"
+            ],
+            "description": "How this provider is followed, on or not."
+          },
+          "scim_url": {
+            "description": "What to give a `scim` provider as the base URL. Null for a `google` one, and while CONSOLE_ORIGIN is unset.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directory": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "checking",
+                      "confirm",
+                      "broken"
+                    ],
+                    "description": "`on` follows the provider. `checking` has yet to read its accounts for the first time. `confirm` read them, found members already off there and changes nobody until an owner agrees. `broken` could not read them: nobody is turned off until it can."
+                  },
+                  "connected_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "account_email": {
+                    "description": "Of a `google` directory: the administrator whose consent the checks run on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "heard_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The last call a `scim` provider made, or the last check of a `google` one that read every account. Null before the first."
+                  },
+                  "broken": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "since": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "refused",
+                              "unreachable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "since",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "to_confirm": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "display_name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "While `confirm`: the members already off at the provider, by name. Empty otherwise."
+                  }
+                },
+                "required": [
+                  "state",
+                  "connected_at",
+                  "account_email",
+                  "heard_at",
+                  "broken",
+                  "to_confirm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the provider is not followed."
+          },
+          "to_connect": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "stuck": {
+                  "type": "boolean",
+                  "description": "Nothing but this provider lets them in."
+                }
+              },
+              "required": [
+                "user_id",
+                "display_name",
+                "email",
+                "stuck"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out."
+          }
+        },
+        "required": [
+          "kind",
+          "scim_url",
+          "directory",
+          "to_connect"
+        ],
+        "additionalProperties": false
+      },
+      "CreateDirectoryTokenResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "scim",
+              "google"
+            ],
+            "description": "How this provider is followed, on or not."
+          },
+          "scim_url": {
+            "description": "What to give a `scim` provider as the base URL. Null for a `google` one, and while CONSOLE_ORIGIN is unset.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directory": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "on",
+                      "checking",
+                      "confirm",
+                      "broken"
+                    ],
+                    "description": "`on` follows the provider. `checking` has yet to read its accounts for the first time. `confirm` read them, found members already off there and changes nobody until an owner agrees. `broken` could not read them: nobody is turned off until it can."
+                  },
+                  "connected_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "account_email": {
+                    "description": "Of a `google` directory: the administrator whose consent the checks run on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "heard_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The last call a `scim` provider made, or the last check of a `google` one that read every account. Null before the first."
+                  },
+                  "broken": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "since": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "refused",
+                              "unreachable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "since",
+                          "reason"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "to_confirm": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "display_name": {
+                          "type": "string"
+                        },
+                        "photo_url": {
+                          "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "display_name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "While `confirm`: the members already off at the provider, by name. Empty otherwise."
+                  }
+                },
+                "required": [
+                  "state",
+                  "connected_at",
+                  "account_email",
+                  "heard_at",
+                  "broken",
+                  "to_confirm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the provider is not followed."
+          },
+          "to_connect": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "stuck": {
+                  "type": "boolean",
+                  "description": "Nothing but this provider lets them in."
+                }
+              },
+              "required": [
+                "user_id",
+                "display_name",
+                "email",
+                "stuck"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out."
+          },
+          "token": {
+            "type": "string",
+            "description": "What the provider sends as a bearer token. Shown this once: only its hash is stored."
+          }
+        },
+        "required": [
+          "kind",
+          "scim_url",
+          "directory",
+          "to_connect",
+          "token"
         ],
         "additionalProperties": false
       },
@@ -55109,6 +55597,10 @@
                       }
                     ]
                   },
+                  "waits_for_person": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "message_count": {
                     "type": "integer",
                     "minimum": 0,
@@ -55408,6 +55900,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "waits_for_person": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "message_count": {
                   "type": "integer",
@@ -123569,6 +124065,1737 @@
         }
       }
     },
+    "/v1/login-providers/{id}/directory": {
+      "get": {
+        "operationId": "getLoginDirectory",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Whether people turned off at a sign-in provider are turned off here",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). `kind` says how the provider is followed: `scim`, it calls `scim_url` with its token; `google`, this server reads the company's accounts every hour with an administrator's consent. `directory` is null until one is set up, and nobody is turned off by the provider then.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the provider is followed, and what was last heard.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "kind": "scim",
+                  "scim_url": "https://console.example.com/v1/scim/v2/5b0c7e2a-9d41-4f6b-8a3e-7c1d2e3f4a5b",
+                  "directory": {
+                    "state": "on",
+                    "connected_at": "2026-10-18T09:20:00Z",
+                    "account_email": null,
+                    "heard_at": "2026-10-18T10:02:00Z",
+                    "broken": null,
+                    "to_confirm": []
+                  },
+                  "to_connect": []
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LoginDirectoryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "disconnectLoginDirectory",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Stop following a sign-in provider's accounts",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Its token or Google's consent is deleted here. Nobody's access changes: who is off stays off, and an owner can turn them on again.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The provider is not followed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-providers/{id}/directory/scim-token": {
+      "post": {
+        "operationId": "createLoginDirectoryToken",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Follow a sign-in provider over SCIM, or give it a new token",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Give the provider `scim_url` as the base URL and `token` as the bearer token. The token does not expire and is in this response only; a token made before stops working at once. The provider keeps its own list of accounts there: an account it turns off or deletes turns the member off here, and one it turns on again brings back a member turned off this way.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The token, this once, and how the provider is followed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "kind": "scim",
+                  "scim_url": "https://console.example.com/v1/scim/v2/5b0c7e2a-9d41-4f6b-8a3e-7c1d2e3f4a5b",
+                  "directory": {
+                    "state": "on",
+                    "connected_at": "2026-10-18T09:20:00Z",
+                    "account_email": null,
+                    "heard_at": "2026-10-18T10:02:00Z",
+                    "broken": null,
+                    "to_confirm": []
+                  },
+                  "to_connect": [],
+                  "token": "wdt_…"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/CreateDirectoryTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. Also for a Google provider, which is not followed so.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider is off (`details.reason_code: provider_off`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-providers/{id}/directory/google/start": {
+      "post": {
+        "operationId": "startLoginDirectoryConnect",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Ask a Google administrator's consent to read account states",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Sets a flow cookie and answers Google's URL to open. It asks for `admin.directory.user.readonly` beside who the administrator is; signing in asks for nothing more than before. The browser comes back to the provider's redirect URI, and what it brings goes to `POST …/directory/google/finish`.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Send the browser to `authorization_url`; the response sets the flow cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=example&state=example"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/StartProviderLoginResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. Also for a provider that is not Google.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider is off (`details.reason_code: provider_off`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Also when `CONSOLE_ORIGIN` is not set or the client secret does not open.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-providers/{id}/directory/google/finish": {
+      "post": {
+        "operationId": "finishLoginDirectoryConnect",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Follow Google with the consent it came back with",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Only from the session that started it. The first check runs at once: `state` is `checking` until it has read every account. Members it finds off already are listed under `confirm`, and nobody is turned off until `POST …/directory/confirm`. Connecting again keeps what was agreed before.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "state": "example",
+                "code": "example"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/FinishDirectoryConnectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Google is followed.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "kind": "google",
+                  "scim_url": null,
+                  "directory": {
+                    "state": "checking",
+                    "connected_at": "2026-10-18T09:20:00Z",
+                    "account_email": "admin@example.com",
+                    "heard_at": null,
+                    "broken": null,
+                    "to_confirm": []
+                  },
+                  "to_connect": []
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LoginDirectoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Nothing was connected. `details.reason_code`: `provider_off`; `consent_not_proven`, this session did not start it, it ran out or Google refused the code; `permission_missing`, the consent left the permission out; `consent_not_lasting`, Google gave no lasting consent; `not_an_administrator`, the account may not read the company's accounts; `admin_api_off`, the Admin SDK API is off in the client's Google Cloud project.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Also when Google did not answer.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/login-providers/{id}/directory/confirm": {
+      "post": {
+        "operationId": "confirmLoginDirectory",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Turn off the members a first check found off already",
+        "description": "A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Changing sign-in methods takes the workspace's primary owner (`login_method.manage`). Send everyone listed in `to_confirm`. They are turned off, and from then on whoever Google turns off is turned off without asking.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "user_ids": [
+                  "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmDirectoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The provider is followed from now on.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "kind": "google",
+                  "scim_url": null,
+                  "directory": {
+                    "state": "on",
+                    "connected_at": "2026-10-18T09:20:00Z",
+                    "account_email": "admin@example.com",
+                    "heard_at": "2026-10-18T10:02:00Z",
+                    "broken": null,
+                    "to_confirm": []
+                  },
+                  "to_connect": []
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/LoginDirectoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Nobody was turned off. Somebody else is off by now or the first check has not ended (`details.reason_code: directory_people_changed`): read them again. Or the provider is off (`provider_off`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/login-settings": {
       "get": {
         "operationId": "getLoginSettings",
@@ -144491,7 +146718,7 @@
           "Sessions"
         ],
         "summary": "The work agents handed each other in the session",
-        "description": "Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, and only `message_count` tells how much was said. An agent the caller is not told of has `agent_id` and `name` null and `agent_hidden` true. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
+        "description": "Lists what the session's agent handed to other agents (`given`, oldest first) and the work another agent handed the session (`received`, null when none did). Each handoff names both agents, where it stands (`state`: `opening` before its session starts, `working`, `asking` while the agent waits for the giver's answer, `held` while both wait for a person to write, `ended`, with why in `end_reason`; `waits_for_person` is true while the session that does the work waits for a person to allow or answer something, and absent otherwise), and what the two wrote to each other in order: the giver writes `request` and `answer`, the other agent `question`, `decline` and `result`. `giver.turn_id` is the turn the work was handed on in; it, `giver.session_id` and `giver.session_title` are null when a conversation handed it on, and the title alone also when the session has none or its source was deleted. `receiver.session` is the session that does the work, null before it starts, and `cost_usd` is null for a caller who is not told that session's cost. What was written goes with that session: for a caller who may not see it now, `readable` is false, `title`, `messages` and `receiver.session` are null, only `message_count` tells how much was said, and `waits_for_person` never says what is asked. An agent the caller is not told of has `agent_id` and `name` null and `agent_hidden` true. A `text` is null once what it was written from is deleted, and so is the title. Whoever may read the session may read this and is refused alike. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; scope `sessions:read`.",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -157396,7 +159623,7 @@
           "Recovery"
         ],
         "summary": "Operator decision for an unknown outcome or a context no checkpoint covers",
-        "description": "Records an operator's decision where the platform will not guess: a turn whose outcome is unknown, or context no checkpoint covers. Nothing the execution did outside is reverted.\n\n- `abandon`: the `outcome_unknown` turn `target_turn_id` becomes `cancelled` and its input receipt fails; the session is `stopped`.\n- `confirm_completed`: with `evidence_ref`, the turn becomes `completed` and its input receipt succeeds; it needs a committed checkpoint that reaches the turn. The session is `stopped`.\n- `close`: ends the session for good.\n- `start_fresh`: continues on a new engine session that does not remember the turns before; the checkpoints so far are retired and queued input runs. On a session with no committed checkpoint (a worker that died during the first turn, say), a turn whose outcome is unknown does not have to be settled first: it ends `cancelled` with `terminal_reason` `operator_start_fresh`, its input receipt fails with `CONTROL_SUPERSEDED`, and it is not run again: send the request as a new message. `target_turn_id`, when sent, must name that turn. `start_fresh_available` on `GET /v1/sessions/{id}` says whether this decision would be taken now.\n- `retry_restore`: restores the same checkpoint again after what made the restores fail is fixed; queued input runs.\n\nThe decision takes effect in the request: the receipt is `succeeded` in the response, with result `{resulting_admission_state, checkpoint_revision, resumable}`. After `abandon` or `confirm_completed`, resume the session; `resumable: false` means a resume would answer `CHECKPOINT_UNAVAILABLE`. The decision is also recorded as a `system` event on the stream.\n\n`abandon` and `start_fresh` are also open to whoever may control the session: `sessions:write` on a session whose detail says `controllable`, which writing to it does not take. A private channel's session is controlled only while the credential's person is a member of the channel. `confirm_completed`, `close` and `retry_restore` need `sessions:recover`.\n\n**Scope:** `sessions:recover` (API key or cookie session). **Idempotency-Key:** required.",
+        "description": "Records an operator's decision where the platform will not guess: a turn whose outcome is unknown, or context no checkpoint covers. Nothing the execution did outside is reverted.\n\n- `abandon`: the `outcome_unknown` turn `target_turn_id` becomes `cancelled` and its input receipt fails; the session is `stopped`.\n- `confirm_completed`: with `evidence_ref`, the turn becomes `completed` and its input receipt succeeds; it needs a committed checkpoint that reaches the turn. The session is `stopped`.\n- `close`: ends the session for good.\n- `start_fresh`: continues on a new engine session that does not remember the turns before; the checkpoints so far are retired and queued input runs. On a session with no committed checkpoint (a worker that died during the first turn, say), a turn whose outcome is unknown does not have to be settled first: it ends `cancelled` with `terminal_reason` `operator_start_fresh`, its input receipt fails with `CONTROL_SUPERSEDED`, and it is not run again: send the request as a new message. `target_turn_id`, when sent, must name that turn. `start_fresh_available` on `GET /v1/sessions/{id}` says whether this decision would be taken now.\n- `retry_restore`: restores the same checkpoint again, on a session that failed restores or a failed resume stopped, after what made them fail is fixed; queued input runs.\n\nThe decision takes effect in the request: the receipt is `succeeded` in the response, with result `{resulting_admission_state, checkpoint_revision, resumable}`. After `abandon` or `confirm_completed`, resume the session; `resumable: false` means a resume would answer `CHECKPOINT_UNAVAILABLE`. The decision is also recorded as a `system` event on the stream.\n\n`abandon` and `start_fresh` are also open to whoever may control the session: `sessions:write` on a session whose detail says `controllable`, which writing to it does not take. A private channel's session is controlled only while the credential's person is a member of the channel. `confirm_completed`, `close` and `retry_restore` need `sessions:recover`.\n\n**Scope:** `sessions:recover` (API key or cookie session). **Idempotency-Key:** required.",
         "x-scope": "sessions:recover",
         "security": [
           {
@@ -157658,7 +159885,7 @@
             }
           },
           "409": {
-            "description": "- `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.\n- `REQUEST_STALE`: The request was made against state that has since moved on. The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session a failed restore did not stop.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). The execution is not yet confirmed gone, or `start_fresh` while a turn's outcome is still unknown on a session with a committed checkpoint.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. `confirm_completed` with no committed checkpoint that reaches the target turn.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. `start_fresh` or `retry_restore` on a session stopped because a source of one of its turns was deleted in Slack; `close` is the decision left.",
+            "description": "- `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.\n- `REQUEST_STALE`: The request was made against state that has since moved on. The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session neither failed restores nor a failed resume stopped.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). The execution is not yet confirmed gone, or `start_fresh` while a turn's outcome is still unknown on a session with a committed checkpoint.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. `confirm_completed` with no committed checkpoint that reaches the target turn.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. `start_fresh` or `retry_restore` on a session stopped because a source of one of its turns was deleted in Slack; `close` is the decision left.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -158009,7 +160236,7 @@
             }
           },
           "409": {
-            "description": "- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. The address belongs to a member of the workspace; `details` is `{ field: \"email\", reason_code: \"already_member\" }`.",
+            "description": "- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. The address belongs to a member of the workspace; `details` is `{ field: \"email\", reason_code: \"already_member\" }`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -158031,7 +160258,8 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "ALREADY_EXISTS"
+                                "ALREADY_EXISTS",
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }
@@ -160674,7 +162902,7 @@
           "Members"
         ],
         "summary": "Enable a disabled member again",
-        "description": "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -160908,7 +163136,7 @@
             }
           },
           "409": {
-            "description": "- `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.",
+            "description": "- `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -160930,7 +163158,8 @@
                             "code": {
                               "type": "string",
                               "enum": [
-                                "ACCOUNT_DISABLED"
+                                "ACCOUNT_DISABLED",
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }
@@ -162083,7 +164312,7 @@
           "Members"
         ],
         "summary": "Lift an account suspension",
-        "description": "The same rules as suspending. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The same rules as suspending. Revoked web sessions and personal keys stay revoked. What a followed sign-in provider says of their account refuses it, and has them come back as a member, as it does with a disabled member. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -162304,6 +164533,41 @@
                               "type": "string",
                               "enum": [
                                 "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }

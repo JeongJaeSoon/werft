@@ -156,8 +156,9 @@ Connections blocked because their address is not listed, or because the request 
 When a turn ends after an address was refused, the web session shows the `host:port` and the reason under that answer. Paths and queries are not shown. A turn asked for in Slack shows them too once its session is opened on the web.
 
 - **Who sees them**: workspace owners and the agent's managers see those of every turn. The member who asked for the work sees only those of the turns they asked for. Anyone else who can open the session, guests, and people of other organizations do not see the section. A guest or a person of another organization can neither see nor ask, even as a manager of the agent or an owner.
-- **Button**: owners get **Allow**. Managers and the member who asked for the work get **Ask to allow**. A refusal that allowing would not end shows what to do instead of a button.
+- **Button**: owners get **Allow**. Managers and the member who asked for the work get **Ask to allow**. When several turns were refused the same address, the button is in one place, under the last of their answers. A refusal that allowing would not end shows what to do instead of a button.
 - **Status**: an address that was asked for shows where the request stands now: **Requested**, **Allowed**, or **Declined**.
+- **The agent's card**: when the agent offers to ask for an address, the agent's managers and owners see a card while the turn runs. Once the turn ends, the line under the answer takes its place, with the agent's reason next to the button.
 
 `GET /v1/sessions/{id}/refused-addresses` returns the same. It lists ended turns only, and each line has a `turn_id` and the same fields as a refused line of the [access log](#read-reached-and-refused-addresses-together). API keys are refused.
 

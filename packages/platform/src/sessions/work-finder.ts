@@ -114,8 +114,13 @@ export function createWorkFinder(deps: {
     }
   }
 
-  const start = (text: string | null) =>
-    text === null ? null : cut(text, WORK_TEXT_CHARS);
+  const start = (text: string | null) => {
+    if (text === null) return null;
+    const shown = cut(text, WORK_TEXT_CHARS + 1);
+    return shown.length > WORK_TEXT_CHARS
+      ? `${shown.slice(0, WORK_TEXT_CHARS)}…`
+      : shown;
+  };
   const linked = <Work extends FoundWork>(work: Work): Work => ({
     ...work,
     title: start(work.title),

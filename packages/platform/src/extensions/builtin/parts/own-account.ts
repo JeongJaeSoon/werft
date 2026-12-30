@@ -52,8 +52,10 @@ const said = (text: string): WerftMcpToolResult => ({
  * The tools a turn asked in Slack says with that the work needs an account it
  * has none of. In a channel's thread, one of the person who asked: a session
  * answering in no channel finds no such tool; whether a person asked this
- * turn is judged at each call. Anywhere there, a server nobody connected: a
- * turn that lacks none finds no such tool.
+ * turn is judged at each call. Anywhere there, a server nobody connected.
+ * An engine reads its tools once, before its first turn begins, so a session
+ * answering in Slack is always given that one; which servers a turn lacks is
+ * judged at each call.
  */
 export function ownAccountPart(deps: {
   needs: AccountNeedStore;
@@ -122,15 +124,16 @@ export function ownAccountPart(deps: {
                 : said(waits === "goes_on" ? WAITS : ASKED_AGAIN);
             }
             const names = await deps.needs.unconnected(call);
-            return {
-              ...said(`MCP servers not connected: ${names.join(", ")}`),
-              structuredContent: { servers: names },
-            };
+            return names.length === 0
+              ? said("This turn waits for no connection of an MCP server.")
+              : {
+                  ...said(`MCP servers not connected: ${names.join(", ")}`),
+                  structuredContent: { servers: names },
+                };
           },
         }),
         writes: true,
-        availableTo: async (call) =>
-          (await deps.needs.unconnected(call)).length > 0,
+        availableTo: ({ sessionId }) => deps.needs.inSlack(sessionId),
       },
     ],
   };

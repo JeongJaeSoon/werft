@@ -189,6 +189,10 @@ const turnNoticeSchema = z.object({
     description:
       "`up`: it still asks for something. `went_on`: the work went on after it. `over`: nothing of it can go on.",
   }),
+  came_to: z.enum(["finished", "broke_off"]).optional().meta({
+    description:
+      "Present on a `cut_off` notice that is `went_on`, once no later turn runs or waits. `finished`: a later turn completed. `broke_off`: none did, as the work failed or was stopped again. Absent while the work is under way, and from a server before the field.",
+  }),
   server: z.string().optional(),
   only_you: z.literal(true).optional().meta({
     description:

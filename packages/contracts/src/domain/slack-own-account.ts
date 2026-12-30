@@ -3,7 +3,8 @@ import type { UserLocale } from "../access-control/auth.ts";
 /**
  * What Slack says where a person asks in a channel's thread and the work needs
  * an account of their own. `{name}` is their mention and `{server}` the MCP
- * server's name, both as Slack text already; `{web}` and `{docs}` are links.
+ * server's name, and `{asked}` what was asked, all as Slack text already;
+ * `{web}` and `{docs}` are links.
  */
 const KO = {
   // Under the answer everyone in the thread reads.
@@ -12,6 +13,9 @@ const KO = {
   used: "{name} 님의 {server} 계정을 씀",
   // The question, to its person alone.
   head: "이 스레드에서 내 {server} 계정을 쓸까요?",
+  // What [Use it] starts: work from before, where the talk went on since.
+  asked: "부탁한 일: {asked}",
+  earlier: "앞에 부탁한 일을 이어서 합니다.",
   how: "답은 올리기 전에 먼저 보여 드립니다. <{docs}|자세히>",
   use: "쓰기",
   decline: "하지 않기",
@@ -67,6 +71,8 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     stopped: "This task stopped here.",
     used: "Used {name}'s {server} account",
     head: "Use your {server} account in this thread?",
+    asked: "Task: {asked}",
+    earlier: "This goes on with what was asked earlier.",
     how: "You see each answer before it is posted. <{docs}|Learn more>",
     use: "Use it",
     decline: "Don't use it",
@@ -112,6 +118,8 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     stopped: "この作業はここで止まりました。",
     used: "{name}さんの{server}アカウントを使用",
     head: "このスレッドで自分の{server}アカウントを使いますか？",
+    asked: "依頼した作業: {asked}",
+    earlier: "前に依頼した作業の続きをします。",
     how: "回答は投稿する前にお見せします。<{docs}|詳しく>",
     use: "使う",
     decline: "使わない",
@@ -167,13 +175,15 @@ export const slackAccountDocsUrl = (locale: UserLocale): string =>
 export function slackOwnAccountText(
   locale: UserLocale,
   word: SlackOwnAccountWord,
-  values: Partial<Record<"name" | "server" | "web" | "docs", string>> = {},
+  values: Partial<
+    Record<"name" | "server" | "web" | "docs" | "asked", string>
+  > = {},
 ): string {
   const said = SLACK_OWN_ACCOUNT_MESSAGES[locale][word];
   return (
     values.web === undefined ? said.replace(/<\{web\}\|([^>]*)>/g, "$1") : said
   ).replace(
-    /\{(name|server|web|docs)\}/g,
+    /\{(name|server|web|docs|asked)\}/g,
     (whole, key: keyof typeof values) => values[key] ?? whole,
   );
 }

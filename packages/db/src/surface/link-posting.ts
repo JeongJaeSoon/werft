@@ -92,9 +92,8 @@ export const showsProgressMessage = (link: SQL) => sql`(
 // Whether link `link` has a progress message up (Slack took it, or may be
 // taking it) that it no longer keeps: its mode moved off progress mid-work
 // (a channel's pick, an agent's rollout). The message takes no more
-// updates, but still the work's end (idle, then closed), so it never stays
-// at running. The end is only ever an edit (beginSend): one never up gets
-// none.
+// updates, but still the work's end (endsWork), so it never stays at running.
+// The end is only ever an edit (beginSend): one never up gets none.
 export const endsProgressMessage = (link: SQL) => sql`(
   ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
   AND EXISTS (
@@ -103,6 +102,13 @@ export const endsProgressMessage = (link: SQL) => sql`(
       AND pm.progress_key = 'progress:' || ${link}.id
       AND pm.status IN ('sent', 'sending'))
 )`;
+
+/**
+ * Whether progress update `key` (slackProgressDedupeKey) says that the work
+ * ended, for now or for good: done or cut, denied, stopped, closed.
+ */
+export const endsWork = (key: SQL) =>
+  sql`(${key} ~ '^progress:[^:]+:[0-9]+:(idle|denied|stopped|closed):')`;
 
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,

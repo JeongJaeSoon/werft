@@ -208,9 +208,9 @@ describe("[보안] a turn that reads what was made of a package update is told o
     await toldOf(told, sessionId);
     const reads = async (answers: ConversationTurnId[]) => {
       const turnId = await plainTurn();
-      expect(await store().addDirectSources(turnId, [], [], answers)).toBe(
-        true,
-      );
+      expect(
+        await store().addDirectSources(turnId, [], [], false, answers),
+      ).toBe(true);
       return worksReadBy(db, turnId);
     };
     expect(await reads([other])).toBeNull();

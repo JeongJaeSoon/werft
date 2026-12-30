@@ -499,6 +499,27 @@ describe("a conversation turn reading another channel", () => {
     expect(s.seen.judged).toEqual(["C0OPS", "C0OPS", "C0OPS", "C2"]);
   });
 
+  test("[보안] takes `here` for the channel it answers in, judged as that one's id is, and for none in a DM", async () => {
+    const s = setup();
+    // No channel is looked up by that name.
+    s.state.named = "C0NAMED";
+    const judged = async () => {
+      s.seen.judged = [];
+      for (const channel of ["here", "#Here"]) await s.call({ channel });
+      return s.seen.judged;
+    };
+    expect(await judged()).toEqual(["C1", "C1"]);
+    s.turn.place = {
+      kind: "channel",
+      teamId: "T1",
+      channelId: "G1",
+      private: true,
+    };
+    expect(await judged()).toEqual(["G1", "G1"]);
+    s.turn.place = { kind: "dm", personUserId: crypto.randomUUID() };
+    expect(await judged()).toEqual([null, null]);
+  });
+
   test("asks for no post of a channel the gate refuses, and keeps the refusal", async () => {
     const s = setup();
     s.state.judged = {
@@ -570,6 +591,8 @@ describe("a conversation turn reading another channel", () => {
     expect(read.posts.length).toBeLessThan(40);
     expect(read.posts.at(-1).text).toStartWith("39 ");
     expect(read.earlier_before).toBe(read.posts[0].ts);
+    // What it tells the person it read is what it was handed.
+    expect(read.count).toBe(read.posts.length);
     expect(s.seen.sources).toHaveLength(read.posts.length);
     expect(s.seen.written).toHaveLength(read.posts.length);
     expect(s.seen.recorded[0]?.posts).toBe(read.posts.length);

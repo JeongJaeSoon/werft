@@ -638,6 +638,26 @@ describe("[보안] who is told what of an agent's standing", () => {
     });
   });
 
+  test("a session that waits for a person's answer is not told as at work or paused", async () => {
+    const stateOf = async (over: Partial<WerftStatusStore>) =>
+      (await asking({ alone: MEMBER }, over)({ about: "session" })).state;
+    expect(await stateOf({})).toBe("waits_for_a_person");
+    expect(await stateOf({ approvals: async () => [] })).toBe("running");
+  });
+
+  test("whose account of a server is connected where: the agent's on its page, a person's on their own", async () => {
+    for (const alone of [OWNER, MEMBER, null]) {
+      const told = await asking({ alone })({ about: "connections" });
+      expect(told.mcp_servers).toMatchObject({
+        setup: {
+          path: `/agents/${AGENT}?tab=mcp`,
+          who: expect.stringContaining("no manager does it for them"),
+          own_account: { path: "/account" },
+        },
+      });
+    }
+  });
+
   test("where names are not told, how many there are is; a private channel is not in the number", async () => {
     for (const alone of [MEMBER, null]) {
       const get = asking({ alone });
@@ -662,7 +682,7 @@ describe("[보안] who is told what of an agent's standing", () => {
       network: { state: "something_refused", reason },
       approvals: { state: "waiting", reason },
       waits: { state: "waiting", reason },
-      session: { state: "paused", reason },
+      session: { state: "waits_for_a_person", reason },
     } as const;
     for (const [about, told] of Object.entries(parts)) {
       expect(await get({ about })).toMatchObject(told);
@@ -670,7 +690,7 @@ describe("[보안] who is told what of an agent's standing", () => {
     const { approvals: _a, waits: _w, session, network, ...rest } = await get();
     expect([network, session]).toEqual([
       "An address was refused here lately.",
-      "The session is paused.",
+      "The session waits for a person.",
     ]);
     expect(rest.attention).toEqual([
       expect.objectContaining({ mcp_servers: 1 }),

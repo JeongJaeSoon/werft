@@ -18,6 +18,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   readsPresentTeamOnly,
+  requireAllowedUnrecorded,
   requirePermitted,
   requirePermittedOnceConfirmed,
   SessionServiceError,
@@ -185,6 +186,13 @@ export const egressAllowAsk =
             address: { host, port: body.port },
           });
     if (sessionId === null) {
+      // An agent they are not shown answers as one that is not there.
+      await requireAllowedUnrecorded(
+        authorization,
+        caller,
+        "agent.read",
+        agent,
+      );
       await requirePermitted(
         authorization,
         caller,

@@ -120,7 +120,7 @@
       "blocks": [
         {
           "text": {
-            "text": "*Use your linear account in this thread?*\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/mcp-servers/#slack-account-card|Learn more>",
+            "text": "*Use your linear account in this thread?*\nThis goes on with what was asked earlier.\nTask: Sum up this week's issues\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/mcp-servers/#slack-account-card|Learn more>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -151,13 +151,13 @@
           "type": "actions"
         }
       ],
-      "text": "Use your linear account in this thread?\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/mcp-servers/#slack-account-card|Learn more>"
+      "text": "Use your linear account in this thread?\nThis goes on with what was asked earlier.\nTask: Sum up this week's issues\nYou see each answer before it is posted. <https://jeongjaesoon.github.io/werft/en/agents/mcp-servers/#slack-account-card|Learn more>"
     },
     "ja": {
       "blocks": [
         {
           "text": {
-            "text": "*このスレッドで自分のlinearアカウントを使いますか？*\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/mcp-servers/#slack-account-card|詳しく>",
+            "text": "*このスレッドで自分のlinearアカウントを使いますか？*\n前に依頼した作業の続きをします。\n依頼した作業: Sum up this week's issues\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/mcp-servers/#slack-account-card|詳しく>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -188,13 +188,13 @@
           "type": "actions"
         }
       ],
-      "text": "このスレッドで自分のlinearアカウントを使いますか？\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/mcp-servers/#slack-account-card|詳しく>"
+      "text": "このスレッドで自分のlinearアカウントを使いますか？\n前に依頼した作業の続きをします。\n依頼した作業: Sum up this week's issues\n回答は投稿する前にお見せします。<https://jeongjaesoon.github.io/werft/ja/agents/mcp-servers/#slack-account-card|詳しく>"
     },
     "ko": {
       "blocks": [
         {
           "text": {
-            "text": "*이 스레드에서 내 linear 계정을 쓸까요?*\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/mcp-servers/#slack-account-card|자세히>",
+            "text": "*이 스레드에서 내 linear 계정을 쓸까요?*\n앞에 부탁한 일을 이어서 합니다.\n부탁한 일: Sum up this week's issues\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/mcp-servers/#slack-account-card|자세히>",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -225,7 +225,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 스레드에서 내 linear 계정을 쓸까요?\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/mcp-servers/#slack-account-card|자세히>"
+      "text": "이 스레드에서 내 linear 계정을 쓸까요?\n앞에 부탁한 일을 이어서 합니다.\n부탁한 일: Sum up this week's issues\n답은 올리기 전에 먼저 보여 드립니다. <https://jeongjaesoon.github.io/werft/ko/agents/mcp-servers/#slack-account-card|자세히>"
     }
   }
 }

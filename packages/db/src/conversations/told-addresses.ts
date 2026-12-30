@@ -9,8 +9,9 @@ import { userKindNow } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   refusedInTurns,
+  type TurnRef,
   toldInTurns,
-  turnAskersOf,
+  turnsAskedByEach,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sourcesStand } from "./deleted-sources.ts";
@@ -24,7 +25,7 @@ type StoppedIn = {
   sources: unknown;
 };
 type Stopped = StoppedIn & { address: string };
-type Shown = (stopped: Stopped) => boolean | Promise<boolean>;
+type Shown = (stopped: Stopped) => boolean;
 
 /** `stopped`, by its turn, the latest first: none whose sources Slack deleted. */
 const inTurns = async <Row>(
@@ -41,38 +42,32 @@ const inTurns = async <Row>(
   );
 
 /** Whether the reader may be told of it: `AddressReader`. */
-function toldTo(
+async function toldTo(
   db: Database,
   workspaceId: string,
   { userId, manages }: AddressReader,
-): Shown {
+  all: readonly StoppedIn[],
+): Promise<Shown> {
   if (manages) return () => true;
-  const member = userKindNow(db, workspaceId, userId);
-  const asked = new Map<string, Promise<boolean>>();
-  const askedBy = async (sessionId: string, sequence: number) => {
-    const { askers } = await turnAskersOf(db, {
-      sessionId,
-      sequence,
-      prepended: null,
-    });
-    return askers.some((asker) => asker.toLowerCase() === userId);
-  };
-  return async ({ session_id, sequence }) => {
-    if ((await member) !== "member") return false;
-    const key = `${session_id}:${sequence}`;
-    const theirs = asked.get(key) ?? askedBy(session_id, sequence);
-    asked.set(key, theirs);
-    return theirs;
-  };
+  if ((await userKindNow(db, workspaceId, userId)) !== "member")
+    return () => false;
+  const turnOf = ({ session_id, sequence }: StoppedIn) => ({
+    sessionId: session_id,
+    sequence,
+  });
+  const theirs = await turnsAskedByEach(db, all.map(turnOf), [userId]);
+  const keyOf = (turn: TurnRef) => `${turn.sessionId}:${turn.sequence}`;
+  const asked = new Set(theirs.get(userId)?.map(keyOf));
+  return (stopped) => asked.has(keyOf(turnOf(stopped)));
 }
 
 /** By session, each address `shown` lets be told, with the sources of its turn. */
-async function toldOf(all: readonly Stopped[], shown: Shown) {
+function toldOf(all: readonly Stopped[], shown: Shown) {
   const told = new Map<string, Map<string, unknown>>();
   for (const stopped of all) {
     const { session_id, address, sources } = stopped;
     const ofSession = told.get(session_id) ?? new Map<string, unknown>();
-    if (ofSession.has(address) || !(await shown(stopped))) continue;
+    if (ofSession.has(address) || !shown(stopped)) continue;
     told.set(session_id, ofSession.set(address, sources));
   }
   return told;
@@ -90,13 +85,11 @@ export const addressesToldTo = async (
   workspaceId: string,
   sessionIds: readonly string[],
   reader: AddressReader | null,
-): Promise<ReadonlyMap<string, ReadonlyMap<string, unknown>>> =>
-  reader === null || sessionIds.length === 0
-    ? new Map()
-    : toldOf(
-        await refusedOf(db, workspaceId, sessionIds),
-        toldTo(db, workspaceId, reader),
-      );
+): Promise<ReadonlyMap<string, ReadonlyMap<string, unknown>>> => {
+  if (reader === null || sessionIds.length === 0) return new Map();
+  const refused = await refusedOf(db, workspaceId, sessionIds);
+  return toldOf(refused, await toldTo(db, workspaceId, reader, refused));
+};
 
 /**
  * Whether a notice in the session's thread that all who read it see names what
@@ -143,19 +136,19 @@ export const sessionAddressesTold =
       ),
       namedInThread(db, sessionId),
     ]);
+    const stopped = [
+      ...refused,
+      ...unreached.flatMap(({ error, names, ...turn }) =>
+        (namedAddressOf(error, names)?.addresses ?? []).map((address) => ({
+          ...turn,
+          address,
+        })),
+      ),
+    ];
     const theirs =
-      reader === null ? () => false : toldTo(db, workspaceId, reader);
-    const told = await toldOf(
-      [
-        ...refused,
-        ...unreached.flatMap(({ error, names, ...turn }) =>
-          (namedAddressOf(error, names)?.addresses ?? []).map((address) => ({
-            ...turn,
-            address,
-          })),
-        ),
-      ],
-      async (stopped) => named(stopped) || (await theirs(stopped)),
-    );
+      reader === null
+        ? () => false
+        : await toldTo(db, workspaceId, reader, stopped);
+    const told = toldOf(stopped, (one) => named(one) || theirs(one));
     return told.get(sessionId) ?? new Map();
   };

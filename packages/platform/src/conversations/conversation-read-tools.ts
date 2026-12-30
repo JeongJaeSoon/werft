@@ -227,11 +227,16 @@ export function createConversationReadTools(deps: {
     answersOf: ConversationTurnId[] = [],
   ): Promise<void> {
     if (keys.length === 0 && answersOf.length === 0) return;
-    const { turnId } = turn;
     // The topic's next turn reads them back from there, whichever API
     // process hands it out.
     if (
-      !(await deps.store.addDirectSources(turnId, keys, written, answersOf))
+      !(await deps.store.addDirectSources(
+        turn.turnId,
+        keys,
+        written,
+        false,
+        answersOf,
+      ))
     ) {
       throw new ReadAfterTurnEnded();
     }

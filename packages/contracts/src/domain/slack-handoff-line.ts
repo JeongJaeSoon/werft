@@ -12,7 +12,7 @@ export type HandoffLineStanding =
   | "receiver"
   | "giver"
   | "asker"
-  /** A person has to allow what the receiver's session is about to do. */
+  /** The receiver's session waits for a person to allow or answer something. */
   | "approval"
   /** The receiver asked back, whoever its question waits for. */
   | "asked"
@@ -32,6 +32,8 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     UserLocale,
     {
       head: Readonly<Record<HandoffLineStanding, string>>;
+      /** In place of `done`, where some of it was not: `{count}` of them. */
+      partly: string;
       /** Why it ended, after how it ended. */
       failure: Readonly<Record<HandoffFailure, string>>;
       /** Of one who asked but whose name is not known. */
@@ -68,13 +70,14 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "{agents}의 답을 기다리는 중",
       giver: "{agents}의 답을 기다리는 중",
       asker: "{person} 님의 답을 기다리는 중",
-      approval: "{agents}에게 맡긴 일이 승인을 기다리는 중",
+      approval: "{agents}에게 맡긴 일이 사람의 답을 기다리는 중",
       asked: "{agents}에게 맡긴 일에 질문이 돌아옴",
       unconfirmed: "{agents}에게 맡긴 일이 끝났는지 확인하는 중",
       done: "{agents}에게 맡긴 일 끝남",
       failed: "{agents}에게 맡긴 일을 하지 못함",
       stopped: "{agents}에게 맡긴 일이 멈춤",
     },
+    partly: "{agents}에게 맡긴 일 끝남 · {count}개는 하지 못함",
     failure: {
       agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
       agent_paused: "에이전트가 멈춰 있습니다.",
@@ -129,13 +132,14 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "Waiting for {agents}",
       giver: "Waiting for {agents}",
       asker: "Waiting for {person}",
-      approval: "Work handed to {agents} waits for an approval",
+      approval: "Work handed to {agents} waits for a person",
       asked: "{agents} asked a question about the work",
       unconfirmed: "Checking whether the work handed to {agents} finished",
       done: "{agents} finished the work",
       failed: "{agents} could not do the work",
       stopped: "Work handed to {agents} stopped",
     },
+    partly: "Work handed to {agents} is over · {count} not done",
     failure: {
       agent_unavailable: "The person who asked cannot use the agent.",
       agent_paused: "The agent is paused.",
@@ -190,13 +194,14 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "{agents} の回答を待っています",
       giver: "{agents} の回答を待っています",
       asker: "{person} さんの回答を待っています",
-      approval: "{agents} に依頼した作業が承認を待っています",
+      approval: "{agents} に依頼した作業が人の回答を待っています",
       asked: "{agents} から質問がありました",
       unconfirmed: "{agents} に依頼した作業が終わったか確認しています",
       done: "{agents} への依頼が完了",
       failed: "{agents} は依頼された作業を完了できませんでした",
       stopped: "{agents} に依頼した作業が止まりました",
     },
+    partly: "{agents} への依頼が終了 · {count}件は未完了",
     failure: {
       agent_unavailable: "依頼した方が使えないエージェントです。",
       agent_paused: "エージェントが停止しています。",
@@ -275,17 +280,22 @@ type HandoffHead = {
   standing: HandoffLineStanding;
   agents: readonly (string | null)[];
   person: string | null;
+  /** How many of several were not done. */
+  notDone?: number;
 };
 
 /** How work stands: whom it waits for, or how it ended. */
 export function handoffStandingText(
   locale: UserLocale,
-  { standing, agents, person }: HandoffHead,
+  { standing, agents, person, notDone = 0 }: HandoffHead,
 ): string {
   const words = SLACK_HANDOFF_MESSAGES[locale];
-  return filled(words.head[standing], {
+  const text =
+    standing === "done" && notDone > 0 ? words.partly : words.head[standing];
+  return filled(text, {
     agents: handoffLineAgents(locale, agents),
     person: person ?? words.someone,
+    count: String(notDone),
   });
 }
 

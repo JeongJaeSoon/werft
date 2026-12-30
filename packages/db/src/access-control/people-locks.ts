@@ -20,6 +20,7 @@ import { DB_NOW } from "../db-clock.ts";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { invites, memberships, users, workspaces } from "../schema.ts";
+import { companyAccountOff } from "./company-accounts.ts";
 
 /**
  * The actor's user row, before any membership: accepting takes it in that
@@ -128,9 +129,10 @@ export async function lockPeople(
 /**
  * The account at an invite's address with its membership, if any, and whether
  * the invite is live: unexpired after these waits, its sender one who may still
- * send it. Taken with the invite locked, before anything is written: a disable
- * or a demotion of the sender waits for the accept or is seen here. The rows go
- * in user_id order, as those take them.
+ * send it, its address none the company turned off. Taken with the invite
+ * locked, before anything is written: a disable or a demotion of the sender
+ * waits for the accept or is seen here. The rows go in user_id order, as those
+ * take them.
  */
 export async function lockInviteParties(
   tx: Database,
@@ -179,20 +181,28 @@ export async function lockInviteParties(
       (await tx.$count(
         invites,
         and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)),
-      )) > 0,
+      )) > 0 &&
+      (await companyAccountOff(tx, {
+        userId: account?.id,
+        address: invite.email,
+      })) === null,
   };
 }
 
 /**
- * What `lockInviteParties` asks of the sender, with nothing held, for a read
+ * What `lockInviteParties` asks of the people, with nothing held, for a read
  * ahead of the accept: an invite reads the same there as when it is taken.
  */
-export async function inviteSenderManages(
+export async function inviteStands(
   db: Database,
-  invite: { workspaceId: string; invitedBy: string },
+  invite: { workspaceId: string; invitedBy: string; email: string },
 ): Promise<boolean> {
   const { role } = await readRole(db, invite.workspaceId, invite.invitedBy);
-  return role !== null && managesMembers(role);
+  return (
+    role !== null &&
+    managesMembers(role) &&
+    (await companyAccountOff(db, { address: invite.email })) === null
+  );
 }
 
 // Authorization read the membership before this transaction opened. The share

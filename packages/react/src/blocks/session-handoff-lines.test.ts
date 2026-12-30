@@ -206,10 +206,14 @@ describe("standing", () => {
     expect(lineStanding([ended("done"), handoff()])).toBe("waiting");
     expect(lineStanding([held, handoff()])).toBe("waiting");
     expect(lineStanding([ended("done"), held])).toBe("held");
+    const asks = handoff({ waits_for_person: true });
+    expect(lineStanding([handoff(), held, asks])).toBe("approval");
   });
 
   test("an ended line says what came of it", () => {
-    expect(lineStanding([ended("failed"), ended("done")])).toBe("done");
+    expect(lineStanding([ended("done"), ended("done")])).toBe("done");
+    expect(lineStanding([ended("failed"), ended("done")])).toBe("partly");
+    expect(lineStanding([ended("done"), ended("declined")])).toBe("partly");
     expect(lineStanding([ended("failed"), ended("stopped")])).toBe("failed");
     expect(lineStanding([ended("stopped"), ended("giver_stopped")])).toBe(
       "stopped",

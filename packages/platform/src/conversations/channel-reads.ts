@@ -1,9 +1,10 @@
-import type {
-  ChannelReadMethod,
-  ConversationChannelRead,
-  ConversationReadToolRefusal,
-  ConversationTurnId,
-  UserLocale,
+import {
+  CHANNEL_HERE,
+  type ChannelReadMethod,
+  type ConversationChannelRead,
+  type ConversationReadToolRefusal,
+  type ConversationTurnId,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import { resolvedTimeZone, zonedTimeText } from "../routines/index.ts";
 import type {
@@ -103,11 +104,17 @@ export function createChannelReads(deps: {
   }
 
   const channelIdOf = async (
-    { workspaceId, agentId }: ConversationToolTurn,
+    { workspaceId, agentId, place }: ConversationToolTurn,
     channel: string,
-  ) =>
-    CHANNEL_ID.exec(channel)?.[1] ??
-    deps.posts.channelIdOf({ workspaceId, agentId, name: channel });
+  ) => {
+    if (channel.replace(/^#/, "").toLowerCase() === CHANNEL_HERE) {
+      return place.kind === "channel" ? place.channelId : null;
+    }
+    return (
+      CHANNEL_ID.exec(channel)?.[1] ??
+      deps.posts.channelIdOf({ workspaceId, agentId, name: channel })
+    );
+  };
 
   /** The posts no one deleted or hid, each by the place it is at. */
   async function standing<T extends { ts: string }>(
@@ -313,6 +320,7 @@ export function createChannelReads(deps: {
             channel: { id: place.id, name: page.name },
             since: zonedTimeText(since, zone),
             until: zonedTimeText(until, zone),
+            count: posts.length,
             ...(page.withheld === 0 ? {} : { withheld: page.withheld }),
             ...(earlierBefore === null
               ? {}

@@ -476,9 +476,10 @@ export function beginConversationTurn(
  * whether one was deleted. A turn whose sources overflowed is held as well to
  * every delete since it began in the channels those past the cut can be of: its
  * own, each one its conversation's turns read the posts of, and the DM its web
- * inputs were mirrored in. Takes no row lock: a caller locks the turn after, as
- * a delete takes marks before the rows holding them. `sources` is the set as
- * checked, for a caller to see it unchanged.
+ * inputs were mirrored in; any channel once it was told of the agent's works.
+ * Takes no row lock: a caller locks the turn after, as a delete takes marks
+ * before the rows holding them. `sources` is the set as checked, for a caller
+ * to see it unchanged.
  */
 export async function lockedTurnReadDeleted(
   tx: Database,
@@ -497,7 +498,8 @@ export async function lockedTurnReadDeleted(
   if (turn === undefined) return null;
   const { sources } = turn;
   const workspaceId = turn.workspace_id;
-  const cutOf = sourceSetOf(sources).overflow
+  const { overflow } = sourceSetOf(sources);
+  const cutOf = overflow
     ? rowsOf<{ team_id: string; channel_id: string }>(
         await tx.execute(sql`
           SELECT team_id, channel_id FROM (
@@ -513,6 +515,12 @@ export async function lockedTurnReadDeleted(
             JOIN conversation_turns o ON o.conversation_id = ct.conversation_id
             JOIN conversation_turn_channel_reads r ON r.turn_id = o.id
             WHERE ct.id = ${turnId}::uuid AND r.method = 'history'
+            UNION
+            SELECT c.team_id, unnest(w.channel_ids)
+            FROM agent_work_reads w
+            JOIN conversation_turns ct ON ct.id = w.turn_id
+            JOIN conversations c ON c.id = ct.conversation_id
+            WHERE w.turn_id = ${turnId}::uuid
             UNION
             SELECT i.slack_team_id, i.slack_channel_id
             FROM conversation_turns ct
@@ -534,17 +542,27 @@ export async function lockedTurnReadDeleted(
     sources,
     throughTurn: null,
   });
-  if (named !== null || cutOf.length === 0) {
+  if (named !== null || !overflow) {
     return { deleted: named !== null, sources };
   }
   const since = rowsOf(
     await tx.execute(sql`
       SELECT 1 FROM deleted_sources
       WHERE workspace_id = ${workspaceId}::uuid
-        AND (team_id, channel_id) IN (${sql.join(
-          cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
-          sql`, `,
-        )})
+        AND (${
+          cutOf.length === 0
+            ? sql`false`
+            : sql`(team_id, channel_id) IN (${sql.join(
+                cutOf.map(
+                  (of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`,
+                ),
+                sql`, `,
+              )})`
+        }
+          -- What a work it was told of came from can be of any channel, for
+          -- a turn that knows of none too.
+          OR EXISTS (SELECT 1 FROM agent_work_reads w
+            WHERE w.turn_id = ${turnId}::uuid))
         AND marked_at >= ${turn.created_at}::timestamptz
       LIMIT 1`),
   );

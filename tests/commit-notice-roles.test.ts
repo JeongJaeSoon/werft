@@ -79,6 +79,10 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "a test fixture: an in-memory database for one agent's Slack",
   ],
+  "apps/control-host/src/slack/test-support/outbox-stack.ts": [
+    1,
+    "a test fixture: an in-memory database for each outbox test",
+  ],
   "apps/control-host/src/wiring/installation-config-carry.ts": [
     1,
     "operator command",

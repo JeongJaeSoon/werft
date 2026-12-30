@@ -52,6 +52,7 @@ import {
   type DepartedTurnsSurface,
   holdDepartedSessions,
   insertPrincipalReceipt,
+  insertSystemReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
   requesterDeparted,
@@ -59,6 +60,7 @@ import {
   stopRequesterTurns,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import { letBackIn } from "./company-accounts.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import {
@@ -67,7 +69,7 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import { DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
+import { BLOCK_OFF, DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
 import {
   isPrimaryOwner,
   leftWithoutAdmin,
@@ -163,7 +165,9 @@ export async function holdForAccess(
       membershipDisabledAt: memberships.disabledAt,
       userDisabledAt: users.disabledAt,
       blockedAt: memberships.blockedAt,
+      disabledVia: memberships.disabledVia,
       blockedVia: memberships.blockedVia,
+      endedByProviderId: memberships.endedByProviderId,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -334,12 +338,15 @@ export async function releaseSessionsOf(
   return { disabled: false as const, sessionsReleased: released.length };
 }
 
+/** What ended someone's access, and which provider where one did. */
+export type AccessEnder = { via: AccessEndedBy; providerId: string | null };
+
 /** A membership turned off; off, it is not blocked besides. */
-export const offVia = (via: AccessEndedBy) => ({
+export const offVia = ({ via, providerId }: AccessEnder) => ({
+  ...BLOCK_OFF,
   disabledAt: DB_NOW,
   disabledVia: via,
-  blockedAt: null,
-  blockedVia: null,
+  endedByProviderId: providerId,
 });
 
 /** What a cut ended, as its receipt keeps it. */
@@ -489,11 +496,22 @@ async function setAccess(
     if (disabled && emergencyLoginOf(settings) === userId) {
       return { outcome: "emergency_login" };
     }
-
+    // Last of what may refuse, as it writes which accounts stay theirs.
+    if (
+      !disabled &&
+      (await letBackIn(tx, { workspaceId, userId }, insertSystemReceipt)) ===
+        "off"
+    ) {
+      return { outcome: "company_account_off" };
+    }
     if (scope === "membership") {
       await tx
         .update(memberships)
-        .set(disabled ? offVia("manager") : MEMBERSHIP_ON)
+        .set(
+          disabled
+            ? offVia({ via: "manager", providerId: null })
+            : MEMBERSHIP_ON,
+        )
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),
@@ -548,10 +566,7 @@ async function setAccess(
       status: "succeeded",
       result: effects.disabled
         ? { reason: input.reason, ...cutResult(effects) }
-        : {
-            reason: input.reason,
-            sessions_released: effects.sessionsReleased,
-          },
+        : { reason: input.reason, sessions_released: effects.sessionsReleased },
     });
     return {
       outcome: "changed",
@@ -604,9 +619,13 @@ function unblock(
         ? { outcome: "self_protected" }
         : { outcome: "unchanged", member: memberRecord(target) };
     }
+    const person = { workspaceId, userId };
+    if ((await letBackIn(tx, person, insertSystemReceipt)) === "off") {
+      return { outcome: "company_account_off" };
+    }
     await tx
       .update(memberships)
-      .set({ blockedAt: null, blockedVia: null })
+      .set(BLOCK_OFF)
       .where(
         and(
           eq(memberships.workspaceId, workspaceId),

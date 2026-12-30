@@ -734,7 +734,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const link =
       connects !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            connectPathOf(connects.account, claim.agentId),
+            connectPathOf(connects.account, claim.agentId, connects.server),
             deps.consoleOrigin,
           ).toString()
         : settingsAgent !== undefined && deps.consoleOrigin !== null

@@ -6,7 +6,7 @@ import type {
 import {
   type PostPlace,
   readSources,
-  sourceSetOf,
+  sourcesOfWorks,
   type WorkReadStore,
 } from "@werft-ai/platform";
 import { and, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
@@ -370,14 +370,14 @@ export function createWorkReadStoreWith(
         if (turnRowId === null) return false;
         const { sessionId } = call;
         await keep(tx, { sessionId }, works);
-        const keys = works.flatMap(({ sources }) =>
-          sources.flatMap((stored) => {
-            const { direct, inherited } = sourceSetOf(stored);
-            return [...direct, ...inherited];
-          }),
-        );
-        if (keys.length > 0) {
-          await addTurnSources(tx, { sessionId, turnRowId }, readSources(keys));
+        const { keys, cut } = sourcesOfWorks(works);
+        if (keys.length > 0 || cut) {
+          await addTurnSources(
+            tx,
+            { sessionId, turnRowId },
+            readSources(keys),
+            cut,
+          );
         }
         return true;
       });

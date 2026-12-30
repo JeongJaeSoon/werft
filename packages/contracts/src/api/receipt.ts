@@ -82,6 +82,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "finish_disable_member",
   // One of a person's Slack accounts was deactivated while another is not.
   "note_slack_deactivation",
+  // Their company account is theirs no more: its word ends nothing for them.
+  "unlink_company_account",
   // Their personal memory, deleted some time after they were disabled.
   "delete_departed_memory",
   // What telling a service to revoke a connection's token came to, and an
@@ -364,6 +366,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_login_provider",
   "disable_login_provider",
   "delete_login_provider",
+  // Following a provider: whom it turns off is turned off here. Agreeing to
+  // turn off those it had turned off before is `confirm`.
+  "connect_login_directory",
+  "confirm_login_directory",
+  "disconnect_login_directory",
   // A person's own ways to sign in. The issuer and the method's id; never
   // the subject or an address.
   "link_login_method",

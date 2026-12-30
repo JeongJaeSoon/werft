@@ -15,7 +15,7 @@ import type {
   McpAccountAskStore,
 } from "@werft-ai/platform";
 import { isSafeLink } from "./slack-presentation.ts";
-import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
+import { button, clip, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 const CHOICE_ACTIONS: Readonly<Record<McpAskChoice, string>> = {
   allow: SLACK_INTERACTION_ACTIONS.mcpAskAllow,
@@ -78,6 +78,9 @@ export const mcpAskButton = (
     JSON.stringify({ a: askId, c: choice }),
   );
 
+/** One line of a card on a wide screen. */
+const ASKED_CHARS = 80;
+
 /** The card a turn's requester alone is shown about their account of a server. */
 export function slackMcpAskCard(input: {
   locale: UserLocale;
@@ -87,6 +90,9 @@ export function slackMcpAskCard(input: {
   /** Where the card is shown. */
   threadTs: string;
   kind: McpAskCardKind;
+  /** What the work was asked with, and whether the talk went on since. */
+  asked: string | null;
+  movedOn: boolean;
   /** Where they connect the server; a card with no safe one has no button. */
   connectUrl?: string;
 }): { text: string; blocks: unknown[] } {
@@ -95,11 +101,18 @@ export function slackMcpAskCard(input: {
     name: mention(input.requesterSlackUserId),
     server: escapeMrkdwn(input.serverName),
     docs: slackAccountDocsUrl(locale),
+    asked: escapeMrkdwn(
+      clip((input.asked ?? "").replace(/\s+/g, " ").trim(), ASKED_CHARS),
+    ),
   };
   const say = (word: SlackOwnAccountWord) =>
     slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
   const head = say(kind === "connect" ? "needs" : "head");
-  const how = say(kind === "connect" ? "needsHow" : "how");
+  const how = [
+    ...(kind === "open" && input.movedOn ? [say("earlier")] : []),
+    ...(kind === "open" && said.asked !== "" ? [say("asked")] : []),
+    say(kind === "connect" ? "needsHow" : "how"),
+  ].join("\n");
   const connect =
     kind === "connect" &&
     input.connectUrl !== undefined &&

@@ -9,8 +9,9 @@ import { refuseDeletedAgents } from "./routes/agents/agents.ts";
 
 /**
  * The routes under `/v1/agents/{id}` open to people who may not read the
- * agent: their own DM with it, and the stopped private channel they are in.
- * Each answers for itself as for an agent that is not there.
+ * agent: their own DM with it, the stopped private channel they are in, and
+ * the address a turn they asked for was refused. Each answers for itself as
+ * for an agent that is not there.
  */
 export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
   "listDmTopics",
@@ -23,6 +24,7 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
   "moveDmMessage",
   "startDmTaskDraft",
   "reenableSlackBinding",
+  "createEgressAllowRequest",
 ]);
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

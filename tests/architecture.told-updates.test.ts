@@ -124,6 +124,9 @@ test("what a turn was told of the agent's other work is read where listed alone"
       `${DB}/conversations/conversation-read-tools.ts`,
       `${DB}/conversations/web-task-drafts.ts`,
       `${DB}/handoffs/own-account-reads.ts`,
+      // Where a post not listed can be of, for a turn told of any.
+      `${DB}/conversations/conversation-turns.ts`,
+      `${DB}/conversations/deleted-sources.ts`,
       // Lists of tables.
       `${DB}/migration-safety.ts`,
       `${DB}/monitoring/words-open.ts`,
