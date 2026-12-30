@@ -55,6 +55,9 @@ const work: StoredWork = {
   reason: null,
   request: null,
   answer: null,
+  firstAnswer: null,
+  answerNotPosted: false,
+  addressRequests: [],
   pullRequests: [],
   link: null,
   sources: [

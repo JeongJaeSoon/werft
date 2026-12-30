@@ -26,6 +26,9 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     reason: null,
     request: "Deploy the docs.",
     answer: "The docs are up.",
+    firstAnswer: null,
+    answerNotPosted: false,
+    addressRequests: [],
     pullRequests: [],
     link: null,
     ...over,
@@ -129,6 +132,46 @@ describe("find_work", () => {
     );
     expect(found.works).toMatchObject([{ first_request: orders }]);
     expect(found.looked_through).toContain("everyone who reads your answer");
+  });
+
+  test("a work says what its last answer alone would tell wrong, and only then", async () => {
+    const w = world({
+      works: [
+        workOf(),
+        workOf({
+          firstAnswer: "It is 5 minutes.",
+          answerNotPosted: true,
+          addressRequests: [
+            {
+              address: "a.example.com:443",
+              state: "turned_down",
+              decidedAt: AT,
+            },
+            { address: "b.example.com:443", state: "waiting", decidedAt: null },
+          ],
+        }),
+      ],
+    });
+    const [plain, told] = (await w.data()).works as object[];
+    for (const key of [
+      "first_answer",
+      "last_answer_seen_by",
+      "address_requests_now",
+    ]) {
+      expect(plain).not.toHaveProperty(key);
+    }
+    expect(told).toMatchObject({
+      first_answer: "It is 5 minutes.",
+      last_answer_seen_by: expect.stringContaining("the person who asked"),
+      address_requests_now: [
+        {
+          address: "a.example.com:443",
+          state: "turned_down",
+          decided_at: AT.toISOString(),
+        },
+        { address: "b.example.com:443", state: "waiting" },
+      ],
+    });
   });
 
   test("[보안] an id of no work and one the place may not be told of answer alike, and neither is kept", async () => {

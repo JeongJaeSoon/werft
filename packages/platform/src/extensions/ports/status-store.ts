@@ -75,12 +75,23 @@ export type StatusConnections = {
   tools: readonly string[];
 };
 
+/** What became of the agent's request to allow an address it was refused. */
+export type AddressRequest = {
+  /** With its port. */
+  address: string;
+  state: "waiting" | "turned_down" | "allowed" | "cancelled";
+  /** Null while it waits for a workspace owner. */
+  decidedAt: Date | null;
+};
+
 /** Something Werft stopped in the session, judged again now. */
 export type StatusStopped = {
   error: AgentError;
   at: Date;
   /** Whether the same call would be stopped now. */
   still: boolean | "unknown";
+  /** Of the address it was stopped at; absent when none was made. */
+  request?: AddressRequest;
 };
 
 export type StatusAddress = {

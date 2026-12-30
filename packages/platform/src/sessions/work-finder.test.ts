@@ -32,6 +32,9 @@ const workOf = (over: Partial<StoredWorkDetail> = {}): StoredWorkDetail => ({
   reason: null,
   request: "Deploy them.",
   answer: null,
+  firstAnswer: null,
+  answerNotPosted: false,
+  addressRequests: [],
   pullRequests: [],
   link: null,
   sources: [],
@@ -180,10 +183,10 @@ describe("createWorkFinder", () => {
     const token = fakeSecret("github-pat");
     const over = (chars: number) => `${"x ".repeat(chars / 2 - 5)}${token}`;
     const text = over(WORK_TEXT_CHARS);
-    const w = world(workOf({ title: text, request: text, answer: text }), [
-      said(1, over(500)),
-      event(2, "error", { message: over(500) }),
-    ]);
+    const w = world(
+      workOf({ title: text, request: text, answer: text, firstAnswer: text }),
+      [said(1, over(500)), event(2, "error", { message: over(500) })],
+    );
     const { works } = await w.finder.search(PLACE, {} as never);
     const told = JSON.stringify([works, await w.steps()]);
     expect(told).toContain("x x x");

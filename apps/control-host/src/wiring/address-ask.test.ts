@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { ADDRESS_ASK_TOOL, type WorkspaceRole } from "@werft-ai/contracts";
-import { readAgentError } from "@werft-ai/contracts/agent-error";
+import { agentError, readAgentError } from "@werft-ai/contracts/agent-error";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresAccessEnds,
@@ -16,7 +16,9 @@ import {
   createPostgresEgressAllowRequestStore,
   createPostgresLinkedAccountStore,
   createPostgresMemberStore,
+  createPostgresSessionReader,
   createPostgresSlackOutboxStore,
+  createPostgresWorkStore,
   type Database,
 } from "@werft-ai/db";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
@@ -28,7 +30,12 @@ import {
   makeFixtureRelease,
   releaseAgent,
 } from "@werft-ai/db/testing/spec-pins";
-import type { AuthorizationPolicy, Caller } from "@werft-ai/platform";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  createWorkFinder,
+  WERFT_STATUS_TOOL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
@@ -194,7 +201,11 @@ const refuse = (of: Call, host = HOST, port = 443) =>
 
 const WHY = "It reads the release notes from there.";
 
-async function offer(of: Call, input: Record<string, unknown> = {}) {
+async function callTool(
+  of: Call,
+  toolName: string,
+  input: Record<string, unknown>,
+) {
   const { parts } = wireAgentStatus({
     db,
     consoleOrigin: "https://werft.example",
@@ -206,19 +217,24 @@ async function offer(of: Call, input: Record<string, unknown> = {}) {
   });
   const tool = parts
     .flatMap((part) => part.tools ?? [])
-    .find(({ name }) => name === ADDRESS_ASK_TOOL);
+    .find(({ name }) => name === toolName);
   if (tool === undefined) throw new Error("no such tool");
-  const result = await tool.call({ host: HOST, why: WHY, ...input }, {
+  const result = await tool.call(input, {
     sessionId: of.sessionId,
     attemptId: of.attemptId,
     requestId: crypto.randomUUID(),
   } as never);
   const [content] = result.content as { text: string }[];
-  const text = content?.text ?? "";
-  return {
-    said: JSON.parse(text) as Record<string, unknown>,
-    code: readAgentError(JSON.parse(text).error)?.code ?? null,
-  };
+  return JSON.parse(content?.text ?? "") as Record<string, unknown>;
+}
+
+async function offer(of: Call, input: Record<string, unknown> = {}) {
+  const said = await callTool(of, ADDRESS_ASK_TOOL, {
+    host: HOST,
+    why: WHY,
+    ...input,
+  });
+  return { said, code: readAgentError(said.error)?.code ?? null };
 }
 
 const cards = async () =>
@@ -506,6 +522,91 @@ describe("offering the card", () => {
     await refuse(later);
     expect((await offer(later)).said).toMatchObject({ state: "card_shown" });
     expect(await cards()).toHaveLength(2);
+  });
+
+  test("[보안] how the request stands is told of the work wherever it is asked about, and never who decided it or why", async () => {
+    const call = await asked("owner");
+    await refuse(call);
+    const conversationId = crypto.randomUUID();
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
+      [conversationId, ws, agentId, TEAM, ROOM],
+    );
+    await run("UPDATE sessions SET parent_conversation_id = $1 WHERE id = $2", [
+      conversationId,
+      call.sessionId,
+    ]);
+    await db.insert(schema.toldErrors).values({
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      digest: crypto.getRandomValues(new Uint8Array(32)),
+      error: agentError("ADDRESS_NOT_ALLOWED", { fill: { host: HOST } }),
+      names: [HOST],
+    } as never);
+    const owner = idOf(people.owner);
+    const finder = createWorkFinder({
+      store: createPostgresWorkStore(db),
+      events: createPostgresSessionReader(db),
+      consoleOrigin: null,
+    });
+    const stands = async () => {
+      const found = [];
+      for (const audience of [
+        { kind: "person", userId: owner, teamId: null },
+        { kind: "workspace", slackTeamId: TEAM, channelId: ROOM },
+      ] as const) {
+        const work = await finder.read(
+          {
+            workspaceId: ws,
+            agentId,
+            audiences: [audience],
+            viewers: [
+              {
+                userId: owner,
+                apiKeyId: null,
+                agentIds: [agentId],
+                privateChannels: [],
+              },
+            ],
+            except: null,
+            handsOnFrom: null,
+          },
+          call.sessionId,
+        );
+        found.push(work?.addressRequests);
+      }
+      const status = await callTool(call, WERFT_STATUS_TOOL, {
+        about: "network",
+      });
+      expect(JSON.stringify([found, status])).not.toContain("not for work");
+      const [here] = status.refused_here as Record<string, unknown>[];
+      expect(found[0]).toEqual(found[1]);
+      return [
+        found[0]?.map(({ address, state }) => [address, state]),
+        (here?.address_request_now as { state: string } | undefined)?.state,
+      ];
+    };
+    const address = `${HOST}:443`;
+    expect(await stands()).toEqual([[], undefined]);
+    await press("owner");
+    expect(await stands()).toEqual([[[address, "waiting"]], "waiting"]);
+    const [open] = (
+      await run<{ id: string }>("SELECT id FROM egress_allow_requests")
+    ).rows;
+    await createPostgresEgressAllowRequestStore(db).return({
+      workspaceId: ws,
+      principal: people.owner,
+      actorUserId: owner,
+      viewer: { userId: owner, apiKeyId: null, agentIds: [] },
+      id: open?.id,
+      reason: "not for work",
+    } as never);
+    expect(await stands()).toEqual([[[address, "turned_down"]], "turned_down"]);
+    // Turned down before this work was first refused it: not about this work.
+    await run(
+      "UPDATE egress_allow_requests SET decided_at = decided_at - interval '1 minute'",
+    );
+    expect(await stands()).toEqual([[], undefined]);
   });
 
   test("a request taken back is offered again with a card of its own", async () => {

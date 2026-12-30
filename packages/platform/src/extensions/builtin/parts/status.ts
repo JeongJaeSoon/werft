@@ -25,6 +25,7 @@ import {
   personSubject,
   unlessUndecided,
 } from "../person-holds.ts";
+import { addressRequestView } from "./find-work.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
 
@@ -176,10 +177,13 @@ const listed = <T>(name: string, items: readonly T[]) => ({
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-const stoppedView = ({ error, at, still }: StatusStopped) => ({
+const stoppedView = ({ error, at, still, request }: StatusStopped) => ({
   ...error,
   at: at.toISOString(),
   still,
+  ...(request === undefined
+    ? {}
+    : { address_request_now: addressRequestView(request) }),
 });
 
 const switchView = (

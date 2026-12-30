@@ -1,6 +1,7 @@
 import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import { maskSecretsIn } from "../../../text-checks.ts";
+import type { AddressRequest } from "../../ports/status-store.ts";
 import {
   errorResult,
   type WerftMcpTool,
@@ -55,6 +56,12 @@ export type FoundWork = {
   /** The start of what was first asked, and of what was answered last. */
   request: string | null;
   answer: string | null;
+  /** Of the answer to the first request, when more was answered after it. */
+  firstAnswer: string | null;
+  /** Its person alone was shown the answer, and did not post it. */
+  answerNotPosted: boolean;
+  /** Of the addresses it was refused, those someone asked to have allowed. */
+  addressRequests: readonly AddressRequest[];
   pullRequests: readonly { url: string; state: string }[];
   link: string | null;
 };
@@ -167,6 +174,17 @@ const answered = (value: Record<string, unknown>): WerftMcpToolResult => ({
   structuredContent: value,
 });
 
+/** The same in every tool that tells of one. */
+export const addressRequestView = ({
+  address,
+  state,
+  decidedAt,
+}: AddressRequest) => ({
+  address,
+  state,
+  ...(decidedAt === null ? {} : { decided_at: decidedAt.toISOString() }),
+});
+
 const shownWork = (work: FoundWork): Record<string, unknown> => ({
   id: work.id,
   kind: work.kind,
@@ -179,7 +197,20 @@ const shownWork = (work: FoundWork): Record<string, unknown> => ({
   ...(work.routine ? { routine: true } : {}),
   ...(work.reason === null ? {} : { reason: work.reason }),
   first_request: work.request,
+  ...(work.firstAnswer === null ? {} : { first_answer: work.firstAnswer }),
   last_answer: work.answer,
+  ...(work.answerNotPosted
+    ? {
+        last_answer_seen_by:
+          "the person who asked, alone: they chose not to post it",
+      }
+    : {}),
+  // After the answer, which was written before they were decided.
+  ...(work.addressRequests.length === 0
+    ? {}
+    : {
+        address_requests_now: work.addressRequests.map(addressRequestView),
+      }),
   ...(work.kind === "task" ? { pull_requests: work.pullRequests } : {}),
   link: work.link,
 });

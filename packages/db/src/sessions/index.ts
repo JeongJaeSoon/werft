@@ -3,6 +3,11 @@ export {
   queueAchievementJudgment,
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export {
+  addressRequestOf,
+  addressRequestsOf,
+  type StoredAddressRequest,
+} from "./address-requests.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,

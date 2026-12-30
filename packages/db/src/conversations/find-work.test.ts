@@ -132,6 +132,33 @@ describe("an agent finds its own work", () => {
       deletedAt: new Date(),
     } as never);
 
+  /** The session was refused `host`, and someone asked to have it allowed. */
+  async function refused(
+    sessionId: string,
+    host: string,
+    { ofAgent = agentId, decidedAt = null as Date | null } = {},
+  ) {
+    const requestId = randomUUID();
+    await client.query(
+      "INSERT INTO egress_denials (id, session_id, attempt_id, host, port) VALUES (gen_random_uuid(), $1, 'att', $2, 443)",
+      [sessionId, host],
+    );
+    await client.query(
+      "INSERT INTO egress_allow_requests (id, workspace_id, host, port, state, decided_at) VALUES ($1, $2, $3, 443, $4, $5)",
+      [
+        requestId,
+        ws,
+        host,
+        decidedAt === null ? "open" : "returned",
+        decidedAt?.toISOString() ?? null,
+      ],
+    );
+    await client.query(
+      "INSERT INTO egress_allow_request_agents (request_id, workspace_id, agent_id, first_denied_at, last_denied_at, recorded_denied_turns) VALUES ($1, $2, $3, now(), now(), 1)",
+      [requestId, ws, ofAgent],
+    );
+  }
+
   const finder = () =>
     createWorkFinder({
       store: createPostgresWorkStore(db),
@@ -238,11 +265,19 @@ describe("an agent finds its own work", () => {
   });
 
   test("how it stands, and why it did not finish", async () => {
-    const [failed, going, paused, done, waits] = [
+    const paused = {
+      admissionState: "paused",
+      pauseReason: "emergency_stopped",
+    } as const;
+    const [failed, going, cut, held, done, pausedSince, lostSince, waits] = [
       await work({ ended: "failed", errorCode: "BUDGET_EXCEEDED" }),
       await work({ session: { status: "running" }, ended: "running" }),
-      await work({ session: { admissionState: "paused" } }),
+      await work({ session: paused, ended: "interrupted" }),
+      await work({ session: { ...paused, status: "queued" }, ended: "queued" }),
       await work(),
+      // Held only after it had answered.
+      await work({ session: paused }),
+      await work({ session: { admissionState: "recovery_required" } }),
       await work({
         session: { admissionState: "paused", pauseReason: "awaiting_input" },
       }),
@@ -252,8 +287,12 @@ describe("an agent finds its own work", () => {
     );
     expect(found.get(failed)).toEqual(["failed", "budget_exceeded"]);
     expect(found.get(going)).toEqual(["in_progress", null]);
-    expect(found.get(paused)?.[0]).toBe("stopped");
-    expect(found.get(done)).toEqual(["finished", null]);
+    for (const id of [cut, held]) {
+      expect(found.get(id)).toEqual(["stopped", "emergency_stopped"]);
+    }
+    for (const id of [done, pausedSince, lostSince]) {
+      expect(found.get(id)).toEqual(["finished", null]);
+    }
     expect(found.get(waits)).toEqual(["in_progress", null]);
     const states = await search({ states: ["failed"] });
     expect(states.map(({ id }) => id)).toContain(failed);
@@ -315,11 +354,37 @@ describe("an agent finds its own work", () => {
       answer: mark,
       session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
     });
+    await refused(id, "told.example.com");
     // Nor does what it is not told of show in what a word finds.
     expect(await search({ words: [mark] })).toEqual([]);
     const listed = (await search({})).find((one) => one.id === id);
-    expect(listed).toMatchObject({ title: null, request: null, answer: null });
-    expect(titles(await search({ words: [mark] }, inDm()))).toEqual([mark]);
+    expect(listed).toMatchObject({
+      title: null,
+      request: null,
+      answer: null,
+      addressRequests: [],
+    });
+    expect(await search({ words: [mark] }, inDm())).toMatchObject([
+      {
+        title: mark,
+        addressRequests: [
+          { address: "told.example.com:443", state: "waiting" },
+        ],
+      },
+    ]);
+  });
+
+  test("[보안] of the requests for its addresses, none of another agent and none decided before it was refused", async () => {
+    const id = await work();
+    await refused(id, "own.example.com");
+    await refused(id, "others.example.com", { ofAgent: randomUUID() });
+    await refused(id, "before.example.com", {
+      decidedAt: new Date("2025-01-01T00:00:00Z"),
+    });
+    const listed = (await search({})).find((one) => one.id === id);
+    expect(listed?.addressRequests).toEqual([
+      { address: "own.example.com:443", state: "waiting", decidedAt: null },
+    ]);
   });
 
   test("not by a message that was deleted since", async () => {
@@ -337,6 +402,57 @@ describe("an agent finds its own work", () => {
       request: null,
       answer: null,
     });
+  });
+
+  test("the answer to its first request too, when it answered another after it", async () => {
+    const ts = "1700000000.000300";
+    const sources = {
+      direct: [{ team_id: TEAM, channel_id: PUBLIC, ts }],
+    };
+    const answeredTwice = async (over: Work = {}) => {
+      const id = await work({ answer: "It is 5 minutes.", ...over });
+      const attemptId = `att_${randomUUID()}`;
+      const [turn] = await db
+        .insert(schema.turns)
+        .values({
+          sessionId: id,
+          sequence: 2,
+          message: "and the other?",
+          status: "completed",
+          attemptId,
+        } as never)
+        .returning({ id: schema.turns.id });
+      await db.insert(schema.events).values({
+        sessionId: id,
+        turnId: turn?.id,
+        attemptId,
+        type: "assistant",
+        payload: {},
+        neutral: { text: "I could not look that up." },
+      } as never);
+      return id;
+    };
+    const once = await work({ answer: "It is 5 minutes." });
+    const twice = await answeredTwice();
+    const toldElsewhere = await answeredTwice({
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    const gone = await answeredTwice({ sources });
+    const answers = async () =>
+      new Map(
+        (await search({})).map((one) => [
+          one.id,
+          [one.firstAnswer, one.answer],
+        ]),
+      );
+    const both = ["It is 5 minutes.", "I could not look that up."];
+    const before = await answers();
+    expect(before.get(once)).toEqual([null, "It is 5 minutes."]);
+    expect(before.get(twice)).toEqual(both);
+    expect(before.get(gone)).toEqual(both);
+    expect(before.get(toldElsewhere)).toEqual([null, null]);
+    await deleted(ts);
+    expect((await answers()).get(gone)).toEqual([null, both[1] as string]);
   });
 
   test("a long answer kept in parts is found and told whole", async () => {

@@ -120,6 +120,7 @@ export function createWorkFinder(deps: {
     ...work,
     title: start(work.title),
     request: start(work.request),
+    firstAnswer: start(work.firstAnswer),
     answer: start(work.answer),
     link:
       work.link ??

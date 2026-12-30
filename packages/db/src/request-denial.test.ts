@@ -13,6 +13,7 @@ import {
   type PostSessionAnswerRequest,
   type RegisterPendingRequest,
   type SessionId,
+  THREAD_POST_REQUEST_TOOL,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
@@ -23,6 +24,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresWorkStore } from "./conversations/find-work.ts";
 import {
   createPostgresPendingRequests,
   createPostgresWorkerPendingStore,
@@ -31,6 +33,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   agentHandoffs,
+  agentReleases,
   checkpoints,
   pendingRequests,
   queueMessages,
@@ -273,6 +276,84 @@ test("a denial stops the running turn: its worker is handed the stop and no answ
     state: "answered",
     decision: "deny",
   });
+});
+
+/** How the agent finds the session's work, asked by its person alone. */
+const found = async ({ sessionId }: Worker) => {
+  const [{ agentId } = { agentId: "" }] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, sessionId));
+  const userId = owner.actor?.userId ?? "";
+  const work = await createPostgresWorkStore(db as never).read(
+    {
+      workspaceId: owner.ownerId,
+      agentId,
+      audiences: [{ kind: "person", userId, teamId: null }],
+      viewers: [
+        { userId, apiKeyId: null, agentIds: [agentId], privateChannels: [] },
+      ],
+      except: null,
+      handsOnFrom: null,
+    },
+    sessionId,
+    1,
+  );
+  return (
+    work && {
+      state: work.state,
+      reason: work.reason,
+      answer: work.answer,
+      answerNotPosted: work.answerNotPosted,
+    }
+  );
+};
+
+test("work is stopped by a call its person denied, and finished by a post of its answer they kept to themselves", async () => {
+  const text = "The time limit is 5 minutes.";
+  const [stopped, answered] = [await running(), await running()];
+  await answers(stopped, await asks(stopped), "deny");
+  const requestId = `req_${randomUUID()}`;
+  await gateway.registerPending(answered.principal, {
+    ...answered.scope,
+    turn_id: answered.turnId,
+    request_id: requestId,
+    input_hash: "a".repeat(64),
+    request: {
+      kind: "permission",
+      tool: THREAD_POST_REQUEST_TOOL,
+      input: { text },
+    },
+  });
+  await answers(answered, requestId, "deny");
+  for (const worker of [stopped, answered]) await ends(worker);
+  expect(await found(stopped)).toEqual({
+    state: "stopped",
+    reason: "a_person_denied_a_tool_call",
+    answer: null,
+    answerNotPosted: false,
+  });
+  expect(await found(answered)).toEqual({
+    state: "finished",
+    reason: null,
+    answer: text,
+    answerNotPosted: true,
+  });
+  // Its answer goes with the message it was asked by.
+  const key = { team_id: "T0DENIED", channel_id: "C0DENIED", ts: "100.1" };
+  await db
+    .update(turns)
+    .set({ sources: { direct: [key] } })
+    .where(eq(turns.sessionId, answered.sessionId));
+  await db.insert(schema.deletedSources).values({
+    workspaceId: owner.ownerId,
+    teamId: key.team_id,
+    channelId: key.channel_id,
+    ts: key.ts,
+    deletedAt: new Date(),
+  });
+  expect(await found(answered)).toMatchObject({ answer: null });
 });
 
 test("a call auto mode refused stops the turn the same when a person refuses it too", async () => {
