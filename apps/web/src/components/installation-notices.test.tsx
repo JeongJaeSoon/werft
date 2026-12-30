@@ -588,9 +588,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
         });
         expect(await screen.findByText(TEXT)).toBeDefined();
         const main = document.getElementById("main");
-        expect(main?.firstElementChild?.lastElementChild === banner()).toBe(
-          true,
-        );
+        expect(main?.firstElementChild === banner()).toBe(true);
         expect(
           within(banner() as HTMLElement).getByRole("button", { name: "닫기" }),
         ).toBeDefined();

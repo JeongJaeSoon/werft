@@ -64,7 +64,7 @@ export const shellKo = {
   "shell.more.note.packageSecurity": "보안 업데이트, 차단, 설치 기록",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
   "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, API 키",
-  "shell.newVersion": "새 버전이 나왔어요",
+  "shell.newVersion": "새 버전이 나왔습니다.",
   "shell.newVersion.refresh": "새로 고침",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":

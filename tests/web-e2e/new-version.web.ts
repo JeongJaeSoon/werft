@@ -66,8 +66,19 @@ describe("a console open while the server is upgraded", () => {
           await draft.fill("환불 문의를 정리해 주세요");
           await comeBack(page);
           expect(await line(page).count()).toBe(0);
+          // Nothing stands before the page until there is something to say.
           const said = page.locator('#main > div > [aria-live="polite"]');
-          expect(await said.innerText()).toBe("");
+          expect(await said.count()).toBe(0);
+          await page.evaluate(() => {
+            new MutationObserver((_, watch) => {
+              const region = document.querySelector(
+                '#main > div > [aria-live="polite"]',
+              );
+              if (!region) return;
+              document.body.dataset.cameWith = region.textContent ?? "";
+              watch.disconnect();
+            }).observe(document.body, { childList: true, subtree: true });
+          });
 
           let loads = 0;
           page.on("load", () => {
@@ -78,11 +89,14 @@ describe("a console open while the server is upgraded", () => {
           await line(page).waitFor();
           // Said once, in a region that was there before the words.
           expect(await said.count()).toBe(1);
-          expect(await said.innerText()).toContain("새 버전이 나왔어요");
-          expect(await page.getByText("새 버전이 나왔어요").count()).toBe(1);
+          expect(
+            await page.evaluate(() => document.body.dataset.cameWith),
+          ).toBe("");
+          expect(await said.innerText()).toContain("새 버전이 나왔습니다.");
+          expect(await page.getByText("새 버전이 나왔습니다.").count()).toBe(1);
           expect(
             await line(page)
-              .getByText("새 버전이 나왔어요")
+              .getByText("새 버전이 나왔습니다.")
               .evaluate((words) => {
                 const all = document.createRange();
                 all.selectNodeContents(words);
@@ -185,7 +199,7 @@ describe("a console open while the server is upgraded", () => {
           await line(page).waitFor();
           const boxes = await page
             .locator(
-              '[data-slot="new-version"], [data-slot="installation-notice"] > *',
+              '[data-slot="new-version"], [data-slot="installation-notice"] > :not([aria-live])',
             )
             .evaluateAll((all) =>
               all.map((one) => {
