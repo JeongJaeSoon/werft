@@ -1,6 +1,6 @@
 {
   "/integrations/slack-console": "/integrations/slack",
-  "/approvals/receipt": "/approvals/request#receipts",
+  "/approvals/receipt": "/integrations/github-work#receipts",
   "/getting-started/client": {
     "to": "/getting-started/quickstart",
     "anchors": {
@@ -1187,7 +1187,7 @@
         "7-共有範囲外のセッション"
       ],
       "/audit#audit-view": ["audit-view", "監査閲覧"],
-      "/members#login-sessions": [
+      "/my-account#login-sessions": [
         "8-다른-기기의-로그인-끊기",
         "8-ending-sign-ins-on-other-devices",
         "8-他の端末のログインを切る"
@@ -1437,7 +1437,10 @@
       "/integrations/slack-use#thread-commands": [
         "스레드-명령",
         "スレッドコマンド"
-      ]
+      ],
+      "/my-account#unlink": ["unlink"],
+      "/integrations/github-work#code-channel": ["code-channel"],
+      "/integrations/github-work#pull-request-tab": ["pull-request-tab"]
     }
   },
   "/integrations/slack": {
@@ -1458,7 +1461,17 @@
         "スレッドコマンド"
       ],
       "/autonomy/proposals#task-proposals": ["task-proposals"],
-      "/autonomy/routines#routine-drafts": ["routine-drafts"]
+      "/autonomy/routines#routine-drafts": ["routine-drafts"],
+      "/my-account#slack": [
+        "slack-계정-연결",
+        "link-a-slack-account",
+        "slack-アカウントの連携"
+      ],
+      "/my-account#language": [
+        "알림-언어",
+        "notification-language",
+        "通知の言語"
+      ]
     }
   },
   "/sessions/waiting-and-resume": {
@@ -1727,6 +1740,65 @@
         "一覧と詳細の確認"
       ],
       "/sessions/lifecycle#rename": ["제목", "title", "タイトル"]
+    }
+  },
+  "/integrations/github": {
+    "anchors": {
+      "/integrations/github-work#hand-over": [
+        "사용자가-할-일",
+        "what-the-user-does",
+        "ユーザーがやること"
+      ],
+      "/integrations/github-work#agent-tools": ["agent-tools"],
+      "/integrations/github-work#approved-tool-calls": [
+        "approved-tool-calls",
+        "tool-calls-a-person-approved",
+        "人が承認したツール呼び出し"
+      ],
+      "/integrations/github-work#session-github": ["session-github"],
+      "/integrations/github-work#git-push": ["git-push"],
+      "/integrations/github-work#secret-check": ["secret-check"],
+      "/integrations/github-work#push-refused": [
+        "push가-거절되는-경우",
+        "when-a-push-is-refused",
+        "push-が拒否される場合"
+      ],
+      "/integrations/github-work#base-branch": [
+        "pr을-여는-브랜치",
+        "the-branch-a-pr-opens-into",
+        "pr-のマージ先ブランチ"
+      ],
+      "/integrations/github-work#attach-repository": [
+        "세션-도중-저장소-붙이기",
+        "attaching-a-repository-mid-session",
+        "セッションの途中でリポジトリを付ける"
+      ],
+      "/my-account#github": [
+        "내-github-계정-연결",
+        "link-your-github-account",
+        "自分の-github-アカウントを連携する"
+      ],
+      "/integrations/github-work#local-stack": [
+        "로컬-스택에서",
+        "on-the-local-stack",
+        "ローカルスタックで"
+      ]
+    }
+  },
+  "/members": {
+    "anchors": {
+      "/my-account#login-sessions": ["login-sessions"]
+    }
+  },
+  "/approvals/request": {
+    "to": "/integrations/github-work#receipts",
+    "anchors": {
+      "/integrations/github-work#push-records": [
+        "1-push-기록-읽기",
+        "1-read-the-pushes",
+        "1-push-の記録を読む"
+      ],
+      "/integrations/github-work#receipts": ["receipts"]
     }
   },
   "/run-server/self-hosting/reference/storage": {

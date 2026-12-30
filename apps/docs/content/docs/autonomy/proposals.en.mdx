@@ -37,7 +37,7 @@ In the web console, the **Suggestions** tab of the **Inbox** lists the open prop
 You can also start it from the console. Open a turn on the agent's **Conversation log** page to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
 - Workspace owners and agent managers can see turn details.
-- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](/integrations/slack#link-a-slack-account) and permission to ask for tasks in that channel.
+- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](/my-account#slack) and permission to ask for tasks in that channel.
 
 The same list is `GET /v1/task-proposals?agent_id=<agent id>`, and starting is `POST /v1/agents/{id}/task-proposals/{proposal_id}/start`. The start response carries the `session_id` of the session it opened, and leaves it out when you cannot view that session or it is not open yet. Both take a web sign-in session only; API keys are refused.
 
