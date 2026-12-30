@@ -195,4 +195,20 @@ describe("the deletion of a conversation of very many messages", () => {
     expect(await left()).toEqual(GONE);
     await ends();
   }, 60_000);
+
+  test("that another run ended meanwhile takes nothing more", async () => {
+    await client.exec(`
+      CREATE FUNCTION ended() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE hidden_conversations SET state = 'deleted', deleted_at = now()
+        WHERE state = 'deleting';
+        RETURN OLD;
+      END $$;
+      CREATE TRIGGER ended BEFORE DELETE ON conversation_inputs FOR EACH ROW
+        WHEN (OLD.seq = 1600) EXECUTE FUNCTION ended()`);
+    expect(await pass()).toMatchObject({ finished: 0, waiting: 0, failed: 0 });
+    const after = await left();
+    expect(after?.inputs).toBeGreaterThan(0);
+    expect(after).toMatchObject({ turns: TURNS + 1, ...KEPT });
+  }, 60_000);
 });
