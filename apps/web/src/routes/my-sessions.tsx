@@ -465,14 +465,20 @@ function MySessionRow({
     >
       <TableCell
         summary={
-          <span className="*:mr-1.5 *:last:mr-0">
-            <StatusText status={dot}>{status}</StatusText>
-            {detail}
-            <MarkWords session={session} marks={marks} />
+          // Too narrow, the agent's name gives way first, then the state; the
+          // time stays whole.
+          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-1.5 *:last:mr-0">
+              <StatusText status={dot}>{status}</StatusText>
+              {detail}
+              <MarkWords session={session} marks={marks} />
+            </span>
             {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{session.agent?.name ?? t("session.agent.hidden")}</span>
+                <span className="min-w-5 shrink-[999]! truncate">
+                  {session.agent?.name ?? t("session.agent.hidden")}
+                </span>
               </>
             ) : null}
             <span aria-hidden="true">·</span>

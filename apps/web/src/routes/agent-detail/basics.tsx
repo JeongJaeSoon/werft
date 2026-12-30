@@ -79,9 +79,8 @@ type Change =
 const isIdentity = (setting: Setting) =>
   setting === "name" || setting === "description" || setting === "character";
 
-// A long description wraps in its half of the row.
-const VALUE =
-  "max-w-80 text-right wrap-anywhere max-sm:max-w-full max-sm:text-left";
+// A long description wraps in its part of the row, beside its button.
+const VALUE = "max-w-80 min-w-0 flex-1 text-right wrap-anywhere";
 
 /**
  * The card a save starts from: the one saved last, in use or held, so a save
@@ -189,7 +188,8 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
     <SettingRow
       title={label}
       meta={said(setting)}
-      stackOnPhone={setting === "description"}
+      // The label's word is kept whole first.
+      className="grid-cols-[minmax(min-content,1fr)_minmax(0,auto)] break-keep"
       actions={
         <>
           <Text as="span" variant="sub" className={VALUE}>

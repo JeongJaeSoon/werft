@@ -434,10 +434,11 @@ describe("room", () => {
     const page = await open(`/agents/${AGENT}?tab=general`, 1440);
     const row = page
       .locator('[data-slot="setting-row"]')
-      .filter({ has: page.getByRole("button", { name: "설명 변경" }) });
+      .filter({ has: page.getByText("식별자", { exact: true }) })
+      .first();
     const end = row.locator('[data-slot="setting-row-end"]');
-    const button = row.getByRole("button", { name: "설명 변경" });
-    const name = row.getByText("설명", { exact: true });
+    const button = row.getByRole("button");
+    const name = row.getByText("식별자", { exact: true }).first();
     const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
 
     expect((await box(end)).x).toBeGreaterThan((await box(name)).x + 200);
@@ -727,6 +728,159 @@ describe("room", () => {
       await page.context().close();
     } finally {
       await on.close();
+    }
+  });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "on a phone a session's time is whole beside the longest names: %s",
+    async (locale) => {
+      const page = await open("/sessions", 390, { on: longNames, locale });
+      for (const path of ["/sessions", "/my-sessions"]) {
+        await page.goto(`${longNames.url}${path}`);
+        const times = page.locator('[data-slot="table-summary"] time:visible');
+        for (const width of [390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await times.first().waitFor();
+          const cut = await times.evaluateAll((all) =>
+            all.flatMap((time) => {
+              const words = document.createRange();
+              words.selectNodeContents(time);
+              const { right } = words.getBoundingClientRect();
+              for (let at = time.parentElement; at; at = at.parentElement)
+                if (
+                  getComputedStyle(at).overflowX !== "visible" &&
+                  at.getBoundingClientRect().right + 1 < right
+                )
+                  return [time.textContent];
+              return [];
+            }),
+          );
+          expect(await times.count()).toBeGreaterThan(5);
+          expect([path, width, cut]).toEqual([path, width, []]);
+        }
+      }
+      await page.context().close();
+    },
+  );
+
+  test("the longest permission's code is all there to read, on a PC and a phone", async () => {
+    const code = "agent.without_manager.assign";
+    const fixtures = structuredClone(DEMO_FIXTURES);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    responses["/v1/workspace/permissions"] = {
+      status: 200,
+      json: {
+        revision: 1,
+        policy: {
+          version: 1,
+          workspace_id: "00000000-0000-4000-8000-000000000002",
+          groups: [],
+          roles: [],
+          assignments: [],
+        },
+        matrix: [
+          {
+            action: code,
+            roles: ["admin"],
+            scope: "workspace",
+            check: "role",
+            assignable: true,
+            primary_owner: false,
+            outside_share: false,
+            agent_admin: false,
+          },
+        ],
+        users: [],
+        teams: [],
+      },
+    };
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const width of [1440, 1024, 390]) {
+        const page = await open("/settings/workspace/permissions", width, {
+          on,
+        });
+        const words = page.getByText(code);
+        if (width === 390)
+          await page.getByRole("button", { name: /^에이전트/ }).click();
+        await words.waitFor();
+        expect([
+          width,
+          await words.evaluate((at) => {
+            const cell = at.closest("td") as HTMLElement;
+            return (
+              at.getBoundingClientRect().right <=
+                cell.getBoundingClientRect().right &&
+              cell.scrollWidth <= cell.clientWidth
+            );
+          }),
+          await sideways(page),
+        ]).toEqual([width, true, []]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("on a phone an agent's description stands in its row as its name does, however long", async () => {
+    const path = `/v1/agents/${AGENT}`;
+    for (const description of [
+      "문의를 나눕니다",
+      "",
+      "들어온 문의를 종류별로 나누고 급한 것부터 담당 팀에 넘깁니다. ".repeat(
+        3,
+      ),
+    ]) {
+      const fixtures = structuredClone(DEMO_FIXTURES);
+      // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+      const responses = fixtures.responses as any;
+      responses[path].json.agent.description = description;
+      const on = await startConsole({ fixtures, now: () => NOW });
+      try {
+        const page = await open(`/agents/${AGENT}?tab=general`, 360, {
+          on,
+          locale: "en-US",
+        });
+        const places = await page
+          .locator('main [data-slot="setting-row"]')
+          .evaluateAll((rows) =>
+            rows
+              .filter((row) =>
+                /^(Name|Description)/.test(row.textContent ?? ""),
+              )
+              .map((row) => {
+                const [title, value, button] = [
+                  row.firstElementChild,
+                  ...(row.querySelector("[data-slot=setting-row-end]")
+                    ?.children ?? []),
+                ].map((part) => {
+                  const words = document.createRange();
+                  words.selectNodeContents(part as Element);
+                  return words.getBoundingClientRect();
+                });
+                if (!title || !value || !button) return null;
+                return {
+                  apart: title.right <= value.left,
+                  beside:
+                    value.right <= button.left &&
+                    value.top < button.bottom &&
+                    button.top < value.bottom,
+                };
+              }),
+          );
+        expect([description, places]).toEqual([
+          description,
+          [
+            { apart: true, beside: true },
+            { apart: true, beside: true },
+          ],
+        ]);
+        await page.context().close();
+      } finally {
+        await on.close();
+      }
     }
   });
 
