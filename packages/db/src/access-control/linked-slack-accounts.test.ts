@@ -15,7 +15,9 @@ import {
   createPostgresLinkedSlackAccountStore,
   heldRequesterKind,
   linkedSlackTeams,
+  memberNow,
 } from "./linked-slack-accounts.ts";
+import { userKindNow } from "./person-kind.ts";
 
 const ws = randomUUID();
 const userId = randomUUID();
@@ -478,6 +480,44 @@ test("a requester is held by what is stored of the person behind them", async ()
   }
   await db.delete(slackPeopleKinds);
   expect(await held()).toEqual([null, null]);
+});
+
+test("[보안] a statement takes for a member just whom the stored kind says is one", async () => {
+  const taken = async () => {
+    const rows = await db
+      .select({
+        now: memberNow(sql`${ws}::uuid`, sql`${userId}::uuid`).mapWith(Boolean),
+      })
+      .from(schema.workspaces);
+    return rows[0]?.now;
+  };
+  const agrees = async (member: boolean) => {
+    expect((await userKindNow(db, ws, userId)) === "member").toBe(member);
+    expect(await taken()).toBe(member);
+  };
+  await agrees(false);
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId: ws, userId, role: "member" });
+  await agrees(true);
+  const { id } = await install(1);
+  for (const role of ["member", "owner"] as const) {
+    await db.update(schema.memberships).set({ role });
+    await db.delete(slackPeopleKinds);
+    // An account no app has told of yet holds everyone but an owner.
+    await agrees(role === "owner");
+    for (const kind of ["guest", "external", "member"] as const) {
+      await db.delete(slackPeopleKinds);
+      await told(id, kind);
+      await agrees(kind === "member");
+    }
+  }
+  await db.delete(slackPeopleKinds);
+  await told(id, "guest");
+  await unlink(userId);
+  await agrees(false);
+  await db.delete(slackPeopleKinds);
+  await agrees(true);
 });
 
 test("a Slack person nobody linked is held by the latest word of the workspace's own apps", async () => {
