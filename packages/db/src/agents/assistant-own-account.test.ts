@@ -32,7 +32,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   gateway = callGateway(db);
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   await db.insert(workspaceMcpServers).values({
     id: serverId,
     workspaceId: world.workspaceId,

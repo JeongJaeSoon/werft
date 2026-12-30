@@ -50,7 +50,7 @@ let dm: Awaited<ReturnType<typeof world.person>>;
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   work = dmWork(db, world);
 }, 60_000);
 afterAll(() => client.close());

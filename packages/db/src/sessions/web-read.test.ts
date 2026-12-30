@@ -49,7 +49,7 @@ let world: Awaited<ReturnType<typeof dmTalkWorld>>;
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
 }, 60_000);
 afterAll(() => client.close());
 beforeEach(async () => {
@@ -385,7 +385,7 @@ test("[보안] a person's stop and an ordinary agent's session read nothing", as
   await halt(false);
   expect(halted.reached).toEqual([]);
 
-  const agents = await dmTalkWorld(db, "agent");
+  const agents = await dmTalkWorld(db, { kind: "agent" });
   await db
     .update(workspaces)
     .set({ settings: { public_web_read: true } })

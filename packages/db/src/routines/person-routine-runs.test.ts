@@ -56,7 +56,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => client.close());
 beforeEach(async () => {
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   work = dmWork(db, world);
   routines = personRoutines(db, world);
   people.clear();

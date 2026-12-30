@@ -39,7 +39,7 @@ const memory = () => createPostgresMemoryStore(db, "disabled");
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   work = dmWork(db, world);
   await db
     .update(agents)

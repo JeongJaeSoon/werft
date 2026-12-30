@@ -56,7 +56,7 @@ const LATER = { nextRunAt: Date.now() + 86_400_000 };
 
 /** A worker answering a message its person wrote, signed in on the web. */
 async function working(kind: "assistant" | "agent") {
-  const world = await dmTalkWorld(db, kind);
+  const world = await dmTalkWorld(db, { kind });
   const dm = await world.person({ linked: false });
   const { sessionId } = await dmWork(db, world).askedFor(dm, "a routine");
   const { worker } = await claimLaunch(db, gateway, sessionId, {});

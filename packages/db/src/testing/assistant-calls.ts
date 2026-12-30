@@ -51,7 +51,7 @@ export async function workingOnNotes(
   kind: "assistant" | "agent",
   url = "https://notes.example.com/mcp",
 ) {
-  const world = await dmTalkWorld(db, kind);
+  const world = await dmTalkWorld(db, { kind });
   const { workspaceId } = world;
   const serverId = randomUUID();
   const readAt = new Date();

@@ -34,7 +34,7 @@ const store = () => createPostgresSlackAppStore(db, key);
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   agent = await dmTalkWorld(db);
 }, 60_000);
 

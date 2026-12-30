@@ -29,6 +29,7 @@ import {
   createPostgresTalkToldStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
+import { surfaceBindings } from "../schema.ts";
 import {
   attachMessageFiles,
   createPostgresMessageFiles,
@@ -228,6 +229,51 @@ export function dmWork(db: Database, world: World) {
         topicId: thread.topic_id,
         sessionId: thread.session_id,
       };
+    },
+
+    /**
+     * A thread of the Slack DM whose work only its link names, as a thread
+     * from before a thread noted its own work is.
+     */
+    async linkedThread(dm: Dm, text: string) {
+      const threadTs = world.nextTs();
+      const { topicId } = await dm.writeInSlack(text, threadTs);
+      const { session_id: sessionId } = await createSession(
+        effects(dm).caller,
+        {
+          idempotencyKey: crypto.randomUUID(),
+          body: { agent_release_id: world.releaseId, message: text },
+          shareScope: "private",
+          parentConversationId: dm.conversationId,
+        },
+      );
+      // An install has one of all its DMs.
+      await db
+        .insert(surfaceBindings)
+        .values({
+          id: crypto.randomUUID(),
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          surface: "slack",
+          installationId: world.installationId,
+          surfaceKind: "dm",
+          mode: "on",
+          ceilingActions: [],
+          ceilingDisclosure: "summary",
+        })
+        .onConflictDoNothing();
+      await db.execute(sql`
+        INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+          installation_id, surface_binding_id, surface_ref, channel_id,
+          thread_id, opened_by_ts, agent_id, release_id)
+        VALUES (${crypto.randomUUID()}::uuid, ${world.workspaceId}::uuid,
+          ${world.workspaceId}, ${sessionId}::uuid,
+          ${world.installationId}::uuid, (SELECT id FROM surface_bindings
+            WHERE installation_id = ${world.installationId}::uuid
+              AND surface_kind = 'dm'),
+          ${`${dm.channelId}:${threadTs}`}, ${dm.channelId}, ${threadTs},
+          ${threadTs}, ${world.agentId}::uuid, ${world.releaseId})`);
+      return { topicId, sessionId };
     },
 
     /**

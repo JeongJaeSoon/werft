@@ -27,7 +27,7 @@ let other: typeof dm;
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  world = await dmTalkWorld(db, "assistant");
+  world = await dmTalkWorld(db, { kind: "assistant" });
   routines = personRoutines(db, world);
 }, 60_000);
 afterAll(() => client.close());

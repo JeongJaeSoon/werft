@@ -70,7 +70,7 @@ type Working = Awaited<ReturnType<typeof working>>;
  * and MCP servers on the company's account and on none.
  */
 async function working(kind: "assistant" | "agent") {
-  const world = await dmTalkWorld(db, kind);
+  const world = await dmTalkWorld(db, { kind });
   const { workspaceId, agentId, releaseId } = world;
   await db
     .update(workspaces)

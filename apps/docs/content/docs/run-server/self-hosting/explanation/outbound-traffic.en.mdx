@@ -11,13 +11,13 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 By default, outbound traffic from agents is blocked. Only what an owner registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
 
-Public package downloads are the one exception that opens with nothing registered or turned on. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/network-access#package-registries) from the start, and only download. An agent manager or a workspace owner turns this off for an agent, and a workspace owner turns off the default for new agents.
+Public package downloads are the one exception that opens with nothing registered or turned on. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/web-reading#package-registries) from the start, and only download. An agent manager or a workspace owner turns this off for an agent, and a workspace owner turns off the default for new agents.
 
 Among the things that are registered or turned on, these open without a row in [allowed addresses](/agents/network-access).
 
 - The GitHub API that sessions of an agent with GitHub on call (`api.github.com`; the registered address for GitHub Enterprise Server). What Werft attaches is a [read-only GitHub App token](/integrations/github#session-github).
-- The [address of an API connection](/agents/network-access#api-connection-addresses) a workspace owner registered
-- Public addresses, when [public web reading](/agents/network-access#public-web-read) is on (read only, off by default)
+- The [address of an API connection](/agents/secrets#api-connection-addresses) a workspace owner registered
+- Public addresses, when [public web reading](/agents/web-reading#public-web-read) is on (read only, off by default)
 - Addresses Werft [opens through a dedicated path](/agents/network-access#credential-addresses), such as model connections, repositories and MCP servers
 
 The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an owner adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
@@ -51,7 +51,7 @@ Requests a worker sends to Werft itself (the worker gateway and, when set, the t
 
 When you add an address in the console, the default is **Read only** (`GET`, `HEAD`, `OPTIONS`). If an owner opens writes (**All requests**, or `POST` and the like), the agent can send repository contents to that address. **Read only** does not stop values from leaving in the address or headers of a request. Approving an allow request without choosing methods opens reads only too. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
 
-When a workspace owner turns on [public web reading](/agents/network-access#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
+When a workspace owner turns on [public web reading](/agents/web-reading#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
 
 The shell of the [Werft Assistant](/agents/assistant) does not reach outside, whatever addresses are allowed and whether or not public web reading is on. The assistant reads the web only with its web reading tool, which reads web addresses that came up in the talk or in what it found. That tool opens when an owner turns on the assistant.
 
@@ -73,7 +73,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 
 GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). The Werft server takes a `git push` made in a session, [checks it](/integrations/github#git-push) and sends it in the App's name. A session has no way to push straight to the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
-When a workspace owner registers an [API connection](/agents/network-access#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/network-access#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
+When a workspace owner registers an [API connection](/agents/secrets#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/secrets#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
 
 ## Model traffic [#model]
 
@@ -100,7 +100,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | Path | The packages path on egress proxy `3129` (`GET`, `HEAD`) | The packages path on egress proxy `3129` | Direct from the node. It does not pass the egress proxy. |
 | Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
 | What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
-| On or off by default | Set for each agent. [A workspace switch](/agents/network-access#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
+| On or off by default | Set for each agent. [A workspace switch](/agents/web-reading#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent manager or an owner turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
 New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
