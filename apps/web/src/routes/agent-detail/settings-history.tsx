@@ -275,7 +275,11 @@ export function SettingsHistory({
                         {at(entry.item.created_at)}
                       </TableCell>
                       {actor?.principal.kind === "api_key"
-                        ? madeBy(t("auditLog.actor.apiKey"))
+                        ? madeBy(
+                            t("auditLog.actor.apiKey", {
+                              id: actor.principal.id.slice(0, 8),
+                            }),
+                          )
                         : madeBy(
                             nameOf(actor?.actor_user_id),
                             actor?.actor_user_id,

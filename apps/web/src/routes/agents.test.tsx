@@ -4435,7 +4435,7 @@ describe("에이전트 상세", () => {
     const [unrecorded, second, first] = rows();
     // Who saved it: a person by name, a key as a key, no record as the others.
     expect(first?.textContent).toContain("김미소");
-    expect(second?.textContent).toContain("API 키");
+    expect(second?.textContent).toContain(`API key ${saver.slice(0, 8)}`);
     expect(second?.textContent).not.toContain("김미소");
     expect(unrecorded?.textContent).toContain("작성자 정보 없음");
     expect(first?.textContent).toContain("MCP 설정 저장");
