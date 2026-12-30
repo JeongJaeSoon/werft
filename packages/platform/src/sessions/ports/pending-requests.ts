@@ -360,6 +360,8 @@ export interface PendingRequestStore {
     sessionId: string,
     requestId: string,
   ): Promise<StoredMcpConfirm | undefined>;
+  /** The same for one read, dropped with it: many go together. */
+  forOneRead?(): Pick<PendingRequestStore, "confirmOf">;
 }
 
 export type RegisterPendingInput = {

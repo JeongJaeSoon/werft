@@ -1,8 +1,9 @@
 import { type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { uuidIn } from "./conversation-visibility.ts";
+import { type Ids, uuidIn } from "./conversation-visibility.ts";
 
 /**
  * Whether the channel the work of `cc`, a `code_channels` row, came from is to
@@ -34,10 +35,7 @@ const ofPrivateOrigin = () =>
  * Beside the door of where `session`, a session's id, was asked for: work a
  * private channel moved to a code channel is seen by those in both.
  */
-export const codeChannelOpenTo = (
-  session: SQL,
-  presentIn: readonly string[],
-): SQL =>
+export const codeChannelOpenTo = (session: SQL, presentIn: Ids): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM code_channels cc
     WHERE cc.session_id = ${session} AND ${ofPrivateOrigin()}
       AND NOT ${uuidIn(sql`cc.conversation_id`, presentIn)})`;
@@ -60,38 +58,66 @@ export const codeChannelPlaces = async (
   sessionId: string | null,
   origin: "private" | "any" = "private",
 ) => {
-  if (sessionId !== null && !UUID.test(sessionId)) return [];
-  return rowsOf<{
-    sessionId: string;
-    conversationId: string;
-    agentId: string;
-    channelId: string;
-    /** Whoever is in the code channel has to be in this one too. */
-    openedFromChannelId: string;
-  }>(
-    await db.execute(sql`
-      SELECT s.id AS "sessionId",
-        cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
-        cc.channel_id AS "channelId",
-        cc.origin_channel_id AS "openedFromChannelId"
-      FROM code_channels cc
-      CROSS JOIN LATERAL (${
-        sessionId === null
-          ? sql`SELECT cc.session_id AS id
-            UNION ALL SELECT h.receiver_session_id FROM agent_handoffs h
-            WHERE h.giver_session_id = cc.session_id
-              AND h.receiver_session_id IS NOT NULL`
-          : sql`SELECT ${sessionId}::uuid AS id`
-      }) s
-      WHERE cc.workspace_id::text = ${workspaceId}
-        AND ${
-          sessionId === null
-            ? sql`true`
-            : sql`cc.session_id IN (${sessionId}::uuid,
-                (SELECT hs.handed_from_session_id FROM sessions hs
-                  WHERE hs.id = ${sessionId}::uuid))`
-        }
-        AND ${origin === "any" ? movedTo() : ofPrivateOrigin()}
-      ORDER BY cc.id, s.id`),
+  if (sessionId !== null) {
+    if (!UUID.test(sessionId)) return [];
+    const placesOf = origin === "any" ? anyPlacesOf : privatePlacesOf;
+    return placesOf(db, workspaceId, sessionId);
+  }
+  return rowsOf<CodeChannelPlace>(
+    await db.execute(
+      placesWhere(
+        sql`SELECT cc.session_id AS id
+          UNION ALL SELECT h.receiver_session_id FROM agent_handoffs h
+          WHERE h.giver_session_id = cc.session_id
+            AND h.receiver_session_id IS NOT NULL`,
+        sql`cc.workspace_id::text = ${workspaceId}`,
+        origin,
+      ),
+    ),
   );
 };
+
+type CodeChannelPlace = {
+  sessionId: string;
+  conversationId: string;
+  agentId: string;
+  channelId: string;
+  /** Whoever is in the code channel has to be in this one too. */
+  openedFromChannelId: string;
+};
+
+const placesWhere = (
+  sessionIds: SQL,
+  where: SQL,
+  origin: "private" | "any",
+) => sql`
+  SELECT s.id AS "sessionId",
+    cc.conversation_id AS "conversationId", cc.agent_id AS "agentId",
+    cc.channel_id AS "channelId",
+    cc.origin_channel_id AS "openedFromChannelId"
+  FROM code_channels cc
+  CROSS JOIN LATERAL (${sessionIds}) s
+  WHERE ${where} AND ${origin === "any" ? movedTo() : ofPrivateOrigin()}
+  ORDER BY cc.id, s.id`;
+
+const placesOfSession = (origin: "private" | "any") =>
+  readEach((db, asked: [workspaceId: string, sessionId: string][]) =>
+    rowsOfEach<CodeChannelPlace>(
+      db,
+      {
+        workspace_id: ["text", asked.map(([workspace]) => workspace)],
+        session_id: ["uuid", asked.map(([, session]) => session)],
+      },
+      placesWhere(
+        sql`SELECT asked.session_id AS id`,
+        sql`cc.workspace_id::text = asked.workspace_id
+          AND cc.session_id IN (asked.session_id,
+            (SELECT hs.handed_from_session_id FROM sessions hs
+              WHERE hs.id = asked.session_id))`,
+        origin,
+      ),
+    ),
+  );
+// Apart, so the one is never answered with the other's channels.
+const privatePlacesOf = placesOfSession("private");
+const anyPlacesOf = placesOfSession("any");

@@ -609,6 +609,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/migration-head.ts",
   "packages/db/src/migration-journal.ts",
   "packages/db/src/migration-safety.ts",
+  "packages/db/src/one-read.ts",
   "packages/db/src/pool.ts",
   "packages/db/src/queries.ts",
   // Names the tables of every domain that are records.
@@ -686,6 +687,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/people.ts",
   "packages/db/src/testing/policy.ts",
   "packages/db/src/testing/retired-catalog.ts",
+  "packages/db/src/testing/routines.ts",
   "packages/db/src/testing/session-cleanups.ts",
   "packages/db/src/testing/session-thread.ts",
   "packages/db/src/testing/slack-acceptance.ts",

@@ -9,8 +9,9 @@ import {
   writesToAgent,
 } from "@werft-ai/contracts";
 import type { ToolSummaryContext } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agents, catalogRepositories, sessions } from "../schema.ts";
 
@@ -24,20 +25,69 @@ const ON_A_REPOSITORY: ReadonlySet<string> = new Set<GitHubMcpTool>([
 ]);
 
 /** `owner/name` of a catalog repository; its id when the catalog has no row. */
-export async function repositoryName(
-  db: Database,
-  repositoryId: string,
-): Promise<string> {
-  const [row] = await db
-    .select({
-      owner: catalogRepositories.owner,
-      name: catalogRepositories.name,
-    })
-    .from(catalogRepositories)
-    .where(eq(catalogRepositories.id, repositoryId))
-    .limit(1);
-  return row ? `${row.owner}/${row.name}` : repositoryId;
-}
+export const repositoryName = readEach(
+  async (db, asked: [repositoryId: string][]): Promise<string[]> => {
+    const rows = await db
+      .select({
+        id: catalogRepositories.id,
+        owner: catalogRepositories.owner,
+        name: catalogRepositories.name,
+      })
+      .from(catalogRepositories)
+      .where(inArray(catalogRepositories.id, asked.flat()));
+    return asked.map(([repositoryId]) => {
+      const row = rows.find(({ id }) => id === repositoryId);
+      return row ? `${row.owner}/${row.name}` : repositoryId;
+    });
+  },
+);
+
+const repositoryOfSession = readEach(
+  async (db, asked: [sessionId: string][]): Promise<(string | null)[]> => {
+    const rows = await db
+      .select({ id: sessions.id, repositoryId: sessions.repositoryId })
+      .from(sessions)
+      .where(inArray(sessions.id, asked.flat()));
+    return asked.map(
+      ([sessionId]) =>
+        rows.find(({ id }) => id === sessionId.toLowerCase())?.repositoryId ??
+        null,
+    );
+  },
+);
+
+/**
+ * The agent named, or the one the session handed the work to, by name while
+ * it is of the session's workspace.
+ */
+const agentNamed = readEach(
+  async (
+    db,
+    asked: [
+      sessionId: string,
+      agentId: string | null,
+      handoffId: string | null,
+    ][],
+  ): Promise<(string | null)[]> => {
+    const named = await rowsOfEach<{ name: string }>(
+      db,
+      {
+        session_id: ["uuid", asked.map(([sessionId]) => sessionId)],
+        agent_id: ["uuid", asked.map(([, agentId]) => agentId)],
+        handoff_id: ["uuid", asked.map(([, , handoffId]) => handoffId)],
+      },
+      sql`
+        SELECT ${agents.name} AS name FROM ${agents}
+        WHERE ${agents.id} = coalesce(asked.agent_id,
+            (SELECT h.receiver_agent_id FROM agent_handoffs h
+              WHERE h.id = asked.handoff_id
+                AND h.giver_session_id = asked.session_id))
+          AND ${agents.workspaceId} = (SELECT s.workspace_id FROM ${sessions} s
+            WHERE s.id = asked.session_id)`,
+    );
+    return named.map(([agent]) => agent?.name ?? null);
+  },
+);
 
 /**
  * The name of the agent the session's request would write to, by the field
@@ -53,23 +103,7 @@ async function agentWrittenTo(
   const { agent_id, handoff_id } = isRecord(input) ? input : {};
   const id = String(handedTo ? agent_id : handoff_id);
   if (!UUID.test(id) || !UUID.test(sessionId)) return null;
-  const [agent] = await db
-    .select({ name: agents.name })
-    .from(agents)
-    .where(
-      and(
-        eq(
-          agents.id,
-          handedTo
-            ? id
-            : sql`(SELECT h.receiver_agent_id FROM agent_handoffs h
-                WHERE h.id = ${id}::uuid AND h.giver_session_id = ${sessionId}::uuid)`,
-        ),
-        sql`${agents.workspaceId} = (SELECT s.workspace_id FROM ${sessions} s
-          WHERE s.id = ${sessionId}::uuid)`,
-      ),
-    );
-  return agent?.name ?? null;
+  return agentNamed(db, sessionId, handedTo ? id : null, handedTo ? null : id);
 }
 
 /**
@@ -110,12 +144,7 @@ async function namedByInput(
   const args = parsed.data as { repository_id?: string };
   let repositoryId = args.repository_id ?? null;
   if (repositoryId === null && UUID.test(sessionId)) {
-    const [session] = await db
-      .select({ repositoryId: sessions.repositoryId })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId.toLowerCase()))
-      .limit(1);
-    repositoryId = session?.repositoryId ?? null;
+    repositoryId = await repositoryOfSession(db, sessionId.toLowerCase());
   }
   return repositoryId === null
     ? {}

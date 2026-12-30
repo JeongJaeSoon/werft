@@ -282,6 +282,9 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  kindOfRequest,
+  privateChannelOf,
+  publicChannelOf,
   repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,

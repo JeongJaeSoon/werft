@@ -1,5 +1,5 @@
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
+import type { Caller, ReadingPolicy } from "../access-control/index.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import { viewerFor, viewerOf } from "./session-viewer.ts";
 
@@ -38,7 +38,7 @@ const identityOf = (caller: Caller) => {
 };
 
 export function createConsoleChanges(deps: {
-  authorization: Pick<AuthorizationPolicy, "privateChannelsOf">;
+  authorization: Pick<ReadingPolicy, "privateChannelsOf" | "forOneRead">;
   reader: ConsoleChangeReader;
 }): ConsoleChanges {
   return {
@@ -60,11 +60,10 @@ export function createConsoleChanges(deps: {
       if (unique.length === 0 || sessionIds.length === 0) {
         return callers.map(() => []);
       }
+      // One read a delivery, so the next one follows what was taken away.
+      const reading = deps.authorization.forOneRead?.() ?? deps.authorization;
       const viewers = await Promise.all(
-        unique.map(
-          async (caller) =>
-            (await viewerFor(deps.authorization, caller)).viewer,
-        ),
+        unique.map(async (caller) => (await viewerFor(reading, caller)).viewer),
       );
       const read = await deps.reader.changesFor(ownerId, sessionIds, viewers);
       return callers.map((caller) => {
