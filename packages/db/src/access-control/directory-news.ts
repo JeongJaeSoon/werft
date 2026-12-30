@@ -1,5 +1,6 @@
 import type { LoginProvider } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   loginDirectories,
@@ -19,7 +20,11 @@ import {
   holdToEnd,
   receiptOf,
 } from "./access-ends.ts";
-import { companyAccountOff, directoryActs } from "./company-accounts.ts";
+import {
+  companyAccountOff,
+  directoryActs,
+  listedAsAnother,
+} from "./company-accounts.ts";
 import { MEMBERSHIP_ON } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 
@@ -29,8 +34,17 @@ import { releaseSessionsOf } from "./members.ts";
 export type DirectoryNewsParts = AccessEndsParts & {
   /** The workspace the installation's providers sign in to; null before setup. */
   ownerWorkspace(db: Database): Promise<string | null>;
-  /** Tells the owners of an account that is off and may be more than one's. */
+  /**
+   * Tells the owners of an account that is nobody's: `unmatched` when several
+   * members have its addresses, `held_off` when it is off and one has.
+   */
   tellOwnersOfUnmatched(
+    tx: Database,
+    news: { workspaceId: string; providerId: string; account: string },
+    as: "unmatched" | "held_off",
+  ): Promise<void>;
+  /** Tells the owners of an account whose address stays with somebody else's. */
+  tellOwnersOfHeldAddress(
     tx: Database,
     news: { workspaceId: string; providerId: string; account: string },
   ): Promise<void>;
@@ -43,13 +57,29 @@ type Row = typeof loginDirectoryPeople.$inferSelect;
 const isNews = sql`${loginDirectoryPeople.active} IS NOT NULL
   AND ${loginDirectoryPeople.active} IS DISTINCT FROM ${loginDirectoryPeople.acted}`;
 
-/** The account under its lock, with something said of it to act on. */
+/**
+ * The account under its lock, with something said of it to act on. Its
+ * provider's row is held first, as whoever stops following it takes the two.
+ */
 async function lockedNews(
   tx: Database,
   id: string,
 ): Promise<
   (Row & { active: boolean; issuer: LoginProvider["issuer"] }) | null
 > {
+  await tx
+    .select({ id: loginProviders.id })
+    .from(loginProviders)
+    .where(
+      inArray(
+        loginProviders.id,
+        tx
+          .select({ id: loginDirectoryPeople.providerId })
+          .from(loginDirectoryPeople)
+          .where(eq(loginDirectoryPeople.id, id)),
+      ),
+    )
+    .for("share");
   const [found] = await tx
     .select({ row: loginDirectoryPeople, issuer: loginProviders.issuer })
     .from(loginDirectoryPeople)
@@ -90,7 +120,7 @@ async function membersOf(
   tx: Database,
   row: Row & { issuer: string },
   workspaceId: string,
-): Promise<string[]> {
+): Promise<{ by: "id" | "address"; found: string[]; address?: string }> {
   if (row.externalId !== null) {
     const signedIn = await tx
       .select({ userId: loginMethods.userId })
@@ -103,11 +133,13 @@ async function membersOf(
           notDeleted(loginMethods),
         ),
       );
-    if (signedIn.length > 0) return signedIn.map(({ userId }) => userId);
+    if (signedIn.length > 0) {
+      return { by: "id", found: signedIn.map(({ userId }) => userId) };
+    }
   }
-  if (row.addresses.length === 0) return [];
+  if (row.addresses.length === 0) return { by: "address", found: [] };
   const addressed = await tx
-    .select({ userId: users.id })
+    .select({ userId: users.id, address: users.email })
     .from(users)
     .innerJoin(memberships, eq(memberships.userId, users.id))
     .where(
@@ -116,10 +148,19 @@ async function membersOf(
         inArray(users.email, row.addresses),
       ),
     );
-  return addressed.map(({ userId }) => userId);
+  const [first] = addressed;
+  return {
+    by: "address",
+    found: addressed.map(({ userId }) => userId),
+    ...(first && addressed.length === 1 && { address: first.address }),
+  };
 }
 
-/** Finds whose the account is, once: from then on it is theirs by its id. */
+/**
+ * Finds whose the account is, once: from then on it is theirs by its id. Its
+ * address makes it nobody's who has another account there, or whose was
+ * deleted: an owner says whether it is the same person.
+ */
 async function link(
   tx: Database,
   id: string,
@@ -136,21 +177,22 @@ async function link(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`login-email:${address}`}))`,
     );
   }
-  const found = await membersOf(tx, row, workspaceId);
+  const { by, found, address } = await membersOf(tx, row, workspaceId);
   const [userId] = found;
   if (userId !== undefined && found.length === 1) {
-    const [other] = await tx
-      .select({ id: loginDirectoryPeople.id })
-      .from(loginDirectoryPeople)
-      .where(
-        and(
-          eq(loginDirectoryPeople.providerId, row.providerId),
-          eq(loginDirectoryPeople.userId, userId),
-          ne(loginDirectoryPeople.id, row.id),
-          isNull(loginDirectoryPeople.deletedAt),
-        ),
-      );
-    if (other === undefined) {
+    const another =
+      by === "id"
+        ? (await tx.$count(
+            loginDirectoryPeople,
+            and(
+              eq(loginDirectoryPeople.providerId, row.providerId),
+              eq(loginDirectoryPeople.userId, userId),
+              ne(loginDirectoryPeople.id, row.id),
+              isNull(loginDirectoryPeople.deletedAt),
+            ),
+          )) > 0
+        : await listedAsAnother(tx, row, userId);
+    if (!another) {
       // An account they had, deleted at the provider since, is theirs no more.
       await tx
         .update(loginDirectoryPeople)
@@ -168,12 +210,20 @@ async function link(
       return userId;
     }
   }
-  if (found.length > 0 && !row.active && row.deletedAt === null) {
-    await parts.tellOwnersOfUnmatched(tx, {
+  if (found.length > 0 && row.deletedAt === null) {
+    const news = {
       workspaceId,
       providerId: row.providerId,
-      account: row.addresses[0] ?? row.userName,
-    });
+      // The one a member has: a sign-in with it tells of the same.
+      account: address ?? row.addresses[0] ?? row.userName,
+    };
+    if (found.length > 1) {
+      await parts.tellOwnersOfUnmatched(tx, news, "unmatched");
+    } else if (!row.active) {
+      await parts.tellOwnersOfUnmatched(tx, news, "held_off");
+    } else if (by === "address") {
+      await parts.tellOwnersOfHeldAddress(tx, news);
+    }
   }
   await actedOn(tx, row);
   return null;
@@ -195,7 +245,13 @@ async function act(
     if (target && held.live(target) && target.blockedAt === null) {
       await endAccess(tx, person, held, by, parts);
     }
-  } else if (target?.endedByProviderId === row.providerId) {
+  } else if (
+    target?.endedByProviderId === row.providerId &&
+    // The provider's id may outlast its word: what keeps them out now decides.
+    (target.membershipDisabledAt === null
+      ? target.blockedVia
+      : target.disabledVia) === LINKS
+  ) {
     const elsewhere = await companyAccountOff(tx, { userId: person.userId });
     if (elsewhere !== null) {
       await handEndTo(tx, person, elsewhere.id);
@@ -301,17 +357,103 @@ export const membersToEnd = (db: Database, providerId: string) =>
     .orderBy(users.displayName, users.id);
 
 /**
+ * Accounts said to be off that are yet to be looked at for whose they are:
+ * until they are, `membersToEnd` may leave somebody out.
+ */
+export const unreadNews = (db: Database, providerId: string) =>
+  db.$count(
+    loginDirectoryPeople,
+    and(
+      eq(loginDirectoryPeople.providerId, providerId),
+      isNull(loginDirectoryPeople.userId),
+      eq(loginDirectoryPeople.active, false),
+      isNews,
+    ),
+  );
+
+/**
+ * Lets what the provider says count with nobody asked, where its first check
+ * leaves nobody to ask an owner about.
+ */
+export async function countUnasked(
+  db: Database,
+  providerId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    // The row is held first, as an owner's agreement holds it.
+    const [directory] = await tx
+      .select({
+        actsSince: loginDirectories.actsSince,
+        heardAt: loginDirectories.heardAt,
+      })
+      .from(loginDirectories)
+      .where(eq(loginDirectories.providerId, providerId))
+      .for("update");
+    if (
+      !directory ||
+      directory.actsSince !== null ||
+      directory.heardAt === null ||
+      (await unreadNews(tx, providerId)) > 0 ||
+      (await membersToEnd(tx, providerId).limit(1)).length > 0
+    ) {
+      return;
+    }
+    await tx
+      .update(loginDirectories)
+      .set({ actsSince: DB_NOW })
+      .where(eq(loginDirectories.providerId, providerId));
+  });
+}
+
+/**
+ * Forgets the accounts of the company the provider was connected to, ahead of
+ * another's. Whom that one had turned off stay known as somebody it had: an
+ * account with their address at the new company does not bring them back.
+ */
+export async function leaveCompany(
+  tx: Database,
+  providerId: string,
+): Promise<void> {
+  const its = eq(loginDirectoryPeople.providerId, providerId);
+  await tx
+    .update(loginDirectoryPeople)
+    .set({
+      deletedAt: sql`coalesce(${loginDirectoryPeople.deletedAt}, ${DB_NOW})`,
+    })
+    .where(and(its, eq(loginDirectoryPeople.active, false)));
+  await forgetDirectoryWord(tx, providerId);
+  await tx
+    .delete(loginDirectoryPeople)
+    .where(and(its, isNull(loginDirectoryPeople.deletedAt)));
+}
+
+/**
  * Forgets what the provider said, as it is no longer followed: nobody's access
- * changes, and nothing keeps anybody out. The ids it was given stay its.
+ * changes, and nothing keeps anybody out. The ids it was given stay its, and a
+ * member's account that was deleted stays known as one.
  */
 export async function forgetDirectoryWord(
   tx: Database,
   providerId: string,
 ): Promise<void> {
   const its = eq(loginDirectoryPeople.providerId, providerId);
+  // When it was heard goes with what was: it is asked again as from the start.
+  await tx
+    .update(loginDirectories)
+    .set({
+      heardAt: null,
+      nextCheckAt: sql`CASE WHEN ${loginDirectories.nextCheckAt} IS NOT NULL THEN ${DB_NOW} END`,
+    })
+    .where(eq(loginDirectories.providerId, providerId));
   await tx
     .delete(loginDirectoryPeople)
-    .where(and(its, isNotNull(loginDirectoryPeople.deletedAt)));
+    .where(
+      and(
+        its,
+        isNotNull(loginDirectoryPeople.deletedAt),
+        isNull(loginDirectoryPeople.userId),
+      ),
+    );
   await tx
     .update(loginDirectoryPeople)
     .set({ active: null, acted: null })

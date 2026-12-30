@@ -211,7 +211,7 @@ The provider's servers call Werft directly, so the `CONSOLE_ORIGIN` address has 
 
 1. Enable the **Admin SDK API** in the Google Cloud project the client was made in. Keep the OAuth consent screen **Internal**: an **External** one may need Google to verify the app.
 2. Choose **Connect as a Google admin** and allow it as a Google administrator who can view users. It asks for one permission, viewing users (`admin.directory.user.readonly`). What members are asked for when they log in does not change.
-3. If the first check finds members who are already deactivated, it names them. They are disabled only when you choose **Deactivate and turn on**. After that it does not ask.
+3. If the first check finds members who are already deactivated, it names them. They are disabled only when you choose **Deactivate and turn on**. After that it does not ask, and connecting the same company again does not either. Connecting with an administrator of another company names people and asks again, as the first time.
 
 If Google stops honoring the consent, the screen shows **Reconnect needed** and owners are told once. Nobody is disabled until it is connected again.
 
@@ -220,6 +220,8 @@ If Google stops honoring the consent, the screen shows **Reconnect needed** and 
 - A person is disabled only when the provider clearly says the account was deactivated or deleted. For Google that is suspended, archived or deleted. A failed check, or not being on a list, disables nobody.
 - Entra ID and Okta also report a person removed from the app as deactivated. Okta does not report **Suspend**, so disable that person in Werft yourself.
 - People are matched by an earlier match, then by their logins with that provider, then by verified email. If an email matches more than one member, nobody is changed and owners are told. Members the provider does not list are left alone.
+- An account with a member's email is not matched if that member already has another account at the provider, or if the account they had was deleted. Owners are told. Logging in with that account does not work either, and the screen says to ask an owner of the workspace. If it is the same person, an owner chooses **Re-enable** on the earlier account (disable it first if it is enabled), and the new account is matched to it from then on. If it is a new person, get them another address at your company and invite that one.
+- Before you give an email to someone else, disable the person who had it in Werft. The address still stays with that person's Werft account, so the new person cannot get in with it. Give them another address.
 - The provider's list never creates an account and never changes a name, an email or a role.
 - A disabled person cannot get in with an invite or another login method either, and an owner cannot re-enable them in Werft alone. Reactivate the company account, or turn automatic deactivation off.
 - Reactivating brings back only the people disabled this way. Someone who was an owner comes back as a member. They make their personal API keys and personal connections again. Someone an owner disabled does not come back.

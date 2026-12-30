@@ -60,7 +60,11 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
-import { companyAccountOff, companyAccountsOff } from "./company-accounts.ts";
+import {
+  addressStays,
+  companyAccountOff,
+  companyAccountsOff,
+} from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
 import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
@@ -180,6 +184,8 @@ async function createInvite(
     if (await companyAccountOff(tx, { address: input.email })) {
       return { outcome: "company_account_off" };
     }
+    const stays = await addressStays(tx, input.email);
+    if (stays) return { outcome: "address_stays", name: stays.name };
     const replaced = await tx
       .update(invites)
       .set({ revokedAt: DB_NOW })
@@ -713,7 +719,10 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           blockedAt: memberships.blockedAt,
           endedByProvider: sql<string | null>`(
             SELECT p.display_name FROM login_providers p
-            WHERE p.id = ${memberships.endedByProviderId})`,
+            WHERE p.id = ${memberships.endedByProviderId}
+              AND CASE WHEN ${memberships.disabledAt} IS NULL
+                THEN ${memberships.blockedVia} ELSE ${memberships.disabledVia}
+                END = 'login_provider')`,
           revocations: sql<
             (Omit<
               MemberRowRecord["tokenRevocations"][number],

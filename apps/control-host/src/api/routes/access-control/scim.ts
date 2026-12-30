@@ -15,11 +15,11 @@ import {
   isStorageUnavailable,
 } from "../../app.ts";
 import {
-  accountOf,
   filterOf,
   patchedAccount,
   resourceOf,
   ScimError,
+  wholeAccountOf,
 } from "../../scim-user.ts";
 
 const MESSAGES = "urn:ietf:params:scim:api:messages:2.0";
@@ -36,7 +36,15 @@ const isUuid = (value: string) => z.uuid().safeParse(value).success;
 export function registerScimRoutes(
   router: ApiRouter,
   deps: {
-    store: LoginDirectoryStore;
+    store: Pick<
+      LoginDirectoryStore,
+      | "scimCaller"
+      | "listPeople"
+      | "findPerson"
+      | "addPerson"
+      | "changePerson"
+      | "removePerson"
+    >;
     consoleOrigin: string | null;
     logger: StructuredLogger;
   },
@@ -140,7 +148,11 @@ export function registerScimRoutes(
   scim.get("/Users", async (context) => {
     const whole = (name: string, otherwise: number) => {
       const given = Number.parseInt(context.req.query(name) ?? "", 10);
-      return Number.isNaN(given) ? otherwise : given;
+      if (Number.isNaN(given)) return otherwise;
+      if (!Number.isSafeInteger(given)) {
+        throw new ScimError(400, `${name} is not valid`, "invalidValue");
+      }
+      return given;
     };
     const startIndex = Math.max(1, whole("startIndex", 1));
     const { people, total } = await store.listPeople({
@@ -165,7 +177,7 @@ export function registerScimRoutes(
       context,
       await store.addPerson(
         providerOf(context),
-        accountOf(await bodyOf(context)),
+        wholeAccountOf(await bodyOf(context)),
       ),
       201,
     ),
@@ -183,7 +195,7 @@ export function registerScimRoutes(
     return person(
       context,
       await store.changePerson(providerOf(context), personIn(context), (now) =>
-        accountOf(user, now.active),
+        wholeAccountOf(user, now.active),
       ),
     );
   });

@@ -168,10 +168,15 @@ export const startProviderLoginResponseSchema = z
 /**
  * `details.reason_code` of a callback's 401 when the browser brought back no
  * flow cookie, or no session of the test it started: the usual cause is a
- * flow started on another origin than the redirect URI's. Every other 401
- * of the callback has no details.
+ * flow started on another origin than the redirect URI's.
  */
 export const PROVIDER_FLOW_ELSEWHERE = "flow_elsewhere";
+/**
+ * `details.reason_code` of a callback's 401 that an owner of the workspace has
+ * to settle, and trying again does not. It says nothing of whose the address
+ * is. Every other 401 of the callback has no details.
+ */
+export const PROVIDER_ASK_OWNER = "ask_owner";
 export const providerLoginCallbackRequestSchema = z
   .object({
     /** From the path the provider sent the browser back to. */

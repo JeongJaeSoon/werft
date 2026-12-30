@@ -40,6 +40,8 @@ export const loginDirectories = pgTable(
     tokenHash: bytea("token_hash"),
     /** `google`: the administrator whose consent the checks run on. */
     accountEmail: text("account_email"),
+    /** `google`: Google's id of the company whose accounts those are. */
+    companyId: text("company_id"),
     /** The last call it made, or the last check that read every account. */
     heardAt: timestamp("heard_at", { withTimezone: true }),
     /** `google`: when it is asked next; put off by whoever takes the check. */

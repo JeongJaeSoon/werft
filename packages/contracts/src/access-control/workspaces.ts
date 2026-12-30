@@ -709,6 +709,14 @@ export const createInviteRequestSchema = z
 export const INVITE_ALREADY_MEMBER = "already_member";
 
 /**
+ * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
+ * answers when the address stays with an account of the workspace, and a
+ * sign-in provider that is followed gives it to another account now.
+ * `details.member_name` is whose account it is.
+ */
+export const INVITE_ADDRESS_STAYS = "address_stays";
+
+/**
  * The only place an invite token ever appears. It is returned once, to the
  * inviter, and never read back from storage.
  */

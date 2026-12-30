@@ -50,6 +50,7 @@ import {
   holdsWorkspacePermission,
   type IdentityStore,
   type LinkProof,
+  type LoginDirectoryStore,
   type LoginMethodStore,
   type LoginSettingsStore,
   NOT_FOUND,
@@ -100,6 +101,7 @@ import {
   readPersonalNotices,
 } from "./personal-notices.ts";
 import {
+  addressHeld,
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
   providerOff,
@@ -133,6 +135,8 @@ export interface AuthRouteDeps {
   providerWork?: WorkGate;
   /** Absent: no sign-up by invite through a provider, no linking. */
   loginMethods?: LoginMethodStore;
+  /** Absent: the owners are not told of an address somebody else's account has. */
+  directories?: Pick<LoginDirectoryStore, "addressHeld">;
   /** Absent: the login page is told passwords are open to everyone. */
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** Absent: no provider test can finish. */
@@ -742,6 +746,8 @@ export function registerPublicAuthRoutes(
       case "already_linked":
         refusedAfterAnswer(provider.id, "invite_account_linked");
         throw alreadyLinked("login_method_linked");
+      case "address_held":
+        throw await addressHeld(deps, provider.id, identity);
       case "link_required":
         deps.logger?.info("Provider sign-in needs linking to an account", {
           provider_id: provider.id,
@@ -947,12 +953,11 @@ export function registerPublicAuthRoutes(
       });
       throw linkRequired();
     }
+    if (result.outcome === "address_held") {
+      throw await addressHeld(deps, provider.id, identity);
+    }
     if (result.outcome === "rejected") {
-      deps.logger?.info("Provider sign-in refused", {
-        provider_id: provider.id,
-        kind: "rejected",
-        reason: "no_rule_admits",
-      });
+      refusedAfterAnswer(provider.id, "no_rule_admits");
       throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
     }
     if (result.via === "verified_email") {

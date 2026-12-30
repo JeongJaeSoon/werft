@@ -48,7 +48,9 @@ export const COMPANY_WORDS: Readonly<
           ? "멤버를 비활성화했습니다"
           : facts.blocked.length > 0
             ? "오너의 로그인을 막았습니다"
-            : "누구의 계정인지 정하지 못했습니다",
+            : facts.unmatched.length + facts.held_off.length > 0
+              ? "누구의 계정인지 정하지 못했습니다"
+              : "다른 사람의 계정에 남아 있는 이메일입니다",
       body: [
         ...(facts.disabled.length === 0
           ? []
@@ -71,7 +73,17 @@ export const COMPANY_WORDS: Readonly<
         ...(facts.unmatched.length === 0
           ? []
           : [
-              `${from}에서 비활성화된 계정과 맞는 멤버가 여러 명이라 아무도 비활성화하지 않았습니다: ${all(facts.unmatched)}. 회사를 떠난 사람이라면 멤버 화면에서 직접 비활성화하세요.`,
+              `여러 멤버의 이메일이 한 ${from} 계정에 함께 등록되어 있어 누구의 계정인지 정하지 못했습니다: ${all(facts.unmatched)}. 이 계정이 비활성화되어도 Werft에서는 아무도 비활성화하지 않습니다. 회사를 떠난 사람은 멤버 화면에서 직접 비활성화하세요.`,
+            ]),
+        ...(facts.held_off.length === 0
+          ? []
+          : [
+              `${from}에서 비활성화된 계정의 이메일을 쓰는 멤버가 있지만, 같은 사람인지 알 수 없어 아무도 비활성화하지 않았습니다: ${all(facts.held_off)}. 그 멤버와 이어진 계정이 따로 있거나, 이어져 있던 계정이 삭제되었습니다. 같은 사람이 회사를 떠났다면 멤버 화면에서 직접 비활성화하세요.`,
+            ]),
+        ...(facts.held.length === 0
+          ? []
+          : [
+              `${from}에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: ${all(facts.held)}. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 멤버 화면에서 앞의 계정을 다시 활성화하세요. 활성 상태이면 비활성화한 뒤 다시 활성화하세요.`,
             ]),
       ].join(" "),
       link: "멤버 열기",
@@ -97,7 +109,9 @@ export const COMPANY_WORDS: Readonly<
           ? "Members were disabled"
           : facts.blocked.length > 0
             ? "An owner's login was blocked"
-            : "An account matches more than one member",
+            : facts.unmatched.length + facts.held_off.length > 0
+              ? "Could not tell whose account it is"
+              : "An email stays with someone else's account",
       body: [
         ...(facts.disabled.length === 0
           ? []
@@ -122,7 +136,17 @@ export const COMPANY_WORDS: Readonly<
         ...(facts.unmatched.length === 0
           ? []
           : [
-              `These accounts were deactivated in ${from} but match more than one member, so nobody was disabled: ${all(facts.unmatched)}. If the person left the company, disable them on the members screen.`,
+              `One ${from} account has the emails of several members, so Werft could not tell whose it is: ${all(facts.unmatched)}. Nobody is disabled in Werft when this account is deactivated. Disable whoever left the company on the members screen.`,
+            ]),
+        ...(facts.held_off.length === 0
+          ? []
+          : [
+              `A member has the email of an account that was deactivated in ${from}, but Werft could not tell if it is the same person, so nobody was disabled: ${all(facts.held_off)}. That member has another account there, or the one they had was deleted. If the same person left the company, disable them on the members screen.`,
+            ]),
+        ...(facts.held.length === 0
+          ? []
+          : [
+              `Another ${from} account now uses an email that stays with the Werft account of the person who had it before: ${all(facts.held)}. A new person cannot join with this address. For a new person, get them another address at your company and invite that one. For the same person, turn the earlier account back on in the members screen; if it is on, disable it first.`,
             ]),
       ].join(" "),
       link: "Open members",
@@ -148,7 +172,9 @@ export const COMPANY_WORDS: Readonly<
           ? "メンバーを無効化しました"
           : facts.blocked.length > 0
             ? "オーナーのログインを停止しました"
-            : "誰のアカウントか特定できませんでした",
+            : facts.unmatched.length + facts.held_off.length > 0
+              ? "誰のアカウントか特定できませんでした"
+              : "ほかの人のアカウントに残っているメールアドレスです",
       body: [
         ...(facts.disabled.length === 0
           ? []
@@ -171,7 +197,17 @@ export const COMPANY_WORDS: Readonly<
         ...(facts.unmatched.length === 0
           ? []
           : [
-              `${from} で無効化されたアカウントに当てはまるメンバーが複数いるため、誰も無効化していません: ${all(facts.unmatched)}。退職した人であれば、メンバー画面で無効化してください。`,
+              `複数のメンバーのメールアドレスが 1 つの ${from} アカウントに登録されているため、誰のアカウントか特定できませんでした: ${all(facts.unmatched)}。このアカウントが無効化されても、Werft では誰も無効化しません。退職した人はメンバー画面で無効化してください。`,
+            ]),
+        ...(facts.held_off.length === 0
+          ? []
+          : [
+              `${from} で無効化されたアカウントのメールアドレスを使うメンバーがいますが、同じ人か確認できないため、誰も無効化していません: ${all(facts.held_off)}。そのメンバーに対応付いたアカウントが別にあるか、対応付いていたアカウントが削除されています。同じ人が退職した場合は、メンバー画面で無効化してください。`,
+            ]),
+        ...(facts.held.length === 0
+          ? []
+          : [
+              `${from} で別のアカウントが使っているメールアドレスが、以前使っていた人の Werft アカウントに残っています: ${all(facts.held)}。新しい人は、このアドレスでは参加できません。新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。同じ人の場合は、メンバー画面で以前のアカウントを再有効化してください。有効な状態であれば、いったん無効化してから再有効化してください。`,
             ]),
       ].join(""),
       link: "メンバーを開く",

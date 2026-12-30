@@ -6,6 +6,7 @@ CREATE TABLE "login_directories" (
 	"connected_at" timestamp with time zone NOT NULL,
 	"token_hash" "bytea",
 	"account_email" text,
+	"company_id" text,
 	"heard_at" timestamp with time zone,
 	"next_check_at" timestamp with time zone,
 	"broken_at" timestamp with time zone,

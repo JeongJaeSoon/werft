@@ -5,7 +5,17 @@ import type {
   GoogleAccount,
   LoginDirectoryStore,
 } from "@werft-ai/platform";
-import { and, asc, count, eq, isNull, lte, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  lte,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -17,8 +27,8 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import {
   actOnDirectoryNews,
+  countUnasked,
   type DirectoryNewsParts,
-  membersToEnd,
 } from "./directory-news.ts";
 import {
   DIRECTORY_REFRESH_TOKEN_PURPOSE,
@@ -48,8 +58,7 @@ const personOf = (row: Row): DirectoryPerson => ({
   externalId: row.externalId,
   userName: row.userName,
   profile: row.profile,
-  // On until it says otherwise, as a SCIM account is.
-  active: row.active ?? true,
+  active: row.active,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -93,7 +102,7 @@ export function createPostgresLoginDirectoryStore(
             notDeleted(loginProviders),
           ),
         )
-        .for("share");
+        .for("share", { of: loginProviders });
       return followed ? write(tx) : "not_found";
     });
 
@@ -212,9 +221,12 @@ export function createPostgresLoginDirectoryStore(
     },
 
     async claimCheck() {
-      const provider = await db.transaction(async (tx) => {
+      const claimed = await db.transaction(async (tx) => {
         const [due] = await tx
-          .select({ provider: loginProviders })
+          .select({
+            provider: loginProviders,
+            companyId: loginDirectories.companyId,
+          })
           .from(loginDirectories)
           .innerJoin(
             loginProviders,
@@ -235,56 +247,66 @@ export function createPostgresLoginDirectoryStore(
           .update(loginDirectories)
           .set({ nextCheckAt: fromDbNow(CHECK_EVERY_MS) })
           .where(eq(loginDirectories.providerId, due.provider.id));
-        return providerOf(due.provider);
+        return {
+          provider: providerOf(due.provider),
+          companyId: due.companyId,
+        };
       });
-      if (provider === null) return null;
-      const { id } = provider;
+      if (claimed === null) return null;
+      const { id } = claimed.provider;
       return {
-        provider,
+        ...claimed,
         clientSecret: await secrets.open(id, LOGIN_CLIENT_SECRET_PURPOSE),
         refreshToken: await secrets.open(id, DIRECTORY_REFRESH_TOKEN_PURPOSE),
       };
     },
 
-    async heardAccounts(providerId, accounts) {
+    async heardAccounts(providerId, companyId, accounts) {
       const kept = await whileFollowed(providerId, async (tx) => {
-        await keepGoogleAccounts(tx, providerId, accounts);
+        // Held ahead of the accounts: of two checks at once, one waits here.
+        // None is taken of a company it is no longer connected to.
         const heard = await tx
           .update(loginDirectories)
           .set({ heardAt: DB_NOW, brokenAt: null, brokenReason: null })
-          .where(eq(loginDirectories.providerId, providerId))
+          .where(
+            and(
+              eq(loginDirectories.providerId, providerId),
+              sql`${loginDirectories.companyId} IS NOT DISTINCT FROM ${companyId}`,
+            ),
+          )
           .returning({ actsSince: loginDirectories.actsSince });
+        if (heard[0]) await keepGoogleAccounts(tx, providerId, accounts);
         return heard[0] ?? "not_found";
       });
       if (kept === "not_found") return;
       await actOnDirectoryNews(db, parts, { providerId });
       if (kept.actsSince !== null) return;
-      // A first check that found nobody to turn off has nothing to ask about.
-      // The row is held first, as an owner's agreement holds it.
-      await db.transaction(async (tx) => {
-        await tx
-          .select({ id: loginDirectories.providerId })
-          .from(loginDirectories)
-          .where(eq(loginDirectories.providerId, providerId))
-          .for("update");
-        if ((await membersToEnd(tx, providerId).limit(1)).length > 0) return;
-        await tx
-          .update(loginDirectories)
-          .set({ actsSince: DB_NOW })
-          .where(eq(loginDirectories.providerId, providerId));
-      });
+      await countUnasked(db, providerId);
       await actOnDirectoryNews(db, parts, { providerId });
     },
 
     async checkFailed(providerId, reason) {
       await db.transaction(async (tx) => {
-        const [directory] = await tx
-          .select()
+        const [followed] = await tx
+          .select({
+            directory: loginDirectories,
+            changedAt: loginProviders.updatedAt,
+          })
           .from(loginDirectories)
+          .innerJoin(
+            loginProviders,
+            eq(loginProviders.id, loginDirectories.providerId),
+          )
           .where(eq(loginDirectories.providerId, providerId))
-          .for("update");
-        if (!directory) return;
-        const since = directory.heardAt ?? directory.connectedAt;
+          .for("update", { of: loginDirectories });
+        if (!followed) return;
+        const { directory, changedAt } = followed;
+        // Turned off, the provider forgot when it was last heard.
+        const since =
+          directory.heardAt ??
+          (changedAt > directory.connectedAt
+            ? changedAt
+            : directory.connectedAt);
         const [broken] = await tx
           .update(loginDirectories)
           .set({
@@ -313,7 +335,37 @@ export function createPostgresLoginDirectoryStore(
       });
     },
 
-    actOnNews: () => actOnDirectoryNews(db, parts, "all"),
+    async actOnNews() {
+      const waiting = await db
+        .select({ id: loginDirectories.providerId })
+        .from(loginDirectories)
+        .where(
+          and(
+            isNull(loginDirectories.actsSince),
+            isNotNull(loginDirectories.heardAt),
+          ),
+        );
+      for (const { id } of waiting) await countUnasked(db, id);
+      return actOnDirectoryNews(db, parts, "all");
+    },
+
+    async addressHeld({ issuer, address }) {
+      const workspaceId = await parts.ownerWorkspace(db);
+      const [provider] = await db
+        .select({ id: loginProviders.id })
+        .from(loginProviders)
+        .where(
+          and(eq(loginProviders.issuer, issuer), notDeleted(loginProviders)),
+        );
+      if (workspaceId === null || !provider) return;
+      await db.transaction((tx) =>
+        parts.tellOwnersOfHeldAddress(tx, {
+          workspaceId,
+          providerId: provider.id,
+          account: address,
+        }),
+      );
+    },
   };
 }
 

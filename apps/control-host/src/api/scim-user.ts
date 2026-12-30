@@ -51,16 +51,31 @@ const userSchema = z.object({
   active: flag.nullish(),
 });
 
-/** An account of what a service sent; one that says nothing of `active` keeps `was`. */
-export function accountOf(user: unknown, was = true): DirectoryAccount {
+const invalid = (what: string) =>
+  new ScimError(400, `${what} is not valid`, "invalidValue");
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * An account a service sent whole. An attribute in another case is refused, as
+ * one left unread would be taken for one it did not send.
+ */
+export function wholeAccountOf(
+  user: unknown,
+  was: boolean | null = null,
+): DirectoryAccount {
+  for (const name of isObject(user) ? Object.keys(user) : []) {
+    if ((spelled(TOP, name) ?? name) !== name) throw invalid(name);
+  }
+  return accountOf(user, was);
+}
+
+/** An account of what a service said; `was` stays where it says no `active`. */
+function accountOf(user: unknown, was: boolean | null): DirectoryAccount {
   const parsed = userSchema.safeParse(user);
   if (!parsed.success) {
     const [issue] = parsed.error.issues;
-    throw new ScimError(
-      400,
-      `${issue?.path.join(".") || "The user"} is not valid`,
-      "invalidValue",
-    );
+    throw invalid(issue?.path.join(".") || "The user");
   }
   const { userName, externalId, displayName, name, active } = parsed.data;
   const emails = (parsed.data.emails ?? []).flatMap(
@@ -143,12 +158,17 @@ export function patchedAccount(
     const part = /^name\.(\w+)$/i.exec(bare)?.[1];
     const name = part && spelled(NAMES, part);
     if (name) {
-      user.name = { ...(user.name as Attributes | undefined), [name]: value };
+      const names = user.name ?? {};
+      if (!isObject(names)) throw invalid("name");
+      user.name = { ...names, [name]: value };
       return;
     }
     const type = /^emails\[type eq "([^"]+)"\]\.value$/i.exec(bare)?.[1];
     if (type !== undefined) {
-      const emails = (user.emails ?? []) as Attributes[];
+      const emails = user.emails ?? [];
+      if (!Array.isArray(emails) || !emails.every(isObject)) {
+        throw invalid("emails");
+      }
       const its = emails.find((email) => email.type === type);
       user.emails = its
         ? emails.map((email) => (email === its ? { ...its, value } : email))
@@ -157,9 +177,9 @@ export function patchedAccount(
   };
   for (const { op, path, value } of parsed.data.Operations) {
     if (path) set(path, op === "remove" ? undefined : value);
-    else if (typeof value === "object" && value !== null) {
+    else if (op !== "remove" && isObject(value)) {
       for (const [name, one] of Object.entries(value)) set(name, one);
-    }
+    } else throw invalid("An operation with no path");
   }
   return accountOf(user, person.active);
 }
@@ -170,7 +190,8 @@ export const resourceOf = (person: DirectoryPerson, base: string) => ({
   ...(person.externalId !== null && { externalId: person.externalId }),
   userName: person.userName,
   ...person.profile,
-  active: person.active,
+  // Not known until the service says it, and then not told as if it were.
+  ...(person.active !== null && { active: person.active }),
   meta: {
     resourceType: "User",
     created: person.createdAt.toISOString(),
@@ -192,10 +213,15 @@ export function filterOf(filter: string | undefined) {
       "invalidFilter",
     );
   }
+  const wrong = () =>
+    new ScimError(400, "The filter is not valid", "invalidFilter");
+  let value: string;
   try {
-    const value = quoted === undefined ? bare : JSON.parse(quoted);
-    return { by, value: String(value) } as const;
+    value = String(quoted === undefined ? bare : JSON.parse(quoted));
   } catch {
-    throw new ScimError(400, "The filter is not valid", "invalidFilter");
+    throw wrong();
   }
+  // No stored text has one, and PostgreSQL refuses to be asked for it.
+  if (value.includes("\0")) throw wrong();
+  return { by, value } as const;
 }

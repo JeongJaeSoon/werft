@@ -144,6 +144,10 @@ export function memberRefusal(
     return t("members.primaryOwnerKept");
   if (reasonCode(error) === "company_account_off")
     return t("members.companyAccount.off");
+  if (reasonCode(error) === "address_stays")
+    return t("members.companyAccount.addressStays", {
+      name: (error.details as { member_name: string }).member_name,
+    });
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));

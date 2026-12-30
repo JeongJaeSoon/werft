@@ -58,7 +58,7 @@ import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { workspaceToJoin } from "./company-accounts.ts";
+import { signsInAsAnother, workspaceToJoin } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -967,6 +967,7 @@ type VerifiedEmailLink =
     }
   | { outcome: "no_account" }
   | { outcome: "link_required" }
+  | { outcome: "address_held" }
   | { outcome: "rejected" };
 
 /**
@@ -980,8 +981,8 @@ type VerifiedEmailLink =
  * address lock; this locks the user, then writes method, receipt, session.
  *
  * Refused: a disabled account or one with no live membership (`rejected`,
- * which says nothing of the account); an account that already has another
- * subject of this issuer, as a link refuses (`link_required`).
+ * which says nothing of the account); one that has another subject of this
+ * issuer (`link_required`); one a followed provider gave away (`address_held`).
  */
 async function linkByVerifiedEmail(
   tx: Database,
@@ -1001,10 +1002,10 @@ async function linkByVerifiedEmail(
     .for("update");
   if (!user) return { outcome: "no_account" };
   if (user.disabledAt !== null) return { outcome: "rejected" };
+  const signsIn = { ...input, address: input.vouchedEmail, userId: user.id };
+  if (await signsInAsAnother(tx, signsIn)) return { outcome: "address_held" };
   const membership = await verifiedEmailJoinOf(tx, user.id, input.issuer);
-  if (membership === "rejected" || membership === "link_required") {
-    return { outcome: membership };
-  }
+  if (typeof membership === "string") return { outcome: membership };
   await tx.insert(loginMethods).values({
     id: input.newLoginMethodId,
     userId: user.id,
@@ -1415,8 +1416,8 @@ export async function signUpWithInvite(
           vouchedEmail: invite.email,
           providerId: input.provider.id,
         });
-        // The insert above found the account, so it cannot be missing; a
-        // disabled one stays as before, a refusal the token holder may see.
+        // The insert above found the account; the token holder may see a refusal.
+        if (joined.outcome === "address_held") return joined;
         if (joined.outcome !== "signed_in") return { outcome: "link_required" };
         return { ...joined, via: "verified_email" };
       }

@@ -49,8 +49,12 @@ export type MemberNotice =
         disabled: string[];
         /** Only their sign-ins ended: the workspace cannot do without them. */
         blocked: string[];
-        /** Accounts that may be more than one member's: nobody was changed. */
+        /** Accounts with the addresses of several members: nobody was changed. */
         unmatched: string[];
+        /** Addresses that stay with another account here: nobody was joined. */
+        held: string[];
+        /** The same of accounts that are off: nobody was changed. */
+        held_off: string[];
         /** The pending invites that ended with those disabled. */
         invites: number;
         /** The agents left with no active manager. */

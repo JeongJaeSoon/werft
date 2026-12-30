@@ -59,7 +59,7 @@ import {
   stopRequesterTurns,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
-import { companyAccountOff } from "./company-accounts.ts";
+import { letBackIn } from "./company-accounts.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import {
@@ -469,9 +469,6 @@ async function setAccess(
     if ((current !== null) === disabled) {
       return { outcome: "unchanged", member: memberRecord(target) };
     }
-    if (!disabled && (await companyAccountOff(tx, { userId }))) {
-      return { outcome: "company_account_off" };
-    }
     // No membership comes back on that the sign-in of whoever alone has a
     // password's would land on in place of the owner's one.
     if (
@@ -497,6 +494,10 @@ async function setAccess(
     // Whichever scope: either would leave nobody who signs in with a password.
     if (disabled && emergencyLoginOf(settings) === userId) {
       return { outcome: "emergency_login" };
+    }
+    // Last of what may refuse, as it writes whose account it takes them for.
+    if (!disabled && !(await letBackIn(tx, userId, actor.userId))) {
+      return { outcome: "company_account_off" };
     }
 
     if (scope === "membership") {
@@ -617,7 +618,7 @@ function unblock(
         ? { outcome: "self_protected" }
         : { outcome: "unchanged", member: memberRecord(target) };
     }
-    if (await companyAccountOff(tx, { userId })) {
+    if (!(await letBackIn(tx, userId, actor.userId))) {
       return { outcome: "company_account_off" };
     }
     await tx

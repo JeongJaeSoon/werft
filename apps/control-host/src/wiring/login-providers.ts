@@ -53,6 +53,7 @@ export function wireLoginProviders(
   setInterval(checkNow, LOOK_EVERY_MS).unref();
   return {
     login,
+    directories: store,
     /** Ahead of the login the API asks for: a provider calls with its token. */
     registerPublicRoutes: (router: ApiRouter) =>
       registerScimRoutes(router, { store, consoleOrigin, logger }),

@@ -9184,11 +9184,13 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN"],
-      409: ["ALREADY_EXISTS"],
+      409: ["ALREADY_EXISTS", "REVISION_CONFLICT"],
     },
     errorNotes: {
       ALREADY_EXISTS:
         'The address belongs to a member of the workspace; `details` is `{ field: "email", reason_code: "already_member" }`.',
+      REVISION_CONFLICT:
+        "A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.",
     },
     idempotent: false,
   },

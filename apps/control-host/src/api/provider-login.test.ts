@@ -14,6 +14,7 @@ import type {
   ExternalSignInInput,
   ExternalSignInResult,
   IdentityStore,
+  LoginDirectoryStore,
   LoginProvider,
   LoginProviderAdminStore,
   LoginProviderEntryPreview,
@@ -973,6 +974,7 @@ describe("provider sign-in routes", () => {
       /** Whom the console session cookie of a request resolves to. */
       session?: ResolvedWebSession | null;
       authorization?: AuthorizationPolicy;
+      addressHeld?: LoginDirectoryStore["addressHeld"];
     } = {},
   ) {
     const calls: ExternalSignInInput[] = [];
@@ -1007,6 +1009,9 @@ describe("provider sign-in routes", () => {
             options.authorization ??
             createAuthorizationPolicy({ identity: adminIsPrimaryOwner }),
           ...(providers ? { providers } : {}),
+          ...(options.addressHeld
+            ? { directories: { addressHeld: options.addressHeld } }
+            : {}),
           ...(options.providerWork
             ? { providerWork: options.providerWork }
             : {}),
@@ -1176,6 +1181,34 @@ describe("provider sign-in routes", () => {
         .getSetCookie()
         .some((cookie) => cookie.startsWith(`${WEB_SESSION_COOKIE_NAME}=`)),
     ).toBe(false);
+  });
+
+  test("an address that stays with somebody else's account answers to ask an owner and says no more; the owners are told", async () => {
+    const told: unknown[] = [];
+    const h = harness({
+      result: { outcome: "address_held" },
+      addressHeld: async (held) => void told.push(held),
+    });
+    const response = await h.signIn(alice);
+    expect(response.status).toBe(401);
+    expect(await errorOf(response)).toMatchObject({
+      code: "UNAUTHORIZED",
+      details: { reason_code: "ask_owner" },
+    });
+    expect(clearsFlowCookie(response)).toBe(true);
+    expect(told).toEqual([
+      { issuer: idp.issuer, address: "alice@example.com" },
+    ]);
+    expect(JSON.stringify(h.sink.records)).not.toContain("alice@example.com");
+
+    // The answer is the same when the owners could not be told.
+    const failing = harness({
+      result: { outcome: "address_held" },
+      addressHeld: async () => {
+        throw new Error("the database is away");
+      },
+    });
+    expect((await failing.signIn(alice)).status).toBe(401);
   });
 
   test("every refusal reads the same and says nothing of why, but a flow not brought back; the log does", async () => {

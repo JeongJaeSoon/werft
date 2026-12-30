@@ -482,6 +482,8 @@ describe("what a notice says", () => {
       disabled: ["Kim", "Lee"],
       blocked: [] as string[],
       unmatched: [] as string[],
+      held: [] as string[],
+      held_off: [] as string[],
       invites: 1,
       agents: ["Docs"],
     };
@@ -499,11 +501,48 @@ describe("what a notice says", () => {
     const primary = { ...none, blocked: ["Park"] };
     expect(of(primary, "ko")).toContain("오너의 로그인을 막았습니다");
     expect(of(primary, "ko")).toContain("서버 운영자에게 다른 오너를");
-    expect(of({ ...none, unmatched: ["kim@example.invalid"] }, "ko")).toContain(
-      "아무도 비활성화하지 않았습니다: kim@example.invalid.",
-    );
     const many = Array.from({ length: 12 }, (_, i) => `P${i}`);
     expect(of({ disabled: many }, "en")).toContain("P9 and 2 more.");
+  });
+
+  test("an account that is no one member's is told in other words when one member has its email than when several do", () => {
+    const of = (
+      as: "unmatched" | "held" | "held_off",
+      locale: "ko" | "en" | "ja",
+    ) =>
+      message(
+        {
+          kind: "company_accounts_off",
+          facts: {
+            provider_id: "p-1",
+            provider_name: "Hanbit SSO",
+            disabled: [],
+            blocked: [],
+            unmatched: [],
+            held: [],
+            held_off: [],
+            invites: 0,
+            agents: [],
+            [as]: ["kim@example.invalid"],
+          },
+        },
+        locale,
+      ).text;
+    expect(of("unmatched", "ko")).toBe(
+      "누구의 계정인지 정하지 못했습니다\n여러 멤버의 이메일이 한 Hanbit SSO 계정에 함께 등록되어 있어 누구의 계정인지 정하지 못했습니다: kim@example.invalid. 이 계정이 비활성화되어도 Werft에서는 아무도 비활성화하지 않습니다. 회사를 떠난 사람은 멤버 화면에서 직접 비활성화하세요.",
+    );
+    expect(of("unmatched", "en")).toContain("the emails of several members");
+    expect(of("unmatched", "ja")).toContain("複数のメンバー");
+    expect(of("held_off", "ko")).toContain(
+      "같은 사람인지 알 수 없어 아무도 비활성화하지 않았습니다: kim@example.invalid.",
+    );
+    expect(of("held_off", "en")).toContain("if it is the same person");
+    expect(of("held_off", "ja")).toContain("同じ人か確認できないため");
+    expect(of("held", "ko")).toBe(
+      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 멤버 화면에서 앞의 계정을 다시 활성화하세요. 활성 상태이면 비활성화한 뒤 다시 활성화하세요.",
+    );
+    expect(of("held", "en")).toContain("cannot join with this address");
+    expect(of("held", "ja")).toContain("このアドレスでは参加できません");
   });
 
   test("the owners are told a provider's accounts are not read, and since when", () => {

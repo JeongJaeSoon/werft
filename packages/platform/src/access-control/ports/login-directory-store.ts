@@ -20,7 +20,8 @@ export type DirectoryAccount = {
   profile: DirectoryProfile;
   /** The account's own addresses, lower-cased. */
   addresses: string[];
-  active: boolean;
+  /** Null while the service has not said: it turns nobody on or off. */
+  active: boolean | null;
 };
 
 /** An account as the provider's list has it. */
@@ -66,12 +67,15 @@ export interface LoginDirectoryAdminStore {
     audit: LoginProviderAudit;
   }): Promise<{ outcome: "stored" } | Refused>;
   /**
-   * Follows Google with an administrator's consent. One connected again acts
-   * on what it hears as it did; a first one waits for `confirm`.
+   * Follows Google with an administrator's consent. One connected again to the
+   * same company acts on what it hears as it did; a first one, or another
+   * company's, waits for `confirm`.
    */
   connectGoogle(input: {
     providerId: string;
     accountEmail: string;
+    /** Google's id of the company the consent is for. */
+    companyId: string;
     refreshToken: string;
     audit: LoginProviderAudit;
   }): Promise<{ outcome: "stored" } | Refused>;
@@ -121,12 +125,17 @@ export interface LoginDirectoryStore {
   /** Takes the next Google check that is due, or null. */
   claimCheck(): Promise<{
     provider: LoginProvider;
+    companyId: string | null;
     clientSecret: string | null;
     refreshToken: string | null;
   } | null>;
-  /** Every account of a check that read them all. */
+  /**
+   * Every account of a check that read them all; not taken once the provider
+   * is connected to a company other than the one the check was claimed for.
+   */
   heardAccounts(
     providerId: string,
+    companyId: string | null,
     accounts: readonly GoogleAccount[],
   ): Promise<void>;
   /** A check that did not; the owners are told once it is broken by it. */
@@ -134,4 +143,10 @@ export interface LoginDirectoryStore {
 
   /** Acts on what was heard and not yet acted on; of how many accounts. */
   actOnNews(): Promise<number>;
+
+  /**
+   * Tells the owners that somebody signed in at the provider with an address
+   * that stays with another account here, once a day of each address.
+   */
+  addressHeld(signIn: { issuer: string; address: string }): Promise<void>;
 }

@@ -15,6 +15,7 @@ import { hasDepartedLeftovers } from "./departed-asks.ts";
 import {
   tellOwnersOfAccess,
   tellOwnersOfBreak,
+  tellOwnersOfHeldAddress,
   tellOwnersOfUnmatched,
 } from "./member-access-notices.ts";
 import { hearAccounts, recordAccountStates } from "./slack-account-states.ts";
@@ -41,6 +42,7 @@ export function accessEndsStores(
         ...parts,
         ownerWorkspace: secretOwnerWorkspace,
         tellOwnersOfUnmatched,
+        tellOwnersOfHeldAddress,
         tellOwnersOfBreak,
       }),
   };

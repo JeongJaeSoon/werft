@@ -34,7 +34,7 @@ Werft의 목표는 자격 증명과 `.gitignore` 대상 파일의 값이 어디�
 | D19 | Google 프로필 사진(PNG·JPEG·WebP, 사람마다 한 장, `256` KiB까지) | PostgreSQL `user_photos` | 사진 그대로 | 그 Google 연결을 끊을 때, Google에서 사진을 없앤 뒤 다시 로그인할 때, 멤버를 비활성화하고 90일 뒤(다른 워크스페이스에 살아 있는 사람은 제외). 공급자 끄기로는 지우지 않는다 |
 | D20 | 올리거나 GitHub 저장소에서 가져온 스킬과 확장 묶음(모든 버전의 파일) | bucket `workspaces/<id>/bundles/` | 없음. 파일 그대로. 저장하기 전 검사에서 비밀 값으로 보이는 것이 나온 버전은 저장하지 않는다 | 삭제하지 않는다. 버전을 보관해도 남는다 |
 | D21 | 웹 콘솔에서 메시지에 붙이려고 올린 파일 | bucket `uploads/<workspace id>/`. 세션에 가면 사본이 `sessions/<id>/`에 생긴다 | 없음. 파일 그대로 | checkpoint GC가 `24`시간이 지나도록 보내지 않은 파일과 세션에 사본이 생긴 파일을 지운다. 대화나 세션이 삭제된 파일은 하루 한 번 도는 purge job이 지운다. 사본은 D9와 같다. 객체 보호를 쓰지 않는 bucket에서는 지우지 않는다 |
-| D22 | 로그인 서비스가 알려 준 계정(이름, 이메일, 켜짐과 꺼짐). SCIM은 보낸 사람 모두, Google은 비활성화된 멤버만 | PostgreSQL `login_directory_people` | 없음. 원문 | 로그인 서비스를 삭제할 때. [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation)를 끄는 것으로는 지우지 않는다 |
+| D22 | 로그인 서비스가 알려 준 계정. SCIM은 보낸 사람 모두의 번호, 이름, 이메일, 켜짐과 꺼짐. Google은 Werft에 계정이 있는 사람과 이메일이나 로그인한 번호가 맞는 것만, 켜져 있어도 번호, 이메일과 별칭, 켜짐과 꺼짐을 둔다(이름은 두지 않는다). 번호는 이메일이 바뀌어도 같은 사람을 알아보고, 이메일을 다른 사람이 받은 것을 가려내는 데 쓴다. Google은 연결한 관리자의 이메일과 회사 번호도 둔다 | PostgreSQL `login_directory_people`, `login_directories` | 없음. 원문 | 로그인 서비스를 삭제할 때. [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation)를 끄면 관리자의 이메일과 회사 번호, 켜짐과 꺼짐, 멤버와 이어지지 않은 삭제된 계정을 지우고, 나머지는 남긴다. 다른 회사의 Google로 다시 연결하면 앞 회사의 것은 비활성화된 멤버의 계정만 남긴다 |
 
 Slack 앱을 지우거나 Slack 연결을 끊어도, 게스트나 다른 회사 소속으로 확인된 계정은 Slack 계정 ID와 그 구분이 PostgreSQL에 남는다. 지우면 그 사람이 [게스트](/integrations/slack#guest-use)가 아니라 멤버로 다뤄지기 때문이다. 다시 연결한 계정이 멤버로 확인된 뒤 앱을 지우면 함께 지워진다.
 

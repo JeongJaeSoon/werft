@@ -60,6 +60,8 @@ export type InviteSignUpResult =
    * linked to; nothing is joined to it.
    */
   | { outcome: "link_required" }
+  /** As a sign-in answers it. */
+  | { outcome: "address_held" }
   | { outcome: "provider_off" };
 
 /** Linking an external account to the user of a live session. */

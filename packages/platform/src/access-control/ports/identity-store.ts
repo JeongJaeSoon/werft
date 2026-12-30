@@ -249,6 +249,11 @@ export type ExternalSignInResult =
       expiresAt: Date;
     }
   | { outcome: "link_required" }
+  /**
+   * The address stays with an account here that a followed provider's list says
+   * is not theirs. Only an owner can say otherwise.
+   */
+  | { outcome: "address_held" }
   /** The provider was turned off, changed or removed while the flow ran. */
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
@@ -477,6 +482,12 @@ export type CreateInviteResult =
   | { outcome: "already_member" }
   /** A sign-in provider says the account with this address is off. */
   | { outcome: "company_account_off" }
+  /**
+   * The address stays with an account here, and the company gave it to another
+   * of its own: whoever has it there could not come in by the invite. With the
+   * name of whose it is, for whoever manages the members.
+   */
+  | { outcome: "address_stays"; name: string }
   | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =

@@ -139,6 +139,21 @@ describe("invite service", () => {
     expect(asked?.decision.request.action).toBe("member.manage");
   });
 
+  test("an invite to an address that stays with somebody's account says whose it is, to whoever manages the members", async () => {
+    const s = service({
+      createInvite: async () => ({ outcome: "address_stays", name: "Kim" }),
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(ADMIN, "owner")),
+    ).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "address_stays", member_name: "Kim" },
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(MEMBER, "member")),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
   test("each write's rule outcomes are its refusals; the rest leave the allow", () => {
     const table = <O extends string>(of: (o: O) => unknown, outcomes: O[]) =>
       Object.fromEntries(outcomes.map((o) => [o, of(o)]));

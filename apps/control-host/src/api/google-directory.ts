@@ -57,6 +57,7 @@ const usersSchema = z.object({
         aliases: z.array(z.string()).default([]),
         suspended: z.boolean().default(false),
         archived: z.boolean().default(false),
+        customerId: z.string().min(1).optional(),
       }),
     )
     .default([]),
@@ -172,7 +173,7 @@ export function createGoogleDirectory(deps: {
       }),
 
     /**
-     * Whose consent it is and the token it lasts by, once it was seen to read
+     * Whose consent it is, of which company, and the token it lasts by, once it was seen to read
      * the accounts. Throws `consentRefused` or OidcUnavailableError.
      */
     async takeConsent(
@@ -183,7 +184,11 @@ export function createGoogleDirectory(deps: {
         nonce: string;
         verifier: string;
       },
-    ): Promise<{ accountEmail: string; refreshToken: string }> {
+    ): Promise<{
+      companyId: string;
+      accountEmail: string;
+      refreshToken: string;
+    }> {
       const { provider } = client;
       // A sign-in has no use for the tokens beside the id_token, so they are
       // read off the exchange here.
@@ -226,7 +231,15 @@ export function createGoogleDirectory(deps: {
             : "not_an_administrator",
         );
       }
-      return { accountEmail: email, refreshToken: tokens.refresh_token };
+      const companyId = first.users[0]?.customerId;
+      if (companyId === undefined) {
+        throw new OidcUnavailableError("unreachable", "no_customer_id");
+      }
+      return {
+        companyId,
+        accountEmail: email,
+        refreshToken: tokens.refresh_token,
+      };
     },
 
     /** Every account, those deleted lately too, or why not all were read. */
@@ -289,34 +302,41 @@ export async function checkDirectories(deps: {
   logger: StructuredLogger;
 }): Promise<void> {
   const { store, google, logger } = deps;
-  try {
-    await store.actOnNews();
-    for (;;) {
-      const due = await store.claimCheck();
-      if (due === null) return;
-      const { provider, clientSecret, refreshToken } = due;
-      const heard =
-        clientSecret === null || refreshToken === null
-          ? ({ unread: "refused", said: "secret_unopened" } as const)
-          : await google
-              .accounts({ provider, clientSecret }, refreshToken)
-              .catch((error) => ({
-                unread: "unreachable" as const,
-                said: String(error),
-              }));
-      if ("unread" in heard) {
-        logger.warn("Google's accounts were not read", {
-          provider_id: provider.id,
-          reason: heard.said,
-        });
-        await store.checkFailed(provider.id, heard.unread);
-      } else {
-        await store.heardAccounts(provider.id, heard);
-      }
-    }
-  } catch (error) {
+  // What goes wrong with one person or provider stops no other.
+  const goOn = (providerId?: string) => (error: unknown) =>
     logger.warn("Sign-in providers' accounts were not followed", {
+      ...(providerId && { provider_id: providerId }),
       error: String(error),
     });
+  await store.actOnNews().catch(goOn());
+  for (;;) {
+    const due = await store.claimCheck().catch((error) => {
+      goOn()(error);
+      return null;
+    });
+    if (due === null) return;
+    const { provider, companyId, clientSecret, refreshToken } = due;
+    const heard =
+      clientSecret === null || refreshToken === null
+        ? ({ unread: "refused", said: "secret_unopened" } as const)
+        : await google
+            .accounts({ provider, clientSecret }, refreshToken)
+            .catch((error) => ({
+              unread: "unreachable" as const,
+              said: String(error),
+            }));
+    if ("unread" in heard) {
+      logger.warn("Google's accounts were not read", {
+        provider_id: provider.id,
+        reason: heard.said,
+      });
+      await store
+        .checkFailed(provider.id, heard.unread)
+        .catch(goOn(provider.id));
+    } else {
+      await store
+        .heardAccounts(provider.id, companyId, heard)
+        .catch(goOn(provider.id));
+    }
   }
 }

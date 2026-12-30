@@ -41,6 +41,7 @@ import {
   startMockOidcServer,
 } from "@werft-ai/testkit/fakes/oidc";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   checkDirectories,
@@ -88,6 +89,8 @@ let google: {
   refreshToken: string | undefined;
   users: User[];
   deleted: User[];
+  /** Google's id of the company the accounts are of. */
+  company: string | undefined;
   /** Answers instead of a page of accounts. */
   refuses: { status: number; reason?: string } | null;
   /** Answers instead of a new access token. */
@@ -107,6 +110,8 @@ const request: ProviderRequest = async (url, init, _policy) => {
     const { refuses } = google;
     if (refuses) {
       if (refuses.status >= 500) throw new OidcUnavailableError("answered", "");
+      // Another shape than an account's, as a success.
+      if (refuses.status === 200) return answer({ users: [{ id: "g-kim" }] });
       const errors = refuses.reason ? [{ reason: refuses.reason }] : [];
       return answer({ error: { errors } }, refuses.status);
     }
@@ -117,7 +122,9 @@ const request: ProviderRequest = async (url, init, _policy) => {
         : google.users;
     const at = Number(target.searchParams.get("pageToken") ?? 0);
     return answer({
-      users: all.slice(at, at + 1),
+      users: all
+        .slice(at, at + 1)
+        .map((user) => ({ ...user, customerId: google.company })),
       ...(at + 1 < all.length && { nextPageToken: String(at + 1) }),
     });
   }
@@ -188,6 +195,7 @@ beforeEach(async () => {
       { id: "g-kim", primaryEmail: addressOf(kim) },
     ],
     deleted: [],
+    company: "C-1",
     refuses: null,
     tokenStatus: 200,
     asked: [],
@@ -429,9 +437,23 @@ describe("a Google administrator's consent", () => {
     });
   }
 
-  test("a busy Google is not an answer about the account", async () => {
-    google.refuses = { status: 403, reason: "quotaExceeded" };
+  test.each([
+    [
+      "a busy Google",
+      () => {
+        google.refuses = { status: 403, reason: "quotaExceeded" };
+      },
+    ],
+    [
+      "one that does not say which company it is of",
+      () => {
+        google.company = undefined;
+      },
+    ],
+  ])("%s is not an answer about the account", async (_what, set) => {
+    set();
     expect((await refusal(connect())).code).toBe("BACKEND_UNAVAILABLE");
+    expect(await db.select().from(schema.loginDirectories)).toEqual([]);
   });
 });
 
@@ -459,6 +481,46 @@ describe("a check of Google's accounts", () => {
     id: "g-kim",
     primaryEmail: addressOf(kim),
     ...over,
+  });
+
+  test("connected to another company, it is a first one again, and to the same one it is not", async () => {
+    await connect();
+    await check();
+    await connect();
+    expect(await stateOf()).toBe("on");
+    google.company = "C-2";
+    google.users = [kimAs({ suspended: true })];
+    await connect();
+    expect(await stateOf()).toBe("checking");
+    await check();
+    expect(await stateOf()).toBe("confirm");
+    expect(await accessOf(db, kim)).toBe("in");
+  });
+
+  test("with nobody left to ask about, it does not ask", async () => {
+    google.users = [kimAs({ suspended: true })];
+    await connect();
+    await check();
+    expect(await stateOf()).toBe("confirm");
+    await db
+      .update(schema.memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(schema.memberships.userId, idOf(kim)));
+    expect(await stateOf()).toBe("checking");
+    await check();
+    expect(await stateOf()).toBe("on");
+  });
+
+  test("goes on when something else fails", async () => {
+    await connect();
+    const failing = { ...store(), actOnNews: () => Promise.reject("cut off") };
+    await checkDirectories({
+      store: failing,
+      google: directory(),
+      logger: logger(),
+    });
+    expect(await stateOf()).toBe("on");
+    expect(JSON.stringify(log.records)).toContain("cut off");
   });
 
   test("suspended, archived and deleted turn off, being unlisted does not, and back on returns", async () => {
@@ -508,6 +570,7 @@ describe("a check of Google's accounts", () => {
     for (const refuses of [
       { status: 503 },
       { status: 429 },
+      { status: 200 },
       { status: 403, reason: "userRateLimitExceeded" },
     ]) {
       expect(await failing(() => Object.assign(google, { refuses }))).toBe(

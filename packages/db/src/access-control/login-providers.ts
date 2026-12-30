@@ -36,6 +36,7 @@ import {
 } from "../secrets/index.ts";
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { signsInAsAnother } from "./company-accounts.ts";
 import { forgetDirectoryWord } from "./directory-news.ts";
 import { verifiedEmailJoinOf } from "./identity.ts";
 import {
@@ -976,7 +977,17 @@ export function createPostgresLoginProviderAdminStore(
         .from(users)
         .where(eq(users.email, input.email));
       if (!account) return "none";
-      if (account.disabledAt !== null) return "refused";
+      if (
+        account.disabledAt !== null ||
+        (await signsInAsAnother(db, {
+          issuer: input.issuer,
+          subject: input.subject,
+          address: input.email,
+          userId: account.id,
+        }))
+      ) {
+        return "refused";
+      }
       const join = await verifiedEmailJoinOf(db, account.id, input.issuer);
       if (join === "rejected") return "refused";
       return join === "link_required" ? "account_exists" : "linkable";

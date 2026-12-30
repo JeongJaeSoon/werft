@@ -295,11 +295,28 @@ describe("the list is the service's own", () => {
         Operations: [{ op: "remove", path: "active" }],
       });
     };
+    const said = async () => [
+      (await call("GET", at)).body.active,
+      (await found(userName)).body.Resources[0].active,
+      await accessOf(db, kim),
+    ];
+    const off = [false, false, "disabled:login_provider"];
     await quiet();
-    expect(await accessOf(db, kim)).toBe("in");
+    expect(await said()).toEqual([undefined, undefined, "in"]);
     await call("PUT", at, { userName, active: false });
     await quiet();
-    expect(await accessOf(db, kim)).toBe("disabled:login_provider");
+    expect(await said()).toEqual(off);
+
+    // What it said before it was turned off here is not known any more.
+    await createPostgresLoginProviderAdminStore(db, key).disable({
+      id: followed.providerId,
+      audit: followed.audit(),
+    });
+    await db.update(schema.loginProviders).set({ enabled: true });
+    await quiet();
+    expect(await said()).toEqual([undefined, undefined, off[2]]);
+    await call("PUT", at, { userName, active: true });
+    expect(await said()).toEqual([true, true, "in"]);
   });
 
   test("pages keep their order, and a user name is one person's, whatever its case", async () => {
@@ -334,9 +351,59 @@ describe("the list is the service's own", () => {
       { userName: "a", active: "off" },
     ],
     ["another filter", "GET", '/Users?filter=active eq "true"', undefined],
+    [
+      "a filter with a character no name has",
+      "GET",
+      `/Users?filter=${encodeURIComponent('userName eq "a\\u0000"')}`,
+      undefined,
+    ],
+    [
+      "a page that is too far",
+      "GET",
+      "/Users?startIndex=99999999999999999999",
+      undefined,
+    ],
+    [
+      "`active` in another case",
+      "POST",
+      "/Users",
+      { userName: "a", Active: false },
+    ],
   ] as const)("%s is refused", async (_what, method, path, body) => {
     expect((await call(method, path, body)).status).toBe(400);
   });
+
+  test.each([
+    ["`active` in another case", "PUT", { Active: false }],
+    ["a list of changes", "PATCH", { value: [{ active: false }] }],
+    ["a change of nothing named", "PATCH", { value: "active" }],
+    ["emails that are no list", "PATCH", { value: { emails: "a@b.c" } }],
+    ["emails that are no emails", "PATCH", { value: { emails: ["a@b.c"] } }],
+    ["a name that is no name", "PATCH", { value: { name: "Kim" } }],
+  ] as const)(
+    "%s is refused of somebody it has, and changes nothing",
+    async (_what, method, change) => {
+      const userName = addressOf(kim);
+      const { body } = await call("POST", "/Users", { userName, active: true });
+      const at = `/Users/${body.id}`;
+      const parts = [
+        { path: 'emails[type eq "work"].value', value: "a@example.invalid" },
+        { path: "name.givenName", value: "Kim" },
+      ];
+      const sent =
+        method === "PUT"
+          ? { userName, ...change }
+          : {
+              Operations: [change, ...parts].map((one) => ({
+                op: "replace",
+                ...one,
+              })),
+            };
+      expect((await call(method, at, sent)).status).toBe(400);
+      expect((await call("GET", at)).body).toEqual(body);
+      expect(await accessOf(db, kim)).toBe("in");
+    },
+  );
 });
 
 describe("the token", () => {

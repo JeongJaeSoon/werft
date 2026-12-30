@@ -1972,6 +1972,7 @@ const auth = {
   authorization,
   ...access.signedIn,
   providers: loginProviders.login,
+  directories: loginProviders.directories,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,
   passwords,

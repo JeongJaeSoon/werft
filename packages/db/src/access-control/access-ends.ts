@@ -345,7 +345,14 @@ export function createPostgresAccessEnds(
           await disable(
             tx,
             person,
-            { via: target.blockedVia, providerId: target.endedByProviderId },
+            {
+              via: target.blockedVia,
+              // The provider's id may outlast its word.
+              providerId:
+                target.blockedVia === "login_provider"
+                  ? target.endedByProviderId
+                  : null,
+            },
             parts,
           );
           disabled += 1;

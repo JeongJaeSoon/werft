@@ -70,6 +70,8 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
       : "loginMethods.callback.taken";
   if (error.code === "UNAUTHORIZED" && reasonCode(error) === "flow_elsewhere")
     return joining ? "invite.provider.elsewhere" : "login.provider.elsewhere";
+  if (error.code === "UNAUTHORIZED" && reasonCode(error) === "ask_owner")
+    return "login.provider.askOwner";
   if (error.code === "UNAUTHORIZED")
     // Joining from an invite does not go by the provider's address, and the
     // server does not say what it was (the invite ended meanwhile, what the

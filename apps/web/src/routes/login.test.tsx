@@ -341,6 +341,12 @@ describe("공급자 콜백", () => {
         `로그인을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소(${window.location.origin})에서 처음부터 다시 시작하세요.`,
       ],
       [
+        apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {
+          reason_code: "ask_owner",
+        }),
+        "이 계정으로 로그인하지 못했습니다 — 워크스페이스 오너에게 물어보세요.",
+      ],
+      [
         // Any other reason code is not taken for one.
         apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {
           reason_code: "state_mismatch",

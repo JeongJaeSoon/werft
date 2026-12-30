@@ -8,7 +8,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { loginDirectories, loginProviders } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { membersToEnd } from "./directory-news.ts";
+import { leaveCompany, membersToEnd, unreadNews } from "./directory-news.ts";
 import {
   lockedProvider,
   type ProviderSecrets,
@@ -102,7 +102,7 @@ export function createPostgresLoginDirectoryAdminStore(
         return { outcome: "stored" };
       }),
 
-    connectGoogle: ({ accountEmail, ...input }) =>
+    connectGoogle: ({ accountEmail, companyId, ...input }) =>
       secrets.storingRefreshToken(input, async (tx, store) => {
         const { providerId, audit } = input;
         const provider = await providerToFollow(tx, providerId, audit);
@@ -112,16 +112,24 @@ export function createPostgresLoginDirectoryAdminStore(
           connectedBy: audit.userId,
           connectedAt: DB_NOW,
           accountEmail,
+          companyId,
           nextCheckAt: DB_NOW,
           brokenAt: null,
           brokenReason: null,
         };
+        const [before] = await tx
+          .select({ companyId: loginDirectories.companyId })
+          .from(loginDirectories)
+          .where(eq(loginDirectories.providerId, providerId));
+        // Another company's list is a first one: its owner agrees to it anew.
+        const anew = before !== undefined && before.companyId !== companyId;
+        if (anew) await leaveCompany(tx, providerId);
         await tx
           .insert(loginDirectories)
           .values({ providerId, kind: "google", ...connected })
           .onConflictDoUpdate({
             target: loginDirectories.providerId,
-            set: connected,
+            set: anew ? { ...connected, actsSince: null } : connected,
           });
         await writeUserWorkspaceReceipt(tx, audit, "connect_login_directory", {
           provider_id: providerId,
@@ -146,6 +154,7 @@ export function createPostgresLoginDirectoryAdminStore(
         const ends = await membersToEnd(tx, providerId);
         if (
           directory.heardAt === null ||
+          (await unreadNews(tx, providerId)) > 0 ||
           ends.some(({ userId }) => !userIds.includes(userId))
         ) {
           return { outcome: "changed" };

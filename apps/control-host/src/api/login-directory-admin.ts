@@ -67,7 +67,8 @@ function viewOf(record: LoginDirectoryRecord): LoginDirectoryView {
       ? "broken"
       : toConfirm === null
         ? "on"
-        : heardAt === null
+        : // With nobody to ask about, it is on in a moment by itself.
+          heardAt === null || toConfirm.length === 0
           ? "checking"
           : "confirm",
     connected_at: record.connectedAt.toISOString(),

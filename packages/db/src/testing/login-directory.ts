@@ -57,6 +57,18 @@ export async function directory(
     receiptId: randomUUID(),
     requestId: randomUUID(),
   });
+  let company = "C-1";
+  /** An administrator of the company gives the consent, for Google. */
+  const connect = (companyId: string) => {
+    company = companyId;
+    return admin.connectGoogle({
+      providerId,
+      accountEmail: "admin@example.invalid",
+      companyId,
+      refreshToken: randomBytes(18).toString("base64url"),
+      audit: audit(),
+    });
+  };
   if (kind === "scim") {
     await admin.setScimToken({
       providerId,
@@ -64,12 +76,7 @@ export async function directory(
       audit: audit(),
     });
   } else {
-    await admin.connectGoogle({
-      providerId,
-      accountEmail: "admin@example.invalid",
-      refreshToken: randomBytes(18).toString("base64url"),
-      audit: audit(),
-    });
+    await connect(company);
   }
   return {
     provider,
@@ -90,7 +97,8 @@ export async function directory(
         active,
       })),
     hears: (...accounts: GoogleAccount[]) =>
-      store.heardAccounts(providerId, accounts),
+      store.heardAccounts(providerId, company, accounts),
+    connect,
   };
 }
 

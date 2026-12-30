@@ -803,6 +803,24 @@ describe("입력 검증(W24 규약)", () => {
     expect(document.activeElement === other).toBe(true);
   });
 
+  test("앞서 쓰던 사람의 계정에 남아 있는 주소는 까닭과 할 일을 말한다", async () => {
+    renderMembers(() =>
+      apiError(409, "REVISION_CONFLICT", "This address stays", false, {
+        reason_code: "address_stays",
+        member_name: "Kim",
+      }),
+    );
+    const { user, dialog } = await open();
+    await user.type(within(dialog).getByLabelText("이메일"), "new@example.com");
+    await user.click(
+      within(dialog).getByRole("button", { name: "초대 링크 만들기" }),
+    );
+    const refusal = await screen.findByRole("alert");
+    expect(refusal.textContent).toContain(
+      "Kim 님이 쓰던 이메일입니다. 같은 사람이면 목록에서 다시 활성화하고, 다른 사람이면 다른 주소로 초대하세요.",
+    );
+  });
+
   test("서버가 거절한 초대(403)는 비활성 버튼과 같은 문구로 보인다", async () => {
     renderMembers(() =>
       apiError(403, "FORBIDDEN", "This principal does not hold member.manage"),
