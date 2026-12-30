@@ -941,6 +941,7 @@ describe("Claude SDK adapter options", () => {
 
   test("the calls a refusal's interrupt cancels before they start are published not_run with it", async () => {
     const ledger = new TurnLedger("s1");
+    ledger.queued("a");
     // One answer asked for four tools: the first ran and failed, a person is
     // asked of the second and the third, and the fourth waits its turn.
     ledger.toolStarting("toolu_failed");
