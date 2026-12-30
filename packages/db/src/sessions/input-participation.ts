@@ -197,7 +197,12 @@ export type SessionInputParticipation<Part = unknown> = {
    * The session, its row held, is given another agent's words: closes it to
    * whom those are closed to by now.
    */
-  takeWords(tx: Database, sessionId: string, of: WordsOf): Promise<void>;
+  takeWords(
+    tx: Database,
+    sessionId: string,
+    /** Absent where the input is of no agent's words. */
+    of: WordsOf | undefined,
+  ): Promise<void>;
 };
 
 /**

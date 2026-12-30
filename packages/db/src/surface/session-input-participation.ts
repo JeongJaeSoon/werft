@@ -190,7 +190,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
 
     attachAsked: attachAskedSession,
 
-    takeWords: (tx, sessionId, of) => takeWords(tx, { sessionId }, of),
+    async takeWords(tx, sessionId, of) {
+      if (of !== undefined) await takeWords(tx, { sessionId }, of);
+    },
 
     async handedOnEnded(tx, from) {
       return (
