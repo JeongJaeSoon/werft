@@ -248,8 +248,11 @@ async function runSetPrimaryOwner(
   withDatabase: typeof withJobDatabase,
 ): Promise<number> {
   let args: { email: string };
+  // Read first: an address the link cannot use has to stop this before it writes.
+  let consoleOrigin: string | null;
   try {
     args = parseSetPrimaryOwnerArgs(argv);
+    consoleOrigin = consoleOriginFrom(env);
   } catch (error) {
     printError(messageOf(error));
     return 2;
@@ -294,7 +297,7 @@ async function runSetPrimaryOwner(
       console.log(
         `Password sign-in is closed and they have no password. They create one with this link before ${result.passwordLinkExpiresAt.toISOString()}:`,
       );
-      console.log(passwordResetLink(token, consoleOriginFrom(env)));
+      console.log(passwordResetLink(token, consoleOrigin));
     }
     return 0;
   } catch (error) {

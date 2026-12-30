@@ -408,6 +408,28 @@ describe("runAdmin set-primary-owner", () => {
     }
   });
 
+  test("a CONSOLE_ORIGIN no link can start with exits 2 before the database is opened", async () => {
+    let opened = false;
+    const withDatabase: typeof withJobDatabase = async () => {
+      opened = true;
+      throw new Error("opened");
+    };
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await runAdmin(
+          argv,
+          { DATABASE_URL: "unused", CONSOLE_ORIGIN: "not an address" },
+          withDatabase,
+        ),
+      ).toBe(2);
+      expect(String(stderr.mock.calls.at(-1)?.[0])).toContain("CONSOLE_ORIGIN");
+      expect(opened).toBe(false);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   test("exits 3 when no live owner has the address, and 1 without a database", async () => {
     const client = await migratedPGlite();
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
