@@ -55,6 +55,10 @@ export const POSTS_OF_TURN = sql`o.dedupe_key IN ('conversation_reply:' || ct.id
   'task_proposal:' || ct.id::text, 'routine_proposal:' || ct.id::text,
   'channel_introduction:' || ct.id::text)`;
 
+/** The id, as text, of the turn `o` is one of `POSTS_OF_TURN` for, else null. */
+export const TURN_OF_POST = sql`substring(o.dedupe_key FROM
+  '^(?:conversation_reply|task_proposal|routine_proposal|channel_introduction):([0-9a-f-]{36})$')`;
+
 /** POST_DELETED for the answer, or proposal's card, of the turn `ct`. */
 export const ANSWER_DELETED = sql`EXISTS (
   SELECT 1 FROM slack_outbox o WHERE ${POSTS_OF_TURN} AND ${POST_DELETED})`;

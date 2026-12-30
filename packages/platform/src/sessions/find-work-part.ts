@@ -5,7 +5,7 @@ import {
   type WerftMcpPart,
   type WorkFinder,
 } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
+import { type MemoryAudience, UPDATE_NOT_SAVED } from "../memory/index.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
@@ -61,7 +61,10 @@ export const outsidersRead = (audiences: readonly MemoryAudience[]) =>
  */
 export function findWorkPart(deps: {
   finder: AgentWorkFinder;
-  reads: Pick<WorkReadStore, "callingTurn" | "keepForSession">;
+  reads: Pick<
+    WorkReadStore,
+    "callingTurn" | "keepForSession" | "updateNotSaved"
+  >;
   readers: SessionPlaceReaders;
   authorization: PrivateChannelReader;
 }): WerftMcpPart {
@@ -94,6 +97,8 @@ export function findWorkPart(deps: {
           };
         },
         keep: (call, _place, works) => deps.reads.keepForSession(call, works),
+        memoryNote: async (call) =>
+          (await deps.reads.updateNotSaved(call)) ? UPDATE_NOT_SAVED : null,
       }),
     ],
   };

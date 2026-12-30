@@ -105,6 +105,7 @@ async function handedOver(from: "Dependabot" | "a session") {
   const row = {
     repositoryId,
     name: "acme/app",
+    alertsFrom: null,
     lastAgentId: null,
     ...(from === "Dependabot"
       ? { packages: [], alerts }

@@ -150,6 +150,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
+    /** The turns whose answers were read, by read. */
+    answersOf: [] as string[][],
     written: [] as unknown[],
     marked: [] as string[],
     /** The turns taken to have held the agent's notes of a DM. */
@@ -191,8 +193,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async repositoryReadsClosed() {
       return false;
     },
-    async addDirectSources(_turnId, keys, written) {
+    async addDirectSources(_turnId, keys, written, answersOf = []) {
       seen.added.push([...keys]);
+      seen.answersOf.push([...answersOf]);
       seen.written.push(written);
       return state.running;
     },
@@ -1153,6 +1156,9 @@ describe("what of its tasks a turn is told", () => {
       { answer: "up", reason: null },
       { answer: null, reason: null },
     ]);
+    // Whose answers were given is kept, though none names a source.
+    const [first, second] = s.state.records.map(({ turnId }) => turnId);
+    expect(s.seen.answersOf).toEqual([[first, second]] as string[][]);
     s.state.askers = { kind: "members", userIds: [member] };
     expect((await s.data("read_turns")).turns).toHaveLength(3);
   });

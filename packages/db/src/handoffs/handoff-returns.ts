@@ -21,7 +21,12 @@ import {
   pendingRequests,
   users,
 } from "../schema.ts";
-import { cutOffWork, heldWithTurn, takesSetAside } from "../sessions/index.ts";
+import {
+  cutOffWork,
+  heldWithTurn,
+  takesSetAside,
+  type WordsOf,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { takeUp } from "./handoff-looks.ts";
@@ -339,6 +344,13 @@ export type UntoldReturn = {
   handoff: HandoffRow;
   word: HandoffMessageRow | null;
 };
+
+/** The sessions that did the work: what came back is made of what they held. */
+export const writtenIn = (
+  back: readonly { handoff: Pick<HandoffRow, "receiverSessionId"> }[],
+): WordsOf => ({
+  sessions: back.flatMap(({ handoff }) => handoff.receiverSessionId ?? []),
+});
 
 /**
  * The handoff, held, and the word it came back with, as long as it stands as

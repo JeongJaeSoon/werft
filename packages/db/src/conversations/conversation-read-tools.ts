@@ -80,6 +80,7 @@ import {
   recordTurnRepositoryRead,
   tallyRepositoryRead,
 } from "./turn-repository-reads.ts";
+import { takeWords, writersOf } from "./work-reads.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
@@ -485,7 +486,7 @@ export function createPostgresConversationReadToolStore(
       return row?.closed === true;
     },
 
-    addDirectSources(turnId, keys, written) {
+    addDirectSources(turnId, keys, written, answersOf = []) {
       return db.transaction(async (tx) => {
         const [of] = rowsOf<{ workspace_id: string }>(
           await tx.execute(sql`
@@ -522,6 +523,15 @@ export function createPostgresConversationReadToolStore(
           UPDATE conversation_turns
           SET sources = ${stored === null ? null : JSON.stringify(stored)}::jsonb
           WHERE id = ${turnId}::uuid`);
+        const posted = await writersOf(tx, of.workspace_id, keys);
+        await takeWords(
+          tx,
+          { turnId },
+          {
+            sessions: posted.sessions,
+            turns: [...posted.turns, ...answersOf],
+          },
+        );
         return true;
       });
     },

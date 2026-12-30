@@ -469,6 +469,7 @@ describe("a delete of a conversation's records", () => {
       goesOn: () => sql<boolean>`false`,
       endWaits: async () => {},
       placeOf: slackSessionPlaceParticipation.place,
+      takeWords: async () => {},
       tellUnconfirmed: async () => {},
       conversationTurnRuns: async () => true,
       onError: (_, error) => {

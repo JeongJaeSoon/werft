@@ -7,8 +7,16 @@ import type {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 
+/** Where words come from: sessions, and conversation turns told of others'. */
+export type WordsOf = {
+  sessions: readonly string[];
+  turns?: readonly string[];
+};
+
 /** What a turn that takes another agent's words is stored with. */
 export type HandedInput = {
+  /** Where those words were written. */
+  wordsOf: WordsOf;
   /** The credential the person whose request it all began with came in on. */
   requesterAuth: RequesterAuth | null;
   /** The agents whose words it takes. */

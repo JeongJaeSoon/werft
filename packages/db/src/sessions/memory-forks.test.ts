@@ -8,14 +8,16 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createWorkReadStoreWith } from "../conversations/work-reads.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessionCarriedTurns, sessions } from "../schema.ts";
+import { attempts, sessionCarriedTurns, sessions, turns } from "../schema.ts";
 import { oldMemoryScene } from "../testing/old-memory.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
 import { heldByWorker, memorySince, type TurnMemory } from "./memory-turns.ts";
+import { unsavedMemoryLine } from "./turn-handoff.ts";
 
 let client: PGlite;
 let db: Database;
@@ -173,8 +175,83 @@ describe("[보안] the folder a session that updates a repository's packages wri
       "everyone",
       "team",
     ]);
-    // Asked to remember something, it says what a session that may not does.
-    expect(memory).toMatchObject({ saving: "new_thread" });
+    // Asked to remember something, it says that it was not saved, and why.
+    expect(memory.saving).toBe("update");
+    expect((await memorySince(db, shown, 1, s.readers)).saving).toBe("here");
+  });
+
+  /** Has the session read of `source`, by its words or how it stands alone. */
+  const told = async (
+    { readers }: Scene,
+    id: string,
+    source: string,
+    statusOnly = false,
+  ) => {
+    const attemptId = `attempt-${randomUUID()}`;
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId })
+      .where(eq(turns.sessionId, id));
+    const reads = createWorkReadStoreWith(db, readers);
+    const work = {
+      id: source,
+      channels: [],
+      sources: [],
+      staysPrivate: false,
+      ...(statusOnly && { statusOnly: true as const }),
+    };
+    expect(
+      await reads.keepForSession({ sessionId: id, attemptId }, [work]),
+    ).toBe(true);
+    return reads.updateNotSaved({ sessionId: id, attemptId });
+  };
+
+  test("is none a guest may read from when the session is told its words, however many others passed them on", async () => {
+    const s = await scene();
+    const source = await updating(s);
+    const [first, second, own, listed] = [
+      await s.session(),
+      await s.session(),
+      await s.session({ scope: "private" }),
+      await s.session(),
+    ];
+    const ids = [first, second, own, listed];
+    for (const id of ids) await s.turn(id);
+    const writes = () => Promise.all(ids.map((id) => s.writes(id)));
+    expect(await writes()).toEqual(["team", "team", "person", "team"]);
+    // The turn that reads it is told that it saves no more.
+    expect([
+      await told(s, first, source),
+      await told(s, second, first),
+      await told(s, own, source),
+      await told(s, listed, source, true),
+    ]).toEqual([true, true, false, false]);
+    expect(await writes()).toEqual([null, null, "person", "team"]);
+    // The list a session was shown first takes nothing from what it reads next.
+    expect(await told(s, listed, source)).toBe(true);
+    expect(await s.writes(listed)).toBeNull();
+  });
+
+  test("and one told of other work closed to guests writes as before", async () => {
+    const s = await scene();
+    const other = await s.session();
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C1"] })
+      .where(eq(sessions.id, other));
+    const id = await s.session();
+    await s.turn(id);
+    expect(await told(s, id, other)).toBe(false);
+    expect(await s.writes(id)).toBe("team");
+  });
+
+  test("its turn is told to say that nothing was saved, and why", () => {
+    for (const place of ["session", "thread"] as const) {
+      const line = unsavedMemoryLine("update", place);
+      expect(line).toContain("package update");
+      expect(line).toContain("not saved");
+      expect(line).toContain("this is why");
+    }
   });
 
   test("is the channel's own only while nobody from outside is in it", async () => {

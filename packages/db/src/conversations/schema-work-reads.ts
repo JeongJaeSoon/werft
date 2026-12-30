@@ -1,6 +1,7 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   pgTable,
@@ -25,6 +26,8 @@ export const agentWorkReads = pgTable(
     sessionId: uuid("session_id"),
     workId: uuid("work_id").notNull(),
     channelIds: text("channel_ids").array(),
+    // False where only that there is such work and how it stands was told.
+    toldWords: boolean("told_words").notNull().default(true),
     readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

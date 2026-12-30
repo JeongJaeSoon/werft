@@ -272,6 +272,8 @@ export const repositoryDependabotAlerts = pgTable(
       .$type<DependabotPackage[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    // When `packages` was read; null where there is no such read to go by.
+    readAt: timestamp("read_at", { withTimezone: true }),
     // `epoch` where a read is asked for now.
     triedAt: timestamp("tried_at", { withTimezone: true }).notNull(),
     answeredAt: timestamp("answered_at", { withTimezone: true }),

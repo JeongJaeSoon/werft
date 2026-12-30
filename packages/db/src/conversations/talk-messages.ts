@@ -2,6 +2,7 @@ import type {
   ConversationInputId,
   ConversationTopicId,
   ConversationTurnId,
+  SessionId,
 } from "@werft-ai/contracts";
 import {
   type AnswerHeld,
@@ -226,6 +227,7 @@ export async function talkMessages(
         answer === undefined
           ? null
           : {
+              ...(row.turn_id !== null && { turnId: row.turn_id }),
               text: answer.text,
               sources,
               elsewhere:
@@ -267,6 +269,7 @@ export async function talkThreads(
   const s = sessionAlias("sessions");
   const rows = rowsOf<{
     topic_id: ConversationTopicId;
+    session_id: SessionId;
     title: string | null;
     title_sources: unknown;
     status: string;
@@ -276,7 +279,7 @@ export async function talkThreads(
     stays_private: boolean;
   }>(
     await tx.execute(sql`
-      SELECT work.topic_id, ${taskTitle(s)} AS title,
+      SELECT work.topic_id, ${s}.id AS session_id, ${taskTitle(s)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
@@ -320,6 +323,7 @@ export async function talkThreads(
     ];
     return {
       topicId: row.topic_id,
+      sessionId: row.session_id,
       title,
       status: row.status,
       result,

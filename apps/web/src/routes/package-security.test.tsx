@@ -44,6 +44,7 @@ const repository = (
   repository_id: "payments",
   name: "hanbit/payments",
   state: "needed",
+  last_checked_at: null,
   packages: [
     {
       registry: "npm",
@@ -289,6 +290,43 @@ describe("Package security", () => {
       expect(
         screen.getByRole("link", { name: /^보안 업데이트/ }).textContent,
       ).toContain("3");
+    });
+
+    test("a repository not read whole this time says when it last was, in the list and in its window, where it can still be handed over", async () => {
+      const last_checked_at = new Date(2026, 11, 28, 12).toISOString();
+      const old = repository({ last_checked_at });
+      renderAt(
+        PAGE,
+        server({
+          updates: [
+            old,
+            repository({
+              repository_id: "web",
+              name: "hanbit/web",
+              state: "unknown",
+              packages: [],
+              last_checked_at,
+            }),
+            repository({
+              repository_id: "docs",
+              name: "hanbit/docs",
+              state: "unknown",
+              packages: [],
+            }),
+          ],
+        }).routes,
+      );
+      const rows = await rowsOf("보안 업데이트", 3);
+      expect(rows.map((row) => cells(row).at(-1))).toEqual([
+        "업데이트 필요 12월 28일에 마지막으로 확인함",
+        "확인하지 못함 12월 28일에 마지막으로 확인함",
+        "확인하지 못함",
+      ]);
+      const { dialog } = await open(/hanbit\/payments/);
+      expect(fact("상태")).toBe("업데이트 필요 12월 28일에 마지막으로 확인함");
+      expect(
+        await dialog.findByRole("button", { name: "업데이트 맡기기" }),
+      ).toBeDefined();
     });
 
     test("a package Dependabot has a pull request open for links to it, and where all have one nothing is handed over", async () => {

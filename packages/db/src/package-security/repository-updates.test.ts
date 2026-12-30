@@ -180,6 +180,7 @@ describe("the repositories with updates", () => {
         name: `acme/${repositoryId}`,
         packages: [vulnerable("still-held")],
         alerts: null,
+        alertsFrom: null,
         judged: true,
         lastAgentId: world.agentId,
         underWay: false,
@@ -770,6 +771,39 @@ describe("the Dependabot alerts of repositories", () => {
     expect(await now()).toEqual(refused);
     await findings.saveDependabotAlerts(key(), "failed");
     expect(await now()).toEqual(refused);
+  });
+
+  test("say when they were last read where the latest read failed, and nothing once GitHub refuses them or has none", async () => {
+    await agentUses();
+    await claim();
+    const from = async () => {
+      const [row] = await updates();
+      return row && [row.alerts?.length, row.alertsFrom];
+    };
+    const save = async (
+      ...[state, packages]: Parameters<
+        typeof findings.saveDependabotAlerts
+      > extends [unknown, ...infer Rest]
+        ? Rest
+        : never
+    ) => {
+      await findings.saveDependabotAlerts(key(), state, packages);
+      return from();
+    };
+    expect(await save("failed")).toEqual([0, null]);
+    expect(await save("read", [found("lib")])).toEqual([1, null]);
+    const readAt = new Date("2026-12-28T01:00:00.000Z");
+    await db.update(repositoryDependabotAlerts).set({ readAt });
+    // However often it fails, what was read stays, and when.
+    expect(await save("failed")).toEqual([1, readAt]);
+    expect(await save("failed")).toEqual([1, readAt]);
+    expect(await save("read", [])).toEqual([0, null]);
+    for (const gone of ["not_permitted", "off"] as const) {
+      await save("read", [found("lib")]);
+      expect(await save(gone)).toBeUndefined();
+      const after = await save("failed");
+      expect(after).toEqual(gone === "off" ? [0, null] : undefined);
+    }
   });
 
   test("are due daily, hourly without an answer, and soon once an update was merged", async () => {

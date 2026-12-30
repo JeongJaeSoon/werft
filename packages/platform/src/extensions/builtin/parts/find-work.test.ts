@@ -41,6 +41,8 @@ function world(
     more?: boolean;
     detail?: Detail;
     keeps?: boolean;
+    /** Asked once the works are kept. */
+    memory?: string | null;
   } = {},
 ) {
   const asked: WorkQuery[] = [];
@@ -67,6 +69,9 @@ function world(
       kept.push(works.map(({ id }) => id));
       return over.keeps ?? true;
     },
+    ...(over.memory !== undefined && {
+      memoryNote: async () => (kept.length === 0 ? null : over.memory) ?? null,
+    }),
   });
   return {
     asked,
@@ -91,6 +96,22 @@ describe("find_work", () => {
       [first.next as string, WORK_PAGE_SIZE],
     ]);
     expect(await world({ works }).data()).not.toHaveProperty("next");
+  });
+
+  test("what reading it does to the turn's memory is said with it, of a list and of one work", async () => {
+    const memory = "It is not saved.";
+    const [one] = [{ ...workOf(), steps: [] }];
+    const found = { works: [one], detail: one };
+    for (const args of [{}, { id: one.id }]) {
+      expect((await world({ ...found, memory }).data(args)).memory).toBe(
+        memory,
+      );
+      for (const none of [{ memory: null }, {}]) {
+        expect(
+          await world({ ...found, ...none }).data(args),
+        ).not.toHaveProperty("memory");
+      }
+    }
   });
 
   test("a day to the end of which it looks is all of that day", async () => {

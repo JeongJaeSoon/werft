@@ -68,6 +68,7 @@ export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
     repository_id: row.repositoryId,
     name: row.name,
     state,
+    last_checked_at: row.alertsFrom?.toISOString() ?? null,
     packages: packages.map(({ alerted: _, pullRequest, ...one }) => ({
       ...one,
       pull_request: pullRequest,
@@ -88,7 +89,7 @@ export function updateViewOf(row: RepositoryUpdateRow): RepositoryUpdateView {
       left_out: withoutPullRequest(packages).filter(
         ({ registry, name, version, alerted }) =>
           untold.has(packageKey(registry, name, version)) &&
-          !(alerted && automatic.includesAlerts),
+          !(alerted && automatic.includesAlerts && row.alertsFrom === null),
       ).length,
       leaves_out_dependabot: row.alerts !== null && !automatic.includesAlerts,
     },
@@ -150,6 +151,19 @@ const ASKED: Readonly<Record<UserLocale, (repository: string) => string>> = {
   ja: (repository) =>
     `${repository} リポジトリの脆弱なパッケージを修正済みのバージョンに更新してください。`,
 };
+
+const REPOSITORY_NAME = /^[\w.-]+\/[\w.-]+$/;
+
+/** Whether `title` is Werft's own of an update, which names the repository alone. */
+export const isUpdateTitle = (title: string): boolean =>
+  Object.values(ASKED).some((titleOf) => {
+    const [before = "", after = ""] = titleOf("\n").split("\n");
+    return (
+      title.startsWith(before) &&
+      title.endsWith(after) &&
+      REPOSITORY_NAME.test(title.slice(before.length, -after.length))
+    );
+  });
 
 const ADVISORIES_NAMED = 5;
 

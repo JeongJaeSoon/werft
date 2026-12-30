@@ -224,11 +224,15 @@ export function createConversationReadTools(deps: {
     turn: ConversationToolTurn,
     keys: SourceKey[],
     written: WrittenPost[],
+    answersOf: ConversationTurnId[] = [],
   ): Promise<void> {
-    if (keys.length === 0) return;
+    if (keys.length === 0 && answersOf.length === 0) return;
+    const { turnId } = turn;
     // The topic's next turn reads them back from there, whichever API
     // process hands it out.
-    if (!(await deps.store.addDirectSources(turn.turnId, keys, written))) {
+    if (
+      !(await deps.store.addDirectSources(turnId, keys, written, answersOf))
+    ) {
       throw new ReadAfterTurnEnded();
     }
   }
@@ -402,12 +406,14 @@ export function createConversationReadTools(deps: {
       })),
       dropLast,
     );
-    const kept = (JSON.parse(text) as { turns: unknown[] }).turns.length;
+    const { length } = (JSON.parse(text) as { turns: unknown[] }).turns;
+    const kept = records.slice(0, length);
     if (internal) await internalRead(turn);
     await sourcesRead(
       turn,
-      records.slice(0, kept).flatMap((record) => record.sources),
+      kept.flatMap((record) => record.sources),
       [],
+      kept.map((record) => record.turnId),
     );
     return { outcome: "read", text };
   }

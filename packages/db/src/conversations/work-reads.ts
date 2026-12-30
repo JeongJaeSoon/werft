@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   readSources,
+  type SourceKey,
   sourceSetOf,
   type WorkReadStore,
 } from "@werft-ai/platform";
@@ -21,23 +22,40 @@ import {
   turns,
 } from "../schema.ts";
 import {
+  closeToldSession,
   conversationAudiences,
+  memorySince,
+  type SessionAlias,
+  sessionAlias,
   sessionAudiences,
   tellRunningSession,
   turnAskersOf,
   turnStopped,
+  updateWorkClosedToGuests,
+  type WordsOf,
   workClosedToGuests,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { addTurnSources } from "./answer-posts.ts";
+import { TURN_OF_POST } from "./input-texts.ts";
 
 type Works = Parameters<WorkReadStore["keepForTurn"]>[1];
+
+/** Who is told of work: a conversation's turn, or a session. */
+type Told = { turnId: string } | { sessionId: string };
+
+/** The channels the words of the session `s` were said in; null when not known. */
+export const channelsOfWork = (s: SessionAlias) => sql`
+  CASE WHEN NOT ${s}.closed_to_guests OR ${s}.told_channel_ids IS NOT NULL
+    THEN ARRAY(SELECT pc.channel_id FROM conversations pc
+        WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
+      || coalesce(${s}.told_channel_ids, '{}') END`;
 
 /** Kept once for each work, with every channel it was ever told from. */
 async function keep(
   tx: Database,
-  reader: { turnId: string } | { sessionId: string },
-  works: Works,
+  reader: Told,
+  works: readonly Pick<Works[number], "id" | "channels" | "statusOnly">[],
 ): Promise<void> {
   if (works.length === 0) return;
   const [column, id] =
@@ -48,16 +66,76 @@ async function keep(
     (work) =>
       sql`(${id}::uuid, ${work.id}::uuid, ${
         work.channels === null ? null : sql.param([...work.channels])
-      }::text[])`,
+      }::text[], ${work.statusOnly !== true}::boolean)`,
   );
   await tx.execute(sql`
-    INSERT INTO agent_work_reads AS r (${column}, work_id, channel_ids)
+    INSERT INTO agent_work_reads AS r
+      (${column}, work_id, channel_ids, told_words)
     VALUES ${sql.join(rows, sql`, `)}
     ON CONFLICT (${column}, work_id) WHERE ${column} IS NOT NULL
-    DO UPDATE SET channel_ids = CASE
+    DO UPDATE SET told_words = r.told_words OR EXCLUDED.told_words,
+      channel_ids = CASE
       WHEN r.channel_ids IS NOT NULL AND EXCLUDED.channel_ids IS NOT NULL
       THEN ARRAY(SELECT DISTINCT unnest(r.channel_ids || EXCLUDED.channel_ids))
       END`);
+}
+
+/** The channel a conversation is in; null for a DM. */
+async function channelOf(tx: Database, id: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ channelId: conversations.channelId })
+    .from(conversations)
+    .where(eq(conversations.id, id as ConversationId));
+  return row?.channelId ?? null;
+}
+
+/**
+ * Keeps that words are handed to a turn or a session, as they are: of the
+ * sessions `from.sessions`, and of what the conversation turns `from.turns`
+ * were told of. Asked of each source now, one closed to guests for a package
+ * update has whoever takes its words closed to them as well.
+ */
+export async function takeWords(
+  tx: Database,
+  to: Told,
+  from: WordsOf,
+): Promise<void> {
+  const turnIds = from.turns ?? [];
+  if (from.sessions.length === 0 && turnIds.length === 0) return;
+  const s = sessionAlias("s");
+  const works = rowsOf<{
+    id: string;
+    channels: string[] | null;
+    words: boolean;
+  }>(
+    await tx.execute(sql`
+      SELECT ${s}.id, ${channelsOfWork(s)} AS channels, told.words
+      FROM (SELECT id, bool_or(words) AS words FROM (
+          SELECT said.id::uuid AS id, true AS words
+          FROM jsonb_array_elements_text(
+            ${JSON.stringify(from.sessions)}::jsonb) AS said(id)
+          UNION ALL
+          SELECT r.work_id, r.told_words FROM jsonb_array_elements_text(
+            ${JSON.stringify(turnIds)}::jsonb) AS heard(id)
+          JOIN agent_work_reads r ON r.turn_id = heard.id::uuid
+        ) each_one GROUP BY id) told
+      JOIN sessions ${s} ON ${s}.id = told.id
+      WHERE ${updateWorkClosedToGuests(sql`told.id`)}`),
+  );
+  if (works.length === 0) return;
+  await keep(
+    tx,
+    to,
+    works.map(({ words, ...work }) => ({
+      ...work,
+      ...(!words && { statusOnly: true as const }),
+    })),
+  );
+  if ("sessionId" in to) {
+    await closeToldSession(tx, to.sessionId, channelsOf(works), (id) =>
+      channelOf(tx, id),
+    );
+  }
 }
 
 /** Every channel the works were told from; null once one is not known. */
@@ -71,6 +149,29 @@ const channelsOf = (
   }
   return [...channels];
 };
+
+/** The sessions and the conversation turns that wrote those of `keys` agents did. */
+export async function writersOf(
+  tx: Database,
+  workspaceId: string,
+  keys: readonly SourceKey[],
+): Promise<{ sessions: string[]; turns: string[] }> {
+  const posts = keys.flatMap(({ place }) => place ?? []);
+  if (posts.length === 0) return { sessions: [], turns: [] };
+  const rows = rowsOf<{ session_id: string | null; turn_id: string | null }>(
+    await tx.execute(sql`
+      SELECT DISTINCT o.session_id, ${TURN_OF_POST} AS turn_id
+      FROM jsonb_to_recordset(${JSON.stringify(posts)}::jsonb)
+        AS post("channelId" text, ts text)
+      JOIN slack_outbox o ON o.channel_id = post."channelId"
+        AND o.slack_ts = post.ts
+      WHERE o.workspace_id = ${workspaceId}::uuid`),
+  );
+  return {
+    sessions: rows.flatMap((row) => row.session_id ?? []),
+    turns: rows.flatMap((row) => row.turn_id ?? []),
+  };
+}
 
 /**
  * What a conversation turn was told of the agent's other work: the channels
@@ -216,13 +317,7 @@ export function createWorkReadStoreWith(
             closed: await anyClosed(tx, works),
             staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
           },
-          async (id) => {
-            const [row] = await tx
-              .select({ channelId: conversations.channelId })
-              .from(conversations)
-              .where(eq(conversations.id, id as ConversationId));
-            return row?.channelId ?? null;
-          },
+          (id) => channelOf(tx, id),
         );
         if (turnRowId === null) return false;
         const { sessionId } = call;
@@ -238,6 +333,22 @@ export function createWorkReadStoreWith(
         }
         return true;
       });
+    },
+
+    async updateNotSaved({ sessionId, attemptId }) {
+      const [turn] = await db
+        .select({ sequence: turns.sequence })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, sessionId),
+            eq(turns.attemptId, attemptId),
+            eq(turns.status, "running"),
+          ),
+        );
+      if (turn === undefined) return false;
+      const memory = await memorySince(db, sessionId, turn.sequence, readers);
+      return memory.saving === "update";
     },
   };
 }

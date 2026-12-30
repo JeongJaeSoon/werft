@@ -1,6 +1,7 @@
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   IN_FLIGHT_STATUSES,
+  isUpdateTitle,
   type StoredWork,
   WORK_TEXT_CHARS,
   type WorkPlace,
@@ -35,6 +36,7 @@ import { POST_DELETED } from "./input-texts.ts";
 import { lookAroundPlace } from "./look-around-proposals.ts";
 import { standaloneTaskOf } from "./standalone-tasks.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
+import { channelsOfWork } from "./work-reads.ts";
 
 /** Read past what is shown, for a secret across its end to be masked whole. */
 const READ_CHARS = WORK_TEXT_CHARS + 8_192;
@@ -200,10 +202,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         FROM session_outcomes pr
         WHERE pr.session_id = ${s}.id AND pr.type = 'github_pull_request')
         AS pull_requests,
-      CASE WHEN NOT ${s}.closed_to_guests OR ${s}.told_channel_ids IS NOT NULL
-        THEN ARRAY(SELECT pc.channel_id FROM conversations pc
-            WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
-          || coalesce(${s}.told_channel_ids, '{}') END AS channels,
+      ${channelsOfWork(s)} AS channels,
       (${s}.stays_private OR (${shareScopeOf("sessions")} = 'private'
         AND ${handedUnknownMemory(sql`${s}.id`)})) AS stays_private,
       ${wordless} AS wordless, first.sources AS request_sources,
@@ -340,6 +339,10 @@ export function createPostgresWorkStore(db: Database): WorkStore {
         ].filter((sources) => sources !== null),
         channels: row.channels,
         staysPrivate: row.stays_private,
+        ...((row.title === null || isUpdateTitle(row.title)) &&
+          !row.request &&
+          !row.answer &&
+          row.pull_requests === null && { statusOnly: true as const }),
       }),
     );
   }

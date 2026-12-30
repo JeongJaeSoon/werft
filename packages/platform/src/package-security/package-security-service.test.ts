@@ -221,6 +221,7 @@ const row = (
   name: `acme/${repositoryId}`,
   packages,
   alerts: null,
+  alertsFrom: null,
   judged: true,
   lastAgentId: AGENT.id,
   underWay: false,
@@ -297,6 +298,26 @@ describe("what Dependabot found", () => {
     expect(words).toContain("npm lib 2.3.0");
     expect(words).toContain("npm mine 2.3.0");
     expect(words).not.toContain("zlib");
+  });
+
+  test("of an earlier read is there with when that was, is started from by a person, and by no automatic update", async () => {
+    const at = new Date("2026-12-28T01:00:00.000Z");
+    expect((await viewOf({})).last_checked_at).toBeNull();
+    const old = {
+      ...row("app", [vulnerable("zlib")]),
+      alerts: [alertOf("zlib"), alertOf("mine")],
+      alertsFrom: at,
+      judged: false,
+      automatic: { ...automatic, includesAlerts: true },
+    };
+    expect(await viewOf(old)).toMatchObject({
+      state: "needed",
+      last_checked_at: at.toISOString(),
+      automatic: { left_out: 1 },
+    });
+    const { service: packages, started } = service(null, [old]);
+    expect((await packages.startUpdate(owner, "k", START)).started).toBe(true);
+    expect(JSON.stringify(started)).toContain("npm mine 2.3.0");
   });
 
   test("is said to be left out of automatic updates until an owner includes it", async () => {

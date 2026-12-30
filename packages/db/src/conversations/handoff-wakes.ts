@@ -28,6 +28,7 @@ import {
   type TopicReturns,
   topicReturnsDue,
   untoldReturns,
+  writtenIn,
 } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { type AskerKindParticipation, askerNow } from "../sessions/index.ts";
@@ -43,6 +44,7 @@ import {
 } from "./follow-up-wake.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
+import { takeWords } from "./work-reads.ts";
 
 // What wakes an agent in a conversation's thread with what the agents it
 // handed work to wrote back. It runs in the Slack role, as the waits armed in
@@ -280,6 +282,7 @@ export function createPostgresTopicHandoffWakes(
           await inheritChannelReads(tx, returns.giverTurnId, turnId);
         }
         await inheritWorkReads(tx, returns.giverTurnId, turnId);
+        await takeWords(tx, { turnId }, writtenIn(back));
         return issued;
       }),
 
@@ -348,7 +351,8 @@ async function inheritWorkReads(
   toTurnId: ConversationTurnId,
 ): Promise<void> {
   await tx.execute(sql`
-    INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, read_at)
-    SELECT ${toTurnId}::uuid, work_id, channel_ids, read_at
+    INSERT INTO agent_work_reads
+      (turn_id, work_id, channel_ids, told_words, read_at)
+    SELECT ${toTurnId}::uuid, work_id, channel_ids, told_words, read_at
     FROM agent_work_reads WHERE turn_id = ${fromTurnId}::uuid`);
 }

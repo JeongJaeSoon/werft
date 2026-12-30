@@ -217,7 +217,7 @@ describe("the memory a turn is handed", () => {
       expect(textOf(plan.write)).toBe(own ? writes : null);
       // Whoever asks for something to be remembered is told where it would be.
       expect(memorySavingOf(reach, "member")).toBe(
-        own ? "here" : writes === null ? "nowhere" : "new_thread",
+        own ? "here" : writes === null ? "nowhere" : "update",
       );
     }
   });
@@ -340,6 +340,27 @@ describe("the memory a turn is handed", () => {
       { audiences: [{ kind: "members" }] },
       "member",
       "nowhere",
+    ],
+    [
+      "a session with a package update's words",
+      { keptFromGuests: true },
+      "member",
+      "update",
+    ],
+    [
+      "one person's with them",
+      {
+        keptFromGuests: true,
+        audiences: [{ kind: "person", userId: "a", teamId: "a" }],
+      },
+      "member",
+      "here",
+    ],
+    [
+      "one with them that would not save anyway",
+      { keptFromGuests: true, taken: "unknown" },
+      "member",
+      "new_thread",
     ],
     ["a preview", { preview: true }, "member", "nowhere"],
     ["an agent whose memory is off", { agentAccess: "off" }, "member", null],

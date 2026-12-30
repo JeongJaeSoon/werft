@@ -12,6 +12,7 @@ import {
   lockedTopicHidden,
   newTurnSources,
   takeSlackTurnInput,
+  takeWords,
   taskRequestInput,
   workTurnEnded,
 } from "../conversations/index.ts";
@@ -188,6 +189,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     },
 
     attachAsked: attachAskedSession,
+
+    takeWords: (tx, sessionId, of) => takeWords(tx, { sessionId }, of),
 
     async handedOnEnded(tx, from) {
       return (

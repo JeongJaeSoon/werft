@@ -20,7 +20,8 @@ export type PackageUpdates = (routine: {
  * Reads the updates as everyone in the routine's channel may see them now,
  * whoever made it and whether they are still here. An update under way counts
  * whoever started it, and so does a pull request of Dependabot's. What else
- * Dependabot found is told only where an owner had it included.
+ * Dependabot found is told only where an owner had it included, and never from
+ * an earlier read whose latest failed: a person may start from that, no run.
  */
 export const createPackageUpdates =
   (
@@ -38,9 +39,10 @@ export const createPackageUpdates =
       ({ pullRequest }) => pullRequest === null,
     );
     const openKeys = new Set(open.map(keyOf));
-    const packages = found.includesAlerts
-      ? open
-      : found.packages.filter((one) => openKeys.has(keyOf(one)));
+    const packages =
+      found.includesAlerts && !found.stale
+        ? open
+        : found.packages.filter((one) => openKeys.has(keyOf(one)));
     if (packages.length === 0) {
       return { block: found.unread ? "source_unreadable" : "unchanged" };
     }

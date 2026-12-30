@@ -322,6 +322,41 @@ describe("an agent finds its own work", () => {
     expect(titles(await search({ words: [mark] }, inDm()))).toEqual([mark]);
   });
 
+  test("[보안] a work whose title Werft wrote for a package update is told by how it stands alone, and by any other title in words", async () => {
+    const mark = `held${randomUUID().slice(0, 8)}`;
+    // Its words are withheld here, and its title is not.
+    const statusOnlyOf = async (title: string, over: Work = {}) => {
+      const id = await work({ title, request: "", ...over });
+      await db
+        .update(schema.turns)
+        .set({ message: "", status: "running" })
+        .where(eq(schema.turns.sessionId, id));
+      const listed = (await search({})).find((one) => one.id === id);
+      return [listed?.title, listed?.statusOnly ?? false];
+    };
+    for (const title of [
+      `acme/${mark} 저장소의 취약한 패키지를 고친 버전으로 올려 주세요.`,
+      `Update the vulnerable packages of acme/${mark} to their fixed versions.`,
+      `acme/${mark} リポジトリの脆弱なパッケージを修正済みのバージョンに更新してください。`,
+    ]) {
+      expect(await statusOnlyOf(title)).toEqual([title, true]);
+    }
+    for (const title of [
+      `Update ${mark}`,
+      `Update the vulnerable packages of ${mark}, lib to their fixed versions.`,
+    ]) {
+      expect(await statusOnlyOf(title)).toEqual([title, false]);
+    }
+    const said =
+      "Update the vulnerable packages of acme/app to their fixed versions.";
+    const answered = await work({ title: said, answer: "lib is held" });
+    const [one] = (await search({})).filter(({ id }) => id === answered);
+    expect(one?.statusOnly).toBeUndefined();
+    // Read in detail, its steps are words too.
+    const read = await finder().read(inPublic(), answered);
+    expect(read?.statusOnly).toBeUndefined();
+  });
+
   test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
     const mark = `stays${randomUUID().slice(0, 8)}`;
     const one = async (

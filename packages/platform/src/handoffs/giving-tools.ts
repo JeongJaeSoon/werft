@@ -246,6 +246,8 @@ export type GivingPlace<Call> = {
    */
   givenBy(call: Call, id?: HandoffId): Promise<ShownHandoff[] | null>;
   requestIdOf(call: Call): string;
+  /** What the turn is told of its memory for what it was just shown. */
+  memoryNote?(call: Call): Promise<string | null>;
   /**
    * What the agent is told of a writing that may not go yet; null for one
    * that may. Asked of a turn that may write to that agent.
@@ -427,7 +429,12 @@ export function givingTools<Call>(
           );
         }
         if (args.handoff_id !== undefined) {
-          return said(givenWords(one), wordOf(one));
+          const note = (await place.memoryNote?.(call)) ?? null;
+          return said(
+            givenWords(one),
+            wordOf(one),
+            ...(note === null ? [] : [note]),
+          );
         }
         const { shown, next } = listedFrom(given, ({ id }) => id, args.next);
         return said(...shown.map(givenWords), ...moreAt(next));

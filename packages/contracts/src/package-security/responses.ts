@@ -88,6 +88,12 @@ export const repositoryUpdateSchema = z.object({
   repository_id: z.string(),
   name: z.string(),
   state: z.enum(REPOSITORY_UPDATE_STATE_VALUES),
+  /**
+   * When Dependabot's alerts of it were last read, where the latest read
+   * failed: what is listed of them is from then. Null where they are the
+   * latest, and where none was ever read.
+   */
+  last_checked_at: timestampSchema.nullable(),
   packages: z.array(
     z.object({
       ...versionShape,

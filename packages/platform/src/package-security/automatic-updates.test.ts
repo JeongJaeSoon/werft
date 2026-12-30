@@ -27,6 +27,7 @@ const FOUND: NonNullable<Found> = {
   name: "acme/app",
   packages: [packageOf("lib")],
   alerts: [],
+  stale: false,
   includesAlerts: false,
   unread: false,
 };
@@ -64,6 +65,23 @@ test("has nothing to do without packages, or with an update under way", async ()
     expect(await updates(found)).toEqual({ block: "unchanged" });
   }
   expect(await updates(FOUND, true)).toEqual({ block: "unchanged" });
+});
+
+test("starts nothing from what Dependabot found before its latest read failed, and still leaves its open pull requests alone", async () => {
+  const stale = { ...FOUND, includesAlerts: true, stale: true, unread: true };
+  const theirs = [alertOf("zlib")];
+  expect(await updates({ ...stale, packages: [], alerts: theirs })).toEqual({
+    block: "source_unreadable",
+  });
+  // What the lockfiles hold is known without it.
+  const told = await updates({ ...stale, alerts: theirs });
+  if (told.block !== null) throw new Error("blocked");
+  expect(told.say(ROOM)).toContain("npm lib 2.3.0");
+  expect(told.say(ROOM)).not.toContain("zlib");
+  const opened = [alertOf("lib", { pullRequest: OPEN })];
+  expect(await updates({ ...stale, alerts: opened })).toEqual({
+    block: "source_unreadable",
+  });
 });
 
 test("does not say there is nothing to update when that could not be told", async () => {

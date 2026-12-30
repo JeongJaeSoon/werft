@@ -14,7 +14,9 @@ import {
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
+import { UPDATE_NOT_SAVED } from "../memory/index.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
+import type { WorkReadStore } from "../sessions/ports/work-store.ts";
 import {
   askedInputs,
   type GivingDeps,
@@ -58,6 +60,7 @@ export function handoffPart(deps: {
     Pick<HandoffStore, "ask" | "decline" | "readersOf">;
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
+  updateNotSaved: WorkReadStore["updateNotSaved"];
 }): WerftMcpPart {
   const { store } = deps;
   const holds = handoffConfirmation(store);
@@ -75,11 +78,18 @@ export function handoffPart(deps: {
       const given = await store.givenBy({ sessionId }, id);
       if (!showsOthersWork(given, id)) return given;
       await deps.place.observe({ sessionId }, { asked: [], staleOnly: false });
-      return (await store.readersOf(sessionId as SessionId)) === "company"
-        ? given
-        : given.map((one) => ({ ...one, wordWithheld: true }));
+      if ((await store.readersOf(sessionId as SessionId)) !== "company") {
+        return given.map((one) => ({ ...one, wordWithheld: true }));
+      }
+      await store.toldOf(
+        { sessionId },
+        given.map((one) => one.id),
+      );
+      return given;
     },
     requestIdOf: ({ requestId }) => requestId,
+    memoryNote: async (call) =>
+      (await deps.updateNotSaved(call)) ? UPDATE_NOT_SAVED : null,
     holds: holds.unasked,
   };
   const giving = givingTools(deps, place);

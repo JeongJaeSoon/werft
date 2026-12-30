@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readAgentError } from "@werft-ai/contracts/agent-error";
-import type { MemoryAudience } from "../memory/index.ts";
+import { type MemoryAudience, UPDATE_NOT_SAVED } from "../memory/index.ts";
 import { findWorkPart } from "./find-work-part.ts";
 import type { WorkPlace } from "./ports/work-store.ts";
 import { aloneThere, sessionStatusPart } from "./status-part.ts";
@@ -40,6 +40,7 @@ const readsOf = (turn: Partial<Turn> | null) => ({
           ...turn,
         },
   keepForSession: async () => true,
+  updateNotSaved: async () => false,
 });
 const readers = { settle: async () => {} };
 
@@ -98,6 +99,25 @@ describe("find_work in a session", () => {
       });
       expect(places).toEqual([]);
       expect(answer).toHaveProperty("not_here");
+    },
+  );
+
+  test.each([true, false])(
+    "says that nothing more is saved, and why, where that is so: %p",
+    async (updateNotSaved) => {
+      const answer = await answerOf(
+        findWorkPart({
+          finder: {
+            search: async () => ({ works: [], more: false }),
+            read: async () => null,
+          },
+          reads: { ...readsOf({}), updateNotSaved: async () => updateNotSaved },
+          readers,
+          authorization: {},
+        }),
+        {},
+      );
+      expect(answer.memory).toBe(updateNotSaved ? UPDATE_NOT_SAVED : undefined);
     },
   );
 

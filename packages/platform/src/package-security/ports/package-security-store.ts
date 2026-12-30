@@ -71,6 +71,11 @@ export type RepositoryUpdateRow = {
   /** What Dependabot last found in it; null where its alerts are not read. */
   alerts: DependabotPackage[] | null;
   /**
+   * When `alerts` were read, where the latest read of them failed since; null
+   * where they are the latest, or none was ever read.
+   */
+  alertsFrom: Date | null;
+  /**
    * Whether the lockfiles a seen session has it listed for were read whole
    * and checked, and its alerts, if any are read, the last time they were
    * asked for: else there may be more.
@@ -156,6 +161,8 @@ export type PackageSecurityStore = {
     name: string;
     packages: VulnerablePackage[];
     alerts: DependabotPackage[];
+    /** Whether `alerts` are of an earlier read, the latest having failed. */
+    stale: boolean;
     includesAlerts: boolean;
     /** Whether there may be more of what it is told of. */
     unread: boolean;

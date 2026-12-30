@@ -131,7 +131,11 @@ export async function saveDependabotAlerts(
             state: sql`CASE WHEN ${alerts.state} = 'not_permitted'
               THEN ${alerts.state} ELSE 'failed' END`,
           }
-        : { state, packages: [...packages] }),
+        : {
+            state,
+            packages: [...packages],
+            readAt: state === "read" ? DB_NOW : null,
+          }),
     })
     .where(
       and(

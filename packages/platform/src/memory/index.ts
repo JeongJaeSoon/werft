@@ -51,6 +51,7 @@ export {
   memoryPlanOf,
   memorySavingOf,
   sameMemoryFolder,
+  UPDATE_NOT_SAVED,
 } from "./memory-folders.ts";
 export type {
   MemoryAccessStore,

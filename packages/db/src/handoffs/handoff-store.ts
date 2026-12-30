@@ -36,6 +36,7 @@ import {
   createHandoffCallStore,
   type HandingPlace,
   readersOf,
+  type TakeWords,
 } from "./handoff-calls.ts";
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
 import {
@@ -76,6 +77,7 @@ const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
+  takeWords: TakeWords;
   /** Tells a session's thread that what came back was not brought there. */
   tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
   /**
@@ -200,7 +202,7 @@ export function createPostgresHandoffStore(
   }
 
   return {
-    ...createHandoffCallStore(db, parts.placeOf),
+    ...createHandoffCallStore(db, parts.placeOf, parts.takeWords),
     ...createHandoffConfirmationStore(db, parts.onUnread),
 
     hand: (input) =>

@@ -447,10 +447,15 @@ describe("a routine that updates a repository is told", () => {
     expect(await now()).toMatchObject({
       alerts: [found],
       includesAlerts: true,
+      stale: false,
       unread: false,
     });
     await findings.saveDependabotAlerts(key, "failed");
-    expect(await now()).toMatchObject({ alerts: [found], unread: true });
+    expect(await now()).toMatchObject({
+      alerts: [found],
+      stale: true,
+      unread: true,
+    });
     // A routine that is not told of them misses nothing.
     await db
       .update(routines)

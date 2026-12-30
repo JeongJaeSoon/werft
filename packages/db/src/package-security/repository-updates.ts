@@ -37,6 +37,7 @@ type Row = {
   judged: boolean;
   packages: VulnerablePackage[] | null;
   alerts: DependabotPackage[] | null;
+  alerts_from: string | null;
   under_way: boolean;
   session: {
     session_id: string;
@@ -193,6 +194,7 @@ export function readRepositoryUpdates(
           GROUP BY l.repository_id
         ), listed AS (
           SELECT repository_id, o.last_agent_id, a.packages AS alerts,
+            CASE WHEN a.state = 'failed' THEN a.read_at END AS alerts_from,
             coalesce(o.judged, true) AND a.state IS DISTINCT FROM 'failed' AS judged
           FROM of_sessions o
           FULL JOIN (SELECT * FROM alerts WHERE state IN ('read', 'failed')) a
@@ -210,7 +212,7 @@ export function readRepositoryUpdates(
             FROM alerts) AS dependabot,
           (SELECT jsonb_agg(row) FROM (
             SELECT listed.repository_id, listed.judged, listed.last_agent_id,
-              listed.alerts,
+              listed.alerts, listed.alerts_from,
               ${repositoryName} AS name,
               ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
                 AND p.repository_id = listed.repository_id
@@ -239,6 +241,7 @@ export function readRepositoryUpdates(
         lastAgentId: row.last_agent_id,
         packages: row.packages ?? [],
         alerts: row.alerts,
+        alertsFrom: row.alerts_from === null ? null : new Date(row.alerts_from),
         judged: row.judged,
         underWay: row.under_way,
         session: row.session && {
@@ -279,6 +282,7 @@ export function readAutomaticUpdates(
       name: string;
       packages: VulnerablePackage[] | null;
       alerts: DependabotPackage[] | null;
+      stale: boolean;
       includes_alerts: boolean;
       agent_has_it: boolean;
       unread: boolean;
@@ -297,6 +301,7 @@ export function readAutomaticUpdates(
           FROM wanted w ${takers} JOIN told ON told.id = v.session_id
         )
         SELECT ${repositoryName} AS name, d.packages AS alerts,
+          d.state IS NOT DISTINCT FROM 'failed' AS stale,
           q.includes_dependabot_alerts AS includes_alerts,
           (q.workspace_id, q.agent_id, c.id) IN (${repositoriesOfAgents}) AS agent_has_it,
           EXISTS (SELECT 1 FROM ${repositoryLockfiles} l
@@ -316,13 +321,15 @@ export function readAutomaticUpdates(
     );
     if (row === undefined) return null;
     if (!row.agent_has_it) {
-      const { name, includes_alerts: includesAlerts } = row;
-      return { name, packages: [], alerts: [], includesAlerts, unread: true };
+      const { name, stale, includes_alerts: includesAlerts } = row;
+      const nothing = { packages: [], alerts: [], unread: true };
+      return { name, stale, includesAlerts, ...nothing };
     }
     return {
       name: row.name,
       packages: row.packages ?? [],
       alerts: row.alerts ?? [],
+      stale: row.stale,
       includesAlerts: row.includes_alerts,
       unread: row.unread,
     };

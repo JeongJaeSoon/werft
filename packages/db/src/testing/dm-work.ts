@@ -24,6 +24,7 @@ import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
+import { worksReadBy } from "../conversations/work-reads.ts";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresTalkToldStore,
@@ -51,6 +52,20 @@ export const NOTHING_READ = {
     found: null,
   }),
 };
+
+/** No turn read another channel, and what each was told of others' work. */
+const worksRead = (db: Database) => ({
+  standing: async (turnId: ConversationTurnId) => {
+    const works = await worksReadBy(db, turnId);
+    const channels = works === null ? [] : works.channels;
+    return {
+      open: true,
+      elsewhere: works?.closed === true || channels?.length !== 0,
+      channels,
+      found: null,
+    };
+  },
+});
 
 export function dmWork(db: Database, world: World) {
   /** The session a start makes, by the real acceptance. */
@@ -158,7 +173,7 @@ export function dmWork(db: Database, world: World) {
                 findLiveRole(db, userId, workspaceId),
             }),
       repositoriesOf: async () => null,
-      channelReads: NOTHING_READ,
+      channelReads: worksRead(db),
       talkBefore: createPostgresTopicTurnContexts(db, async () => null)
         .talkBefore,
       talk: createPostgresTalkToldStore(db),

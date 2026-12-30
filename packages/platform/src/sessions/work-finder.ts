@@ -162,7 +162,12 @@ export function createWorkFinder(deps: {
             : step,
         );
       }
-      return { ...(await checkedAside(() => linked(work))), steps };
+      const { statusOnly, ...told } = await checkedAside(() => linked(work));
+      return {
+        ...told,
+        ...(statusOnly && steps.length === 0 && { statusOnly }),
+        steps,
+      };
     },
   };
 }

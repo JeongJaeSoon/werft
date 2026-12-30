@@ -562,6 +562,9 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
+        if (passedOn) {
+          await participation.takeWords(tx, sessionId, passedOn.wordsOf);
+        }
         await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
@@ -960,6 +963,9 @@ export function createPostgresSessionUnitOfWork(
           }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
+        if (passedOn) {
+          await participation.takeWords(tx, sessionId, passedOn.wordsOf);
+        }
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;

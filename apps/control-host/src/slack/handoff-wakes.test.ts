@@ -171,6 +171,43 @@ describe("work handed on from a thread", () => {
     expect(await wokenTurns()).toBe(1);
   });
 
+  test("[보안] what the other agent was told of a package update is told to the turn it wakes, and to one that reads it again", async () => {
+    const toldOf = async (id: HandoffId, turnId: ConversationTurnId) => {
+      const sessionId = await receiverSessionOf(w.db, id);
+      const { rows } = await sql(
+        `SELECT r.work_id = $2::uuid AS it, s.closed_to_guests AS closed
+         FROM agent_work_reads r JOIN sessions s ON s.id = r.work_id
+         WHERE r.turn_id = $1::uuid`,
+        turnId,
+        sessionId,
+      );
+      return rows;
+    };
+    const closes = async (id: HandoffId) =>
+      sql(
+        "UPDATE sessions SET closed_to_guests = true, told_channel_ids = '{}' WHERE id = $1",
+        await receiverSessionOf(w.db, id),
+      );
+    const { thread, id } = await handedOn();
+    await closes(id);
+    await h.done(id, "2.3.0 is held.");
+    await h.apiPass();
+    await h.wakes();
+    const { turnId } = await w.runNext(REPLY);
+    expect(await toldOf(id, turnId)).toEqual([{ it: true, closed: true }]);
+
+    const again = await w.askedTurn(thread.topicId);
+    await h.within(again.turnId, async (held) => {
+      await h.call(held, READ_HANDOFFS_TOOL);
+      expect(await toldOf(id, again.turnId)).toEqual([]);
+      const read = await h.call(held, READ_HANDOFFS_TOOL, { handoff_id: id });
+      expect(read.text).toContain("2.3.0 is held.");
+    });
+    expect(await toldOf(id, again.turnId)).toEqual([
+      { it: true, closed: true },
+    ]);
+  });
+
   test("given to two agents, waits for both and wakes one turn with both answers", async () => {
     const { ids } = await handedOn([receiver, await h.receiver()]);
     const [first, second] = ids as [HandoffId, HandoffId];

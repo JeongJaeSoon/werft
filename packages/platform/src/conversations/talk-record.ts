@@ -177,10 +177,16 @@ export function createTalkRecordTool(deps: {
       if (tellsMoreThan(keys, said)) {
         await deps.turns.markNotesRead(turn.turnId);
       }
+      const answersOf = kept.flatMap(({ answer }) => answer?.turnId ?? []);
       if (
         !(await deps.turns.markInternalRead(turn.turnId)) ||
-        (keys.length > 0 &&
-          !(await deps.turns.addDirectSources(turn.turnId, keys, [])))
+        (keys.length + answersOf.length > 0 &&
+          !(await deps.turns.addDirectSources(
+            turn.turnId,
+            keys,
+            [],
+            answersOf,
+          )))
       ) {
         return { outcome: "not_holder" };
       }

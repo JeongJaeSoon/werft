@@ -125,19 +125,16 @@ export function UpdateState({
   /** Off where the pull request is a link beside it. */
   readonly pullRequest?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [label, dot] = STATE[row.state];
-  return (
-    <StateWords
-      dot={dot}
-      label={t(label)}
-      more={
-        pullRequest && row.pull_request
-          ? `PR #${row.pull_request.number}`
-          : undefined
-      }
-    />
-  );
+  const more = [
+    pullRequest && row.pull_request ? `PR #${row.pull_request.number}` : null,
+    row.last_checked_at &&
+      t("packageSecurity.lastChecked", {
+        date: dateOf(row.last_checked_at, locale),
+      }),
+  ].filter(Boolean);
+  return <StateWords dot={dot} label={t(label)} more={more.join(" · ")} />;
 }
 
 export function BlockState({ row }: { readonly row: PackageBlock }) {
