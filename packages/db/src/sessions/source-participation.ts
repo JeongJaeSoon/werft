@@ -2,6 +2,7 @@ import type { AnswerRequestInput } from "@werft-ai/platform";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import type { TurnSources } from "./input-participation.ts";
+import type { TitleReader } from "./routine-titles.ts";
 import type { SessionRowName } from "./session-projections.ts";
 
 /** A message a surface deleted, as its delete mark names it. */
@@ -9,6 +10,9 @@ export type SourceMessage = { teamId: string; channelId: string; ts: string };
 
 /** A message an answer was written in, with who wrote it and its files. */
 export type AnswerPost = NonNullable<AnswerRequestInput["posts"]>[number];
+
+/** A reminder that was stopped with the session's work, as a turn is told it. */
+export type ToldReminder = { at: Date; text: string; sources: TurnSources };
 
 /**
  * The part a surface has in what the session runtime keeps and serves of
@@ -27,8 +31,8 @@ export type SessionSourceParticipation = {
   firstTurnDeletedAt(session: SessionRowName): SQL;
   /** firstTurnDeletedAt for a derived or generated title; null otherwise. */
   titleDeletedAt(session: SessionRowName): SQL;
-  /** The session's title as a reader is served it: none once withheld. */
-  servedTitle(session: SessionRowName): SQL;
+  /** The session's title as `reader` is served it: none once withheld. */
+  servedTitle(session: SessionRowName, reader: TitleReader): SQL;
   /** Whether a turn of the session (`session` its id column) holds `place` (boolean). */
   sessionHoldsSource(session: "s.id", place: SourceMessage): SQL;
   /** What a turn the platform carries on, with no input of its own, is stored with. */
@@ -74,6 +78,15 @@ export type SessionSourceParticipation = {
   ): TurnSources;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;
+  /**
+   * The reminders of the session's thread that came due while a person had
+   * stopped its work, told with the queued turn that ends that, which has them
+   * from here on. A redelivery reads the same.
+   */
+  remindersToldWith(
+    tx: Database,
+    turn: { id: number; sessionId: string },
+  ): Promise<ToldReminder[]>;
 };
 
 /**

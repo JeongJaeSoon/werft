@@ -314,6 +314,87 @@ describe("열린 스레드", () => {
     );
   });
 
+  test("그 일이 긴급 정지되면 까닭이 스레드에도 보이고 거기서 말을 보낼 수 없다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        over: {
+          execution_revocation: {
+            at: at(6),
+            by: "owner",
+            reason: "secret_exposed",
+            execution_gone: true,
+          },
+        },
+      }),
+    });
+    const side = await besideTalk();
+    await waitFor(() =>
+      expect(
+        side.querySelectorAll("[data-status=session-emergency-stopped]"),
+      ).toHaveLength(1),
+    );
+    const box = within(side).getByRole("textbox") as HTMLTextAreaElement;
+    expect(box.disabled || box.readOnly).toBe(true);
+  });
+
+  test("그 일의 답 아래에 막힌 주소가 나오고, 서버가 준 사람에게만 요청 단추가 있다", async () => {
+    const work = thread("문서 읽기", { from: [from(1)] });
+    const refused = {
+      turn_id: "1",
+      agent_id: AGENT.id,
+      host: "docs.example.com",
+      port: 443,
+      reasons: ["not_listed"],
+      last_reason: "not_listed",
+      methods: ["GET"],
+      hints: [],
+      blocked: false,
+      allowed: false,
+      secret_levels: [],
+      request: null,
+      notice: null,
+    };
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["문서를 읽어 주세요"],
+        frames: [
+          {
+            turn: "1",
+            event: "assistant",
+            data: { type: "assistant", text: "문서를 열지 못했습니다." },
+          },
+          {
+            turn: "1",
+            event: "result",
+            data: { type: "result", subtype: "success" },
+          },
+        ],
+      }),
+      [`GET /v1/sessions/${sessionOf(work)}/refused-addresses`]: () =>
+        json(200, {
+          items: [
+            { ...refused, action: "request" },
+            { ...refused, host: "other.example.com", action: null },
+          ],
+          may_request_any: false,
+        }),
+    });
+    const under = await within(await besideTalk()).findByRole("region", {
+      name: "막힌 주소",
+    });
+    within(under).getByText("docs.example.com:443");
+    within(under).getByText("other.example.com:443");
+    expect(
+      within(under)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["docs.example.com:443 허용 요청"]);
+  });
+
   test("일이 되기 전에 스레드에서 묻고 답한 글은 일의 글 위에 그대로 있고, 일에 넘긴 말은 두 번 보이지 않는다", async () => {
     const work = thread("결제 테스트 고치기", { from: [from(1)] });
     const asked = (body: string, decision: string, answer: string | null) => ({

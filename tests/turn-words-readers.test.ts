@@ -71,6 +71,14 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/look-around-proposals.ts#lookAroundStartable":
     "work",
   "packages/db/src/conversations/look-around-proposals.ts#propose": "nobody",
+  "packages/db/src/conversations/open-proposals-here.ts#itemProposedIn":
+    "nobody",
+  // Whether the note is still there.
+  "packages/db/src/conversations/stopped-follow-ups.ts#endFollowUpsOfClosed":
+    "nobody",
+  // A turn of the thread's session, by the rule for a later turn of the thread.
+  "packages/db/src/conversations/stopped-follow-ups.ts#followUpsToldWith":
+    "another turn",
   "packages/db/src/conversations/talk-messages.ts#talkMessages": "another turn",
   "packages/db/src/conversations/task-proposals.ts#expireDue": "nobody",
   "packages/db/src/conversations/task-proposals.ts#openAtomic": "nobody",

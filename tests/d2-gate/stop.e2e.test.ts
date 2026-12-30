@@ -452,7 +452,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const revoke = await api.call(
       "POST",
       `/v1/workspace/sessions/${sessionId}/execution-revocation`,
-      { reason: "d2 gate S4" },
+      { reason: "stop_other" },
     );
     // Committed by the time it returns. revoked_at is stamped earlier, once
     // the revocation holds the session row, and until the commit a read that

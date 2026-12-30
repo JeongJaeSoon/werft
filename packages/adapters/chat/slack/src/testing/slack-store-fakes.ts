@@ -649,6 +649,7 @@ export function createMemorySlackAppStore(input: {
           (row) =>
             row.workspaceId === workspaceId &&
             row.kind !== "manual" &&
+            row.state !== "deleting" &&
             LIVE.has(row.state),
         )
         .map((row) => {
@@ -662,6 +663,7 @@ export function createMemorySlackAppStore(input: {
                   name: agent.name,
                   slug: agent.slug,
                   installed: app.secrets.slack_bot_token !== null,
+                  deleted: false,
                 }
               : null,
           };
@@ -681,10 +683,12 @@ export function createMemorySlackAppStore(input: {
       return made[0]?.createdByTokenUser ?? null;
     },
     async listLeftInSlack(workspaceId) {
-      return [...cleanups]
-        .filter(([, cleanup]) => cleanup.nextAt === null)
-        .flatMap(([id]) => rows.get(id) ?? [])
-        .filter((row) => row.workspaceId === workspaceId)
+      return [...rows.values()]
+        .filter(
+          (row) =>
+            row.workspaceId === workspaceId &&
+            (row.state === "deleting" || cleanups.get(row.id)?.nextAt === null),
+        )
         .map((row) => ({ app: record(row), agent: null }));
     },
     async deleteApp({ workspaceId, slackAppId }) {

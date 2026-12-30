@@ -1,5 +1,5 @@
 ---
-title: "Usage and limits"
+title: "Budgets and usage"
 description: Manage agent monthly budgets and installation session rules, read usage and queue metrics, and handle budget stops.
 ---
 
@@ -32,6 +32,10 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | --- | --- |
 | 80% | Work the agent starts itself: routines, watched items, first introductions in a channel, and judging messages that do not mention it |
 | 100% | Everything, until the 1st of next month or until an owner raises the budget |
+
+What follows from a person's request (the answer to work handed to another agent, looking again later) runs up to 100%. If an answer comes back while the budget is short, it is kept and passed on once the budget has room.
+
+When the budget keeps a routine's run from going through, one line says so in its channel, once until a run goes through again. The console's routine list and the routine's own screen also say the budget is holding it.
 
 Before a call goes out, its highest expected cost is held from the budget. When the call ends, only what it cost is taken. The amount held by running calls is shown apart from the amount spent. For images sent to a Claude model, the expected cost comes from the number of images, not from the file size. For PDFs, it comes from the number of pages and the file size without the JPEG photos inside. A PDF that has a password or cannot be read is still estimated from its file size, so much more is held for a large one.
 
@@ -100,7 +104,7 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 - Reaching **Most one session may cost** stops further turns, queued messages, and resumes (incoming messages still queue).
 - **Zero-cost model sessions** (on a `billing: none` connection or a model set to 0 cost, fixed at session creation) ignore the cost limit and enforce only the token limit ([Connect a model](/run-server/self-hosting/model-connections)).
-- Sessions that count no cost automatically pause between turns every **10,000,000** additional tokens (fixed value). This is not a failure. A message or resume continues the session ([Waiting for approval and resuming](/sessions/waiting-and-resume)). If **Most tokens one session may use** was hit first, an owner must raise the limit to continue.
+- Sessions that count no cost automatically pause between turns every **10,000,000** additional tokens (fixed value). This is not a failure. A message or resume continues the session ([Session state and control](/sessions/lifecycle#heavy-token-use)). If **Most tokens one session may use** was hit first, an owner must raise the limit to continue.
 
 ### Give-way threshold and conversation turns
 
@@ -174,7 +178,7 @@ The cost per merged pull request is on the [Achievements](/achievements) screen.
 - **Seat hours**: only owners can call `GET /v1/usage/seat-time`. Budgets do not count seat hours. Cleaning up a session removes its seat records too, so a period longer than the cleanup period reads lower than what was used.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
 
-For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
+For API usage endpoints, see [Session state and control](/sessions/lifecycle).
 
 ### Model calls [#model-calls]
 
@@ -248,7 +252,7 @@ Before forwarding a model call from a session, the egress proxy reserves its est
 
 API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
-When a spent budget ends a worker that still has background commands running, it stops them, tries one save and exits. It exits even if the save fails: changes made after the last save are gone, and once there is budget again the session [goes on from that save](/sessions/lifecycle#turn-states). If it was never saved, it waits for a [recovery decision](/sessions/close#recovery-decision).
+When a spent budget ends a worker that still has background commands running, it stops them, tries one save and exits. It exits even if the save fails: changes made after the last save are gone, and once there is budget again the session [goes on from that save](/sessions/lifecycle#turn-states). If it was never saved, it waits for a [recovery decision](/sessions/lifecycle#recovery-decision).
 
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
@@ -275,6 +279,6 @@ An agent with a budget of 0 never runs, so it has no alerts.
 
 ## Read next
 
-- [Status and lifecycle](/sessions/lifecycle): session usage APIs and pause states
+- [Session state and control](/sessions/lifecycle): session usage APIs and pause states
 - [Connect a model](/run-server/self-hosting/model-connections): billing modes and zero-cost models
 - [API guide](/reference/api-guide): querying usage and controlling sessions via HTTP

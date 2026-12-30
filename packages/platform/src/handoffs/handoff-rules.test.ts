@@ -235,7 +235,7 @@ describe("handoffWakeMove", () => {
   });
 
   test.each(["not_run", "budget"] as const)(
-    "%s waits, counts as no failure, and is left after an hour",
+    "%s waits and counts as no failure; after an hour one not run is left, one the budget refused is not",
     (end) => {
       expect(handoffWakeMove({ ...wake, end, failures: 2 })).toBeNull();
       const waited = { ...wake, end, failures: 2, endedAt: ago(againInMs) };
@@ -245,7 +245,10 @@ describe("handoffWakeMove", () => {
           ...waited,
           firstWokenAt: ago(HANDOFF_WAKE_AGAIN_FOR_MS),
         }),
-      ).toEqual({ state: "given_up", failures: 2 });
+      ).toEqual({
+        state: end === "budget" ? "again" : "given_up",
+        failures: 2,
+      });
     },
   );
 });

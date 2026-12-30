@@ -62,6 +62,7 @@ import {
   leaseSucceededBy,
   runtimeTokenStands,
 } from "./runtime-tokens.ts";
+import { tellTalkOfTurn } from "./talk-notices.ts";
 import { headStartEnds, topicHolder } from "./topic-holder.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
 
@@ -1079,6 +1080,7 @@ export function createPostgresConversationTurnQueue(
         if (inserted.length === 0) return "duplicate" as const;
         await keepAskedAddresses(db, box, turn.turn_id, turn.fresh_input.text);
         await told(db, "queued");
+        await tellTalkOfTurn(db, turn.turn_id);
         return "queued" as const;
       });
     },

@@ -105,6 +105,7 @@ export {
 export { endFloorsOf, floorTopicOf } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
+export { followUpWorkStopped } from "./follow-up-rest.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
   type BoundRow,
@@ -128,6 +129,7 @@ export {
   armingPlaceGone,
   createPostgresFollowUpStore,
   heldNow,
+  lockFollowUpThread,
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
@@ -171,13 +173,15 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
-  deleteProposalRows,
   liveHome,
+  lookedAtChannels,
+  watchedOtherChannels,
+} from "./look-around-channels.ts";
+export {
+  deleteProposalRows,
   lookAroundProposalsIn,
   lookAroundSources,
-  lookedAtChannels,
   offered,
-  watchedOtherChannels,
   withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
@@ -195,6 +199,11 @@ export {
 } from "./message-threads.ts";
 export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
+export {
+  cancelFollowUpOfSession,
+  followUpSetForTurn,
+  lockFollowUpsOfSession,
+} from "./session-follow-up.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
@@ -220,6 +229,11 @@ export {
   ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export {
+  endFollowUpsOfClosed,
+  holdFollowUpsOfStop,
+} from "./stopped-follow-ups.ts";
+export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,

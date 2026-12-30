@@ -42,12 +42,16 @@ export type StandingFact =
   | "saved"
   /** Its routine's run is over. */
   | "run_over"
+  /** A person asked for the work its routine's run left undone. */
+  | "run_continued"
   /** Its routine is on. */
   | "routine_on"
   /** Its routine is deleted or ended. */
   | "routine_over"
   /** Its look back is done, stopped or let go. */
   | "look_back_over"
+  /** Its look back waits, stopped with its work, for a person's next words. */
+  | "look_back_held"
   /** Its channel does not answer to mentions alone any more. */
   | "listen_changed"
   /** The account its work needs is there or may be used, and it goes on. */
@@ -73,9 +77,10 @@ export type StandingFact =
 
 /**
  * What became of the thing: work went on, or there is nothing left to do.
- * `lapsed`: what it said would come of an answer does not any more.
+ * `lapsed`: what it said would come of an answer does not any more. `held`: it
+ * waits for a person's next words, its buttons as good as before.
  */
-export type StandingEnd = "went_on" | "over" | "muted" | "lapsed";
+export type StandingEnd = "went_on" | "over" | "muted" | "lapsed" | "held";
 export type Standing = "up" | StandingEnd;
 /**
  * The same as one word, `now:` before an end that may be taken back: its post
@@ -251,9 +256,14 @@ export const STANDING_RULES = {
   routinePausedMakerUnseen: ROUTINE,
   routineRunInterrupted: WORK,
   routineRunTokenMax: WORK,
+  // Given back where the session does not take what was asked.
+  "routine.not_done": [...WORK, ["run_continued", "went_on", "for_now"]],
   "schedule.resume_asked": ROUTINE,
   "schedule.routine_stopped": ROUTINE,
-  "schedule.stop_asked": [["look_back_over", "over"]],
+  "schedule.stop_asked": [
+    ["look_back_over", "over"],
+    ["look_back_held", "held", "for_now"],
+  ],
   listenChanged: [["listen_changed", "over"]],
 
   "wait.armed": WAIT,

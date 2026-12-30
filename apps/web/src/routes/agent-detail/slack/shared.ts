@@ -8,6 +8,20 @@ import { reasonCodeOf, storeOff } from "../../workspace-slack.tsx";
 import type { SharedUse } from "./channel-settings.tsx";
 import type { BindingEdit } from "./save-binding.ts";
 
+/** What a delete of an app came to in Slack, in words. */
+export const appDeletedKey = (
+  cleanup:
+    | components["schemas"]["DeleteSlackAppResponse"]["slack_cleanup"]
+    | undefined,
+): MessageKey =>
+  cleanup?.bot_token_unreadable
+    ? "slack.deletedTokenUnreadable"
+    : cleanup?.retrying
+      ? "slack.deletedStillCleaning"
+      : cleanup?.outcome === "failed"
+        ? "slack.deletedCleanupFailed"
+        : "slack.deleted";
+
 export type Binding =
   components["schemas"]["ListSlackBindingsResponse"]["items"][number];
 export type BindingChange =
@@ -18,12 +32,21 @@ export type BindingChange =
       readonly row?: undefined;
     }
   | {
-      readonly kind: "reaction" | "report" | "listen" | "account" | SharedUse;
+      readonly kind:
+        | "reaction"
+        | "report"
+        | "listen"
+        | "account"
+        | "no_home"
+        | SharedUse;
       /** Only what the control changed. */
       readonly edit: BindingEdit;
       /** On a change made in a row: the row and its name, to say which one was refused. */
       readonly row?: { readonly id: string; readonly name: string };
     };
+
+export const isLive = (row: Binding) =>
+  row.status !== "left" && row.status !== "gone";
 
 export const SECTION = {
   slack: "slack-overview",

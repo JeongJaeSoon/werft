@@ -292,7 +292,61 @@ describe("에이전트의 접속 기록", () => {
     });
   });
 
-  test("막힌 줄을 펼치면 까닭 모두, 막힌 메서드, git 받기 안내, 거절한 이유가 있다", async () => {
+  for (const [locale, table, mixed, known, none, turns] of [
+    ["ko", "접속 기록", "20B 이상", "2B", "알 수 없음", "3번 이상 (턴 2개)"],
+    [
+      "en",
+      "Access log",
+      "20 B or more",
+      "2 B",
+      "Unknown",
+      "3 or more (turns: 2)",
+    ],
+    [
+      "ja",
+      "アクセス記録",
+      "20 B 以上",
+      "2 B",
+      "不明",
+      "3 回以上 (ターン 2 件)",
+    ],
+  ] as const)
+    test(`세지 않은 때가 섞인 주소는 아는 만큼을 이상으로 말한다 (${locale})`, async () => {
+      const uncounted = {
+        requests: null,
+        bytes_sent: null,
+        bytes_received: null,
+      };
+      renderAt(
+        PAGE,
+        agentLog([
+          reached("mixed.example.com", {
+            ...uncounted,
+            at_least: { requests: 3, bytes_sent: 20, bytes_received: 0 },
+          }),
+          reached("counted.example.com", { requests: 3, bytes_sent: 2 }),
+          reached("before.example.com", uncounted),
+        ]),
+        locale,
+      );
+      const log = await screen.findByRole("table", { name: table });
+      expect(
+        within(log)
+          .getAllByRole("row")
+          .slice(1)
+          .map((row) => within(row).getAllByRole("cell")[2]?.textContent),
+      ).toEqual([mixed, known, none]);
+      const toggle = within(log).getByRole("button", {
+        name: "mixed.example.com",
+      });
+      await (await setupUser()).click(toggle);
+      const detail = document.getElementById(
+        toggle.getAttribute("aria-controls") ?? "",
+      ) as HTMLElement;
+      expect(Object.values(facts(detail))).toContain(turns);
+    });
+
+  test("막힌 줄을 펼치면 까닭 모두,막힌 메서드, git 받기 안내, 거절한 이유가 있다", async () => {
     renderAt(
       PAGE,
       agentLog([
@@ -397,11 +451,14 @@ describe("에이전트의 접속 기록", () => {
           : listed(page("early", 10), "next"),
     });
     expect(await rows()).toHaveLength(10);
+    // The API counts no lines: while more are to be read, only that.
+    expect(screen.getByText("10개 넘음 · 1–10")).toBeDefined();
     await (await setupUser()).click(
       screen.getByRole("button", { name: /다음/ }),
     );
     await waitFor(async () => expect(await rows()).toHaveLength(3));
     expect((await rows())[0]?.textContent).toContain("late0.example.com");
+    expect(screen.getByText("13개 가운데 11–13")).toBeDefined();
     expect(asked(api, LOG).at(-1)).toMatchObject({ cursor: "next" });
   });
 
@@ -699,7 +756,7 @@ describe("막힌 주소의 허용을 요청하기", () => {
     await askFor("a.example.com:443");
     expect(
       await screen.findByText(
-        "이미 요청함: 이 에이전트가 a.example.com:443 주소를 이미 요청했습니다.",
+        "이미 요청함: 이 에이전트가 a.example.com:443 주소를 이미 요청했습니다. 결과를 함께 알립니다.",
       ),
     ).toBeDefined();
     const open = await askFor("b.example.com:443");

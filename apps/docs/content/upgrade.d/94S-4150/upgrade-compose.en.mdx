@@ -1,6 +1,0 @@
-#### Release that downloads old file contents of large repositories later [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
-
-From this release, a new session on a repository that GitHub says is 200 MB or larger starts with the commit history and the current files only. The contents of old files are downloaded from the repository when a command reads them ([Start on a large repository](/sessions/start#large-repository)). There is nothing to set and no database migration.
-
-- **While you upgrade**: this happens only when both the control-host and the worker are new. While either one is `vPREVIOUS`, everything is downloaded first as before.
-- **When you roll back**: you can roll back to `vPREVIOUS`. The format of checkpoints has not changed, so a session that was saved at least once goes on from its checkpoint. `vPREVIOUS` may be unable to save a session on a large repository that was never saved before. Before you roll back, wait until the turns of such sessions end and are saved, or commit the changes to keep and push them.

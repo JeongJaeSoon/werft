@@ -71,6 +71,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { insertReceipt, principalReceipt } from "./receipt-writes.ts";
+import { achievementTitle } from "./routine-titles.ts";
 import { resultTextOf } from "./session-titles.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -223,6 +224,8 @@ const iso = (at: Date | null) => at?.toISOString() ?? null;
 
 type AchievementRow = {
   row: typeof sessionAchievements.$inferSelect;
+  /** As the reader is told it. */
+  title: string;
   ruleTitle: string;
   ruleVersion: number;
   typeKey: string;
@@ -231,10 +234,19 @@ type AchievementRow = {
 };
 
 /** Achievements with their rule version's title and number and type key. */
-function achievementsWhere(db: Database, where: SQL | undefined) {
+function achievementsWhere(
+  db: Database,
+  viewer: { userId: string | null; apiKeyId: string | null },
+  where: SQL | undefined,
+) {
   return db
     .select({
       row: sessionAchievements,
+      title: achievementTitle(db, viewer, "sessions", {
+        title: sessionAchievements.title,
+        evidenceKind: sessionAchievements.evidenceKind,
+        ruleTitle: achievementRules.title,
+      }),
       ruleTitle: achievementRules.title,
       ruleVersion: achievementRules.version,
       typeKey: achievementTypes.key,
@@ -253,6 +265,7 @@ function achievementsWhere(db: Database, where: SQL | undefined) {
       )`,
     })
     .from(sessionAchievements)
+    .innerJoin(sessions, eq(sessions.id, sessionAchievements.sessionId))
     .innerJoin(
       achievementRules,
       eq(achievementRules.id, sessionAchievements.ruleId),
@@ -271,6 +284,7 @@ function achievementsWhere(db: Database, where: SQL | undefined) {
 
 function achievementOf({
   row,
+  title,
   ruleTitle,
   ruleVersion,
   typeKey,
@@ -285,7 +299,7 @@ function achievementOf({
     rule_id: row.ruleId,
     rule_family_id: row.ruleFamilyId,
     type_id: row.typeId,
-    title: row.title,
+    title,
     link: row.link,
     evidence_kind: row.evidenceKind as AchievementEvidenceKind,
     evidence_id: row.evidenceId,
@@ -929,6 +943,7 @@ export function createPostgresAchievementJudgments(
       if (!session) return null;
       const items = await achievementsWhere(
         db,
+        viewer,
         and(
           eq(sessionAchievements.sessionId, sessionId),
           isNull(sessionAchievements.supersededAt),
@@ -1081,6 +1096,7 @@ export function createPostgresAchievementJudgments(
         );
         const [reviewed] = await achievementsWhere(
           tx,
+          { userId: actor.userId, apiKeyId: null },
           eq(sessionAchievements.id, found.id),
         );
         if (!reviewed) throw new Error("reviewed achievement vanished");

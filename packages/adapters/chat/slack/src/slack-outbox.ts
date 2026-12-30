@@ -698,7 +698,11 @@ export async function drainSlackOutbox(
             )
           );
         }
-        return deps.delivery.notifiable.notify(await keptAlone(input));
+        // So does one that names the private channels its person has to be in.
+        return (
+          (await approvalCalls.notMember(input)) ??
+          deps.delivery.notifiable.notify(await keptAlone(input))
+        );
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
@@ -707,6 +711,7 @@ export async function drainSlackOutbox(
           input.row.kind === "budget_notice" ||
           input.row.kind === "file_post" ||
           input.row.kind === "thread_post" ||
+          input.row.kind === "routine_notice" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {

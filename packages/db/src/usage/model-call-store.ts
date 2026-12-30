@@ -111,7 +111,7 @@ export async function modelCallBusy(
     sql`${await inReach(db, reader)}
       AND ${inPeriod({ since: new Date(Math.min(...starts)), until })}
       AND c.connection_id = ANY(${sql.param(connections)}::text[])
-      AND ${keptBy(reader, filter)}`,
+      AND ${keptBy(db, reader, filter)}`,
   );
   const listed = sql.join(
     spells.map(
@@ -182,7 +182,7 @@ export async function modelCallChunk(
 ): Promise<ModelCallRows> {
   if (moved) {
     const where = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-      AND ${keptBy(reader, filter)}`;
+      AND ${keptBy(db, reader, filter)}`;
     return movedInOrder(moved, where, { after, limit, oldestFirst: true });
   }
   const from = sql`(${after?.endedAt ?? null}::timestamptz, ${after?.exchangeId ?? null}::text)`;
@@ -191,7 +191,7 @@ export async function modelCallChunk(
     sql`SELECT c.exchange_id AS id, c.ended_at::text AS at,
         c.session_id AS session, c.conversation_id AS conversation
       FROM ${modelCalls} c
-      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(reader, filter)}
+      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(db, reader, filter)}
         AND ${
           after === undefined
             ? sql`true`
@@ -221,6 +221,7 @@ export async function modelCallChunk(
 /** What each call's own row does not hold, by its number. */
 export async function modelCallNames(
   db: Database,
+  { viewer }: Pick<ModelCallReader, "viewer">,
   rows: readonly ModelCallRow[],
 ): Promise<Map<string, ModelCallNames>> {
   if (rows.length === 0) return new Map();
@@ -238,7 +239,7 @@ export async function modelCallNames(
   );
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
-        ${servedTitle("s")} AS "sessionTitle",
+        ${servedTitle("s", { db, viewer })} AS "sessionTitle",
         CASE WHEN v.kind = 'channel' THEN json_build_object(
           'agentId', v.agent_id, 'channelId', v.channel_id) END AS channel,
         v.kind AS "conversationKind", t.execution_id AS "executionId",
@@ -463,6 +464,6 @@ export function createPostgresModelCallStore(
     near: (reader, row, limit) => modelCallsNear(db, reader, lines, row, limit),
     tools: (reader, row) => toolsOfModelCall(db, reader, lines, row),
     ofTools: (reader, ids) => modelCallsOfTools(db, reader, lines, ids),
-    names: (rows) => modelCallNames(db, rows),
+    names: (reader, rows) => modelCallNames(db, reader, rows),
   };
 }

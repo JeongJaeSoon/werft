@@ -231,8 +231,8 @@ describe("비서 설정", () => {
     reason: "점검",
   };
   test.each([
-    ["켜져 있으면", "긴급 정지", "다시 켜기", null],
-    ["멈췄으면", "다시 켜기", "긴급 정지", STOPPED],
+    ["켜져 있으면", "긴급 정지", "풀기", null],
+    ["멈췄으면", "풀기", "긴급 정지", STOPPED],
   ])("%s %s 버튼만 있다", async (_, shown, absent, emergency_stop) => {
     renderAt(AT, admin({ ...ON, emergency_stop }));
     await screen.findByRole("button", { name: shown });

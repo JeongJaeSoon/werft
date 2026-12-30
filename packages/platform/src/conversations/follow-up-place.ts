@@ -1,7 +1,7 @@
 import type { SharedChannelUse } from "../access-control/index.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import { budgetTakesAgentWork } from "../limits/index.ts";
+import { budgetTakesAgentWork, budgetTakesAskedWork } from "../limits/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import {
   type PlaceMembers,
@@ -13,7 +13,7 @@ import type { DueInThread, FollowUpBlock } from "./ports/follow-up-store.ts";
 /**
  * Reads, for a due follow-up, what its store cannot: whether the agent
  * runs (active, with a release), someone administers it, its own budget
- * takes its own work and its provider its connection; whether another
+ * takes the work and its provider its connection; whether another
  * organization shares its channel now; and, in a private channel, whether the
  * one who asked is in it now, asked of Slack. The store judges these with the rest,
  * in its own order. The channel's listen setting is not asked: a person's
@@ -32,7 +32,7 @@ export function followUpPlaces(deps: {
 }) {
   /** `use`: what waking there does, where another organization shares it. */
   return async (
-    { followUp, channelId, binding }: DueInThread,
+    { followUp, asked, channelId, binding }: DueInThread,
     use: SharedChannelUse = "call",
   ): Promise<FollowUpPlaceRead> => {
     const { workspaceId, agentId, askedBy } = followUp;
@@ -65,9 +65,8 @@ export function followUpPlaces(deps: {
             person: { ...askedBy, installationId: binding.installationId },
           });
     const { model } = release.runtime_config_snapshot;
-    const block = !budgetTakesAgentWork(
-      await deps.budgets.get(workspaceId, agentId),
-    )
+    const takesIt = asked ? budgetTakesAskedWork : budgetTakesAgentWork;
+    const block = !takesIt(await deps.budgets.get(workspaceId, agentId))
       ? "budget_refused"
       : (await deps.providerRefused({
             connectionId: release.connection_id,

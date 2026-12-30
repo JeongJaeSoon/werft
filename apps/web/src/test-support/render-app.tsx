@@ -51,6 +51,11 @@ export function comeBack(): void {
  */
 export async function appHarness() {
   const testing = await setupDom();
+  // It decides once, as it loads, whether this is a server, where nothing is
+  // read again on its own. An earlier file of the run may have loaded it with
+  // no page.
+  const { environmentManager } = await import("@tanstack/react-query");
+  environmentManager.setIsServer(() => false);
   const { createMemoryHistory } = await import("@tanstack/react-router");
   const { App } = await import("../app.tsx");
   const { createServices } = await import("../services.tsx");

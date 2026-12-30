@@ -152,7 +152,7 @@ function ThreadWork({
 }) {
   const { t } = useI18n();
   // The page says over both what holds the agent itself.
-  const { chat } = useSessionChatProps(sessionId);
+  const { chat, stop } = useSessionChatProps(sessionId);
   const standing = useDmTalk(agent.id).data?.pages[0];
   const from = new Map(
     thread.from_talk.map((one) => [one.turn_id as string, one]),
@@ -164,6 +164,8 @@ function ThreadWork({
       notice={(session) =>
         session ? (
           <>
+            {stop.notice}
+            {stop.dialog}
             <AdminStopNotice session={session} />
             <SessionTaskNotice session={session} />
           </>

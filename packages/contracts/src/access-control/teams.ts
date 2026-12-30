@@ -54,7 +54,19 @@ export const teamViewSchema = z
       .optional()
       .meta({
         description:
-          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field.",
+      }),
+    managing_slack_channel: z
+      .object({
+        name: z.string().min(1).max(255).nullable(),
+        is_private: z.boolean().nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field.",
       }),
   })
   .strict();

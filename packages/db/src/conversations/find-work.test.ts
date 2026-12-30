@@ -490,6 +490,36 @@ describe("an agent finds its own work", () => {
     expect(await told(other)).toEqual([["theirs.example.com:443"], [null]]);
   });
 
+  test("[보안] a routine's name is told, and found by, only where all who ask are inside its agent", async () => {
+    const mark = `routine${randomUUID().slice(0, 8)}`;
+    const id = await work({
+      title: mark,
+      session: { requesterKind: "routine", requesterId: randomUUID() },
+    });
+    const inside = idOf(await person(db, ws, "owner"));
+    const askedBy = (...userIds: string[]): WorkPlace => ({
+      ...inPublic(),
+      viewers: userIds.map((userId) => ({
+        userId,
+        apiKeyId: null,
+        agentIds: [agentId],
+      })),
+    });
+    const told = async (place: WorkPlace) => [
+      (await search({}, place)).find((one) => one.id === id)?.title,
+      titles(await search({ words: [mark] }, place)),
+    ];
+    expect(await told(askedBy(inside))).toEqual([mark, [mark]]);
+    for (const place of [
+      askedBy(),
+      askedBy(asker),
+      askedBy(inside, asker),
+      askedBy(asker, inside),
+    ]) {
+      expect(await told(place)).toEqual([null, []]);
+    }
+  });
+
   test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
     const mark = `stays${randomUUID().slice(0, 8)}`;
     const one = async (

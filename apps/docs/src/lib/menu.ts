@@ -31,6 +31,7 @@ export const guides: MenuEntry[] = [
       "agents/what-agents-can-do",
       "sessions/start",
       "sessions/waiting-and-resume",
+      "my-account",
     ],
   },
   {
@@ -75,7 +76,7 @@ export const guides: MenuEntry[] = [
     },
     pages: [
       "integrations/github",
-      "approvals/request",
+      "integrations/github-work",
       "sessions/repository-config",
     ],
   },
@@ -94,6 +95,7 @@ export const guides: MenuEntry[] = [
       "usage-and-limits",
       "achievements",
       "audit",
+      "hidden-conversations",
     ],
   },
   {
@@ -105,12 +107,8 @@ export const guides: MenuEntry[] = [
     pages: [
       "getting-started/quickstart",
       "run-server/dev-server",
-      "reference",
       "reference/api-guide",
-      "messages/send",
-      "messages/streaming",
       "sessions/lifecycle",
-      "sessions/close",
       "api-keys",
       "ui/package",
       "reference/http-api",

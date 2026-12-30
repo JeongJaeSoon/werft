@@ -29,11 +29,12 @@ type RevocationInput = {
   sessionId: string;
   reason: string;
   now: Date;
-  // The operator's command acts on any session; a workspace's owner only on
-  // the workspace's, and anything else is not found.
+  // A workspace's owner acts only on the workspace's sessions, and anything
+  // else is not found.
   ownerId?: string;
   // A session's events are read by whoever sees it, so an owner is named by
-  // kind only; who it was is on the authorization decision.
+  // kind only; who it was is on the authorization decision. The operator's is
+  // what an earlier release's server command left.
   by?: "operator" | "admin";
 };
 
@@ -211,17 +212,15 @@ export type RestoreExecutionResult =
   | { outcome: "restored"; ownerId: string }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
-  // An owner asked to lift the operator's revocation, which only the
-  // operator lifts.
-  | { outcome: "operator_revoked" }
   // The revoked execution has not been observed gone yet.
   | { outcome: "execution_unconfirmed"; executionId: string };
 
 /**
- * Lifts a revocation. Nothing else is undone: the auth revision stays where
- * the revocation moved it, revoked tokens stay revoked, and the session keeps
- * the admission state it reached (stopped, or recovery_required); the owner
- * resumes it, or an operator decides its recovery, as after a terminate.
+ * Lifts a revocation, whoever made it. Nothing else is undone: the auth
+ * revision stays where the revocation moved it, revoked tokens stay revoked,
+ * and the session keeps the admission state it reached (stopped, or
+ * recovery_required); the owner resumes it, or an owner decides its recovery,
+ * as after a terminate.
  * Refused while the revoked execution may still be running, so a restore
  * cannot overlap the generation it was meant to stop.
  */
@@ -242,10 +241,6 @@ export async function restoreExecutionAtomic(
     });
     if (!session) return { outcome: "not_found" };
     if (session.executionRevokedAt === null) return { outcome: "not_revoked" };
-    // A row revoked before the column was kept reads null: the operator's.
-    if (actor.kind === "admin" && session.executionRevokedBy !== "admin") {
-      return { outcome: "operator_revoked" };
-    }
     if (session.executionId !== null) {
       return {
         outcome: "execution_unconfirmed",

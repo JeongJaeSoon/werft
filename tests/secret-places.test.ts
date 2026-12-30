@@ -257,6 +257,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     1,
     "tells who is to know of a published agent",
   ),
+  "apps/control-host/src/slack/routine-digests.ts": at(
+    1,
+    "asks Slack who shares the channel a routine digest goes to",
+  ),
   "apps/control-host/src/slack/session-services.ts": at(
     2,
     "what a session does in Slack",

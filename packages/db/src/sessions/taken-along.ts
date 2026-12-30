@@ -1,5 +1,9 @@
 import { TURN_TAKEN_ALONG_REASON } from "@werft-ai/contracts";
-import { type TakenAlongInput, takenAlongText } from "@werft-ai/platform";
+import {
+  reminderToldText,
+  type TakenAlongInput,
+  takenAlongText,
+} from "@werft-ai/platform";
 import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -11,11 +15,16 @@ import { type InputSources, readCutOff } from "./cut-off-input.ts";
 import { settleStatus } from "./session-events.ts";
 import {
   everHeld,
+  goesWithWord,
   handedInVain,
   leavesNoRest,
-  waitsOut,
+  timeOf,
+  timeWaitsForWord,
 } from "./session-rest.ts";
-import type { SessionSourceParticipation } from "./source-participation.ts";
+import type {
+  SessionSourceParticipation,
+  ToldReminder,
+} from "./source-participation.ts";
 import { cancelledFor } from "./turn-stops.ts";
 
 /** What the receipt of an input set aside says. */
@@ -63,7 +72,7 @@ export async function settleRest(
       endedAt: DB_NOW,
       terminalReason: cancelledFor(TURN_TAKEN_ALONG_REASON),
     })
-    .where(and(queued, waitsOut(TURNS)))
+    .where(and(queued, goesWithWord(tx, TURNS)))
     .returning({ id: turns.id, sequence: turns.sequence });
   if (cancelled.length > 0) {
     const now = await dbNow(tx);
@@ -75,6 +84,35 @@ export async function settleRest(
     });
     await settleStatus(tx, { sessionId, now });
   }
+  // What came of a time goes with the word its own wait is for, while that
+  // wait is open for it. A word in line that has it gives it back once the
+  // wait is not: over, held by another stop, or come anew.
+  await tx
+    .update(turns)
+    .set({ takenAlongBy: null })
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.terminalReason, TURN_TAKEN_ALONG_REASON),
+        sql`${turns.takenAlongBy} IN (SELECT q.sequence FROM turns q
+          WHERE q.session_id = ${sessionId}::uuid AND q.status = 'queued')`,
+        sql`EXISTS (SELECT 1 FROM agent_waits w
+          WHERE w.id = ${timeOf(TURNS)} AND NOT ${openForWord(TURNS)})`,
+      ),
+    );
+  const wordOfWait = sql`
+    SELECT q.sequence FROM turns q
+    WHERE q.session_id = w.session_id AND q.status = 'queued'
+      AND NOT ${timeWaitsForWord(tx, sql`w.id`, sql.raw("q"))}
+    ORDER BY q.sequence LIMIT 1`;
+  await tx.execute(sql`
+    UPDATE turns h SET taken_along_by = word.sequence
+    FROM agent_waits w, LATERAL (${wordOfWait}) word
+    WHERE h.session_id = ${sessionId}::uuid
+      AND h.terminal_reason = ${TURN_TAKEN_ALONG_REASON}
+      AND w.id = ${timeOf(sql.raw("h"))} AND ${openForWord(sql.raw("h"))}
+      AND h.taken_along_by IS DISTINCT FROM word.sequence
+      AND ${notTakenYet(sql.raw("h"))}`);
   const [word] = await tx
     .select({ sequence: turns.sequence })
     .from(turns)
@@ -90,6 +128,7 @@ export async function settleRest(
         eq(turns.sessionId, sessionId),
         eq(turns.terminalReason, TURN_TAKEN_ALONG_REASON),
         sql`${turns.takenAlongBy} IS DISTINCT FROM ${word.sequence}`,
+        sql`${timeOf(TURNS)} IS NULL`,
         notTakenYet(TURNS),
       ),
     );
@@ -97,6 +136,15 @@ export async function settleRest(
 }
 
 const TURNS = sql.raw('"turns"');
+
+/**
+ * Whether the set-aside turn `h` is what a word is to be told of wait `w`, for
+ * a time: the last turn it woke, while it stands.
+ */
+const openForWord = (h: SQL) => sql`(w.state = 'waking' AND NOT EXISTS (
+  SELECT 1 FROM turns anew
+  WHERE anew.session_id = ${h}.session_id AND anew.sequence > ${h}.sequence
+    AND ${timeOf(sql.raw("anew"))} = w.id))`;
 
 /** Whether no turn took the set-aside turn `h` along yet, or only in vain. */
 export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL
@@ -141,12 +189,13 @@ export async function handedAlong(
 
 /**
  * Has a turn handed out name what it takes along among what it inherited:
- * what came behind it, as it was queued with what came before.
+ * what came behind it, as it was queued with what came before, and `reminders`.
  */
 export async function nameTakenAlong(
   tx: Database,
   turn: { id: number; sessionId: string; sequence: number },
   sources: Pick<SessionSourceParticipation, "alsoInheriting">,
+  reminders: readonly ToldReminder[],
 ): Promise<void> {
   const behind = await tx
     .select({ sources: turns.sources })
@@ -159,7 +208,7 @@ export async function nameTakenAlong(
       ),
     )
     .orderBy(asc(turns.sequence));
-  if (behind.length === 0) return;
+  if (behind.length + reminders.length === 0) return;
   const [its] = await tx
     .select({ sources: turns.sources })
     .from(turns)
@@ -169,21 +218,22 @@ export async function nameTakenAlong(
     .set({
       sources: sources.alsoInheriting(
         its?.sources ?? null,
-        behind.map((one) => one.sources),
+        [...behind, ...reminders].map((one) => one.sources),
       ),
     })
     .where(eq(turns.id, turn.id));
 }
 
 /**
- * What goes ahead of a turn's input for what it takes along; null for a turn
- * that takes nothing. A redelivery reads the same.
+ * What goes ahead of a turn's input for what it takes along, `reminders` among
+ * it; null for a turn that takes nothing. A redelivery reads the same.
  */
 export async function takenAlongLine(
   tx: Database,
   turn: { sessionId: string; sequence: number },
   workspaceId: string | null,
   sources: InputSources,
+  reminders: readonly ToldReminder[],
 ): Promise<string | null> {
   const along = await tx
     .select({
@@ -192,6 +242,15 @@ export async function takenAlongLine(
       message: turns.message,
       sources: turns.sources,
       at: turns.createdAt,
+      // What a turn the time woke is asked is not asked of this one.
+      reminder: sql<{
+        created_at: string;
+        due_at: string;
+        note: string | null;
+      } | null>`(
+        SELECT jsonb_build_object('created_at', w.created_at,
+          'due_at', w.due_at, 'note', w.note)
+        FROM agent_waits w WHERE w.id = ${timeOf(TURNS)})`,
     })
     .from(turns)
     .where(
@@ -207,9 +266,21 @@ export async function takenAlongLine(
     )
     .orderBy(asc(turns.sequence));
   const inputs: TakenAlongInput[] = [];
-  for (const { at, ...input } of along) {
+  for (const { at, reminder, ...input } of along) {
     const read = await readCutOff(tx, input, workspaceId, sources);
-    inputs.push({ at, text: "text" in read ? read.text : null });
+    if (!("text" in read)) inputs.push({ at, text: null });
+    else if (reminder === null) inputs.push({ at, text: read.text });
+    else {
+      const text = reminderToldText("session", {
+        createdAt: new Date(reminder.created_at),
+        dueAt: new Date(reminder.due_at),
+        note: reminder.note,
+      });
+      inputs.push({ at, text, reminder: true });
+    }
   }
-  return takenAlongText(inputs);
+  const told = reminders.map(({ at, text }) => ({ at, text, reminder: true }));
+  return takenAlongText(
+    [...inputs, ...told].sort((a, b) => a.at.getTime() - b.at.getTime()),
+  );
 }

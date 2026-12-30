@@ -7,6 +7,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import {
+  askedChannelsOn,
   type ConversationRoutineDraft,
   type ConversationRoutineProposalStore,
   routineProposalCard,
@@ -69,6 +70,7 @@ export function createPostgresConversationRoutineProposals(
           fixed_locale: UserLocale | null;
           person_locale: UserLocale | null;
           muted: boolean;
+          private_channel: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
           // `!mute` of the thread waits for the post or is seen here.
@@ -86,7 +88,11 @@ export function createPostgresConversationRoutineProposals(
               u.display_name AS requester_name,
               ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
               u.locale AS person_locale,
-              tp.muted_at IS NOT NULL AS muted
+              tp.muted_at IS NOT NULL AS muted,
+              EXISTS (SELECT 1 FROM surface_bindings b
+                WHERE b.installation_id = t.slack_installation_id
+                  AND b.external_surface_id = tp.slack_channel_id
+                  AND b.surface_kind = 'private_channel') AS private_channel
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             LEFT JOIN users u
@@ -204,6 +210,12 @@ export function createPostgresConversationRoutineProposals(
                       ...("unread" in source && { unread: source.unread }),
                     },
               ),
+              ...(draft.askedChannels && {
+                asked_channels: askedChannelsOn(draft.askedChannels, {
+                  channelId: turn.channel_id,
+                  isPrivate: turn.private_channel,
+                }),
+              }),
               ...(found !== null && { found_by_search: found }),
             },
             ...(locale === null ? {} : { locale }),

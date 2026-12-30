@@ -381,7 +381,9 @@ function RosterRow({
         </span>
       </TableCell>
       {member ? null : (
-        <TableCell className="text-subtle-foreground">{about}</TableCell>
+        <TableCell className="text-subtle-foreground">
+          {about || <Dash />}
+        </TableCell>
       )}
       <TableCell variant="nowrap">
         <RosterStateText state={state} />

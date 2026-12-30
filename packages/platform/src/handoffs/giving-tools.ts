@@ -161,6 +161,9 @@ const STATE_WORDS: Readonly<Record<Exclude<HandoffState, "ended">, string>> = {
   held: "The agent asked you something. Your answer is taken only once the person who asked for the work writes here.",
 };
 
+const UNCONFIRMED =
+  "Nothing has been heard from the agent's run for a while, and whether the work finished is not confirmed yet. It has not failed as far as anybody knows: do not say it did, and do not hand the work on again unless the person asks for that. The person can wait, or end that session.";
+
 /** The text as it is kept and told on, and what names it. */
 export async function writingOf(
   text: string,
@@ -208,7 +211,9 @@ function givenWords(one: ShownHandoff): string {
   const is =
     state === "ended"
       ? handoffEndWords(one, !one.withheld && !one.wordWithheld)
-      : STATE_WORDS[state];
+      : one.unconfirmed
+        ? UNCONFIRMED
+        : STATE_WORDS[state];
   const title = one.withheld
     ? `its title is left out: ${WITHHELD}`
     : one.title === null

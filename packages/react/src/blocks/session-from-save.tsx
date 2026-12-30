@@ -199,32 +199,12 @@ export function WaitsForSaveNote({
 }
 
 /**
- * Whether starting over here gives up work that is not saved:
- * `RestartLosesNote` says so, and only then the command asks for it.
+ * Whether starting over here gives up work that is not saved: the command
+ * says so under its name, and only then asks for it.
  */
 export const restartLoses = (session: SessionDetail): boolean =>
   blockOf(session) !== null &&
   session.available_actions?.includes("restart") === true;
-
-/** Beside the button that starts over: that it gives up work not saved. */
-export function RestartLosesNote({
-  session,
-}: {
-  readonly session: SessionDetail;
-}) {
-  const { t } = useBlockText();
-  if (!restartLoses(session)) return null;
-  return (
-    <Text
-      as="p"
-      variant="meta"
-      data-slot="session-restart-loses"
-      className="pb-3 [overflow-wrap:anywhere]"
-    >
-      {t("session.restartLoses")}
-    </Text>
-  );
-}
 
 /** Where a session went on from its last save, over the first message after. */
 export function WentOnLine({ savedAt }: { readonly savedAt: string }) {

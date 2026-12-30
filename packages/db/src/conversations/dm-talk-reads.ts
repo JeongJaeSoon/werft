@@ -6,10 +6,12 @@ import {
   type DmMessage,
   type DmTalkItem,
   type DmThread,
+  finalReplyText,
   type MessageThreadPlacer,
   type SessionId,
   type SessionStatus,
   type TERMINAL_TURN_STATUS_VALUES,
+  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
   type DmTalkMessage,
@@ -33,11 +35,16 @@ import {
 } from "../routines/index.ts";
 import {
   actionableOfSession,
+  afterTurnEvents,
+  afterTurnResultOf,
+  afterTurnResults,
   awaitingOfSession,
+  expression,
   finalAnswers,
   fromSessions,
   handedFilesOf,
   LAST_TURN_CUT_OFF,
+  previousAfterTurnResult,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
@@ -46,7 +53,11 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionAnswerLate, withoutWithheldFiles } from "../surface/index.ts";
+import {
+  afterTurnAnswerLate,
+  sessionAnswerLate,
+  withoutWithheldFiles,
+} from "../surface/index.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import {
   dmPerson,
@@ -114,6 +125,7 @@ type SessionWork = NonNullable<DmThread["session"]>;
 /** What a thread's work told the DM, as the page's query gives it. */
 type TurnWork = { session_id: string; sequence: number; at: string } & (
   | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
+  | { kind: "after_turn"; result: number }
   | {
       kind: "request";
       request_id: string;
@@ -150,23 +162,25 @@ function workItem(
     return { ...place, kind: "routine", name };
   }
   const at = { ...place, turn_id: String(work.sequence) };
-  return work.kind === "answer"
+  return work.kind === "request"
     ? {
-        ...at,
-        kind: "answer",
-        status: work.status,
-        ...(answers.get(turnName(work)) ?? { text: null }),
-      }
-    : {
         ...at,
         kind: "request",
         request_id: work.request_id,
         asks: work.asks,
         open: work.open,
+      }
+    : {
+        ...at,
+        kind: "answer",
+        status: work.kind === "answer" ? work.status : "completed",
+        ...(answers.get(
+          work.kind === "answer" ? turnName(work) : String(work.result),
+        ) ?? { text: null }),
       };
 }
 
-/** By `turnName`. */
+/** By `turnName`; one said after its turn, by its result's id. */
 type Answers = Map<
   string,
   Pick<
@@ -243,6 +257,58 @@ async function answersOf(
       ];
     }),
   );
+}
+
+/** What the engine said by each after-turn result: none for one with nothing to say, or whose turn's own source Slack deleted. */
+async function saidAfterTurns(
+  db: Database,
+  workspaceId: string,
+  results: readonly number[],
+): Promise<Answers> {
+  if (results.length === 0) return new Map();
+  const rows = rowsOf<{
+    id: string;
+    previous_id: string | null;
+    session_id: string;
+    turn_id: number;
+    attempt_id: string;
+    late: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT e.id, ${previousAfterTurnResult("e")} AS previous_id,
+        e.session_id, et.id AS turn_id, e.attempt_id,
+        ${afterTurnAnswerLate()} AS late
+      ${afterTurnResults("e", "et")}
+      WHERE e.id = ANY(${`{${results.join(",")}}`}::bigint[])
+        AND ${directSourceDeletedAt(sql`et.sources`, sql`${workspaceId}::uuid`)}
+          IS NULL`),
+  );
+  const answers: Answers = new Map();
+  for (const row of rows) {
+    const said = rowsOf<{
+      payload: unknown;
+      neutral: Record<string, unknown> | null;
+    }>(
+      await afterTurnEvents(db, {
+        sessionId: row.session_id,
+        resultId: row.id,
+        previousId: row.previous_id,
+        turnRowId: row.turn_id,
+        attemptId: row.attempt_id,
+      }),
+    ).reverse();
+    const text = finalReplyText(
+      said.map(({ payload, neutral }) => ({
+        payload: withStoredNeutralFields(payload, neutral),
+      })),
+    );
+    if (text === "") continue;
+    answers.set(String(row.id), {
+      text,
+      ...(row.late && { slack_late: true }),
+    });
+  }
+  return answers;
 }
 
 /** The threads each message went to and is still in, the first first. */
@@ -370,6 +436,18 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             WHERE t.ended_at IS NOT NULL AND ${NOT_RUN_AGAIN}
               AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
             UNION ALL
+            SELECT work.topic_id, ${idOf(sql`'after_turn:' || after_turn.id`)},
+              ${microsOf(sql`after_turn.at`)}, jsonb_build_object('kind',
+                'after_turn', 'session_id', work.session_id, 'sequence',
+                after_turn.sequence, 'at', after_turn.at, 'result',
+                after_turn.id)
+            FROM work CROSS JOIN LATERAL (
+              SELECT e.id, e.created_at AS at, et.sequence
+              ${afterTurnResults("e", "et")}
+              WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
+                AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
+            ) after_turn
+            UNION ALL
             SELECT work.topic_id, ${idOf(sql`'request:' || p.request_id`)},
               ${microsOf(sql`p.created_at`)}, jsonb_build_object('kind', 'request',
                 'session_id', t.session_id, 'sequence', t.sequence,
@@ -413,11 +491,20 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         input,
         messages.map(({ message }) => message),
       );
-      const answers = await answersOf(
-        db,
-        input.workspaceId,
-        page.flatMap(({ work }) => (work?.kind === "answer" ? [work] : [])),
-      );
+      const answers = new Map([
+        ...(await answersOf(
+          db,
+          input.workspaceId,
+          page.flatMap(({ work }) => (work?.kind === "answer" ? [work] : [])),
+        )),
+        ...(await saidAfterTurns(
+          db,
+          input.workspaceId,
+          page.flatMap(({ work }) =>
+            work?.kind === "after_turn" ? [work.result] : [],
+          ),
+        )),
+      ]);
       const runs =
         person === null
           ? []
@@ -439,9 +526,13 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         open: await turnOpen(db, input),
         places: new Map(topics.map((topic) => [topic.id, placeOf(topic)])),
         items: page.flatMap((row): DmTalkItem[] => {
-          if (row.work !== null) {
+          if (
+            row.work?.kind === "after_turn" &&
+            !answers.has(String(row.work.result))
+          )
+            return [];
+          if (row.work !== null)
             return [workItem(row, row.work, answers, runs)];
-          }
           const found = messages.find((each) => each.key === row.key);
           if (found === undefined) return [];
           return [
@@ -497,7 +588,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           WITH work AS (${visibleWork(db, input, person)}),
           standing AS (
             SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
-              ${s}.updated_at, ${servedTitle("sessions")} AS title,
+              ${s}.updated_at,
+              ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
               ${sessionNeedsInput(db)} AS needs_input
             ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
           ), listed AS (

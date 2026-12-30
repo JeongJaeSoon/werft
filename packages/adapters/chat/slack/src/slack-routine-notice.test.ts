@@ -182,6 +182,67 @@ describe("a look-around's line once it paused for ignored runs", () => {
     });
   });
 
+  test.each([
+    ["ko", "멈춰 있어요. 다시 말하면 그 말과 함께 전해요", "끄기"],
+    [
+      "ja",
+      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
+      "オフにする",
+    ],
+    [
+      "en",
+      "Paused. Write again, and it goes to the agent with your message",
+      "Turn off",
+    ],
+  ] as const)(
+    "the line of a look back that is held says so over its button (%s)",
+    async (locale, words, label) => {
+      const id = crypto.randomUUID();
+      const said = "Reminder · the pull request";
+      const row = routineRow({ threadTs: THREAD_TS, text: said, locale });
+      const claim: SurfaceCardClaim = {
+        ...row,
+        messageTs: "1761300001.000100",
+        rendered: null,
+        uncertainRev: 0,
+        uncertain: false,
+        inherited: false,
+        attempts: 0,
+        body: {
+          ...row.body,
+          tells: "schedule.stop_asked",
+          stop_follow_up_id: id,
+        },
+      };
+      const now = await slackNoticeNow(claim, "schedule.stop_asked", {
+        standing: "held",
+        forNow: true,
+      });
+      if (now === "keep") throw new Error("left as it was");
+      expect(now.rendered).toBe("now:held");
+      expect(now.text).toBe(`${said}\n${words}`);
+      const [first, line, button] = now.blocks.map((one) =>
+        JSON.stringify(one),
+      );
+      expect(now.blocks).toHaveLength(3);
+      expect(first).toContain(said);
+      expect(line).toContain(words);
+      expect(button).toContain("follow_up.stop");
+      expect(button).toContain(label);
+      expect(button).toContain(id);
+
+      // The work went on: the line is as it was sent.
+      const again = await slackNoticeNow(
+        { ...claim, rendered: "now:held" },
+        "schedule.stop_asked",
+        { standing: "up" },
+      );
+      if (again === "keep") throw new Error("left as it was");
+      expect(JSON.stringify(again)).not.toContain(words);
+      expect(JSON.stringify(again.blocks)).toContain("follow_up.stop");
+    },
+  );
+
   test("a paused line with no routine to turn on carries no button", () => {
     const claim = routineRow({
       threadTs: "",

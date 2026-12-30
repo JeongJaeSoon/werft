@@ -321,6 +321,7 @@ type TopicTurnRow = TurnRow & {
   us: string;
   engaged_channel_id: string | null;
   engaged_ts: string | null;
+  engaged_deleted: boolean;
 };
 
 type Placed = {
@@ -514,7 +515,12 @@ export async function placedMessages(
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id) AS budget_held,
         ${microsOf(sql`ct.created_at`)}::text AS us,
-        engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
+        engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts,
+        EXISTS (SELECT 1 FROM deleted_sources d
+          WHERE d.workspace_id = ct.workspace_id
+            AND d.team_id = engaged.team_id
+            AND d.channel_id = engaged.channel_id
+            AND d.ts = engaged.ts) AS engaged_deleted
       FROM ${TURN_FROM}
       ${DRAFT_FROM}
       ${ENGAGED}
@@ -584,7 +590,7 @@ export async function placedMessages(
         source: "slack",
         sent_at: iso(earliest.created_at),
         body: null,
-        body_state: "not_loaded",
+        body_state: engaged?.engaged_deleted ? "deleted" : "not_loaded",
         slack:
           engaged?.engaged_channel_id == null || engaged.engaged_ts === null
             ? null

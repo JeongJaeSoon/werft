@@ -36,6 +36,7 @@ import {
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
   createPostgresPostRemovalStore,
+  createPostgresRoutineBudgetLines,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
@@ -222,6 +223,7 @@ import {
   slackFinishTellsStep,
   slackRequestMarksStep,
 } from "./request-marks.ts";
+import { slackRoutineDigestPass } from "./routine-digests.ts";
 import { slackSessionServices } from "./session-services.ts";
 import { slackAnsweringStep, slackShadowDayStep } from "./shadow-days.ts";
 import { slackThreadWaitWakes } from "./thread-wait-wakes.ts";
@@ -806,7 +808,9 @@ export function slackRoutineRuns(deps: {
     codeChannels: services.codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    budgetShort: createPostgresRoutineBudgetLines(db, deps.outbox),
     postLookAroundProposals: createPostgresLookAroundPosts(db),
+    postDigests: slackRoutineDigestPass({ ...deps, channelMembers }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),

@@ -37,14 +37,16 @@ For an open session in the console's session list, press **Owner stop** at the e
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
-If you terminated the session in step 1 and the receipt is `succeeded`, there is neither an execution nor a way to continue it, so go on to step 3. A session stopped by an emergency stop can go on once it is turned back on, and while the receipt is still `accepted` the execution is only on its way down. In those cases a workspace owner revokes the execution rights from a sign-in session (`reason` is required). There is no screen for it yet, so call the API. The session id is enough, whatever the session's share scope or private channel. An API key cannot call it.
+If you terminated the session in step 1 and the receipt is `succeeded`, there is neither an execution nor a way to continue it, so go on to step 3. A session stopped by an agent's emergency stop can go on once that stop is lifted, and while the receipt is still `accepted` the execution is only on its way down. In those cases a workspace owner [emergency-stops that one session](/sessions/start#session-emergency-stop) in the console, which revokes its execution rights. The session id is enough, whatever the session's share scope or private channel. The API the screen calls is below (`reason` is required). An API key cannot call it.
 
 ```sh
 # WERFT_COOKIE: the cookie of a signed-in workspace owner
 curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
   -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
+  -H 'Content-Type: application/json' -d '{"reason": "secret_exposed"}'
 ```
+
+`reason` is one of a fixed list: `secret_exposed` when secrets or personal data came out, `unwanted_work` when the session is doing something it was not asked to do, and `stop_other` for anything else. The audit log keeps who stopped which session, when and why.
 
 A revocation is a stop that can be lifted, and it **does not close the session**. In one transaction it refuses the current worker's writes, revokes every worker token of the session (the next request is `401`), takes the execution down, cancels queued input, and closes open questions and approval requests. Questions and approval requests parked to be answered later remain. The session is not launched again until an owner restores it, and until then resume and `start_fresh` are refused. It does not touch the session owner's account or API keys, or any other session, and it does not revert anything already done outside.
 
@@ -54,16 +56,9 @@ A revocation is a stop that can be lifted, and it **does not close the session**
 
 #### Revoking and restoring execution grants [#execution-restore]
 
-A workspace owner revokes and restores a session's execution grant by calling the API from an owner sign-in session: send `{"reason": "<text>"}` to `POST /v1/workspace/sessions/{id}/execution-revocation` and `POST /v1/workspace/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+A workspace owner revokes and restores a session's execution grant in the console, by [emergency-stopping one session and lifting that stop](/sessions/start#session-emergency-stop). Sending `{"reason": "<value>"}` to `POST /v1/workspace/sessions/{id}/execution-revocation` and `POST /v1/workspace/sessions/{id}/execution-restore` from an owner sign-in session does the same. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
 
-A revocation an owner cannot restore is restored on the server with the operator CLI:
-
-```bash
-API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
-```
-
-Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.
+`reason` is one of a fixed list. To revoke: `secret_exposed` (secrets or personal data came out), `unwanted_work` (the session is doing something it was not asked to do) or `stop_other`. To restore: `resolved` (the cause was found and fixed), `not_a_problem` or `lift_other`. The audit log keeps who revoked and restored which session, when and why.
 
 | Operation | Effect |
 | --- | --- |
@@ -71,9 +66,9 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | Execution grant revocation | Revokes the specified session's execution grant and credentials and requests execution termination |
 | Execution grant restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
 
-A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored only by the operator with `grants restore`. An owner's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
+A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored by an owner the same way. Reading the session gives `execution_revocation.by` as `operator` for the first and null for the second. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
 
-Check the grants output receipt and execution state to distinguish acceptance from actual termination. Restore grants only after the old execution is gone.
+Check the receipt a revocation answers with and the session's `execution_revocation.execution_gone` to distinguish acceptance from actual termination. An execution grant is restored only after the old execution is gone.
 
 ### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
 
@@ -175,13 +170,13 @@ This is what each way of stopping halts and what it leaves, including the ones t
 
 The session closes as soon as it is asked and cannot be opened again. Queued input is cancelled, open questions and approval requests are closed, and the execution is forced down. A turn cut off on the way may stay with an unknown outcome (`outcome_unknown`). Personal API keys keep working.
 
-Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/close#terminate)).
+Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/lifecycle#terminate)).
 
 ### Agent emergency stop [#emergency-stop]
 
-Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the agent is turned on again, it takes no new session or message. Personal API keys keep working.
+Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the stop is lifted, the agent takes no new session or message. Personal API keys keep working.
 
-Fix the cause, then turn the agent back on. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you turn the agent on ([Agent emergency stop](/agents/create#emergency-stop)).
+Fix the cause, then lift the stop. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you lift it ([Agent emergency stop](/agents/create#emergency-stop)).
 
 ### Member disable [#member-disable]
 
@@ -193,9 +188,9 @@ If the session itself has to stop, terminate it too. If the person knows the val
 
 ### Execution revocation [#execution-revocation]
 
-All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
+In the console this is [one session's emergency stop](/sessions/start#session-emergency-stop). All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
 
-When the investigation is over, lift it with `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the session's owner resumes it, or a workspace owner sends a recovery decision.
+When the investigation is over, lift it with **Lift stop** in the console or `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the session's owner resumes it, or a workspace owner sends a recovery decision.
 
 ### What the four have in common [#common]
 
@@ -253,4 +248,4 @@ No means undoes what has already happened outside (pushes, Slack posts, MCP call
 
 ## Next steps [#다음에-읽을-곳]
 
-[Recovery](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/close).
+[Recovery](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/lifecycle#close).

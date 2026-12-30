@@ -9,12 +9,15 @@ export {
 export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
 export { agentsByUse, agentsNamedTo, usingAgent } from "./agents-using.ts";
 export {
+  agentDoorOf,
   assistantsAmong,
   isAssistant,
   isAssistantRelease,
+  nameAssistants,
   notOfAssistant,
   releaseOfAssistant,
 } from "./assistant.ts";
+export { createPostgresAssistantStore } from "./assistant-store.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
 export { agentsWithChannelSearch } from "./channel-search.ts";
 export {

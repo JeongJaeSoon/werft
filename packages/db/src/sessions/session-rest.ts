@@ -202,7 +202,7 @@ export async function heldFor(
  * A stop ends that work too, and a routine's run at work: only words, undoing
  * and runs new since pass it.
  */
-export const waitsOut = (t: SQL) => sql`EXISTS (
+const waitsOut = (t: SQL) => sql`EXISTS (
   SELECT 1 ${standingHolds(sql`${t}.session_id`)}
     AND NOT EXISTS (SELECT 1 FROM turns c
       WHERE c.session_id = ${t}.session_id AND c.sequence IN ${runsOf(t)}
@@ -226,12 +226,14 @@ export const leavesNoRest = (t: SQL, before?: SQL) => sql`
  * Whether what turn `sequence` of `session` hung on outside is held: someone
  * who may stop that turn and no more stopped it, and since then nobody spoke
  * but people who neither did that, nor asked for the turn, nor may control the
- * session. The session itself rests on no such stop.
+ * session. The session itself rests on no such stop. With `word`, once that
+ * queued turn is handed out.
  */
 export const heldWithTurn = (
   db: Database,
   session: SQL,
   sequence: SQL,
+  word?: SQL,
 ) => sql<boolean>`EXISTS (
   SELECT 1 FROM (
     SELECT st.session_id, st.created_at AS held_at, st.held_by,
@@ -244,7 +246,8 @@ export const heldWithTurn = (
     AND NOT EXISTS (
       SELECT 1 FROM turns lt
       WHERE lt.session_id = d.session_id
-        AND lt.delivery_started_at > d.held_at
+        AND (lt.delivery_started_at > d.held_at
+          ${word === undefined ? sql`` : sql`OR lt.id = ${word}.id`})
         AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
         AND ${saidSince(sql.raw("lt"), sql.raw("d"))}
         AND EXISTS (
@@ -257,6 +260,62 @@ export const heldWithTurn = (
               OR (stopped.requester_kind = 'user'
                 AND writer.id::text = stopped.requester_id)
               OR ${controlledByWriter(db, sql`d.session_id`, sql`writer.id`)}))))`;
+
+/**
+ * Whether what the agent set for later in `session` waits for a person's next
+ * words, and starts nothing when it comes due: the session rests on a hold from
+ * after it was asked for (`askedAt`), or the stop was of the turn alone that set
+ * it, one of `setBy` (SQL: the sequences). With `word`, once that queued turn is
+ * handed out: what waits no more goes with it.
+ */
+export const waitsForWord = (
+  db: Database,
+  session: SQL,
+  { setBy, askedAt }: { setBy: SQL; askedAt: SQL },
+  word?: SQL,
+) => sql<boolean>`(
+  EXISTS (SELECT 1 ${standingHolds(session)}
+    AND d.held_at >= ${askedAt}
+    ${word === undefined ? sql`` : sql`AND NOT ${saidSince(word, sql.raw("d"))}`})
+  OR EXISTS (SELECT 1 FROM (${setBy}) set_by (sequence)
+    WHERE ${heldWithTurn(db, session, sql`set_by.sequence`, word)}))`;
+
+/**
+ * The same of wait `waitId`, armed in its session for a time; false for one on
+ * anything else, which a rest alone sets aside. One a person armed again was
+ * asked for then.
+ */
+export const timeWaitsForWord = (
+  db: Database,
+  waitId: SQL,
+  word?: SQL,
+) => sql<boolean>`EXISTS (
+  SELECT 1 FROM agent_waits aw
+  JOIN turns setter ON setter.session_id = aw.session_id
+    AND setter.sequence = aw.armed_turn_sequence
+  WHERE aw.id = ${waitId} AND aw.due_at IS NOT NULL
+    AND ${waitsForWord(
+      db,
+      sql`aw.session_id`,
+      {
+        setBy: sql`SELECT aw.armed_turn_sequence`,
+        askedAt: sql`CASE WHEN aw.asker_root IS NULL
+          THEN setter.created_at ELSE aw.created_at END`,
+      },
+      word,
+    )})`;
+
+/** The wait for a time whose turn `t` is; null for any other turn. */
+export const timeOf = (t: SQL) => sql`(SELECT aw.id FROM agent_waits aw
+  WHERE aw.due_at IS NOT NULL AND aw.id = CASE
+    WHEN ${t}.requester_auth ->> 'method' = 'wait'
+      AND ${t}.requester_auth #>> '{carried_from,reason}' = 'wait'
+    THEN (${t}.requester_auth ->> 'wait_id')::uuid END)`;
+
+/** Whether the queued turn `t` does not run, and goes with the next words. */
+export const goesWithWord = (db: Database, t: SQL) => sql`(
+  CASE WHEN ${timeOf(t)} IS NOT NULL THEN ${timeWaitsForWord(db, timeOf(t))}
+  ELSE ${waitsOut(t)} END)`;
 
 /** The turn whose input turn `t` runs again or goes on with, by its sequence. */
 const runsFor = (t: SQL) => sql`CASE
@@ -353,7 +412,10 @@ export async function wordsAfterStop(
   );
 }
 
-/** Whether anything ever held the session: with nothing, no rest is judged. */
+/**
+ * Whether anything ever held the session, or what a turn of it set for later:
+ * with nothing, no rest is judged.
+ */
 export async function everHeld(
   tx: Database,
   sessionId: string,
@@ -361,7 +423,9 @@ export async function everHeld(
   const [row] = rowsOf<{ held: boolean }>(
     await tx.execute(sql`
       SELECT EXISTS (SELECT 1 FROM ${holdsOf(sql`${sessionId}::uuid`)} d)
-        AS held`),
+        OR EXISTS (SELECT 1 FROM session_stops own
+          WHERE own.session_id = ${sessionId}::uuid
+            AND own.own_input_of IS NOT NULL) AS held`),
   );
   return row?.held === true;
 }

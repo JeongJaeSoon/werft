@@ -442,6 +442,7 @@ export function listServices(
       guestsIn: unused,
       watchChannel: unused,
       runs: { placeOf: unused, watched: unused, packageUpdates: unused },
+      budgets: createPostgresAgentBudgetStore(db),
     }),
   };
 }

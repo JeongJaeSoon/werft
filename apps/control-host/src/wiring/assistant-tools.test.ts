@@ -136,6 +136,8 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "reschedule_routine",
       // Under its answer, in the DM.
       "send_files",
+      // Wakes this same session, as `wait_for` does.
+      "set_follow_up",
       "update_progress",
       "wait_for",
     ],

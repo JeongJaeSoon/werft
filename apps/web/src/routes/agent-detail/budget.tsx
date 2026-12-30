@@ -36,7 +36,7 @@ import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
-import { type Locale, useI18n } from "../../i18n/i18n.tsx";
+import { type Locale, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
 /** The API's bound: the ledger keeps a cost as numeric(14, 6). */
 export const BUDGET_USD_MAX = 99_999_999;
@@ -71,8 +71,9 @@ export const BUDGET_STATE = {
 
 /**
  * Where the month stands. The server's stop flags read the same way, on
- * spent and reserved together, so the words never say the agent works while
- * its calls are refused.
+ * spent and reserved together, and a call refused for its size stops work
+ * under its line, so the words never say the agent works while its calls are
+ * refused.
  */
 export function budgetStateOf(
   limit: AgentBudgetLimit,
@@ -81,8 +82,32 @@ export function budgetStateOf(
   const { spent, reserved } = usage.cost_usd;
   const percent = budgetPercentOf(spent + reserved, limit.cost_usd);
   if (percent === null) return "zero";
-  if (percent >= 100) return "stop";
-  return percent >= usage.agent_stop_percent ? "own" : "ok";
+  if (percent >= 100 || usage.short_of_percent === 100) return "stop";
+  return percent >= usage.agent_stop_percent || usage.short_of_percent === 80
+    ? "own"
+    : "ok";
+}
+
+/**
+ * Why work has stopped where what was spent does not show it: running calls
+ * hold the rest, or one call needs more than is left. Null otherwise.
+ */
+export function budgetStopWhy(
+  t: Translate,
+  limit: AgentBudgetLimit,
+  usage: AgentBudgetUsage,
+): string | null {
+  const state = budgetStateOf(limit, usage);
+  if (state !== "own" && state !== "stop") return null;
+  const line = state === "stop" ? 100 : usage.agent_stop_percent;
+  const { spent, reserved } = usage.cost_usd;
+  if ((budgetPercentOf(spent, limit.cost_usd) ?? 0) >= line) return null;
+  if ((budgetPercentOf(spent + reserved, limit.cost_usd) ?? 0) >= line) {
+    return t("agentBudget.why.held", { percent: line });
+  }
+  return t(
+    state === "stop" ? "agentBudget.why.shortStop" : "agentBudget.why.shortOwn",
+  );
 }
 
 const budgetKey = (client: ApiClient, id: string) =>
@@ -340,8 +365,7 @@ export function AgentBudget({
   });
 
   const title = t("agentBudget.title");
-  // Around the whole section, not its `onSubmit`: the button is in the title
-  // row. The same while it loads, so the section is not drawn anew after.
+  // The same while it loads, so the section is not drawn anew after.
   const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
     sets ? (
       <form onSubmit={onSubmit} noValidate>
@@ -372,6 +396,7 @@ export function AgentBudget({
   const changed = next !== saved;
   const standing = budgetStateOf(limit, usage);
   const state = BUDGET_STATE[standing];
+  const why = budgetStopWhy(t, limit, usage);
   const { reserved } = usage.cost_usd;
   const figures = <Spent usage={usage} limit={saved} />;
 
@@ -399,23 +424,7 @@ export function AgentBudget({
   };
 
   return framed(
-    <SettingsSection
-      title={title}
-      description={about}
-      actions={
-        sets ? (
-          // aria-disabled, not disabled: Enter on it keeps the focus there.
-          <Button
-            type="submit"
-            size="sm"
-            aria-disabled={save.isPending || !changed || undefined}
-            busy={save.isPending && t("settings.saving")}
-          >
-            {t("settings.save")}
-          </Button>
-        ) : undefined
-      }
-    >
+    <SettingsSection title={title} description={about}>
       <OutcomeLine outcome={outcome} live />
       {/* Not the section's `rows`: the notes go under them, as in the design. */}
       <RowList variant="joined" aria-label={title}>
@@ -439,6 +448,11 @@ export function AgentBudget({
             <>
               {/* Beside the title and state a phone has no room. */}
               <span className="block sm:hidden">{figures}</span>
+              {why === null ? null : (
+                <Text as="span" variant="sub">
+                  {why}
+                </Text>
+              )}
               <SpendSplit usage={usage} />
               {reserved === 0 ? null : (
                 <Text as="span" variant="meta">
@@ -470,6 +484,16 @@ export function AgentBudget({
                   setError(undefined);
                 }}
               />
+            }
+            actions={
+              // aria-disabled, not disabled: Enter on it keeps the focus there.
+              <Button
+                type="submit"
+                aria-disabled={save.isPending || !changed || undefined}
+                busy={save.isPending && t("settings.saving")}
+              >
+                {t("settings.save")}
+              </Button>
             }
           />
         ) : (

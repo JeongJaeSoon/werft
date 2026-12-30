@@ -23,11 +23,15 @@ export const wokenSessionTurns = () => sql`(
       WHEN NOT ${notTakenYet(sql.raw("woken"))} THEN woken.taken_along_by END
   WHERE woken.requester_auth ->> 'method' = 'wait')`;
 
-/** A turn of the outer `w`'s wait that has not ended yet, in its session. */
-export const wokenTurnUnfinished = () => sql`EXISTS (
-  SELECT 1 FROM ${wokenSessionTurns()} t WHERE t.session_id = w.session_id
+/**
+ * Whether the turn the outer `w`'s wait woke last, in its session, has not
+ * ended yet. One before it that was set aside is told to no one any more.
+ */
+export const wokenTurnUnfinished = () => sql`coalesce((
+  SELECT t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})
+  FROM ${wokenSessionTurns()} t WHERE t.session_id = w.session_id
     AND t.requester_auth ->> 'wait_id' = w.id::text
-    AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
+  ORDER BY t.sequence DESC LIMIT 1), false)`;
 
 /**
  * Whether the session has no turn left to end. What is under way does what it

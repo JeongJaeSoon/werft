@@ -1,6 +1,7 @@
 import {
   eventToolCall,
   type FilesWithheld,
+  isUnattendedRefusal,
   type ReceiptRead,
   type SessionEventPayload,
   type SseEvent,
@@ -400,7 +401,11 @@ export async function saveBlockTold<
 function withoutToolWords({ event, data }: SseEvent): object | null {
   const shown = data.data as Record<string, unknown>;
   if (event === "system") {
-    return unrestoredPathsOf(shown) === null ? null : { ...shown, paths: [] };
+    if (unrestoredPathsOf(shown) !== null) return { ...shown, paths: [] };
+    // Auto mode's reason tells of what the call was told.
+    if (!isUnattendedRefusal(shown) || shown.reason === undefined) return null;
+    const { reason: _reason, ...rest } = shown;
+    return rest;
   }
   // What the agent asked in words stays, like what it said.
   if (event === "question") {

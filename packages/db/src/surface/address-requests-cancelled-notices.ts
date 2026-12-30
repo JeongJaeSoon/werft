@@ -3,9 +3,12 @@ import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   addressRequestsCancelledDmKey,
   addressRequestsCancelledText,
+  addressRequestsDecidedDmKey,
+  addressRequestsDecidedText,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { addressAskerTold } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -16,31 +19,42 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
-import type { CancelledAddressRequest } from "../sessions/index.ts";
+import type {
+  AskedIn,
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
+/** One message: to whom, of which of their addresses, asked from where. */
+type Telling = {
+  userId: string;
+  askedIn: AskedIn | null;
+  addresses: string[];
+  dedupeKey: string;
+};
+
 /**
- * Tells each person who asked for an address that a change of the agent's
- * managing team cancelled it: one direct message from the agent's app per
- * person and change. Left out: an agent with no Slack app, a person with no
- * account linked where it is installed, and one no longer in the workspace.
+ * Each message from the agent's app to a person who asked for some of its
+ * addresses. Left out: an agent with no Slack app, a person with no account
+ * linked where it is installed, and one who is no member now or is not told of
+ * the agent.
  */
-export async function enqueueAddressRequestsCancelledDms(
+async function tellAskers(
   tx: Database,
   input: {
-    workspaceId: string;
     agentId: string;
-    changeId: string;
-    cancelled: readonly CancelledAddressRequest[];
+    tellings: readonly Telling[];
+    tells: "addresses.cancelled" | "addresses.decided";
+    textOf: (locale: UserLocale, agent: string, addresses: string[]) => string;
   },
 ): Promise<void> {
-  const askers = new Set(
-    input.cancelled.flatMap((ask) => ask.requestedByUserId ?? []),
-  );
-  if (askers.size === 0) return;
+  const askers = [...new Set(input.tellings.map(({ userId }) => userId))];
+  if (askers.length === 0) return;
   const people = await tx
     .selectDistinctOn([memberships.userId], {
       userId: memberships.userId,
+      workspaceId: agents.workspaceId,
       agentName: agents.name,
       locale: users.locale,
       slackAppId: slackApps.id,
@@ -79,7 +93,6 @@ export async function enqueueAddressRequestsCancelledDms(
       and(
         eq(memberships.workspaceId, agents.workspaceId),
         eq(memberships.userId, linkedAccounts.userId),
-        isNull(memberships.disabledAt),
       ),
     )
     .innerJoin(
@@ -89,50 +102,134 @@ export async function enqueueAddressRequestsCancelledDms(
     .where(
       and(
         eq(agents.id, input.agentId),
-        inArray(memberships.userId, [...askers]),
+        inArray(memberships.userId, askers),
+        addressAskerTold(tx, {
+          workspaceId: sql`${memberships.workspaceId}`,
+          userId: sql`${memberships.userId}`,
+          agentId: sql`${agents.id}`,
+        }),
       ),
     )
     .orderBy(memberships.userId, slackInstallations.id);
-  if (people.length === 0) return;
-  await tx.insert(slackOutbox).values(
-    people.map((person) => {
-      const locale =
-        (person.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-      return {
-        id: randomUUID(),
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        slackAppId: person.slackAppId,
-        installationId: person.installationId,
-        channelId: person.slackUserId,
-        threadTs: "",
-        slackUserId: null,
-        sessionId: null,
-        sessionLinkId: null,
-        ...surfaceOutboxSaid({
-          kind: "agent_admin_dm",
-          body: {
-            tells: "addresses.cancelled",
-            text: addressRequestsCancelledText(
-              locale,
-              person.agentName,
-              input.cancelled
-                .filter((ask) => ask.requestedByUserId === person.userId)
-                .map(({ host, port }) => `${host}:${port}`)
-                .sort(),
-            ),
-            locale,
-            // The console tells no one who only asked.
-            under_stop: "goes",
-          },
-        }),
-        dedupeKey: addressRequestsCancelledDmKey(
-          input.agentId,
-          person.userId,
-          input.changeId,
-        ),
-      };
-    }),
-  );
+  const rows = input.tellings.flatMap((telling) => {
+    const person = people.find(({ userId }) => userId === telling.userId);
+    if (person === undefined) return [];
+    const { askedIn } = telling;
+    const locale = (person.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
+    return {
+      id: randomUUID(),
+      workspaceId: person.workspaceId,
+      agentId: input.agentId,
+      slackAppId: person.slackAppId,
+      installationId: person.installationId,
+      channelId: person.slackUserId,
+      threadTs: "",
+      slackUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      ...surfaceOutboxSaid({
+        kind: "agent_admin_dm",
+        body: {
+          tells: input.tells,
+          text: input.textOf(locale, person.agentName, telling.addresses),
+          locale,
+          // The console tells no one who only asked.
+          under_stop: "goes",
+          ...(askedIn !== null && {
+            asked_in_session_id: askedIn.sessionId,
+            ...(askedIn.memberOf.length > 0 && {
+              member_of: {
+                user_id: telling.userId,
+                channels: askedIn.memberOf.map((channel) => ({
+                  agent_id: channel.agentId,
+                  channel_id: channel.channelId,
+                })),
+              },
+            }),
+          }),
+        },
+      }),
+      dedupeKey: telling.dedupeKey,
+    };
+  });
+  if (rows.length === 0) return;
+  await tx.insert(slackOutbox).values(rows);
   await wakeSlack(tx, "outbox");
+}
+
+const addressesOf = (asks: readonly { host: string; port: number }[]) =>
+  asks.map(({ host, port }) => `${host}:${port}`).sort();
+
+/** Tells whoever asked that a change of the agent's managing team cancelled it. */
+export const enqueueAddressRequestsCancelledDms = (
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    changeId: string;
+    cancelled: readonly CancelledAddressRequest[];
+  },
+): Promise<void> => {
+  const askers = new Set(input.cancelled.flatMap((ask) => ask.askedBy));
+  return tellAskers(tx, {
+    agentId: input.agentId,
+    tellings: [...askers].map((userId) => ({
+      userId,
+      askedIn: null,
+      addresses: addressesOf(
+        input.cancelled.filter((ask) => ask.askedBy.includes(userId)),
+      ),
+      dedupeKey: addressRequestsCancelledDmKey(
+        input.agentId,
+        userId,
+        input.changeId,
+      ),
+    })),
+    tells: "addresses.cancelled",
+    textOf: addressRequestsCancelledText,
+  });
+};
+
+/**
+ * Tells everyone who asked, but whoever decided it, what an owner answered:
+ * one message for all they asked from one session, which is what it is held to
+ * as it goes.
+ */
+export async function enqueueAddressRequestsDecidedDms(
+  tx: Database,
+  { reason, asks }: DecidedAddressRequests,
+): Promise<void> {
+  for (const agentId of new Set(asks.map((ask) => ask.agentId))) {
+    const told = asks
+      .filter((ask) => ask.agentId === agentId)
+      .flatMap(({ askedBy, ...ask }) =>
+        askedBy.map((asker) => ({ ...asker, ...ask })),
+      );
+    const groups = new Map<string, typeof told>();
+    for (const one of told) {
+      const key = `${one.userId} ${one.askedIn?.sessionId ?? ""}`;
+      groups.set(key, [...(groups.get(key) ?? []), one]);
+    }
+    await tellAskers(tx, {
+      agentId,
+      tellings: [...groups.values()].flatMap((ofOne) => {
+        const [first] = ofOne;
+        const [decisionId] = ofOne.map((ask) => ask.requestId).sort();
+        if (first === undefined || decisionId === undefined) return [];
+        return {
+          userId: first.userId,
+          askedIn: first.askedIn,
+          addresses: addressesOf(ofOne),
+          dedupeKey: addressRequestsDecidedDmKey(
+            agentId,
+            first.userId,
+            decisionId,
+          ),
+        };
+      }),
+      tells: "addresses.decided",
+      textOf: (locale, agent, addresses) =>
+        addressRequestsDecidedText(locale, agent, addresses, reason),
+    });
+  }
 }

@@ -70,6 +70,8 @@ export type MessageIntake = {
   connectionWaitId?: string;
   /** As `ReadBefore.talkBefore`. */
   talkBefore?: ToldTalk;
+  /** How much of the message, from its start, is its person's own: the platform added the rest. */
+  ownMessageLength?: number;
 } & (
   | { sources?: undefined; standings?: undefined }
   | {
@@ -193,6 +195,7 @@ const intakeSchema = z
     written: z.array(writtenPostSchema).optional(),
     connectionWaitId: z.uuid().optional(),
     talkBefore: toldTalkSchema.optional(),
+    ownMessageLength: z.int().nonnegative().optional(),
   })
   .strict()
   .refine(

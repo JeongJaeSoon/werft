@@ -3,7 +3,7 @@
 From this release a workspace can turn on one assistant. Nothing changes while it is not turned on, and the assistant's Slack app is not made.
 
 - **Turn it on once every api, scheduler, worker and egress proxy runs this release.** Do not turn it on during the upgrade.
-- **To go back to `vPREVIOUS` once the assistant is on, stop the assistant first.** Click **Emergency stop** in its settings, and do not turn it on again while you are on `vPREVIOUS`. `vPREVIOUS` treats the assistant as any other agent and would open sessions without the assistant's rules. While it is stopped no new session opens, and each session there is seen only by its own person. Turn it on again after you are back on this release.
+- **To go back to `vPREVIOUS` once the assistant is on, stop the assistant first.** Click **Emergency stop** in its settings, and do not lift the stop while you are on `vPREVIOUS`. `vPREVIOUS` treats the assistant as any other agent and would open sessions without the assistant's rules. While it is stopped no new session opens, and each session there is seen only by its own person. Lift the stop after you are back on this release.
 - While you are on `vPREVIOUS`, the assistant shows in the list of agents and in the list of agents with no manager. Leave it as it is and give it no team or manager. You can see and change your other agents as before.
 - Do not delete the assistant in order to go back. That ends everyone's talks and removes their memory and routines. If it was never turned on, you can go back to `vPREVIOUS` as you are.
 

@@ -22,7 +22,7 @@ outcome: "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 �
 
 ### 1. 의심 세션 종료
 
-가장 먼저 세션을 멈춘다. 세션 화면의 **세션 끝내기** 단추나 아래 API를 쓴다. 종료가 저장되는 트랜잭션에서 세션이 닫히고 lease epoch가 올라가므로, 그 순간부터 그 worker의 쓰기와 바깥 연결 판정은 서버에서 거절된다. 기다리던 입력은 취소되고 열린 질문은 닫히며 실행은 내려간다. receipt는 실행이 사라진 것이 보일 때 끝난다. 돌던 턴은 `outcome_unknown`으로 남을 수 있다. 닫은 세션은 누구도 다시 이어 갈 수 없다. 이미 바깥에 한 일(commit, push, API 호출)은 되돌리지 않는다(`external_effects_reverted: false`).
+가장 먼저 세션을 멈춘다. 세션 화면의 **세션 종료** 단추나 아래 API를 쓴다. 종료가 저장되는 트랜잭션에서 세션이 닫히고 lease epoch가 올라가므로, 그 순간부터 그 worker의 쓰기와 바깥 연결 판정은 서버에서 거절된다. 기다리던 입력은 취소되고 열린 질문은 닫히며 실행은 내려간다. receipt는 실행이 사라진 것이 보일 때 끝난다. 돌던 턴은 `outcome_unknown`으로 남을 수 있다. 닫은 세션은 누구도 다시 이어 갈 수 없다. 이미 바깥에 한 일(commit, push, API 호출)은 되돌리지 않는다(`external_effects_reverted: false`).
 
 ```sh
 # KEY: an API key with the sessions:read and sessions:control scopes
@@ -37,14 +37,16 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 실행 권한 회수
 
-1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 긴급 정지로 멈춘 세션은 다시 켜면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 워크스페이스 오너가 로그인 세션으로 실행 권한을 회수한다(`reason` 필수). 회수하는 화면은 아직 없어 API를 부른다. 세션 id만 있으면 되고, 공유 범위와 비공개 채널에 상관없이 된다. API key로는 부를 수 없다.
+1단계에서 종료했고 receipt가 `succeeded`면 실행도 이어 갈 길도 없으므로 3단계로 넘어간다. 에이전트 긴급 정지로 멈춘 세션은 정지를 풀면 이어 갈 수 있고, receipt가 아직 `accepted`면 실행이 내려가는 중이다. 그때는 워크스페이스 오너가 콘솔에서 [그 세션 하나를 긴급 정지](/sessions/start#session-emergency-stop)해 실행 권한을 회수한다. 세션 id만 있으면 되고, 공유 범위와 비공개 채널에 상관없이 된다. 아래는 그 화면이 부르는 API다(`reason` 필수). API key로는 부를 수 없다.
 
 ```sh
 # WERFT_COOKIE: the cookie of a signed-in workspace owner
 curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
   -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' -d '{"reason": "suspected compromise"}'
+  -H 'Content-Type: application/json' -d '{"reason": "secret_exposed"}'
 ```
+
+`reason`은 정해진 값에서 고른다. 비밀이나 개인 정보가 드러났으면 `secret_exposed`, 맡기지 않은 일을 하고 있으면 `unwanted_work`, 그 밖이면 `stop_other`다. 누가 언제 어느 세션을 왜 멈췄는지는 감사 기록에 남는다.
 
 회수는 되돌릴 수 있는 정지이며 **세션을 닫지 않는다**. 한 트랜잭션에서 지금 worker의 쓰기를 거절하고, 그 세션의 모든 worker 토큰을 회수하며(다음 요청은 `401`), 실행을 내리고, 대기 중인 입력을 취소하고, 열려 있던 질문과 승인 요청을 닫는다. 답을 나중에 받도록 보류해 둔 질문과 승인 요청은 남는다. 오너가 되돌리기 전까지 세션을 다시 띄우지 않으며, 그동안 이어 가기와 `start_fresh`는 거절된다. 세션 주인의 계정과 API key, 다른 세션은 건드리지 않고, 이미 바깥에 한 일은 되돌리지 않는다.
 
@@ -54,16 +56,9 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 #### 실행 권한 회수와 복원 [#execution-restore]
 
-세션의 실행 권한은 워크스페이스 오너가 로그인한 세션으로 API를 불러 회수하고 복원한다. `POST /v1/workspace/sessions/{id}/execution-revocation`과 `POST /v1/workspace/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 화면은 아직 없다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+세션의 실행 권한은 워크스페이스 오너가 콘솔에서 [세션 하나를 긴급 정지하고 푸는](/sessions/start#session-emergency-stop) 것으로 회수하고 복원한다. 로그인한 세션으로 `POST /v1/workspace/sessions/{id}/execution-revocation`과 `POST /v1/workspace/sessions/{id}/execution-restore`에 `{"reason": "<value>"}`를 보내도 같다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
 
-오너가 복원할 수 없는 회수는 서버에서 운영자 CLI로 복원한다.
-
-```bash
-API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
-```
-
-API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API 컨테이너 id로 바꾼다. Kubernetes에서는 설치 버전의 저장소 checkout과 호스트 Bun·kubectl을 준비하고 `grants:k8s`를 사용한다. `NAMESPACE`와 `RELEASE`의 기본값은 둘 다 werft다.
+`reason`은 정해진 값에서 고른다. 회수할 때는 `secret_exposed`(비밀이나 개인 정보가 드러남), `unwanted_work`(맡기지 않은 일을 함), `stop_other`(그 밖) 가운데 하나, 복원할 때는 `resolved`(원인을 찾아 고침), `not_a_problem`(문제가 아니었음), `lift_other`(그 밖) 가운데 하나다. 누가 언제 어느 세션을 왜 회수하고 복원했는지는 감사 기록에 남는다.
 
 | 작업 | 효과 |
 | --- | --- |
@@ -71,9 +66,9 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | 실행 권한 회수 | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | 실행 권한 복원 | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션은 운영자만 `grants restore`로 복원한다. 오너가 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션도 오너가 같은 방법으로 복원한다. 세션을 읽으면 `execution_revocation.by`가 각각 `operator`와 null이다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(멤버 포함)이 읽는다.
 
-grants 출력의 receipt와 execution 상태를 확인하여 수락과 실제 종료를 구분한다. grants restore는 옛 실행이 사라진 뒤에만 한다.
+실행 권한을 회수한 응답의 receipt와 세션의 `execution_revocation.execution_gone`을 확인하여 수락과 실제 종료를 구분한다. 실행 권한은 옛 실행이 사라진 뒤에만 복원된다.
 
 ### 3. 허용 주소, MCP, 키 끊기
 
@@ -163,7 +158,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 `stopped`이고 저장본으로 이어 갈 수 있는 세션은 `close`로 바로 닫힌다. 돌던 턴이 `outcome_unknown`이 되어 `recovery_required`이거나 이어 갈 수 없는 `stopped` 세션은 `409 RECOVERY_REQUIRED`를 받고, 실행이 아직 내려가는 중인 `stopping` 세션은 `409 SESSION_STOPPED`를 받는다. 셋 모두 복구 결정 `close`를 보낸다(복구 결정 `close`는 `stopping`도 받는다). 공유 범위 밖의 세션은 오너가 `POST /v1/workspace/sessions/{id}/recovery-decisions`로 같은 결정을 보낸다(관리 복구 화면은 준비 중이며, 그때까지는 예외로 오너 로그인 세션으로 API를 부른다).
 
-API key가 없으면 로그인 세션으로 닫는다. 그 세션을 조작할 수 있는 사람이 콘솔의 **세션 끝내기**로, 공유 범위 밖이면 오너가 1단계의 오너 종료 경로로 종료를 보낸다. 종료는 닫히지 않은 어느 상태에서든 세션을 닫는다.
+API key가 없으면 로그인 세션으로 닫는다. 그 세션을 조작할 수 있는 사람이 콘솔의 **세션 종료**로, 공유 범위 밖이면 오너가 1단계의 오너 종료 경로로 종료를 보낸다. 종료는 닫히지 않은 어느 상태에서든 세션을 닫는다.
 
 그다음 같은 일을 새 세션으로 시작한다. 새 세션은 새 작업 볼륨에서 시작하고 저장소를 처음부터 clone한다. 종료와 회수는 이미 한 push를 되돌리지 않으므로, 새 세션을 시작하기 전에 그 branch에 들어간 commit을 저장소에서 확인한다.
 
@@ -175,13 +170,13 @@ API key가 없으면 로그인 세션으로 닫는다. 그 세션을 조작할 �
 
 세션은 요청한 즉시 닫히고 다시 열 수 없다. 대기 중인 입력은 취소되고, 열려 있던 질문과 승인 요청은 닫히며, 실행은 강제로 내려간다. 내려가는 중에 끊긴 턴은 결과를 알 수 없는 상태(`outcome_unknown`)로 남을 수 있다. 개인 API key는 그대로 쓸 수 있다.
 
-receipt가 `succeeded`인지 확인한다. `accepted`로 남아 있으면 실행이 아직 사라진 것이 확인되지 않은 것이므로 [실행 권한을 회수](#execution-revocation)한다. 일을 이어 가려면 새 세션을 연다([세션 닫기](/sessions/close#terminate)).
+receipt가 `succeeded`인지 확인한다. `accepted`로 남아 있으면 실행이 아직 사라진 것이 확인되지 않은 것이므로 [실행 권한을 회수](#execution-revocation)한다. 일을 이어 가려면 새 세션을 연다([세션 닫기](/sessions/lifecycle#terminate)).
 
 ### 에이전트 긴급 정지 [#emergency-stop]
 
-그 에이전트의 열린 작업 세션이 모두 멈춘다. 돌던 턴은 실패로 끝나고, 대기 중인 입력과 승인 요청, 질문, 아직 보내지 않은 Slack 글은 취소된다. 저장 지점이 있는 세션은 일시 정지된다. 다시 켤 때까지 새 세션과 새 메시지를 받지 않는다. 개인 API key는 그대로 쓸 수 있다.
+그 에이전트의 열린 작업 세션이 모두 멈춘다. 돌던 턴은 실패로 끝나고, 대기 중인 입력과 승인 요청, 질문, 아직 보내지 않은 Slack 글은 취소된다. 저장 지점이 있는 세션은 일시 정지된다. 풀 때까지 새 세션과 새 메시지를 받지 않는다. 개인 API key는 그대로 쓸 수 있다.
 
-원인을 고친 뒤 에이전트를 다시 켠다. 켜도 저절로 이어지는 것은 없다. 사람이 세션을 재개하고, 끊긴 턴은 **이어서 하기**를 눌러야 이어진다. 이어 가면 안 되는 세션은 켜기 전에 종료한다([에이전트 긴급 정지](/agents/create#emergency-stop)).
+원인을 고친 뒤 긴급 정지를 푼다. 풀어도 저절로 이어지는 것은 없다. 사람이 세션을 재개하고, 끊긴 턴은 **이어서 하기**를 눌러야 이어진다. 이어 가면 안 되는 세션은 풀기 전에 종료한다([에이전트 긴급 정지](/agents/create#emergency-stop)).
 
 ### 멤버 비활성화 [#member-disable]
 
@@ -193,9 +188,9 @@ receipt가 `succeeded`인지 확인한다. `accepted`로 남아 있으면 실행
 
 ### 실행 권한 회수 [#execution-revocation]
 
-세션의 worker 토큰이 요청과 함께 모두 회수되고 실행이 내려간다. 대기 중인 입력은 취소된다. 되돌리기 전까지 세션은 다시 뜨지 않는다. 세션 주인의 계정과 개인 API key, 다른 세션은 그대로다. 실행이 사라진 뒤에도 끊긴 턴에는 복구 결정이 필요할 수 있다.
+콘솔에서는 [세션 하나의 긴급 정지](/sessions/start#session-emergency-stop)다. 세션의 worker 토큰이 요청과 함께 모두 회수되고 실행이 내려간다. 대기 중인 입력은 취소된다. 되돌리기 전까지 세션은 다시 뜨지 않는다. 세션 주인의 계정과 개인 API key, 다른 세션은 그대로다. 실행이 사라진 뒤에도 끊긴 턴에는 복구 결정이 필요할 수 있다.
 
-조사가 끝나면 `execution-restore`로 되돌린다. 실행이 사라진 것이 확인되기 전에는 거절된다. 되돌려도 세션이 저절로 돌지는 않으므로, 주인이 재개하거나 오너가 복구 결정을 보낸다.
+조사가 끝나면 콘솔의 **풀기**나 `execution-restore`로 되돌린다. 실행이 사라진 것이 확인되기 전에는 거절된다. 되돌려도 세션이 저절로 돌지는 않으므로, 주인이 재개하거나 오너가 복구 결정을 보낸다.
 
 ### 네 수단에 공통인 것 [#common]
 
@@ -253,4 +248,4 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 
 ## 다음에 읽을 곳
 
-[장애 복구](/run-server/self-hosting/recover), [감사 기록과 감사 보기](/audit), [격리 설명](/run-server/self-hosting/explanation/isolation), [세션 닫기와 종료](/sessions/close).
+[장애 복구](/run-server/self-hosting/recover), [감사 기록과 감사 보기](/audit), [격리 설명](/run-server/self-hosting/explanation/isolation), [세션 닫기와 종료](/sessions/lifecycle#close).

@@ -97,6 +97,36 @@ test.each<[string, string, (number | null)?, string?]>([
   },
 );
 
+test.each([
+  ["expired", "다시 보기로 했지만 하루가 지나도록 보지 못했습니다."],
+  ["needs_person", "다시 보기로 한 때가 됐습니다."],
+  ["same_failure", "다시 보는 일이 세 번 이어서 같은 까닭으로 실패해"],
+  ["budget", "예산이 모자라 다시 보기로 한 일을 멈췄습니다."],
+])(
+  "a stopped time to look again (%s) names no pull request",
+  async (reason, words) => {
+    renderAt("/inbox", {
+      "GET /v1/auth/me": () => json(200, me()),
+      [LIST]: () =>
+        json(200, {
+          items: [],
+          more: false,
+          stopped_waits: [
+            stopped({
+              reason,
+              repository: "",
+              pull_request_number: null,
+              due_at: "2026-12-06T00:00:00.000Z",
+            }),
+          ],
+        }),
+    });
+    const panel = await detail();
+    expect(panel.textContent).toContain(words);
+    expect(panel.textContent).not.toContain("PR");
+  },
+);
+
 const BUDGET = `GET /v1/agents/${AGENT_ID}/budget-limit`;
 const ASK = "워크스페이스 오너에게 월 예산을 올려 달라고 하세요.";
 
@@ -253,6 +283,19 @@ test("a session that cannot be saved says what comes of it, and not that anythin
   );
   expect(text).toContain("지금 그 세션에서 GitHub에 올려 달라고 말해 주세요.");
   expect(text).not.toContain("확인하지 못했어요");
+});
+
+test("work handed on that nobody can say the end of says how to wait or end it, and not that it failed or was cut off", async () => {
+  endingAt({ cause: "handed_unconfirmed" });
+  const text = (await detail()).textContent ?? "";
+  expect(text).toContain(
+    "배포 지기에게 맡긴 일이 끝났는지 아직 확인하지 못했어요: 배포 스크립트 정리",
+  );
+  expect(text).toContain("실패했다는 뜻은 아니에요.");
+  expect(text).toContain("[세션 종료]");
+  expect(text).toContain("알린 지 34분");
+  expect(text).not.toContain("멈춘 지");
+  expect(text).not.toContain("끊겼어요");
 });
 
 test("a session whose work no push can keep asks for none", async () => {

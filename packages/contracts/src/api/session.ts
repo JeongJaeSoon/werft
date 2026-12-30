@@ -609,7 +609,7 @@ export const sessionSummarySchema = z.object({
     .nullable()
     .default(null)
     .meta({
-      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.`,
+      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.`,
     }),
   title_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
@@ -744,6 +744,20 @@ export const sessionSummarySchema = z.object({
     .meta({
       description:
         "When an owner stopped the session through `POST /v1/workspace/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `terminated`): its requester goes on in a new session. Null otherwise, and for a session an owner stopped before the field. Absent from a server older than the field.",
+    }),
+  execution_revocation: z
+    .object({
+      at: timestampSchema,
+      by: z.enum(["owner", "operator"]).nullable(),
+      reason: z.string(),
+      execution_gone: z.boolean(),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set while an emergency stop of this one session holds (`POST /v1/workspace/sessions/{id}/execution-revocation`): when it was stopped and why, not who. `by` is `owner`,`operator` for a stop an earlier release's server command made, or null when that was not recorded. `reason` is one of that request's values, or the words written for a stop made before those values; it is empty once the session's content was cleaned up. The session takes no message and is not resumed until an owner lifts the stop, which works once `execution_gone` is true: the run it stopped was seen to end. Null otherwise. Absent from a server older than the field.",
     }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
@@ -960,6 +974,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle.",
   }),
+  background_work: z
+    .object({ turn_id: turnIdSchema, stopping: z.boolean() })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it.",
+    }),
   attention: sessionAttentionSchema.nullable(),
   start_fresh_available: z.boolean().optional().meta({
     description:

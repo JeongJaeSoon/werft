@@ -22,6 +22,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   isSessionWait,
+  pullRequestOf,
   type SessionWait,
   type WaitNotices,
 } from "../waits/index.ts";
@@ -259,17 +260,15 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
         ? { ...notice, cause: "withheld" }
         : { is: "expired", while: "unfinished" };
   }
+  const pullRequest = pullRequestOf(wait.target);
   const textOf = (said: WaitNotice) => {
     const text = waitNoticeText(
       locale,
       {
         kind: wait.target.kind,
-        ...(wait.target.kind === "slack_reply"
-          ? { pullRequestNumber: null }
-          : {
-              pullRequestNumber: wait.target.pullRequestNumber,
-              commitSha: wait.target.commitSha,
-            }),
+        pullRequestNumber: pullRequest?.pullRequestNumber ?? null,
+        commitSha: pullRequest?.commitSha,
+        ...(wait.target.kind === "time" && { dueAt: wait.target.dueAt }),
         expiresAt: wait.expiresAt,
       },
       said,

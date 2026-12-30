@@ -14,8 +14,10 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -24,12 +26,14 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
+import { testCatalog } from "../testing/catalog.ts";
 import {
   endLastTurn,
   handIn,
   hidingBy,
   makeReceiverPrivate,
   receiverSessionOf,
+  silentFor,
 } from "../testing/handoffs.ts";
 import {
   type ThreadHandoffs,
@@ -537,6 +541,22 @@ describe("the line of handed-on work", () => {
     for (const text of ["Gross or net?", "Net.", "In euros?"]) {
       expect(holds(again, text)).toBe(true);
     }
+  });
+
+  test("says so once nobody can tell whether the work goes on, and is edited again at its end", async () => {
+    const { id } = await working();
+    const sessionId = await receiverSessionOf(w.db, id);
+    await claimLaunch(w.db, testWorkerGateway(w.db, testCatalog()), sessionId);
+    await silentFor(w.db, sessionId, 14);
+    expect(plansOf(await soon())).toEqual([]);
+    await silentFor(w.db, sessionId, 15);
+    const said = only(await soon());
+    expect(said.edits).not.toBeNull();
+    expect(said.title).toStartWith("Checking whether the work");
+    expect(said.tasks.map(({ status }) => status)).toEqual(["complete"]);
+    expect(plansOf(await soon())).toEqual([]);
+    await finished(id);
+    expect(holds(only(await soon()), RESULT)).toBe(true);
   });
 
   describe("while the work waits for an approval", () => {

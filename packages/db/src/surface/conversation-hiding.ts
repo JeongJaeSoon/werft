@@ -49,6 +49,7 @@ import {
   setHiddenDeletion,
   settleHideRequests,
   stopTopicConversationTurns,
+  tellTalksOfTopics,
 } from "../conversations/index.ts";
 import {
   type CreatedAtCursor,
@@ -71,6 +72,7 @@ import {
   hideSessions,
   insertPrincipalReceipt,
   insertRequestReceiptAs,
+  lockSessionForControl,
   receiptExists,
   stopSessionsWork,
   unhideSessions,
@@ -302,6 +304,11 @@ async function withdraw(
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
   const topics = topicsWithCodeChannelsAt(place);
+  // Its sessions, then its follow-ups, then the queue, as a person's stop takes
+  // them.
+  for (const sessionId of (await sessionsNow()).map(({ id }) => id).sort()) {
+    await lockSessionForControl(tx, { sessionId, attempt });
+  }
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the
@@ -548,6 +555,7 @@ export function createPostgresConversationHiding(
         return all.filter(({ id, giverId }) => goes.has(giverId ?? id));
       },
     );
+    await tellTalksOfTopics(tx, topicsWithCodeChannelsAt(place));
     const sessionIds = held.map((session) => session.id);
     await cancelWaitingRequests(tx, {
       sessionIds,
@@ -680,6 +688,10 @@ export function createPostgresConversationHiding(
             return refused({ outcome: "wrong_state", state: row.state });
           }
           await unhide(tx, hiddenId);
+          await tellTalksOfTopics(
+            tx,
+            topicsWithCodeChannelsAt(placeOfHidden(act.workspaceId, row)),
+          );
           const now = await dbNow(tx);
           await leaveReceipt(tx, act, "restore_conversation", row.session_id, {
             hidden_id: hiddenId,

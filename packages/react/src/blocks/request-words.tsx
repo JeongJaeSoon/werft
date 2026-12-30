@@ -1,32 +1,13 @@
 import { type PendingRequest, runsCommand } from "@werft-ai/contracts";
 import { RequestCommand, VisibleText } from "@werft-ai/ui";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { descriptionOf } from "../components/session/call-view.tsx";
 import type { ClassifierNoteMessages } from "../components/session/classifier-note.tsx";
+import { withCode } from "../components/session/cut-words.tsx";
 import type { BlockText } from "./text.ts";
 
 /** Stands where the target goes, so its weight is its own in any language. */
 const HERE = "\u0000";
-
-/** A sentence with the words between backticks as code. */
-function withCode(text: string): ReactNode {
-  return text.split(/`([^`\n]+)`/).map((part, at) =>
-    at % 2 === 1 ? (
-      <code
-        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one sentence, never reordered
-        key={at}
-        className="font-mono text-caption"
-      >
-        <VisibleText text={part} />
-      </code>
-    ) : (
-      // biome-ignore lint/suspicious/noArrayIndexKey: as above
-      <Fragment key={at}>
-        <VisibleText text={part} />
-      </Fragment>
-    ),
-  );
-}
 
 /**
  * What a request asks, in one line. A question is its own; a command is its

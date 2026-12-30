@@ -44,13 +44,13 @@ import {
 import { type AgentStanding, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approval, approvesEach } from "./approvers.ts";
-import type { Caller } from "./caller.ts";
 import {
   channelCeilingAdmits,
   channelCeilingScopes,
 } from "./channel-ceiling.ts";
 import { createChannelDoors, holds, same, viewerOf } from "./channel-doors.ts";
 import {
+  closedToOutsiders,
   createOutsiderStanding,
   type GuestStanding,
   type OutsiderStanding,
@@ -67,6 +67,7 @@ import {
   type IdentityReader,
   type IdentityReading,
   noAgentAuthority,
+  SEES_NO_CONVERSATION,
   type SessionAccess,
   workspaceWideSessions,
 } from "./policy-readers.ts";
@@ -112,27 +113,6 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 };
 
 export const POLICY_VERSION = "m18";
-
-const SEES_NO_CONVERSATION: ConversationViewer = {
-  userId: null,
-  agentIds: [],
-  presentIn: [],
-};
-
-/** conversationViewerOf for a caller; a policy without it lets none be seen. */
-export async function conversationViewerFor(
-  authorization: Pick<AuthorizationPolicy, "conversationViewerOf">,
-  caller: Pick<Caller, "subject" | "ownerId">,
-  agentIds: readonly string[],
-): Promise<ConversationViewer> {
-  return (
-    (await authorization.conversationViewerOf?.(
-      caller.subject,
-      caller.ownerId,
-      agentIds,
-    )) ?? SEES_NO_CONVERSATION
-  );
-}
 
 export interface AuthorizationPolicy {
   /**
@@ -863,7 +843,12 @@ export function createAuthorizationPolicy(
       action === "session.approve" && resource.pending_request_id !== undefined;
     let unseen: AuthorizationReason | null = null;
     let places: PrivateChannelPlace[] = [];
-    if (resource.kind === "session" && resource.id !== null) {
+    // An emergency stop is by role alone; its session is named for the audit.
+    if (
+      resource.kind === "session" &&
+      resource.id !== null &&
+      action !== "session.execution_revoke"
+    ) {
       const { id, owner_scope } = resource;
       places = (await sessions.privateChannels?.(owner_scope, id)) ?? [];
       const open =
@@ -1042,6 +1027,8 @@ export function createAuthorizationPolicy(
       ) {
         return ["role", scopes];
       }
+      const standing = () => outsiderOf(reading, surface);
+      if (await closedToOutsiders(action, standing)) return ["role", scopes];
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];
     } else if (

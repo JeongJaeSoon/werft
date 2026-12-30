@@ -100,6 +100,7 @@ export const channelNamedAnswer = z.object({
     name: z.string().min(1).max(255),
     is_private: z.boolean().default(true),
     is_mpim: z.boolean().optional(),
+    is_archived: z.boolean().optional(),
   }),
 });
 

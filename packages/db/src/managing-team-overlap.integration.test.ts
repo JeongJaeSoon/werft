@@ -18,7 +18,10 @@ import { Pool } from "pg";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresApiConnectionStore } from "./extensions/api-connections/store.ts";
-import { createPostgresManagingTeamStore } from "./index.ts";
+import {
+  createPostgresEgressAllowRequestStore,
+  createPostgresManagingTeamStore,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresRoutineStore } from "./routines/routine-store.ts";
 import * as schema from "./schema.ts";
@@ -31,7 +34,6 @@ import {
   pendingRequests,
   routines,
 } from "./schema.ts";
-import { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 import {
   answerAs,
   askingSession,

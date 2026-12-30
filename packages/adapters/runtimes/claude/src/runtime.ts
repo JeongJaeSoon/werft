@@ -15,7 +15,9 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   allowCoversFolder,
+  CONVERSATION_TOOL_SERVER,
   dependsOnFolder,
+  THREAD_POST_REQUEST_TOOL,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
@@ -49,6 +51,7 @@ import {
   engineAllowedTools,
   MCP_RESOURCE_TOOLS,
   modeSettings,
+  TOOL_SEARCH_TOOL,
 } from "./engine-settings.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
@@ -493,12 +496,25 @@ export function buildSdkOptions(
   // on, so these tools reach no other server's.
   const werftResources = servedTools.size > 0 ? MCP_RESOURCE_TOOLS : [];
   // The built-in `werft` server's tools are in no release's list.
-  const permittedTools = new Set([
-    ...config.tools,
-    ...servedTools,
+  const permittedTools = new Set([...config.tools, ...servedTools]);
+  const engineTools = [
     ...werftResources,
+    // A conversation is short and each of its tools is one it may need at
+    // once, so its definitions are all sent.
+    ...([...permittedTools].some(
+      (tool) =>
+        tool.startsWith("mcp__") &&
+        !tool.startsWith(`mcp__${CONVERSATION_TOOL_SERVER}__`),
+    )
+      ? [TOOL_SEARCH_TOOL]
+      : []),
+  ];
+  for (const tool of [
+    ...engineTools,
     ...(startsSubagents(config) ? SUBAGENT_OWN_TOOLS : []),
-  ]);
+  ]) {
+    permittedTools.add(tool);
+  }
   // The platform's own tools pass the engine's permission stage by these
   // exact allow rules, never by a hook's allow. Plan mode gets none.
   const ruleAllowed = new Set(
@@ -529,6 +545,8 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
+      // Only a session attached to a thread has the tool that posts there.
+      attached: config.tools.includes(THREAD_POST_REQUEST_TOOL),
       allowedTools: ruleAllowed,
       ...(werftResources.length === 0
         ? {}
@@ -1100,7 +1118,7 @@ export function buildSdkOptions(
     tools: [
       ...new Set([
         ...config.tools.filter((tool) => !tool.startsWith("mcp__")),
-        ...werftResources,
+        ...engineTools,
       ]),
     ],
     spawnClaudeCodeProcess: (options) =>

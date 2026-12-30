@@ -86,14 +86,14 @@ describe("a reminder of a thread whose work went to a code channel", () => {
       const { threadTs, id } = await movedWork(origin, set);
       await c.w.runNext(REPLY);
       await c.w.endings();
-      await followUpPass(c.w);
-      expect(await endOf(id)).toEqual({ state: "woken", end_reason: null });
       const said = (await c.pass()).filter(
         ({ text }) => text === "The checks passed.",
       );
       expect(said).toMatchObject([
         { channel: FOLLOW_UP_CHANNEL, thread: threadTs },
       ]);
+      await followUpPass(c.w);
+      expect(await endOf(id)).toEqual({ state: "woken", end_reason: null });
     },
   );
 });

@@ -3,6 +3,7 @@ import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
   type SurfaceOutboxEntry,
   type SurfaceUnansweredTurn,
+  stoppedUnsavedText,
   wentOnFromSaveText,
 } from "@werft-ai/platform";
 import {
@@ -133,6 +134,29 @@ test("the first answer after a session went on from its last save says so under 
   ]);
   expect(failed?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });
+
+test.each([
+  [new Date("2026-12-26T05:02:00Z"), /긴급 정지로 .*마지막으로 저장한 때\(/],
+  [null, /긴급 정지로 .*저장된 것이 없어서 새로 시작했어요\./],
+])(
+  "the first answer after an emergency stop says under it what was not saved: last save %p",
+  async (savedAt, says) => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const [row] = await rowsFor([
+        turn(2, {
+          locale,
+          state: "completed",
+          events: answer("Done."),
+          stoppedUnsaved: { savedAt },
+        }),
+      ]);
+      expect(row?.body.text).toBe(
+        `Done.\n\n${stoppedUnsavedText(locale, savedAt)}`,
+      );
+    }
+    expect(stoppedUnsavedText("ko", savedAt)).toMatch(says);
+  },
+);
 
 test("a thread that hears only of its work's ends is told the same, once for the wait", async () => {
   const { rows, enqueue } = outboxOf();

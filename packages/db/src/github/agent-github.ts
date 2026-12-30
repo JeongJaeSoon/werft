@@ -16,7 +16,7 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import { namedPeople, sessionVisibleTo } from "../access-control/index.ts";
 import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -693,5 +693,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
         .where(inArray(catalogRepositories.id, [...ids]));
       return new Map(rows.map((row) => [row.id, `${row.owner}/${row.name}`]));
     },
+
+    namedPeople: (workspaceId, ids) => namedPeople(db, workspaceId, ids),
   };
 }

@@ -11,6 +11,7 @@ import {
   titleDeletedAt,
 } from "./deleted-sources.ts";
 import { inputTexts } from "./input-texts.ts";
+import { followUpsToldWith } from "./stopped-follow-ups.ts";
 import { newTurnSources } from "./turn-sources.ts";
 
 /**
@@ -49,4 +50,5 @@ export const conversationSessionSourceParticipation: SessionSourceParticipation 
       const texts = await inputTexts(tx, web);
       return web.every((id) => texts.has(id));
     },
+    remindersToldWith: followUpsToldWith,
   };

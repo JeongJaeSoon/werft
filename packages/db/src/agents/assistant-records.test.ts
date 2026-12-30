@@ -28,6 +28,8 @@ let world: Awaited<ReturnType<typeof dmTalkWorld>>;
 let dm: Awaited<ReturnType<typeof world.person>>;
 let owner: SessionViewer;
 const agentId = randomUUID();
+let ofAgent: string;
+let ofAssistant: string;
 const period = { since: new Date(Date.now() - 86_400_000) };
 
 /** A session of `userId` that cost a dollar and reached and was refused `host`. */
@@ -51,9 +53,15 @@ async function reached(
     "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
     [attemptId, sessionId],
   );
+  const {
+    rows: [turn],
+  } = await client.query<{ id: number }>(
+    "INSERT INTO turns (session_id, sequence, status, message, attempt_id, ended_at) VALUES ($1, 1, 'completed', '{}', $2, now()) RETURNING id",
+    [sessionId, attemptId],
+  );
   await client.query(
-    "INSERT INTO egress_denials (id, session_id, attempt_id, host, port) VALUES ($1, $2, $3, $4, 443)",
-    [randomUUID(), sessionId, attemptId, host],
+    "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port) VALUES ($1, $2, $3, $4, $5, 443)",
+    [randomUUID(), sessionId, attemptId, turn?.id, host],
   );
   await client.query(
     `INSERT INTO egress_accesses (id, workspace_id, agent_id, session_id, attempt_id, route, host, port, network, first_allowed_at, last_at, connections, bytes_sent, bytes_received)
@@ -91,8 +99,12 @@ beforeAll(async () => {
     status: "active",
   });
   const releaseId = await makeFixtureRelease(db, { workspaceId, agentId });
-  await reached({ id: agentId, releaseId }, "agent.example.com", "of an agent");
-  await reached(
+  ofAgent = await reached(
+    { id: agentId, releaseId },
+    "agent.example.com",
+    "of an agent",
+  );
+  ofAssistant = await reached(
     { id: world.agentId, releaseId: world.releaseId },
     "secret.example.com",
     "of the assistant",
@@ -144,6 +156,23 @@ test("the lists of addresses reached and refused name none of the assistant's", 
   });
   expect(asked?.items).toEqual([]);
   expect(asked?.unseen?.map(({ host }) => host)).toEqual(["agent.example.com"]);
+});
+
+test("nor what a session's answers were refused, for anyone to ask an owner about", async () => {
+  const log = createPostgresEgressLogRead(db);
+  const refusals = async (sessionId: string) => {
+    const lines = await log.refusalsOfSession({
+      workspaceId: world.workspaceId,
+      sessionId,
+      agentId: await log.sessionAgent(sessionId),
+      presentTeamOnly: false,
+      readerId: dm.userId,
+      ownOnly: false,
+    });
+    return lines.map(({ host }) => host);
+  };
+  expect(await refusals(ofAgent)).toEqual(["agent.example.com"]);
+  expect(await refusals(ofAssistant)).toEqual([]);
 });
 
 test("the usage screen names a session of the assistant to its person alone", async () => {

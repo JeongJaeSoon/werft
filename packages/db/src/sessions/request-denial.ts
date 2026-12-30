@@ -8,7 +8,10 @@ import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { pendingRequests, receipts, type sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type { HandingSessionParticipation } from "./handed-participation.ts";
+import type {
+  HandingSessionParticipation,
+  RemindersParticipation,
+} from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import { type ContinuationSources, goesOnWithWaiting } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
@@ -16,7 +19,9 @@ import { handedInVain, standingHolds } from "./session-rest.ts";
 import { settleRest } from "./taken-along.ts";
 
 /** What a denial needs of the other domains: what a stop of the turn does. */
-export type DenialSources = ContinuationSources & HandingSessionParticipation;
+export type DenialSources = ContinuationSources &
+  HandingSessionParticipation &
+  RemindersParticipation;
 
 const CANCELLED_BESIDE = {
   code: "REQUEST_STALE",
@@ -161,6 +166,7 @@ export async function stopOnDenial(
     sources,
   );
   await settleRest(tx, session.id);
+  await sources.remindersStopped(tx, session.id);
   await sources.notices.redrawParkedCards(tx, {
     sessionId: session.id,
     requestIds: denied.beside,

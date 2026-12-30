@@ -227,6 +227,17 @@ function fitTable(table: HTMLTableElement): void {
     (th) => Math.ceil(th.getBoundingClientRect().width) + 1,
   );
   const headings = heads.map((th) => Math.ceil(headingWidth(th)));
+  // What stands beside a name keeps its width: the column is never less than
+  // the widest of its cells once each name is at its own least.
+  const names = Array.from(
+    table.querySelectorAll<HTMLElement>("td:first-child [data-gives]"),
+  );
+  if (names.length > 0) {
+    for (const name of names)
+      name.style.maxWidth = getComputedStyle(name).minWidth;
+    headings[0] = Math.ceil(heads[0]?.getBoundingClientRect().width ?? 0) + 1;
+    for (const name of names) name.style.maxWidth = "";
+  }
   table.removeAttribute("data-measuring");
   table.style.width = "";
   // Laid out by content, a table of uncut cells is wider than its place;

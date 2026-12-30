@@ -6,6 +6,7 @@ import {
   createPostgresAgentGitHubStore,
   createPostgresAgentProactiveStore,
   createPostgresAgentPublicWebReadStore,
+  createPostgresAgentRoutineDigestStore,
   createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresAssistantStore,
@@ -40,6 +41,7 @@ import {
   createAgentEmergencyStopService,
   createAgentProactiveService,
   createAgentPublicWebReadService,
+  createAgentRoutineDigestService,
   createAgentWebSearchService,
   createAssistantService,
   createDmSettingsService,
@@ -77,13 +79,14 @@ import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
  * conversations, its web search, its search of public channels, its public web
- * read, its routines, its emergency stop, its monthly budget, whether it
+ * read, its routines and their overnight digest, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
  * the workspace's one assistant, and the caller's own routines with it;
  * and the emergency stop of the whole workspace, which applies at once as
@@ -155,6 +158,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
+  const routineDigest = createAgentRoutineDigestService({
+    authorization,
+    store: createPostgresAgentRoutineDigestStore(db),
+  });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),
@@ -162,6 +169,7 @@ export function agentSettingRoutes(deps: {
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.threads,
+    budgets: createPostgresAgentBudgetStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     sharingOf,
@@ -232,6 +240,7 @@ export function agentSettingRoutes(deps: {
     registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);
     registerRoutineRoutes(router, routines);
+    registerAgentRoutineDigestRoutes(router, routineDigest);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,
       logger,

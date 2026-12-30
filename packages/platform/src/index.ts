@@ -184,6 +184,10 @@ export * from "./catalog/ports/catalog-repository-store.ts";
 export * from "./conversations/ports/channel-summary-store.ts";
 export * from "./conversations/agent-words.ts";
 export * from "./conversations/answer-words.ts";
+export {
+  type CodeChannelJudge,
+  keptFromCodeChannel,
+} from "./conversations/code-channel-work.ts";
 export * from "./conversations/context-assembler.ts";
 export { dataBlock } from "./data-block.ts";
 export * from "./conversations/conversation-call-executor.ts";
@@ -238,6 +242,7 @@ export * from "./memory/memory-refusal-list.ts";
 export * from "./memory/delete-lines.ts";
 export * from "./memory/memory-files.ts";
 export * from "./surface/judgment-review.ts";
+export * from "./surface/spoke-first.ts";
 export * from "./conversations/source-sets.ts";
 export * from "./conversations/text-authors.ts";
 export * from "./conversations/message-origin.ts";
@@ -300,7 +305,11 @@ export * from "./routines/person-routine-service.ts";
 export * from "./routines/assistant-routines.ts";
 export * from "./routines/ports/assistant-routine-calls.ts";
 export * from "./routines/ports/person-routine-store.ts";
+export * from "./routines/proposed-items.ts";
+export * from "./routines/ports/routine-digest-store.ts";
 export * from "./routines/ports/routine-store.ts";
+export * from "./routines/routine-digest.ts";
+export * from "./routines/routine-digest-settings.ts";
 export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";
 export * from "./routines/routine-run-queue.ts";
@@ -308,7 +317,11 @@ export * from "./routines/routine-run-thread.ts";
 export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
-export { clockNote, resolvedTimeZone } from "./routines/zoned-time.ts";
+export {
+  clockNote,
+  localDateTimeAt,
+  resolvedTimeZone,
+} from "./routines/zoned-time.ts";
 export { givingToolDefinitions } from "./handoffs/giving-tools.ts";
 export * from "./handoffs/handoff-line.ts";
 export * from "./handoffs/handoff-part.ts";
@@ -335,6 +348,7 @@ export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
 export { waitReadError } from "./waits/wait-read-error.ts";
 export * from "./waits/wait-rules.ts";
+export * from "./waits/wait-time.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
@@ -582,6 +596,7 @@ export * from "./titles/session-title.ts";
 export * from "./titles/session-titler.ts";
 export { hasChatNotation } from "./titles/chat-notation.ts";
 export * from "./sessions/session-work.ts";
+export { NOT_DONE_LINE_STARTS } from "./sessions/unattended.ts";
 export * from "./usage/model-call-service.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";

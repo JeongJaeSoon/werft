@@ -124,6 +124,9 @@ export const sessions = pgTable(
     })
       .notNull()
       .default("user"),
+    // When a person last changed the title, not one given at create. Null if
+    // before this column; archiving a routine's session fills it from events.
+    titleRenamedAt: timestamp("title_renamed_at", { withTimezone: true }),
     // 'none' marks a session accepted without a repository. A null
     // repository_id alone cannot say that: it already means a row from
     // before the catalog, which no pair matches.
@@ -576,6 +579,10 @@ export const turns = pgTable(
     // Public turn_id: 1-based position within the session, not the global id.
     sequence: integer().notNull(),
     message: text().notNull(),
+    // How much of the message, from its start, its person wrote, in UTF-16
+    // units; what follows the platform added for the agent. Null where nothing
+    // is known to be added, as on turns from before the column.
+    ownMessageLength: integer("own_message_length"),
     status: text().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -801,19 +808,6 @@ export const sessionOutcomes = pgTable(
     ),
   ],
 );
-
-// One GitHub rate-limit unit the outcome refresher spends from, shared by
-// every API replica: an App installation, or the user behind a PAT.
-export const outcomeRefreshQuotas = pgTable("outcome_refresh_quotas", {
-  quotaKey: text("quota_key").primaryKey(),
-  // The last x-ratelimit-limit seen; null before the first.
-  rateLimit: integer("rate_limit"),
-  windowStart: timestamp("window_start", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  used: integer().notNull().default(0),
-  pausedUntil: timestamp("paused_until", { withTimezone: true }),
-});
 
 export const events = pgTable(
   "events",

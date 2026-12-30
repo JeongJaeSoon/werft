@@ -32,6 +32,7 @@ import {
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -432,7 +433,7 @@ function Unseen({
                     {secretOf(t, total)}
                   </TableCell>
                   <TableCell className="py-2 whitespace-normal">
-                    <Code className="wrap-anywhere">{address}</Code>
+                    <AddressCode address={address} />
                   </TableCell>
                   <TableCell>{last}</TableCell>
                   <TableCell variant="numeric">{total.failed}</TableCell>

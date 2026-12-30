@@ -40,7 +40,11 @@ export {
 export { requestsBehind } from "./file-origins.ts";
 export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
-export { replyLate, sessionAnswerLate } from "./late-answers.ts";
+export {
+  afterTurnAnswerLate,
+  replyLate,
+  sessionAnswerLate,
+} from "./late-answers.ts";
 export { reportsTurns } from "./link-posting.ts";
 export {
   repliesJudgedOnTopic,

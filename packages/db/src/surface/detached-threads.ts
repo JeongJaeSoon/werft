@@ -10,6 +10,7 @@ import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import { hastenLinesOfSession } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
+import { lookAroundRowKept } from "../routines/index.ts";
 import {
   sessionLinks,
   slackApps,
@@ -28,6 +29,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { codeChannelMayTake } from "./code-channel-audience.ts";
 import { AFTER_TURN_CLOSED_LINK_GRACE, reportModeOf } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { tellsKeptRun } from "./routine-digest-rows.ts";
 import { callsTurnedOff } from "./shared-channel-sql.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
 import { reopenSlackRequestMarks } from "./slack-request-marks.ts";
@@ -48,7 +50,8 @@ export const linkDetached = () => sql`(l.revoked_at IS NOT NULL
 /**
  * Whether outbox row `row`, claimed before now, may still go: its thread not
  * detached since, nor, for the line that work is done, the one it was asked in,
- * and an approval wait's direct message to someone who still sees the session.
+ * an approval wait's direct message to someone who still sees the session, and
+ * the runs a digest or a line tells of still their channel's to see.
  */
 export const stillShared = (db: Database, row: SQL) => sql`(
   CASE ${row}.kind
@@ -62,6 +65,7 @@ export const stillShared = (db: Database, row: SQL) => sql`(
   ELSE NOT EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkDetached()})
+    AND NOT (${row}.kind = 'routine_notice' AND ${tellsKeptRun(db, row)})
   END)`;
 
 // An approval wait's direct message names its person's Slack account, and any
@@ -101,11 +105,13 @@ export const cardStanding = (db: Database, name: OutboxRowName) => {
 /**
  * The last word on outbox row `row` as its send begins: `stillShared`, and
  * for a session told of other channels, a channel known to be read by members
- * alone. Slack was asked just before; who came in since is caught here.
+ * alone; and nothing of a look-around run kept from the channel. Slack was asked
+ * just before; who came in since is caught here.
  */
 export const maySendNow = (db: Database, name: OutboxRowName) => {
   const row = sql.raw(name);
   return sql`(${stillShared(db, row)} AND ${codeChannelMayTake(row)}
+  AND NOT ${lookAroundRowKept(row)}
   AND (${toDm(row)} OR NOT EXISTS (
     SELECT 1 ${fromToldSession(name)}
       AND NOT ${channelReadByMembersNow(sql`${row}.installation_id`, sql`${row}.channel_id`)})))`;

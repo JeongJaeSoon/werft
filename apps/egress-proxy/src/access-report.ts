@@ -69,7 +69,7 @@ type Request = {
  * again as it was, under the same number, which the API adds once; what is
  * counted meanwhile waits for the next. One it answers 400, 404 or 413 would
  * be answered so again and is dropped. What this memory holds when the proxy
- * stops is logged, not sent.
+ * stops is sent once more; what the API does not take then is logged.
  */
 export function startAccessReports(options: {
   authorizerUrl: string;
@@ -226,6 +226,9 @@ export function startAccessReports(options: {
     async stop() {
       clearInterval(timer);
       await sending;
+      // What waited from before goes first; what was counted since, after it.
+      await drain();
+      if (frozen.length === 0) await drain();
       const left = [...frozen, ...freeze()];
       if (left.length > 0) {
         options.logger.warn("Egress access counts not sent at stop", {

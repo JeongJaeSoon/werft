@@ -417,7 +417,7 @@ export type NameReader = {
 export function agentNamedInSession(
   db: Database,
   workspaceId: string | SQLWrapper,
-  who: NameReader,
+  who: Omit<NameReader, "userId"> & { userId: string | SQL | null },
   agentId: string | SQLWrapper,
 ): SQL {
   const keyAgentId = who.keyAgentId ?? null;
@@ -425,8 +425,10 @@ export function agentNamedInSession(
     keyAgentId !== null && UUID.test(keyAgentId)
       ? sql`${agentId} = ${keyAgentId.toLowerCase()}::uuid`
       : sql`false`;
-  if (who.userId === null || !UUID.test(who.userId)) return own;
-  const userId = who.userId.toLowerCase();
+  if (who.userId === null) return own;
+  if (typeof who.userId === "string" && !UUID.test(who.userId)) return own;
+  const userId =
+    typeof who.userId === "string" ? who.userId.toLowerCase() : who.userId;
   const managedBefore = exists(
     db
       .select({ one: sql`1` })

@@ -318,6 +318,12 @@ export async function wokenTurnWorld(
       return { turnId: leased.turn_id, turn: leased };
     },
 
+    /** What waits in the outbox is in Slack. */
+    outboxSent: () =>
+      client.query(
+        "UPDATE slack_outbox SET status = 'sent' WHERE status = 'pending'",
+      ),
+
     /** The Slack role's pass over the turns that ended. */
     endings: () =>
       slackMentionTurnEndings({

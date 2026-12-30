@@ -82,7 +82,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "conversation.hide": [onWorkspace, MANAGERS],
   "conversation.hide_request": [onWorkspace, PEOPLE_ONLY],
   "conversation.delete": [onWorkspace, MANAGERS],
-  "session.execution_revoke": [onWorkspace, MANAGERS],
+  "session.execution_revoke": [onSession, MANAGERS],
   "session.close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
@@ -254,6 +254,30 @@ describe("the permission matrix", () => {
         "role",
       );
     }
+  });
+
+  test("an emergency stop reaches a session no one but its members sees, for a manager alone", async () => {
+    const unseen: NonNullable<World["sessions"]>[] = [
+      { visibleTo: async () => false },
+      { visibleTo: async () => false, privateChannels: async () => [PLACE] },
+    ];
+    for (const sessions of unseen) {
+      const got = await Promise.all(
+        COLUMNS.map((column) =>
+          reason(column, "session.execution_revoke", onSession, { sessions }),
+        ),
+      );
+      expect(got.map((r) => (r === "ok" ? "o" : ".")).join("")).toBe(MANAGERS);
+      // The same owner is told of no such session by anything that opens it.
+      expect(
+        await reason("admin", "session.read", onSession, { sessions }),
+      ).toBe("not_found");
+    }
+    expect(
+      await reason("admin", "session.execution_revoke", onSession, {
+        ownerScope: id(),
+      }),
+    ).toBe("not_found");
   });
 
   test("a denial of sending also stops a start from a conversation", async () => {

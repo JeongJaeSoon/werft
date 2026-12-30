@@ -268,7 +268,9 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
       const [head, ...body] = node.children;
       const align = node.align ?? [];
       const table = (
-        <table className="w-full border-collapse text-control">
+        // Whole words set a column's least: a date or a number is not broken
+        // to spare the scroll.
+        <table className="w-full border-collapse text-control [overflow-wrap:break-word]">
           <thead>
             {head ? <tr>{cells(head, "th", ctx, align)}</tr> : null}
           </thead>

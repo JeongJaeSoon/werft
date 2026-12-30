@@ -81,6 +81,21 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
 }
 
 /**
+ * Whether the turn is a routine's run, or the agent's own that carries one
+ * on (`carriesRoutine`): no person waits on it.
+ */
+export function askedUnattended(row: {
+  turnKind: string | null;
+  turnAuth: unknown;
+  carriesRoutine?: boolean;
+}): boolean {
+  const asking = askingKind(row);
+  return (
+    asking === "routine" || (asking === "agent" && row.carriesRoutine === true)
+  );
+}
+
+/**
  * Each session's own row says the people or team choice its share row keeps,
  * and nothing where it keeps none: a release that does not read the kept
  * choice takes the session for a shared one by it, not for its starter's own.
@@ -181,10 +196,7 @@ export function approvalPlaceOf(row: {
   carriesRoutine?: boolean;
 }): ApprovalPlace {
   if (row.handed || row.shareScope === "private") return "private_session";
-  const asking = askingKind(row);
-  if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
-    return "scheduled";
-  }
+  if (askedUnattended(row)) return "scheduled";
   if (row.conversationKind === "dm") return "dm";
   if (row.behind) return "private_channel";
   if (row.conversationKind === "channel") return "public_channel";
@@ -236,6 +248,23 @@ export function requesterOfPlace(row: {
   return row.turnActor ?? row.creatorUserId ?? row.creatorKeyCreator;
 }
 
+/** The place and its people as the approver table reads them, channels aside. */
+export function placeRead(
+  row: Parameters<typeof approvalPlaceOf>[0] &
+    Parameters<typeof requesterOfPlace>[0] &
+    Pick<RequestPlace, "workspaceId" | "agentId">,
+): Omit<RequestPlace, "channels"> {
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
+    ...(askedUnattended(row) && { unattended: true as const }),
+  };
+}
+
 /**
  * Whether an allow kept for the session, given on the request `granted` was
  * asked in, covers a call of the turn asked at `asked`: only a turn of the
@@ -254,5 +283,24 @@ export function sessionAllowCovers(
     asked.requesterUserId !== null &&
     granted.requesterUserId.toLowerCase() ===
       asked.requesterUserId.toLowerCase()
+  );
+}
+
+/**
+ * Whether an allow of one call covers that call where the turn carrying it on
+ * makes it: as an allow kept for the session does, and also where no person
+ * asked for either turn, as with a routine's run.
+ */
+export function onceAllowCovers(
+  granted: RequestPlace | null,
+  asked: RequestPlace | null,
+): boolean {
+  return (
+    sessionAllowCovers(granted, asked) ||
+    (granted !== null &&
+      asked !== null &&
+      granted.place === asked.place &&
+      granted.requesterUserId === null &&
+      asked.requesterUserId === null)
   );
 }

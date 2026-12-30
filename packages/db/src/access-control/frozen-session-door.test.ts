@@ -190,7 +190,7 @@ function callerOf(userId: string) {
 const members = () =>
   createPostgresMemberStore(
     db,
-    { stoppedOutside: async () => {} } as never,
+    { stoppedOutside: async () => {}, workClosed: async () => {} } as never,
     async () => {},
   );
 

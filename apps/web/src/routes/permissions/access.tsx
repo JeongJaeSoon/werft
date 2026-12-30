@@ -279,14 +279,16 @@ function ActionTable({
                     group.rows.map((row) => (
                       <TableRow key={row.action}>
                         <TableCell summary={row.summary}>
-                          <span className="font-medium">
-                            {actionName(t, row.action)}
-                          </span>{" "}
-                          {/* The name an exported file uses. */}
-                          <span className="ml-1.5 font-mono text-caption text-subtle-foreground">
-                            {[row.action, row.scope]
-                              .filter(Boolean)
-                              .join(" · ")}
+                          <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
+                            <span className="font-medium">
+                              {actionName(t, row.action)}
+                            </span>
+                            {/* The name an exported file uses. */}
+                            <span className="font-mono text-caption text-subtle-foreground">
+                              {[row.action, row.scope]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
                           </span>
                         </TableCell>
                         {row.cells.map((cell, index) => (

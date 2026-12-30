@@ -22,7 +22,10 @@ import {
   approvalDmRecipientHolds,
   memberSignsIn,
 } from "../access-control/index.ts";
-import { proposalStateOfTurn } from "../conversations/index.ts";
+import {
+  followUpWorkStopped,
+  proposalStateOfTurn,
+} from "../conversations/index.ts";
 import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -115,12 +118,18 @@ const routineOf = (row: SQL) => sql`coalesce(
   (${row}.body ->> 'resume_routine_id')::uuid,
   (SELECT rr.routine_id FROM routine_runs rr WHERE rr.id = ${idAt(row, 2)}))`;
 
+/** The row's session: a line about work a run left undone names its run alone. */
+const sessionOf = (row: Expression) =>
+  expression(sql`coalesce(${row}.session_id, (
+    SELECT cr.session_id FROM routine_runs cr
+    WHERE cr.id = (${row}.body ->> 'continue_run_id')::uuid))`);
+
 /** Whether the work, or with no session the thread's talk, went on after it. */
 const laterTurn = (
   row: Expression,
-) => sql`CASE WHEN ${row}.session_id IS NOT NULL THEN
+) => sql`CASE WHEN ${sessionOf(row)} IS NOT NULL THEN
     ${laterTurnBegan(
-      expression(sql`${row}.session_id`),
+      sessionOf(row),
       turnOf(row),
       expression(sql`${row}.created_at`),
     )}
@@ -159,8 +168,8 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     expression(sql`${row}.session_id`),
   )}) IS NULL)`;
   return {
-    session_over: sessionOver(expression(sql`${row}.session_id`)),
-    session_hidden: sessionPutAway(expression(sql`${row}.session_id`)),
+    session_over: sessionOver(sessionOf(row)),
+    session_hidden: sessionPutAway(sessionOf(row)),
     // A line that a person is needed names the turn's row in its key.
     turn_answered: sql`(${requestSettled} AND ${turnAnswered(
       expression(
@@ -198,6 +207,9 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     run_over: sql`NOT EXISTS (
     SELECT 1 FROM routine_runs rr
     WHERE rr.id = ${idAt(row, 2)} AND rr.state = 'open')`,
+    run_continued: sql`EXISTS (
+    SELECT 1 FROM routine_runs rr
+    WHERE rr.id = ${idAt(row, 2)} AND rr.continued_at IS NOT NULL)`,
     routine_on: sql`EXISTS (
     SELECT 1 FROM routines r WHERE r.id = ${routineOf(row)} AND r.state = 'on')`,
     routine_over: sql`EXISTS (
@@ -207,6 +219,10 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     SELECT 1 FROM conversation_follow_ups lb
     WHERE lb.id = (${row}.body ->> 'stop_follow_up_id')::uuid
       AND lb.ended_at IS NULL)`,
+    look_back_held: sql`EXISTS (
+    SELECT 1 FROM conversation_follow_ups f
+    WHERE f.id = (${row}.body ->> 'stop_follow_up_id')::uuid
+      AND ${followUpWorkStopped(db)})`,
     listen_changed: sql`NOT EXISTS (
     SELECT 1 FROM surface_bindings lb
     WHERE lb.id = (${row}.body ->> 'binding_id')::uuid
@@ -337,6 +353,7 @@ const standingOfRow = (db: Database, row: Expression) => {
  * [Start] stays up until it expired; a started one's post is marked by the
  * start itself, once it opened its work. Anything else holds by its rule,
  * written out once: PostgreSQL plans all of it for every statement that asks.
+ * One held for now is still to be said; a post of it is drawn so.
  */
 export const rowStands = (db: Database, alias: StandingAlias) => {
   const row = ROWS[alias];
@@ -361,7 +378,9 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
   WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
-  ELSE ${standingOfRow(db, row)} = 'up' END
+  ELSE ${standingOfRow(db, row)} IN (${sqlLiterals(
+    (sent ? ["up"] : ["up", "now:held"]) satisfies StandingMark[],
+  )}) END
 )`;
 };
 

@@ -300,6 +300,13 @@ const watchedPlaceSchema = z.discriminatedUnion("kind", [
       server: z.string().min(1).max(128),
     })
     .strict(),
+  // A Slack channel, by its name or link; left out, the thread's own.
+  z
+    .object({
+      kind: z.literal("channel"),
+      channel: z.string().min(1).max(128).optional(),
+    })
+    .strict(),
 ]);
 /**
  * The one decision a turn's model makes, as its decision tool was called. The

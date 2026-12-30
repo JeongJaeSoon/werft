@@ -101,7 +101,10 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
-export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
+export type {
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export {
@@ -110,6 +113,11 @@ export {
 } from "./egress-forward.ts";
 export { type RefusedAddress, refusedAddressIn } from "./egress-log-reads.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
+export {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -137,9 +145,11 @@ export { sessionFrozen } from "./frozen.ts";
 export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
+  ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -150,6 +160,7 @@ export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
   SessionHoldParticipation,
   SessionInputParticipation,
+  TurnSources,
 } from "./input-participation.ts";
 export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
@@ -295,6 +306,7 @@ export {
 export {
   approvalPlaceOf,
   kindOfRequest,
+  placeRead,
   privateChannelOf,
   publicChannelOf,
   repeatKeptShares,
@@ -316,6 +328,11 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  achievementTitle,
+  routineTitleWithheld,
+  type TitleReader,
+} from "./routine-titles.ts";
+export {
   cutTurnAtSave,
   mayGoOnFromCut,
   waitsAtSave,
@@ -332,10 +349,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type {
-  AtSaveNotice,
-  EndingNotice,
-  SessionEndingParts,
+export {
+  type AtSaveNotice,
+  type EndingNotice,
+  type SessionEndingParts,
+  tellSilentHanded,
 } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
@@ -430,9 +448,13 @@ export {
   sessionRests,
   takenOut,
   takesSetAside,
+  timeWaitsForWord,
   undoing,
+  waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
+export { resultTextOf } from "./session-titles.ts";
+export { silentSince, toldSilent } from "./silent-worker.ts";
 export {
   idleSince,
   idleWorkerCondition,
@@ -452,6 +474,7 @@ export type {
   AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
+  ToldReminder,
 } from "./source-participation.ts";
 export {
   addressSettled,
@@ -593,6 +616,7 @@ export {
 } from "./turn-source-commands.ts";
 export { turnStopped } from "./turn-stopped.ts";
 export { turnStopsWait } from "./turn-stops.ts";
+export { unansweredInRun } from "./unattended-refusals.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,
@@ -615,6 +639,7 @@ export {
   warmLaunchStore,
 } from "./warm-launches.ts";
 export {
+  keepingWebAddressKey,
   keepWebAddressKey,
   type WebAddressBox,
 } from "./web-address-key.ts";
@@ -626,7 +651,7 @@ export {
   dropWebReadsOfSession,
   keepPersonsAddresses,
 } from "./web-addresses.ts";
-export { keepWebReadRefusal } from "./web-read.ts";
+export { createPostgresWebReadStore, keepWebReadRefusal } from "./web-read.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";
 export {

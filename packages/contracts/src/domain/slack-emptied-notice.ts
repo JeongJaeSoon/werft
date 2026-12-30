@@ -208,6 +208,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     taskStopOver: "notDone",
     replyUndelivered: "gone",
     returnsUnconfirmed: "notPosted",
+    returnsBudget: "gone",
 
     workStarted: "gone",
     threadMovedOn: "gone",
@@ -277,6 +278,9 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineRunTokenMax: "routineRunStopped",
     routineServerDown: "routineRunSkipped",
     routineDraftsDeleted: "own",
+    routineBudgetShort: "routineRunSkipped",
+    routineBudgetShortOnce: "routineRunSkipped",
+    "routine.digest": "gone",
     "schedule.routine_stopped": "routineStopped",
     "schedule.look_back": "followUpCancelled",
     followUpServerDown: "reminderSkipped",
@@ -369,6 +373,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "isolation.lowered": "gone",
     "session.signals": "gone",
     "addresses.cancelled": "requestCancelled",
+    "addresses.decided": "gone",
 
     "everyone.toolsUnused": "own",
     "everyone.githubUnused": "own",

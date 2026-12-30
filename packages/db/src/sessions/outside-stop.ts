@@ -1,4 +1,5 @@
 import type { Database } from "../queries.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 
 /** A stop made away from the session's thread, which the thread is told once. */
 export type OutsideStop = {
@@ -23,11 +24,13 @@ export type OutsideStop = {
     | "source_deleted";
   /** The turn a failed pause cut: its line is this one, not a second. */
   cutTurn?: number | null;
+  /** It stopped what an ended turn left running, not the turn. */
+  leftWork?: true;
   actorUserId: string | null;
   /** One line per key. */
   key: string;
 };
 
-export type OutsideStopParticipation = {
+export type OutsideStopParticipation = ClosedWorkParticipation & {
   stoppedOutside(tx: Database, stop: OutsideStop): Promise<void>;
 };

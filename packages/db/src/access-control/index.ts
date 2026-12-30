@@ -27,11 +27,14 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
+  addressAskerTold,
   agentAdminDmHolds,
   agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
+  managesAgent,
   noticeRecipientHolds,
   repositoryNoticeFallback,
+  sessionPageOpens,
   userLocale,
 } from "./approval-wait-recipients.ts";
 export { approverCandidatePages } from "./approver-candidates.ts";
@@ -64,6 +67,7 @@ export {
   guestTurnClosed,
   heldRequesterKind,
   linkSpeaks,
+  memberNow,
   personalKeyOwner,
   slackAccountOf,
   storedRequester,
@@ -179,6 +183,7 @@ export {
   turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
+export { sessionShownToPerson } from "./session-shown-to-person.ts";
 export {
   agentSpans,
   openedToLiveTeam,

@@ -116,11 +116,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   // Also a DM's, once a day per person and pause.
   agentInactive:
-    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 긴급 정지가 풀린 뒤에 다시 말해 주세요",
   agentDeleted: "이 에이전트는 삭제됐어요. 이 작업은 시작할 수 없어요.",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
-    "워크스페이스 오너가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 오너에게 문의하세요",
+    "워크스페이스 오너가 이 워크스페이스를 긴급 정지했어요. 풀 때까지 새 요청을 받지 않아요. 워크스페이스 오너에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
@@ -284,9 +284,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
-    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
-  egressDeniedPage: "에이전트 설정 열기",
+  egressDeniedPage: "웹에서 열기",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
     "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
@@ -600,11 +600,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "このチャンネルではオフになっています",
     dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
-      "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+      "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、緊急停止が解除された後にもう一度話しかけてください",
     agentDeleted:
       "このエージェントは削除されたため、この作業は開始できません。",
     workspaceStopped:
-      "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
+      "ワークスペースオーナーがこのワークスペースを緊急停止しました。解除されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
       "このチャンネルはまだこのエージェントに接続されていません。エージェントの管理者かワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
@@ -714,9 +714,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
     ownAccountPage: "「アカウント」",
     egressDenied:
-      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけです。作業を頼んだメンバーとエージェントの管理者は、ウェブで許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
-    egressDeniedPage: "エージェント設定を開く",
+    egressDeniedPage: "ウェブで開く",
     egressDeniedWithheld:
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
@@ -967,10 +967,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive:
-      "This agent is stopped right now. Contact the agent's manager, and write again once it is back on",
+      "This agent is stopped right now. Contact the agent's manager, and write again once the emergency stop is lifted",
     agentDeleted: "This agent was deleted, so this task can't be started.",
     workspaceStopped:
-      "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
+      "A workspace owner emergency-stopped this workspace. It takes no new requests until the stop is lifted. Contact a workspace owner",
     channelUnbound:
       "This channel isn't connected to this agent yet. Ask an agent manager or a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
@@ -1077,9 +1077,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
     ownAccountPage: "My account",
     egressDenied:
-      "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
+      "Blocked addresses: {hosts}. Only a workspace owner can open them. The member who asked for the work and an agent manager can ask for that on the web",
     egressDeniedMore: "{hosts} and {count} more",
-    egressDeniedPage: "Open agent settings",
+    egressDeniedPage: "Open on the web",
     egressDeniedWithheld:
       "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:

@@ -70,7 +70,7 @@ import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
-import { sessionAllowCovers } from "./request-places.ts";
+import { onceAllowCovers, sessionAllowCovers } from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
@@ -94,6 +94,7 @@ import {
   openInterruptQuery,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { noteUnattendedRefusal } from "./unattended-refusals.ts";
 import { allowFolder } from "./unspent-grants.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
@@ -397,6 +398,18 @@ export function createPostgresWorkerPendingStore(
           noteSessionSignals(tx, { notices, logger }, fence.sessionId, {
             refused: blocked ? 1 : 0,
           });
+        if (input.noApprover?.unattended === true) {
+          // Not counted as a signal: that would tell the agent's managers.
+          await noteUnattendedRefusal(tx, {
+            sessionId: fence.sessionId,
+            attemptId: fence.attemptId,
+            turnRowId: turn.id,
+            requestId: input.requestId,
+            request: input.request,
+            now: at,
+          });
+          return { outcome: "no_approver" };
+        }
         if (input.noApprover !== undefined) {
           const noted = await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
@@ -715,7 +728,7 @@ export function createPostgresWorkerPendingStore(
                 input.turnId,
               ))
             : answer.data.remember === "session") &&
-          sessionAllowCovers(
+          (grant ? onceAllowCovers : sessionAllowCovers)(
             await requestPlace(
               tx,
               async () => [],

@@ -158,6 +158,7 @@ export function RowMenuItem({
   onSelect,
   tone,
   reason,
+  note,
   label,
   wraps = false,
   children,
@@ -176,25 +177,28 @@ export function RowMenuItem({
    * the reason under its name; the arrow keys still reach it, and a screen
    * reader reads the reason as its description.
    */
-  readonly reason?: string | undefined;
+  readonly reason?: ReactNode;
+  /** What choosing it does, under its name and read the same way. */
+  readonly note?: ReactNode;
   readonly children: ReactNode;
 }) {
   const labelId = useId();
-  const reasonId = useId();
+  const underId = useId();
   const disabled = reason !== undefined;
+  const under = reason ?? note;
   return (
     <MenuItem
       role="menuitem"
       tabIndex={-1}
       tone={disabled ? "default" : tone}
       aria-disabled={disabled || undefined}
-      aria-label={disabled ? undefined : label}
-      // Named by its label alone; the reason under it is its description.
-      aria-labelledby={disabled ? labelId : undefined}
-      aria-describedby={disabled ? reasonId : undefined}
+      aria-label={under === undefined ? label : undefined}
+      // Named by its label alone; what is under it is its description.
+      aria-labelledby={under === undefined ? undefined : labelId}
+      aria-describedby={under === undefined ? undefined : underId}
       className={
-        disabled
-          ? `h-auto cursor-not-allowed flex-col items-start gap-0.5 py-2 max-lg:h-auto${wraps ? " max-w-90 wrap-anywhere" : ""}`
+        under !== undefined
+          ? `h-auto flex-col items-start gap-0.5 py-2 max-lg:h-auto${disabled ? " cursor-not-allowed" : ""}${wraps || !disabled ? " max-w-90 wrap-anywhere" : ""}`
           : wraps
             ? "h-auto min-h-[var(--werft-control-height)] max-w-90 py-1.5 wrap-anywhere max-lg:h-auto max-lg:min-h-11"
             : undefined
@@ -202,11 +206,11 @@ export function RowMenuItem({
       onClick={disabled ? undefined : onSelect}
     >
       <span id={labelId}>{children}</span>
-      {disabled ? (
-        <span id={reasonId} className="text-caption text-muted-foreground">
-          {reason}
+      {under === undefined ? null : (
+        <span id={underId} className="text-caption text-muted-foreground">
+          {under}
         </span>
-      ) : null}
+      )}
     </MenuItem>
   );
 }

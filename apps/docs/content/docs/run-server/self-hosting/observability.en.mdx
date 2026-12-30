@@ -36,9 +36,9 @@ engine (Claude Agent SDK)
 
 | Signal | Where to inspect | Notes |
 | --- | --- | --- |
-| Session activity (replies, tools, approvals, state) | `GET /v1/sessions/{id}/events` ([Event streaming](/messages/streaming)) | Backed by DB `events` table |
-| Command outcome | `GET /v1/receipts/{id}` ([Receipts](/approvals/request#receipts)) | Durable write and approval record |
-| Cost and tokens | `GET /v1/sessions/{id}/usage` ([Lifecycle and usage](/sessions/lifecycle)) | Backed by `provider_usage` table |
+| Session activity (replies, tools, approvals, state) | `GET /v1/sessions/{id}/events` ([Event streaming](/reference/api-guide#streaming)) | Backed by DB `events` table |
+| Command outcome | `GET /v1/receipts/{id}` ([Receipts](/integrations/github-work#receipts)) | Durable write and approval record |
+| Cost and tokens | `GET /v1/sessions/{id}/usage` ([Session state and control](/sessions/lifecycle)) | Backed by `provider_usage` table |
 | Server readiness and logs | `GET /readyz`, process stdout JSON logs | One JSON object per line |
 
 ```bash
@@ -372,4 +372,4 @@ To remove Datadog Agent, drop `-f infra/compose.datadog.yml` and `--env-file /et
 - [Metrics](/run-server/self-hosting/reference/metrics): metric names and labels
 - [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): sampling, service name, and ingest address
 - [Storage and limits](/run-server/self-hosting/reference/storage#데이터별-보존): per-data retention and deletion rules
-- [Event streaming](/messages/streaming)
+- [Event streaming](/reference/api-guide#streaming)

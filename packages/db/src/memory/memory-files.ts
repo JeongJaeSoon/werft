@@ -116,8 +116,8 @@ export function createMemoryFileStoreWith(
   db: Database,
   channels: MemoryChannels,
   deletions: DeletionRecords,
-  /** Of the row `sessions`, as any reader is served it. */
-  sessionTitle: SQL,
+  /** Of the row `sessions`, as `viewer` is served it. */
+  sessionTitle: (viewer: MemoryFileReader["viewer"]) => SQL,
 ): MemoryFileStore {
   /** Where the agent answers, by the same table a turn's folders are. */
   async function placesOf(reader: MemoryFileReader): Promise<MemoryPlace[]> {
@@ -221,7 +221,7 @@ export function createMemoryFileStoreWith(
           to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           c.person AS by_id,
           (SELECT u.display_name FROM users u WHERE u.id = c.person) AS by_name,
-          sessions.id AS session_id, ${sessionTitle} AS session_title,
+          sessions.id AS session_id, ${sessionTitle(reader.viewer)} AS session_title,
           ${FOLDER_COLUMNS}
         FROM (
           SELECT CASE WHEN r.author_user_id IS NULL THEN 'written'

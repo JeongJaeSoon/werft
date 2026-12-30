@@ -21,7 +21,12 @@ import {
   sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
+import {
+  getWait,
+  heldByStop,
+  pullRequestOf,
+  waitHeldByStop,
+} from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { nameableIn } from "./post-foot.ts";
 import { judgedTurnsOf } from "./withheld-files.ts";
@@ -53,6 +58,8 @@ export async function promptCardOf(
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
       ...stopsHandedOn,
+      // A card is only drawn here.
+      remindersStopped: async () => {},
       withheldTurns: judgedTurnsOf,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
@@ -190,8 +197,8 @@ export const cardReadsOf = (
     const { target, endReason, expiresAt } = wait;
     return {
       kind: target.kind,
-      pullRequestNumber:
-        target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      pullRequestNumber: pullRequestOf(target)?.pullRequestNumber ?? null,
+      ...(target.kind === "time" && { dueAt: target.dueAt }),
       expiresAt,
       endReason,
       stopped: heldByStop(wait),

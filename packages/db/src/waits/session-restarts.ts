@@ -66,10 +66,14 @@ export function createPostgresSessionRestartStore(
               .map(({ wait, repository, block }) => ({
                 type: "wait" as const,
                 id: wait.id,
-                until: wait.expiresAt,
+                until:
+                  wait.target.kind === "time"
+                    ? wait.target.dueAt
+                    : wait.expiresAt,
                 block,
                 target:
-                  wait.target.kind === "slack_reply"
+                  wait.target.kind === "slack_reply" ||
+                  wait.target.kind === "time"
                     ? {
                         kind: wait.target.kind,
                         repository: null,

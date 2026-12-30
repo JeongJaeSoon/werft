@@ -25,6 +25,8 @@ export type TurnGiven = {
   textAuthors: TextAuthor[];
   /** The talk before the message a session starts with, told with it. */
   talkBefore?: TalkGiven | undefined;
+  /** As the column; none where the whole message is its person's. */
+  ownMessageLength?: number | null | undefined;
 };
 
 /** What a turn keeps of the place its input came from, as its surface gave it. */

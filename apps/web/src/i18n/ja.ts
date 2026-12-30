@@ -25,6 +25,7 @@ import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSettingsHistoryJa } from "./agent-settings-history.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
+import { agentSpokeFirstJa } from "./agent-spoke-first.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { assistantJa } from "./assistant.ts";
@@ -69,6 +70,7 @@ import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
 import { sessionCarryJa } from "./session-carry.ts";
 import { sessionCleanupsJa } from "./session-cleanups.ts";
+import { sessionEmergencyStopJa } from "./session-emergency-stop.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -218,8 +220,17 @@ export const slackJa = {
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
+  "slack.noHome": "ホームチャンネルなし",
+  "slack.noHomeHint":
+    "ホームチャンネル向けのお知らせと提案は投稿されなくなります。",
+  "slack.clearHome": "ホームを解除",
+  "slack.homeCleared": "ホームチャンネルを解除しました。",
+  "slack.homeArchivedWhy":
+    "Slack でアーカイブされたチャンネルのため、投稿できません。ホームチャンネルを選び直してください。",
   "slack.channelConnected": "チャンネルを接続しました。",
   "slack.home": "ホームチャンネル",
+  "slack.codeChannel": "コードチャンネル",
+  "slack.homeShort": "ホーム",
   "slack.setHome": "ホームに設定",
   "slack.homeStep": "ホームチャンネルの設定",
   "slack.pickHome": "ホームチャンネルを選ぶ",
@@ -372,10 +383,9 @@ export const slackJa = {
   "slack.judgments.reason.provider_error": "モデル提供元のエラー",
   "slack.judgments.reason.malformed": "回答を読めない",
   "slack.advanced": "詳細",
-  "slack.homeChannel": "ホームチャンネル",
-  "slack.homeUnset": "未選択",
+  "slack.homeUnset": "未設定",
   "slack.channelId": "チャンネル ID: {id}",
-  "slack.privateChannel": "非公開チャンネル {id}",
+  "slack.privateChannel": "非公開チャンネル",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
@@ -438,7 +448,7 @@ export const slackJa = {
   "slack.emergencyStop.badge": "緊急停止中",
   "slack.emergencyStop.by": "{who} が {at} に停止しました。理由: {reason}",
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
-  "slack.emergencyStop.title": "{channel} で緊急停止",
+  "slack.emergencyStop.title": "このチャンネルを緊急停止: {channel}",
   "slack.emergencyStop.description":
     "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者かオーナーがエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
@@ -451,12 +461,13 @@ export const slackJa = {
   "slack.emergencyStop.submitting": "停止中",
   "slack.emergencyStop.done":
     "{channel}: セッション {sessions} 件と作業 {turns} 件を止め、未送信の投稿 {posts} 件を取り消しました。",
-  "slack.emergencyStop.resumeTitle": "{channel} を再びオンにする",
+  "slack.emergencyStop.resumeTitle":
+    "このチャンネルの緊急停止を解除: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "オンにすると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
-  "slack.emergencyStop.resumeSubmit": "オンにする",
-  "slack.emergencyStop.resumeSubmitting": "オンにしています",
-  "slack.emergencyStop.resumed": "{channel} を再びオンにしました。",
+    "解除すると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
+  "slack.emergencyStop.resumeSubmit": "解除",
+  "slack.emergencyStop.resumeSubmitting": "解除中",
+  "slack.emergencyStop.resumed": "{channel} の緊急停止を解除しました。",
   "slack.gone": "削除済み",
   "slack.add": "接続",
   "slack.noChannels":
@@ -504,6 +515,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentPackagesJa,
   ...settingsTransferJa,
   ...agentOverviewJa,
+  ...agentSpokeFirstJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
   ...agentBudgetsJa,
@@ -537,6 +549,7 @@ export const ja: Record<MessageKey, string> = {
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
+  ...sessionEmergencyStopJa,
   ...sessionCleanupsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,

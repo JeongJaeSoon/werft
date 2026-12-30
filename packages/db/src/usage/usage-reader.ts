@@ -49,6 +49,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import {
+  achievementTitle,
   executionQueueFlow,
   holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
@@ -654,8 +655,9 @@ async function usageAchievements(
       const recent = await run<RecentAchievementRow>(sql`
         WITH ${picked}
         SELECT a.id, a.created_at, a.session_id,
-               ${servedTitle("ss")} AS session_title,
-               a.rule_id, r.title AS rule_title, a.title,
+               ${servedTitle("ss", { db, viewer: options.viewer })} AS session_title,
+               a.rule_id, r.title AS rule_title,
+               ${achievementTitle(db, options.viewer, "ss", { title: sql`a.title`, evidenceKind: sql`a.evidence_kind`, ruleTitle: sql`r.title` })} AS title,
                a.link, a.evidence_kind, a.judge, a.review_state,
                ty.key AS type_key, ty.name AS type_name,
                s.agent_id, ag.name AS agent_name,

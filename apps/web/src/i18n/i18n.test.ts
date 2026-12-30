@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
-import { AGENT_WHERE } from "@werft-ai/contracts/agent-error";
 import {
   flowEn,
   flowJa,
@@ -102,6 +101,11 @@ import {
 } from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
+import {
+  agentSpokeFirstEn,
+  agentSpokeFirstJa,
+  agentSpokeFirstKo,
+} from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
@@ -220,6 +224,11 @@ import {
   sessionCleanupsJa,
   sessionCleanupsKo,
 } from "./session-cleanups.ts";
+import {
+  sessionEmergencyStopEn,
+  sessionEmergencyStopJa,
+  sessionEmergencyStopKo,
+} from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -436,16 +445,6 @@ describe("i18n", () => {
     }
   });
 
-  test("the screens an agent sends people to go by the names the console shows", () => {
-    const shown = new Set<string>(Object.values(catalogs.en));
-    const unknown = Object.values(AGENT_WHERE).flatMap(({ menu }) =>
-      menu
-        .split(" > ")
-        .filter((name) => name !== "this agent" && !shown.has(name)),
-    );
-    expect(unknown).toEqual([]);
-  });
-
   test("the system settings group and the guidance that names it read the same in each locale", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
@@ -589,6 +588,7 @@ describe("i18n", () => {
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
     "waits.next.connection",
+    "waits.next.time.connection",
     "agent.followUps.reason.provider_refused",
     "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
@@ -844,7 +844,6 @@ describe("i18n", () => {
     const keys = [
       "agent.settingsHistory.changesFirst",
       "agent.settingsHistory.changesNone",
-      "agent.settingsHistory.changesSummary",
       "agent.settingsHistory.changesTitle",
       "agent.settingsHistory.changesAgainst",
       "agent.settingsHistory.byUnknown",
@@ -969,6 +968,7 @@ describe("i18n", () => {
         agentDockerKo,
         agentIsolationKo,
         agentOverviewKo,
+        agentSpokeFirstKo,
         agentAdminsKo,
         agentBudgetKo,
         agentBudgetsKo,
@@ -977,6 +977,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionEmergencyStopKo,
         sessionCarryKo,
         sessionListKo,
         flowKo,
@@ -1065,6 +1066,7 @@ describe("i18n", () => {
         agentDockerJa,
         agentIsolationJa,
         agentOverviewJa,
+        agentSpokeFirstJa,
         agentAdminsJa,
         agentBudgetJa,
         agentBudgetsJa,
@@ -1073,6 +1075,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionEmergencyStopJa,
         sessionCarryJa,
         sessionListJa,
         flowJa,
@@ -1161,6 +1164,7 @@ describe("i18n", () => {
         agentDockerEn,
         agentIsolationEn,
         agentOverviewEn,
+        agentSpokeFirstEn,
         agentAdminsEn,
         agentBudgetEn,
         agentBudgetsEn,
@@ -1169,6 +1173,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionEmergencyStopEn,
         sessionCarryEn,
         sessionListEn,
         flowEn,

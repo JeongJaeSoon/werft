@@ -69,6 +69,8 @@ flowchart TD
 
 일을 맡길 때 플랫폼이 세션에 쓰는 글에는 에이전트의 이름 대신 id 표지(`agentMark`)를 저장한다. 턴을 읽을 때 `agentsNamedIn`이 같은 판정으로 아는 사람에게만 지금 이름을 채우고, 엔진에 줄 때는 늘 채운다. 맡기는 도구의 호출과 결과는 엔진이 낸 그대로 저장되므로, 이벤트를 읽을 때 `withoutUnseenCalls`가 알려지지 않은 에이전트가 든 호출의 내용을 뺀다. 일이 시작하지 못했어도 같다.
 
+세션을 볼 수 있어도 그 세션에서 막힌 주소는 따로 가린다. 일을 시킨 사람은 자기가 시킨 턴의 것만, 에이전트 관리자와 워크스페이스 오너는 그 세션의 것을 모두 보고, 그 밖의 사람에게는 나오지 않는다. 답은 `packages/platform/src/sessions/egress-log-read.ts`에 있고, 허용을 요청할 때 `egress-allow-requests-service.ts`가 같은 조건을 다시 본다.
+
 ## 보기만 하는 사람
 
 세션을 보는 사람이 보기만 하는지는 저장소의 `shareAccess`(`session-share-store.ts`)가 답한다. `view`라고 답하면 `policy.ts`의 `decide`가 입력, 제어(중단 포함), 복구 결정, 이름 바꾸기를 `share_view_only`로 거절하고, 세션 상세의 `view_only`가 참이 된다. 거절하는 동작은 `action-rules.ts`의 `viewOnlyRefused`가 정한다. 지금 `view`라고 답하는 까닭은 하나다. 세션이 에이전트 기억의 담당 팀 폴더나 "나" 폴더를 한 번이라도 받았고, 보는 사람이 그 폴더를 읽을 수 없을 때다(`memory-folder-readers.ts`의 `sessionsOnlyViewedBy`, [기억의 폴더](permissions.md#기억의-폴더)).

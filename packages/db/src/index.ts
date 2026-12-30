@@ -27,7 +27,6 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
-import { createPostgresAssistantStore as createAssistantStoreWith } from "./agents/assistant-store.ts";
 import { createCheckpointHistorySource as createCheckpointHistoryWith } from "./checkpoints/checkpoint-history.ts";
 import {
   conversationTurnEnded,
@@ -74,11 +73,11 @@ import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stoppedHandoffsLine,
+  tellSilentHandoffs,
   untoldAnswers,
   withoutUnseenCalls,
   withoutUnseenWords,
 } from "./handoffs/index.ts";
-import { savedBudget } from "./limits/budget-accounts.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -124,6 +123,7 @@ import {
   cancelAddressRequests,
   cancelAddressRequestsOfPerson,
   countAddressRequests,
+  createEgressAllowRequestStoreWith,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import {
@@ -168,14 +168,16 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
-import { keepingWebAddressKey } from "./sessions/web-address-key.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
   sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
-import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
+import {
+  enqueueAddressRequestsCancelledDms,
+  enqueueAddressRequestsDecidedDms,
+} from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
   approvalExpiryLost,
@@ -206,7 +208,10 @@ import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { tellPullRequestFound } from "./surface/pull-request-found.ts";
-import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
+import {
+  returnsBudgetNotices,
+  returnsUnconfirmedNotices,
+} from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { withUnreadFiles } from "./surface/session-files.ts";
@@ -297,7 +302,6 @@ export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/session-pushes.ts";
 export * from "./agents/agents.ts";
-export { agentDoorOf, nameAssistants } from "./agents/assistant.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
 export { applyDeletionRecords } from "./apply-deletion-records.ts";
@@ -442,7 +446,6 @@ export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
 export { oneRead } from "./one-read.ts";
 export * from "./queries.ts";
-export { createPostgresAssistantRoutineCalls } from "./routines/assistant-routine-calls.ts";
 export {
   createPostgresLookAroundStops,
   createPostgresRoutineProposalStarts,
@@ -451,7 +454,7 @@ export {
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
-export { createPostgresPersonRoutineStore } from "./routines/person-routine-store.ts";
+export { createPostgresAgentRoutineDigestStore } from "./routines/routine-digest-settings.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -462,7 +465,6 @@ export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export { createPostgresMcpTokenRevocationStore } from "./secrets/token-revocations.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
-export { isAssistantSession } from "./sessions/assistant-session.ts";
 export { attachmentConfigurationDelivery } from "./sessions/attachment-configuration.ts";
 export {
   AUDIT_EXPORT_KEY_FILE,
@@ -484,7 +486,8 @@ export {
   type EgressAccessTally,
   recordEgressAccess,
 } from "./sessions/egress-accesses.ts";
-export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
+export const createPostgresEgressAllowRequestStore = (db: Database) =>
+  createEgressAllowRequestStoreWith(db, enqueueAddressRequestsDecidedDms);
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
   createPostgresEgressDenialRead,
@@ -550,8 +553,6 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
-export { createPostgresAssistantWebAddresses } from "./sessions/web-addresses.ts";
-export { createPostgresWebReadStore } from "./sessions/web-read.ts";
 export * from "./slack-wake.ts";
 export { releaseBookedDeletions } from "./surface/booked-deletions.ts";
 
@@ -597,11 +598,16 @@ const sessionEndingParts = {
   ...slackEndingNotices,
 };
 
-/** The reconciler's pass over the sessions people ended while they worked. */
-export const settleSessionEndings = (
+/**
+ * The reconciler's pass over the sessions people ended while they worked, and
+ * over the work handed on whose worker is silent.
+ */
+export const settleSessionEndings = async (
   db: Database,
   options: Parameters<typeof settleSessionEndingsWith>[2],
-) => settleSessionEndingsWith(db, sessionEndingParts, options);
+) =>
+  (await settleSessionEndingsWith(db, sessionEndingParts, options)) +
+  (await tellSilentHandoffs(db, sessionEndingParts, options));
 
 /** What the inbox lists of the ended sessions no message told a person of. */
 export const createPostgresEndingNoticeStore = (db: Database) =>
@@ -1064,11 +1070,8 @@ export const createPostgresMemoryFileStore = (
   db: Database,
   deletions: DeletionRecords,
 ) =>
-  createMemoryFileStoreWith(
-    db,
-    memoryChannels,
-    deletions,
-    sessionSources.servedTitle("sessions"),
+  createMemoryFileStoreWith(db, memoryChannels, deletions, (viewer) =>
+    sessionSources.servedTitle("sessions", { db, viewer }),
   );
 
 /** `sortMemory`, by the same Slack channels. */
@@ -1163,6 +1166,7 @@ export const createPostgresHandoffStore = (
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
+    tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,
     onError,
     onUnread,
@@ -1173,6 +1177,7 @@ export const createPostgresTopicHandoffWakes = (db: Database) =>
   createTopicHandoffWakesWith(db, {
     ...slackAskerKind,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
+    tellBudget: returnsBudgetNotices.tellTopic,
   });
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */
@@ -1336,10 +1341,6 @@ export const settleDeadUnknownBudget = (
     input,
   );
 
-/** Without `box` the assistant is found, and cannot be turned on. */
-export const createPostgresAssistantStore = (db: Database, box?: SecretBox) =>
-  createAssistantStoreWith(db, savedBudget, keepingWebAddressKey(db, box));
-
 export {
   credentialLifetimesSection,
   workspaceSettingsSection,
@@ -1412,6 +1413,8 @@ export { notDeleted } from "./soft-delete.ts";
 export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
+export * from "./surface/assistant-stores.ts";
+export { agentsBoundTo } from "./surface/binding-reads.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
@@ -1455,11 +1458,15 @@ export * from "./surface/member-notices.ts";
 export * from "./surface/mention-turn-retries.ts";
 export { createPostgresHideAskReader } from "./surface/notice-locale.ts";
 export * from "./surface/package-stores.ts";
-export { createPostgresPersonRunLines } from "./surface/person-routine-lines.ts";
 export { createPostgresPostRemovalStore } from "./surface/post-removals.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export {
+  routineContinueKey,
+  routineDigestKey,
+} from "./surface/routine-digest-rows.ts";
+export * from "./surface/routine-digests.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/scheduled-work.ts";
@@ -1472,6 +1479,7 @@ export {
 export * from "./surface/shadow-day-results.ts";
 export { createPostgresSharedChannelReader } from "./surface/shared-channel-use.ts";
 export * from "./surface/slack-exports.ts";
+export * from "./surface/spoke-first.ts";
 export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/surface-guest-pause.ts";

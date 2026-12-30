@@ -32,7 +32,10 @@ import {
 } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { PackageUpdates } from "../package-security/index.ts";
-import type { SessionService } from "../sessions/index.ts";
+import {
+  type SessionService,
+  UNATTENDED_WORK_RULE,
+} from "../sessions/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SessionLinkRecord,
@@ -44,6 +47,7 @@ import {
   type HandedFindings,
   handedFindings,
   watchedChannels,
+  watchesNothing,
 } from "./look-around-channels.ts";
 import {
   lookAroundRoutineMark,
@@ -185,8 +189,7 @@ export function routineRunOutcome(
 }
 
 /** The first line of every run's input, before the routine's own words. */
-export const ROUTINE_RUN_FIRST_LINE =
-  "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
+export const ROUTINE_RUN_FIRST_LINE = `This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread. A question, or a call that needs a person's approval, is refused at once here. ${UNATTENDED_WORK_RULE}`;
 
 /**
  * What a run's turn starts with: the fixed first line, one line counting the
@@ -397,6 +400,11 @@ export type RoutinePassDeps = {
    * once however often it is asked for.
    */
   postLookAroundProposals(limit: number): Promise<void>;
+  /**
+   * The overnight digests whose hours are over, and up to `limit` lines about
+   * work a run left undone: each written once however often it is asked for.
+   */
+  postDigests(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
@@ -446,6 +454,11 @@ export type RoutinePassDeps = {
     run: RoutineRunRecord,
     cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
+  /**
+   * One line where the routine's runs go, of a run the agent's budget did not
+   * take: once until a run finds room in the budget again.
+   */
+  budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -579,6 +592,23 @@ export async function runRoutinePass(
     );
     await deps.pausedMissed(routine, run, cause);
   };
+  // A task's turn the budget stopped is told of in that turn's thread.
+  const tellBudgetShort = async (
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+  ) => {
+    if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
+    if (run.sessionId !== null && routine.kind === "task") return;
+    try {
+      await deps.budgetShort(routine, run);
+    } catch (error) {
+      deps.logger.warn("Routine's budget line not written", {
+        routine_id: routine.id,
+        run_id: run.id,
+        error,
+      });
+    }
+  };
   // A routine turned on before its maker was asked for is asked at its next
   // run time. What cannot be told stops it.
   const makerOf = async (routine: RoutineRecord, place: RoutineRunPlace) => {
@@ -600,6 +630,8 @@ export async function runRoutinePass(
     run: RoutineRunRecord,
     why: string,
     reason: RoutineRunReason = "failed",
+    /** Of a run that may have failed for the agent's budget. */
+    routine?: RoutineRecord,
   ) => {
     const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
@@ -609,6 +641,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    if (routine !== undefined) await tellBudgetShort(routine, finished.run);
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -643,13 +676,17 @@ export async function runRoutinePass(
 
   // A look-around routine reads its places' marks before it is held: one it
   // may no longer read, or none changed since its last run that went
-  // through, opens no run. Only a run that opens keeps the marks.
+  // through, opens no run. Only a run that opens keeps the marks. With no
+  // place chosen yet nothing opens either: the time is kept as `unchanged`
+  // with an empty list of marks, which the store reads as `no_sources`, for an
+  // older release knows no such reason.
   const lookAroundBlock = async (
     routine: RoutineRecord,
   ): Promise<{
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
+    if (watchesNothing(routine)) return { block: "unchanged", marks: [] };
     const watched = await deps.watched(routine);
     if ("unreadable" in watched) return { block: "source_unreadable" };
     const marks = [...watched, lookAroundRoutineMark(routine)];
@@ -700,6 +737,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
+        await tellBudgetShort(routine, claim.run);
         await paused(
           claim.stopped ? claim.routine : null,
           claim.run,
@@ -816,6 +854,7 @@ export async function runRoutinePass(
         run,
         error.code,
         error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        routine,
       );
     }
     if (handed.leftOut.size > 0) {
@@ -844,7 +883,7 @@ export async function runRoutinePass(
     };
     const failOpen = async (why: string, reason?: RoutineSkipReason) => {
       await leaveLine();
-      return fail(run, why, reason);
+      return fail(run, why, reason, routine);
     };
     // Stopped or deleted since the run opened. A person may start a paused
     // one's run, so there only deleting it stops the run.
@@ -1045,7 +1084,7 @@ export async function runRoutinePass(
       }
       tokensAtStart = before.providerTokens;
       const held = await deps.threads.route(routine.installationId, surfaceRef);
-      if (
+      const kept =
         held !== "revoked" &&
         held.link !== null &&
         held.sessionId === work.sessionId &&
@@ -1057,18 +1096,20 @@ export async function runRoutinePass(
             threadTs: held.link.threadId,
           },
           { channelId: routine.channelId, threadTs: threadId },
-        ))
-      ) {
+        ));
+      if (kept !== false) {
+        const reason = kept === "unknown" ? "membership_unconfirmed" : "failed";
         const again =
           routine.state === "on" &&
           routine.nextRunAt !== null &&
-          !nextFailStreak(routine.consecutiveMisses, "failed").stop;
+          !nextFailStreak(routine.consecutiveMisses, reason).stop;
         await deps.codeChannelHeld(open, place, threadId, {
           sessionId: work.sessionId,
           again,
         });
         await deps.turns.settle(turnId, "refused");
-        return fail(run, "code_channel_audience");
+        if (reason === "failed") return fail(run, "code_channel_audience");
+        return skip(run, reason);
       }
     } else {
       // As a message in the channel opens one: a private channel's
@@ -1108,6 +1149,7 @@ export async function runRoutinePass(
           : done.code === "SOURCE_DELETED"
             ? "source_deleted"
             : "failed",
+        routine,
       );
     }
     // A session the run opened: nothing spent before it, its first turn.
@@ -1144,6 +1186,7 @@ export async function runRoutinePass(
   for (const [step, failure] of [
     [deps.judgeLookAroundRuns, "Look-around runs not judged"],
     [deps.postLookAroundProposals, "Look-around proposals not posted"],
+    [deps.postDigests, "Routine digests not posted"],
   ] as const) {
     try {
       await step(options.limit);
@@ -1185,7 +1228,7 @@ export async function runRoutinePass(
             continue;
           }
         }
-        const { stopped } =
+        const finished =
           end === "ended"
             ? await deps.store.finishRun(run.id, "ended")
             : await deps.store.finishRun(
@@ -1196,7 +1239,8 @@ export async function runRoutinePass(
                   : "failed",
               );
         result[end] += 1;
-        await paused(stopped, run);
+        await tellBudgetShort(open.routine, finished.run);
+        await paused(finished.stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.
         if (error instanceof InstallationConfigUnavailableError) {

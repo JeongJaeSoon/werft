@@ -3,9 +3,9 @@ name: property daily
 # Pull request runs give every property test one fixed seed, so a commit always
 # gets the same verdict. Once a day this runs all of them on main with a random
 # seed and 20 times the runs, which is how a counterexample the fixed seed
-# never draws is found. It is no required check and holds no merge: a red run
-# is GitHub's own failure mail, and the job summary names the seed, the path,
-# the shrunk counterexample and the command that replays it.
+# never draws is found. It is no required check and holds no merge: a red
+# scheduled run goes into an issue (main-failure.yml), and the job summary names
+# the seed, the path, the shrunk counterexample and the command that replays it.
 on:
   schedule:
     - cron: '17 19 * * *'

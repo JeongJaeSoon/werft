@@ -7,43 +7,10 @@ description: 역할별 Werft 문서 안내
 
 Werft는 회사가 스스로 일하는 AI 에이전트를 만들고 운영하는 셀프 호스팅 플랫폼이다. 에이전트는 Slack과 웹에서 팀과 대화하며 일하고, 정해진 시간에 움직이거나 할 일을 먼저 제안한다. 막히거나 승인이 필요하면 알맞은 담당자에게 묻는다. 고객 문의 분류, 주간 보고, 자료 조사, 코드 수정 같은 일을 맡길 수 있다.
 
-## 멤버 [#팀원]
-
-Slack이나 웹 콘솔에서 에이전트에게 일을 맡기고, 에이전트가 묻는 것에 답한다.
-
-콘솔에서 내가 볼 일은 **수신함**에 모인다. 승인 요청과 질문은 줄을 골라 그 자리에서 답한다. 에이전트가 낸 세션 제안은 **시작**을 누르면 내가 요청자가 되어 세션이 열리고, **넘기기**를 누르면 내 목록에서만 빠진다. 멈춘 일과 에이전트 관리자가 할 설정도 여기에 나온다.
-
-에이전트, 세션, 화면은 사이드바의 검색이나 ⌘K(Windows·Linux는 Ctrl K)에서 이름으로 찾는다. 폰에서는 사이드바 대신 아래 탭 줄을 쓰고, 관리 화면과 **내 계정**은 **더보기**에 있다.
-
-- [Slack에서 에이전트 쓰기](/integrations/slack-use)
-- [개인 대화](/agents/dm)
-- [승인 대기와 재개](/sessions/waiting-and-resume)
-
-## 오너 [#관리자]
-
-에이전트를 만들고 권한, 팀, GitHub·Slack 연결을 정한다.
-
-- [첫 에이전트를 만들어 Slack에서 부탁하기](/getting-started/first-agent)
-- [에이전트 만들기와 변경 이력](/agents/create)
-- [도구 권한과 승인](/agents/permissions)
-- [멤버와 팀](/members)
-- [GitHub 연동](/integrations/github)
-- [Slack 연결과 설정](/integrations/slack)
-
-## HTTP API 개발자
-
-`/v1` HTTP API로 세션을 만들고 다룬다. 로컬 시험 서버로 바로 해 볼 수 있다.
-
-- [로컬 시험 서버 실행](/run-server/dev-server)
-- [API로 첫 세션까지](/getting-started/quickstart)
-- [HTTP API 개요](/reference)
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
-
-## 셀프 호스팅 운영자
-
-단일 서버나 Kubernetes에 Werft를 설치하고 운영한다.
-
-- [설치 방식 고르기와 시작 전 점검](/run-server/self-hosting)
-- [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install)
-- [로그와 모니터링](/run-server/self-hosting/observability)
-- [설정·키·포트](/run-server/self-hosting/reference/configuration)
+<Cards>
+  <Card id="팀원" title="일을 맡기고 싶다" href="/integrations/slack-use" description="멤버: Slack과 웹에서 에이전트에게 부탁하고, 묻는 것에 답한다." />
+  <Card title="에이전트를 만들고 싶다" href="/getting-started/first-agent" description="에이전트 관리자: 에이전트를 만들고 할 일, 도구, 권한을 정한다." />
+  <Card id="관리자" title="회사에서 관리한다" href="/members" description="오너: 멤버와 팀, Slack 연결, 예산, 감사 기록을 맡는다." />
+  <Card id="http-api-개발자" title="API로 붙인다" href="/getting-started/quickstart" description="개발자: HTTP API로 세션을 만들고 다룬다." />
+  <Card id="셀프-호스팅-운영자" title="서버에 설치한다" href="/run-server/self-hosting" description="설치하고 운영하는 사람: 단일 서버나 Kubernetes에 설치한다." />
+</Cards>

@@ -151,6 +151,12 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   REMINDER_OUT_OF_SIGHT: final(
     "It was not stopped: the person who asked for this reminder can no longer see this agent, or the channel it is in. If that is still so at its time, it is closed and does not run.",
   ),
+  REMINDER_SET_BEFORE: told("conflict", {
+    message:
+      "Nothing was set: this thread has a reminder set for the same message already, before this task started, and what is to be done at that time is done and answered there.",
+    next: ["stop"],
+    actor: "werft",
+  }),
   REPOSITORY_UNCLEAR: fixable(
     "Nothing was done: `repository` was left out, and this agent does not work in exactly one. Give its owner/name.",
   ),
@@ -367,7 +373,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   ADDRESS_ASK_NEEDS_MANAGER: told("forbidden", {
     message:
-      "No card was shown: only a manager of this agent or a workspace owner who can open this session is shown one, and this turn is not of one.",
+      "No card was shown: whoever asked for this turn cannot open this session, or may not ask for this address. A manager of this agent can ask for it in the Werft console.",
     next: ["ask_person"],
     who: "agent_manager",
     actor: "werft",

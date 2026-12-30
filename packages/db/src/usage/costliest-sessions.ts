@@ -82,7 +82,7 @@ export async function readCostliestSessions(
       FROM (SELECT 1) AS one
       LEFT JOIN (
         SELECT ${sessions.id} AS session_id,
-          ${servedTitle("sessions")} AS title,
+          ${servedTitle("sessions", { db, viewer: options.viewer })} AS title,
           a.id AS agent_id, a.name AS agent_name,
           u.id AS user_id, u.display_name,
           ${sessions.createdAt} AS created_at,

@@ -12,6 +12,7 @@ import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { turnNoApprover } from "../access-control/index.ts";
 import { switchedOff } from "../action/index.ts";
 import { pageUnread } from "../extensions/index.ts";
+import { UNATTENDED_REFUSAL } from "../sessions/index.ts";
 import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   WorkerGatewayError,
@@ -27,7 +28,7 @@ export type RequestJudges = {
     sessionId: string;
     attemptId: string;
     turnId: string;
-  }) => Promise<{ place: ApprovalPlace } | null>;
+  }) => Promise<{ place: ApprovalPlace; unattended?: true } | null>;
   // Why a call of the tool would be refused though a person allowed it: its
   // switch is off. Absent, every request is put to a person.
   switchedOff?: (call: {
@@ -58,13 +59,18 @@ export const requestJudges = (
  * Not retryable: the worker denies the call at once rather than hold the
  * engine for an answer no one may give.
  */
-export const noApproverRefusal = (scheduled = false) =>
+export const noApproverRefusal = (judged?: {
+  unattended?: true;
+  scheduled?: true;
+}) =>
   new WorkerGatewayError(
     API_ERROR_DEFINITIONS.NO_APPROVER.status as WorkerGatewayStatus,
     "NO_APPROVER",
-    scheduled
+    judged?.scheduled === true
       ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send, read or ask."
-      : "No one may answer this request where its session was asked, so it is refused without waiting",
+      : judged?.unattended === true
+        ? UNATTENDED_REFUSAL
+        : "No one may answer this request where its session was asked, so it is refused without waiting",
   );
 
 /** Throws for a web address the person is not to be asked about. */

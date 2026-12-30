@@ -32,6 +32,7 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { closeAtomic, taskClosePayloadHash } from "./sessions/close-control.ts";
+import { closeWithoutSurface } from "./sessions/close-participation.ts";
 import {
   deliverTurn,
   finalizeTurn,
@@ -558,6 +559,7 @@ integration("close on PostgreSQL", () => {
         expectedRevision: (await sessionRow(session.sessionId)).revision,
         reason: null,
         now: new Date(),
+        work: closeWithoutSurface,
         taskClosedReason: "cancelled",
       });
       if (result.outcome !== "accepted") throw new Error(result.outcome);

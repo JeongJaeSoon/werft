@@ -73,6 +73,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   },
   credential_bindings: { bound_by: "record" },
   egress_allow_request_agents: { requested_by_user_id: "ends" },
+  egress_allow_request_co_askers: { user_id: "ends" },
   egress_allow_requests: { decided_by_user_id: "record" },
   egress_bundle_entries: { created_by_user_id: "record" },
   egress_bundles: { created_by_user_id: "record" },
@@ -136,6 +137,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   push_requests: { requested_by: "record", decided_by: "record" },
   receipts: { actor: "record" },
   routine_proposals: { started_by_user_id: "record" },
+  // What they asked for by it ends as their turn does.
+  routine_runs: { continued_by_user_id: "record" },
   routines: { created_by_user_id: "team", instructions_by_user_id: "team" },
   secret_values: { updated_by: "team" },
   session_achievements: { reviewed_by: "record" },

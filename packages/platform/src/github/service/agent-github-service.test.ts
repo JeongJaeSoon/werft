@@ -130,6 +130,7 @@ function serviceWith(input: {
       return [];
     },
     repositoryNames: () => Promise.resolve(new Map()),
+    namedPeople: async () => [],
     ...input.store,
   };
   return createAgentGitHubService({
@@ -1272,11 +1273,27 @@ describe("repositories read as owner/repo", () => {
       updated_at: "2026-11-08T00:00:00Z",
     });
     const asked: string[][] = [];
+    const saver = crypto.randomUUID();
+    const named = {
+      user_id: saver,
+      display_name: "Kim Miso",
+      active: true,
+    };
     const response = await serviceWith({
       store: {
+        // The workspace the names are read in is the reader's own.
+        namedPeople: async (workspaceId, ids) =>
+          workspaceId === caller.ownerId && ids[0] === saver ? [named] : [],
         activity: () =>
           Promise.resolve([
-            receipt("new", { repository: "acme/new", repository_id: "a" }),
+            {
+              ...receipt("new", { repository: "acme/new", repository_id: "a" }),
+              actor: {
+                principal: { kind: "user", id: saver },
+                actor_user_id: saver,
+                agent_id: null,
+              },
+            },
             receipt("then", { full_name: "acme/then", repository_id: "b" }),
             receipt("old", { repository_id: "removed" }),
             receipt("lost", { repository_id: "never" }),
@@ -1294,6 +1311,7 @@ describe("repositories read as owner/repo", () => {
       { receipt_id: "then", repository: "acme/then" },
       { receipt_id: "old", repository: "acme/was-removed" },
     ]);
+    expect(response.people).toEqual([named]);
     expect(response.items).toHaveLength(6);
     // A receipt that already names its repository is not looked up.
     expect(asked).toEqual([["removed", "never"]]);

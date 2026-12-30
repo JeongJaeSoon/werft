@@ -579,6 +579,8 @@ export type NextInputResult =
        * it. One that stays, its capture failed, is handed it at its next poll.
        */
       workerChange?: true;
+      /** With `stopBackground`: a person stopped that work. */
+      stoppedByPerson?: true;
       /**
        * The saves of the worker, idle, keep failing and its session's thread
        * was told so: it captures once more and goes even when that fails.

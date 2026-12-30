@@ -740,6 +740,10 @@ export function createAgentGitHubService(deps: {
             ? []
             : [{ receipt_id: receipt.id, repository }];
         }),
+        people: await store.namedPeople(
+          caller.ownerId,
+          receipts.map((receipt) => receipt.actor?.actor_user_id ?? null),
+        ),
       };
     },
   };

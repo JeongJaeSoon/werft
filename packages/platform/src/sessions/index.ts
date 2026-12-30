@@ -54,3 +54,8 @@ export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
 export { assistantThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";
+export {
+  NOT_DONE_LINE_STARTS,
+  UNATTENDED_REFUSAL,
+  UNATTENDED_WORK_RULE,
+} from "./unattended.ts";

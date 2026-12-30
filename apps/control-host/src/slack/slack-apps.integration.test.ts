@@ -1197,7 +1197,9 @@ integration("Slack apps and the config token on PostgreSQL", () => {
     const gone = await named("Gone");
     const zedApp = await row("agent", "created", zed);
     const alphaApp = await row("agent", "creating", alpha);
-    const betaApp = await row("agent", "deleting", beta);
+    const betaApp = await row("agent", "created", beta);
+    // Listed with what is left in Slack instead.
+    await row("agent", "deleting", gone);
     await row("agent", "failed", gone);
     await row("agent", "deleted", gone);
     await row("manual", "created");
@@ -1251,7 +1253,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       ],
       [
         betaApp,
-        "deleting",
+        "created",
         expect.objectContaining({ id: beta, name: "Beta", installed: false }),
       ],
       [

@@ -108,6 +108,7 @@ test("the agents to hand work to and the work handed on are told twenty at a tim
       state: "working",
       endReason: null,
       cutOff: null,
+      unconfirmed: false,
       titleSources: null,
       toldChannels: null,
       word: null,

@@ -58,14 +58,13 @@ import {
   users,
 } from "../schema.ts";
 import {
-  approvalPlaceOf,
   insertPrincipalReceipt,
   kindOfRequest,
+  placeRead,
   privateChannelOf,
   publicChannelOf,
   repeatKeptShares,
   requestAskedOnlyBy,
-  requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
   sessionFrozen,
@@ -214,7 +213,7 @@ function sharedWith(viewer: SessionViewerIdentity): SQL[] {
   return userId === null ? [] : sharedWithPerson(userId);
 }
 
-function sharedWithPerson(userId: string | SQL): SQL[] {
+export function sharedWithPerson(userId: string | SQL): SQL[] {
   return [
     sql`(${shareScope} = 'people' AND EXISTS (SELECT 1 FROM session_share_targets st WHERE st.session_id = ${sessions.id} AND st.user_id = ${userId}))`,
     sql`(${shareScope} = 'team' AND EXISTS (SELECT 1 FROM session_share_targets st JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL WHERE st.session_id = ${sessions.id} AND mm.user_id = ${userId}))`,
@@ -393,7 +392,11 @@ export const controlledByWriter = (
 
 /** `sessionVisibleTo` of a session neither the cleanup nor an owner hid. */
 export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
-  sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
+  unlessCleanedUp(sessionVisibleTo(db, viewer));
+
+/** SQL: `rule` holds of the session read, and it is not a hidden one. */
+export const unlessCleanedUp = (rule: SQL): SQL =>
+  sql`(${rule} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
 // The door of where the session was asked for. A share still the channel's
 // holds its members alone, though the channel is public now.
@@ -1348,18 +1351,6 @@ function placeQuery(db: Database, where: SQL, turnRowId = false, asked?: SQL) {
 }
 
 const placeRows = (db: Database, where: SQL) => placeQuery(db, where).limit(1);
-
-/** The place and its people as the approver table reads them, channels aside. */
-function placeRead(row: PlaceRow): Omit<RequestPlace, "channels"> {
-  const place = approvalPlaceOf(row);
-  return {
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place,
-    requesterUserId: requesterOfPlace(row),
-    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
-  };
-}
 
 async function placeOf(
   row: PlaceRow | undefined,
