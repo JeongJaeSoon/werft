@@ -7,6 +7,7 @@ import {
 import type {
   McpSeenTools,
   McpToolsOff,
+  WorkspaceMcpFolder,
   WorkspaceMcpHeldAccount,
   WorkspaceMcpHeldToolList,
   WorkspaceMcpOAuthPin,
@@ -339,6 +340,8 @@ export const workspaceMcpConnections = pgTable(
      * it says nothing once the connection's generation is another.
      */
     account: jsonb().$type<WorkspaceMcpHeldAccount>(),
+    /** Where the account's new files go, as named when it was chosen. */
+    defaultFolder: jsonb("default_folder").$type<WorkspaceMcpFolder>(),
   },
   (table) => [
     primaryKey({
