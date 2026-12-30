@@ -5,17 +5,7 @@ import type {
   GoogleAccount,
   LoginDirectoryStore,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  count,
-  eq,
-  isNotNull,
-  isNull,
-  lte,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, count, eq, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -339,12 +329,7 @@ export function createPostgresLoginDirectoryStore(
       const waiting = await db
         .select({ id: loginDirectories.providerId })
         .from(loginDirectories)
-        .where(
-          and(
-            isNull(loginDirectories.actsSince),
-            isNotNull(loginDirectories.heardAt),
-          ),
-        );
+        .where(isNull(loginDirectories.actsSince));
       for (const { id } of waiting) await countUnasked(db, id);
       return actOnDirectoryNews(db, parts, "all");
     },

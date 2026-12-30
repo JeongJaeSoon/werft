@@ -546,9 +546,12 @@ describe("whose account it is", () => {
     ]);
   });
 
-  test("an account no member has changes nobody", async () => {
+  test("an account no member has changes nobody, and nobody is told of it", async () => {
+    await noticesOn();
     const { add } = await directory(db, key, admin, "scim");
     await add(account({ userName: "nobody@example.invalid", active: false }));
+    await add(account({ userName: "somebody@example.invalid" }));
+    expect(await told()).toEqual([]);
     expect(await accessOf(db, w.member)).toBe("in");
     expect(await receiptsOf("disable_member")).toEqual([]);
   });
@@ -781,6 +784,44 @@ describe("an address given to another account", () => {
     await press(w.member, false);
     await store.removePerson(providerId, id);
     expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+  });
+
+  test("a SCIM account's id may be another than the one its person signs in with", async () => {
+    const { provider, add } = await directory(db, key, admin, "scim");
+    await signsInAs(w.member, provider.issuer, "s-1");
+    await add(
+      account({
+        externalId: "e-1",
+        userName: addressOf(w.member),
+        active: false,
+      }),
+    );
+    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+  });
+
+  test("a member signs in with Google by their address under the id listed for them, or when none is", async () => {
+    const { provider, hears } = await directory(db, key, admin, "google");
+    const other = await person(db, w.workspaceId, "member");
+    await hears(google("1", [addressOf(w.member)], true));
+    expect(await signsIn(provider, "2")).toBe("address_held");
+    expect(await signsIn(provider, "1")).toBe("signed_in");
+    expect(await signsIn(provider, "3", addressOf(other))).toBe("signed_in");
+  });
+
+  test("whose account got another address still signs in by the old one while no other account has it", async () => {
+    const { store, provider, providerId, add } = await directory(
+      db,
+      key,
+      admin,
+      "scim",
+    );
+    const id = await add(
+      account({ externalId: "e-1", userName: addressOf(w.member) }),
+    );
+    await store.changePerson(providerId, id, () =>
+      account({ externalId: "e-1", userName: "moved@example.invalid" }),
+    );
+    expect(await signsIn(provider, "new")).toBe("signed_in");
   });
 
   test("a member who has the address signs in by it, listed or not", async () => {
