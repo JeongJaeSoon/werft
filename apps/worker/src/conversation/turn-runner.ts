@@ -15,6 +15,7 @@ import {
   type ConversationTurnLimit,
   type ConversationTurnResult,
   SCHEDULED_WORK_TOOL,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
@@ -147,6 +148,10 @@ export const REMEMBER_BY_TASK_INSTRUCTIONS =
 export const NO_MEMORY_INSTRUCTIONS =
   "Your memory is off in this conversation. When someone asks you to remember something for later, say that it is off here and that nothing was saved, and open no task for it.";
 
+/** The same in a talk whose own record the turn reads. */
+export const NO_MEMORY_IN_TALK_INSTRUCTIONS =
+  "Your memory is off here, but this one-to-one conversation goes on: what is said in it is kept, and you can read it again later. When someone asks you to remember something, say that you will go by it in this conversation and that your other conversations will not know of it, and open no task for it. Say nothing of your memory otherwise, and never that what is said here is not kept.";
+
 /** For a turn nobody called that may set one more look at its thread. */
 export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
 
@@ -244,9 +249,13 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
       ? [
           {
             text:
-              turn.memory_folders === undefined
-                ? NO_MEMORY_INSTRUCTIONS
-                : REMEMBER_BY_TASK_INSTRUCTIONS,
+              turn.memory_folders !== undefined
+                ? REMEMBER_BY_TASK_INSTRUCTIONS
+                : turnHandoffTools(turn).some(
+                      ({ name }) => name === TALK_RECORD_TOOL,
+                    )
+                  ? NO_MEMORY_IN_TALK_INSTRUCTIONS
+                  : NO_MEMORY_INSTRUCTIONS,
           },
         ]
       : []),

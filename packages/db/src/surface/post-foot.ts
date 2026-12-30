@@ -1,5 +1,6 @@
 import type { SurfacePostFoot } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { talkWordsAnswered } from "../conversations/index.ts";
 import { askLapsed } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -131,6 +132,12 @@ const footMark = (
    WHERE m.mark LIKE '%:pr_review%'),
   'foot:none') END`;
 
+// Reply `o` is the thread's first answer.
+const firstInThread = sql`(o.kind = 'reply' AND NOT EXISTS (
+  SELECT 1 FROM slack_outbox n
+  WHERE n.session_link_id = o.session_link_id AND n.kind = 'reply'
+    AND n.seq < o.seq))`;
+
 /** Owes a redraw to the reply question `askId` was put beside. */
 export async function askedFootDue(tx: Database, askId: string): Promise<void> {
   await tx.execute(sql`
@@ -169,6 +176,8 @@ export async function postFootOf(
     asked_user_id: string | null;
     progress_ts: string | null;
     unread_files: number;
+    opens_session: string | null;
+    answers: string | null;
   }>(
     await db.execute(sql`
       SELECT o.session_link_id, o.workspace_id, i.team_id, o.installation_id,
@@ -182,7 +191,13 @@ export async function postFootOf(
            AND p.progress_key = 'progress:' || o.session_link_id
            AND p.status = 'sent' AND p.channel_id = o.channel_id
          ORDER BY p.seq DESC LIMIT 1) AS progress_ts,
-        ${unreadFileCount(sql`session_links.session_id`)} AS unread_files
+        ${unreadFileCount(sql`session_links.session_id`)} AS unread_files,
+        CASE WHEN ${firstInThread} THEN session_links.session_id END AS opens_session,
+        CASE WHEN ${firstOfTurn} THEN ${talkWordsAnswered({
+          session: sql`o.session_id`,
+          turn: sql`o.sources_turn`,
+          workspaceId: sql`o.workspace_id`,
+        })} END AS answers
       ${ofReply}
       WHERE o.id = ${id}::uuid
         AND (o.kind = 'reply'
@@ -218,6 +233,8 @@ export async function postFootOf(
       questionTs: null,
       progressTs: row.progress_ts,
       unreadFiles: row.unread_files,
+      opensSession: row.opens_session,
+      answers: row.answers,
     };
   }
   const nameable =
@@ -251,6 +268,8 @@ export async function postFootOf(
     questionTs: askedTs ?? null,
     progressTs: row.progress_ts,
     unreadFiles: row.unread_files,
+    opensSession: row.opens_session,
+    answers: row.answers,
   };
 }
 

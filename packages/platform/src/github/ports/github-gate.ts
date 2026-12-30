@@ -155,10 +155,13 @@ export interface GitHubGrant {
    */
   readonly workflowsUngranted?: true;
   /**
-   * A push of an agent whose pull request merging is off: it brings no open
-   * pull request's commits into the branch that one merges into.
+   * A push of an agent whose pull request merging is off, or of a session
+   * that never merges: it brings no open pull request's commits into the
+   * branch that one merges into.
    */
   readonly mergeOff?: true;
+  /** `mergeOff`, for the session's sake: no switch turns it on. */
+  readonly neverMerges?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -308,6 +311,8 @@ export type GitHubSessionContext = {
    * `GitHubWork.adminClose` lets through.
    */
   adminEnded?: boolean;
+  /** It updates packages for a routine, or goes on from one that does. */
+  neverMerges?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
@@ -353,6 +358,7 @@ export type GitHubTokenUse =
   | "conversation_read"
   | "config_read"
   | "lockfile_read"
+  | "pull_request_checks_read"
   | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
@@ -414,6 +420,20 @@ export interface GitHubLockfileReadGate {
     GitHubApi,
     "getRepository" | "getBranchHead" | "readBlob" | "history"
   > | null>;
+}
+
+/** What reading how a pull request's checks stand takes. */
+export const PULL_REQUEST_CHECKS_READ_PERMISSIONS: GitHubPermissions =
+  Object.freeze({ actions: "read", checks: "read", pull_requests: "read" });
+
+export interface GitHubPullRequestChecksReadGate {
+  /**
+   * An API holding a `PULL_REQUEST_CHECKS_READ_PERMISSIONS` token, asked for
+   * as a config read is: by the repository's author App.
+   */
+  pullRequestChecksRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getPullRequest" | "getCommitCi"> | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */

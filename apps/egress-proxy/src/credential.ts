@@ -132,7 +132,8 @@ import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
 } from "./own-addresses.ts";
-import type { DefaultBranchVersions } from "./package-security/default-branch.ts";
+import type { PackageAllowanceReader } from "./package-security/allowances.ts";
+import type { DefaultBranchReader } from "./package-security/default-branch.ts";
 import { ReleaseTimes } from "./package-security/package-age.ts";
 import type { PackageHold } from "./package-security/package-hold-report.ts";
 import type { PackageInstall } from "./package-security/package-install-report.ts";
@@ -341,10 +342,9 @@ export type CredentialProxyOptions = {
   /** The packages known to be malicious, as they are now; none when absent. */
   packageAdvisories?: () => AdvisoryList | null;
   /** What the lockfiles on a session's default branches hold. */
-  defaultBranchVersions?: (
-    token: string,
-    attemptId: string | null,
-  ) => Promise<DefaultBranchVersions | null>;
+  defaultBranchVersions?: DefaultBranchReader;
+  /** The refused versions an owner of the token's workspace let in. */
+  packageAllowances?: PackageAllowanceReader;
   /** Counts what the repository and packages routes carry; nothing when absent. */
   access?: AccessCounts;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
@@ -634,8 +634,8 @@ export function startCredentialProxy(
       onWithheld: async (told) => {
         await options.tellAgent?.(token, told);
       },
-      defaultBranch: async () =>
-        (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
+      defaultBranch: () => options.defaultBranchVersions?.(token, attemptId),
+      allowances: (read) => options.packageAllowances?.(token, read),
       async registryAt(registry, path) {
         const question = { registry, path, regrant: true };
         const asked = await authorize(token, "packages", question, exchangeId);
@@ -739,7 +739,7 @@ export function startCredentialProxy(
     const packages =
       route.registry === undefined || packageOf === undefined
         ? null
-        : packageReads.begin({
+        : await packageReads.begin({
             registry: route.registry,
             path: route.path,
             request,

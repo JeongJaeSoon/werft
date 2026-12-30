@@ -2,6 +2,8 @@ import {
   agentIdParamsSchema,
   dmMessageParamsSchema,
   dmTaskDraftParamsSchema,
+  moveDmMessageRequestSchema,
+  moveDmMessageResponseSchema,
   postDmMessageRequestSchema,
   postDmMessageResponseSchema,
   resendDmMirrorResponseSchema,
@@ -19,11 +21,19 @@ import { requestTimeZone, requireParams } from "../errors.ts";
 
 export function registerDirectMessageWriteRoutes(
   router: ApiRouter,
-  service: Pick<
-    DirectMessageWriteService,
-    "post" | "resendMirror" | "startTaskDraft"
-  >,
+  service: DirectMessageWriteService,
 ) {
+  apiRoute(router, "moveDmMessage", async (context) => {
+    const params = requireParams(context, dmMessageParamsSchema);
+    const moved = await service.move(
+      context.get("caller"),
+      params.id,
+      params.message_id,
+      () => parseJsonBody(context, moveDmMessageRequestSchema),
+    );
+    return jsonWithSchema(context, moveDmMessageResponseSchema, moved);
+  });
+
   apiRoute(router, "postDmMessage", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const posted = await service.post(

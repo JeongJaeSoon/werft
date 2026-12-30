@@ -28,19 +28,20 @@ const SHOWN = 5;
 /**
  * What the session's ended turns were refused, as far as the server shows it
  * to this reader. The key sits under the session's refusals', so a turn's end
- * reads both again.
+ * reads both again. Undefined asks nothing: the session was not read.
  */
-export function useRefusedAddresses(sessionId: string) {
+export function useRefusedAddresses(sessionId: string | undefined) {
   const { client } = useWerft();
   return useQuery({
+    enabled: sessionId !== undefined,
     queryKey: [
-      ...queryKeysOf(client).sessionEgressDenials(sessionId),
+      ...queryKeysOf(client).sessionEgressDenials(sessionId ?? ""),
       "by-turn",
     ],
     queryFn: () =>
       unwrap(
         client.GET("/v1/sessions/{id}/refused-addresses", {
-          params: { path: { id: sessionId } },
+          params: { path: { id: sessionId ?? "" } },
         }),
       ) as Promise<ListSessionRefusedAddressesResponse>,
     retry: false,
@@ -49,7 +50,7 @@ export function useRefusedAddresses(sessionId: string) {
 
 /** What goes under each answer whose turn was refused an address, by turn id. */
 export function useRefusedUnderAnswers(
-  sessionId: string,
+  sessionId: string | undefined,
 ): ReadonlyMap<string, ReactNode> {
   const { data, refetch } = useRefusedAddresses(sessionId);
   return useMemo(() => {

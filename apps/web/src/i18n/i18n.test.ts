@@ -121,6 +121,7 @@ import {
   conversationRuntimesKo,
 } from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "./dm-talk.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -192,6 +193,11 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import {
+  packageSecurityEn,
+  packageSecurityJa,
+  packageSecurityKo,
+} from "./package-security.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
@@ -940,6 +946,7 @@ describe("i18n", () => {
         managingTeamChangeKo,
         membersKo,
         monitoringKo,
+        packageSecurityKo,
         teamsKo,
         agentListKo,
         agentNewKo,
@@ -968,6 +975,7 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        dmTalkKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -1033,6 +1041,7 @@ describe("i18n", () => {
         managingTeamChangeJa,
         membersJa,
         monitoringJa,
+        packageSecurityJa,
         teamsJa,
         agentListJa,
         agentNewJa,
@@ -1061,6 +1070,7 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        dmTalkJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1126,6 +1136,7 @@ describe("i18n", () => {
         managingTeamChangeEn,
         membersEn,
         monitoringEn,
+        packageSecurityEn,
         teamsEn,
         agentListEn,
         agentNewEn,
@@ -1154,6 +1165,7 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        dmTalkEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,

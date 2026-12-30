@@ -126,6 +126,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   memory_tombstones: { deleted_by: "record" },
   message_files: { user_id: "asked" },
   model_calls: { requester_user_id: "record" },
+  package_alerts: { resolved_by_user_id: "record" },
+  package_allowances: { allowed_by_user_id: "record" },
   password_resets: { user_id: "asked", issued_by: "record" },
   pending_requests: { answered_by: "record" },
   provider_connections: { disabled_by: "record", created_by: "record" },

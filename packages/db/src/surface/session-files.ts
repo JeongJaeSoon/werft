@@ -13,7 +13,7 @@ import {
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { givenUnnoted, noteGiven } from "./file-origins.ts";
+import { noteGiven, unnotedFiles } from "./file-origins.ts";
 import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -138,15 +138,26 @@ export function createPostgresSessionFiles(db: Database) {
             held: row.held,
           };
     },
-    /** Whether what is in the file is still to be noted (`noteGiven`). */
-    givenUnnoted: (sessionId: string, fileId: string) =>
-      givenUnnoted(db, sessionId, fileId),
+    /**
+     * The files whose content is still to be noted (`noteGiven`), by id, each
+     * with whether it is noted that it could not be read.
+     */
+    unnoted: async (sessionId: string): Promise<ReadonlyMap<string, boolean>> =>
+      new Map(
+        [...(await unnotedFiles(db, sessionId))].map(([id, { unread }]) => [
+          id,
+          unread,
+        ]),
+      ),
     /**
      * Keeps the digest of what is in the file, by which a copy of it goes
-     * once each request that had it attached is deleted.
+     * once each request that had it attached is deleted; null for one that
+     * could not be read, when all written since then does.
      */
-    noteGiven: (sessionId: string, file: { id: string; sha256: string }) =>
-      noteGiven(db, sessionId, file),
+    noteGiven: (
+      sessionId: string,
+      file: { id: string; sha256: string | null },
+    ) => noteGiven(db, sessionId, file),
     /** Keeps why the file could not be read, or that it was (null). */
     async noteUnread(
       sessionId: string,

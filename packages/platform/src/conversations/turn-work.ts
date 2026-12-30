@@ -95,7 +95,10 @@ export function conversationStatusTool(
   > &
     TurnReadersDeps & {
       reads: Pick<WorkReadStore, "openTo">;
-      turns: Pick<ConversationReadToolStore, "threadTask" | "markInternalRead">;
+      turns: Pick<
+        ConversationReadToolStore,
+        "threadTask" | "markInternalRead" | "markNotesRead"
+      >;
     },
 ) {
   return statusTool<{ turn: ConversationToolTurn; requestId: string }>({
@@ -117,7 +120,7 @@ export function conversationStatusTool(
       // A channel shared later hears no more of what is told to members alone.
       if (!(await deps.turns.markInternalRead(turnId))) return null;
       const task = await deps.turns.threadTask({ turn, ...reach });
-      return {
+      const ask = {
         ...at,
         sessionId: task?.sessionId ?? null,
         alone: aloneThere(
@@ -139,6 +142,14 @@ export function conversationStatusTool(
             task.sessionId,
           )),
       };
+      // A wait's note was written by a turn that may have held the DM's notes.
+      if (
+        turn.place.kind === "dm" &&
+        (await deps.store.waits(ask)).some(({ note }) => note !== null)
+      ) {
+        await deps.turns.markNotesRead(turnId);
+      }
+      return ask;
     },
   });
 }
@@ -152,7 +163,7 @@ export function conversationWorkTool(
   deps: TurnReadersDeps & {
     turns: Pick<
       ConversationReadToolStore,
-      "threadTask" | "addDirectSources" | "markInternalRead"
+      "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
     >;
     finder: AgentWorkFinder;
     reads: Pick<WorkReadStore, "keepForTurn">;
@@ -208,6 +219,9 @@ export function conversationWorkTool(
           return [...direct, ...inherited];
         }),
       );
+      if (works.some(({ staysPrivate }) => staysPrivate)) {
+        await deps.turns.markNotesRead(turn.turnId);
+      }
       return (
         (await deps.turns.markInternalRead(turn.turnId)) &&
         (await deps.reads.keepForTurn(turn.turnId, works)) &&

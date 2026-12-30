@@ -8,6 +8,7 @@ import {
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
+  createPostgresDmTalkReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
   createPostgresMessageFiles,
@@ -40,6 +41,7 @@ import {
   createSpokeFirstService,
   createThreadPostTexts,
   createWatchService,
+  type DmMoves,
   type EndingNoticeService,
   type SessionCatalog,
   type SessionStartChannels,
@@ -95,6 +97,7 @@ export function conversationConsoleRoutes(deps: {
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
+  moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   deletions: {
@@ -156,6 +159,7 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
     postTexts,
     store: dms,
+    talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
   });
   // A message's first try starts here; the Slack role's pass ends it and
@@ -181,6 +185,7 @@ export function conversationConsoleRoutes(deps: {
     inputs: createPostgresConversationInputStore(db),
     files: createPostgresMessageFiles(db),
     turns: webTurns,
+    moves: deps.moves,
     drafts: createPostgresWebTaskDrafts(db),
   });
   return {

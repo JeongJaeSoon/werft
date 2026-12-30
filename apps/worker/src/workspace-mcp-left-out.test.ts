@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 import type { RuntimeConfig } from "@werft-ai/contracts";
-import { absentServersInputLine } from "./workspace-mcp-left-out.ts";
+import {
+  absentServersInputLine,
+  firstInputLine,
+} from "./workspace-mcp-left-out.ts";
+
+test("a session whose old contents are downloaded on demand is told not to answer without them", () => {
+  const none = undefined;
+  expect(
+    firstInputLine("before", none, none, none, none, none, true),
+  ).toContain("do not answer from it");
+  expect(firstInputLine("before", none)).toBe("before");
+});
 
 const lineOf = (
   workspace_mcp_agent_account_off: RuntimeConfig["workspace_mcp_agent_account_off"],

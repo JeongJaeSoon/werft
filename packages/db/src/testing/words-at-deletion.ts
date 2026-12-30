@@ -37,6 +37,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   conversation_runtime_tokens:
     "seat token_hash origin enrolled_via revoke_reason",
   conversation_topic_sessions: "sources basis instructions_digest",
+  conversation_topic_summaries: "-text",
+  conversation_topic_summary_sources: "slack_ts slack_team_id slack_channel_id",
   conversation_topics:
     "conversation_kind slack_team_id slack_channel_id slack_thread_ts",
   conversation_turn_channel_reads: "team_id channel_id channel_name",
@@ -47,7 +49,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect task_refused end_reason end_detail trace_context -routine_draft found_by_search",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources told input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect task_refused end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
@@ -90,7 +92,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason -checkpoint_pending_cause checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message -talk_before status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -165,7 +167,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_marks: "repository_id mark",
   routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id",
 
   // Audits.
   audit_export_backfills: "table_name",
@@ -221,9 +223,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
-  package_advisory_list: "content sha256",
+  package_advisory_list: "content sha256 checked_sha256",
   // Only what a public registry gave under that name: no private package's.
+  package_alerts: "registry name version advisory_id",
+  package_allowances: "registry name version",
   package_versions: "registry name version",
+  // What public registries and the repository's default branch hold.
+  repository_lockfiles: "repository_id commit_sha versions checked_sha256",
+  repository_vulnerable_packages:
+    "repository_id registry name version fixed advisories",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",

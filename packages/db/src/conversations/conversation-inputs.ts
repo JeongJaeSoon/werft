@@ -35,6 +35,7 @@ import {
   slackDmTurnedOff,
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
+import { floorTopicOf } from "./floor-topics.ts";
 import { topicHidden, topicHiddenNow } from "./hidden-conversations.ts";
 import { inputTexts } from "./input-texts.ts";
 import { noteProposalReply } from "./task-proposals.ts";
@@ -160,8 +161,9 @@ export async function unmirroredWebInputs(
           AND NOT EXISTS (
             SELECT 1 FROM slack_outbox so
             WHERE so.dedupe_key = 'input_mirror:' || i.id::text)
-          -- An unplaced topic waits on its first mirror, whose post places it.
-          AND (tp.slack_thread_ts IS NOT NULL OR NOT EXISTS (
+          -- An unplaced topic waits on its first mirror, whose post places
+          -- it. A DM's own talk is in no thread: each goes at the top.
+          AND (tp.slack_thread_ts IS NOT NULL OR tp.floor OR NOT EXISTS (
             SELECT 1 FROM conversation_inputs e
             WHERE e.topic_id = i.topic_id AND e.seq < i.seq
               AND e.slack_mirror IN ('pending', 'unconfirmed')
@@ -294,9 +296,11 @@ export function expireUnmirroredInputs(
 /**
  * Whether the web turn `turn` (an alias) holds an answer its topic's mirror
  * has yet to give a Slack thread: the topic has none, and a web input of it
- * is still owed its post, no send of it settled. False once the topic has
- * its thread, or each such mirror is in Slack, unconfirmed, failed or left
- * on the web: the answer then goes where the reply store puts it, or nowhere.
+ * is still owed its post, no send of it settled. A DM's own talk has no thread
+ * to wait for: its answer waits for the turn's own input, to stand under it.
+ * False once the topic has its thread, or each such mirror is in Slack,
+ * unconfirmed, failed or left on the web: the answer then goes where the reply
+ * store puts it, or nowhere.
  */
 export const replyAwaitsMirror = (turn: SQL) => sql`(
   ${turn}.slack_installation_id IS NULL
@@ -307,6 +311,8 @@ export const replyAwaitsMirror = (turn: SQL) => sql`(
     WHERE mt.id = ${turn}.topic_id AND mt.slack_thread_ts IS NULL
       AND mi.requester_kind = 'user'
       AND mi.slack_mirror = 'pending' AND mi.slack_ts IS NULL
+      AND (NOT mt.floor OR EXISTS (SELECT 1 FROM conversation_turn_queue mq
+        WHERE mq.turn_id = ${turn}.id AND mq.input_id = mi.id))
       AND (NOT EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id)
         OR EXISTS (SELECT 1 FROM slack_outbox mo WHERE mo.input_id = mi.id
           AND mo.status IN ('pending', 'sending')))))`;
@@ -382,12 +388,12 @@ export function createPostgresConversationInputStore(
       // An input that opened its topic was inserted in the topic's own
       // transaction, whose now() both rows' defaults took.
       const [earlier] = rowsOf<
-        InputRow & { same_body: boolean; opened_topic: boolean }
+        InputRow & { same_body: boolean; opened_topic: boolean; floor: boolean }
       >(
         await tx.execute(sql`
           SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
             COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
-            t.created_at = i.received_at AS opened_topic
+            t.created_at = i.received_at AS opened_topic, t.floor
           FROM conversation_inputs i
           JOIN conversation_topics t ON t.id = i.topic_id
           WHERE i.agent_id = ${agentId}::uuid AND i.requester_kind = 'user'
@@ -404,8 +410,8 @@ export function createPostgresConversationInputStore(
         }
         const sameTopic =
           request.topicId === null
-            ? earlier.opened_topic
-            : !earlier.opened_topic &&
+            ? earlier.opened_topic || earlier.floor
+            : (!earlier.opened_topic || earlier.floor) &&
               earlier.topic_id === request.topicId.toLowerCase();
         return sameTopic
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
@@ -467,7 +473,12 @@ export function createPostgresConversationInputStore(
         return { outcome: "file_unavailable" };
       }
       let topicId: string;
-      if (request.topicId === null) {
+      const named =
+        request.topicId ??
+        (conversation.kind === "dm"
+          ? await floorTopicOf(tx, request.conversationId)
+          : null);
+      if (named === null) {
         topicId = randomUUID();
         await tx.execute(sql`
           INSERT INTO conversation_topics (
@@ -482,7 +493,7 @@ export function createPostgresConversationInputStore(
         const [topic] = rowsOf<{ id: string }>(
           await tx.execute(sql`
             SELECT id FROM conversation_topics
-            WHERE id = ${request.topicId}::uuid
+            WHERE id = ${named}::uuid
               AND conversation_id = ${request.conversationId}::uuid
               AND agent_id = ${agentId}::uuid
             FOR NO KEY UPDATE`),
@@ -508,7 +519,7 @@ export function createPostgresConversationInputStore(
             id, workspace_id, agent_id, topic_id, seq,
             requester_kind, requester_id,
             client_message_id, body, body_sha256, conversation_turn_id,
-            slack_mirror, time_zone
+            slack_mirror, time_zone, web_session_id
           )
           SELECT ${randomUUID()}::uuid, ${request.workspaceId}::uuid,
             ${agentId}::uuid, ${topicId}::uuid,
@@ -516,7 +527,8 @@ export function createPostgresConversationInputStore(
             'user', ${userId},
             ${request.clientMessageId}, ${request.body}, ${bodyHash},
             ${turnId}::uuid,
-            ${slackMirror}, ${request.timeZone ?? null}
+            ${slackMirror}, ${request.timeZone ?? null},
+            ${request.webSessionId ?? null}::uuid
           FROM conversation_inputs i WHERE i.topic_id = ${topicId}::uuid
           RETURNING id, topic_id, seq, requester_id, slack_mirror`),
       );

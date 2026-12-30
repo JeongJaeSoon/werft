@@ -23,11 +23,13 @@ import {
   type TurnProgress,
 } from "../conversations/conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "../conversations/ports/conversation-read-tool-store.ts";
+import type { AnswerHeld } from "../conversations/ports/talk-fold-store.ts";
 import type { TopicSessionLedger } from "../conversations/ports/topic-session-ledger.ts";
 import {
   SOURCE_SET_LIMIT,
   type SourceKey,
 } from "../conversations/source-sets.ts";
+import { TALK_GOES_ON_WITH_SOURCES } from "../conversations/talk-told.ts";
 import {
   createTopicSessionChecks,
   INSTRUCTIONS_LEFT_OUT_EVENT,
@@ -102,6 +104,7 @@ function contexts() {
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
+    dm: null as { notes: boolean; said: AnswerHeld[] } | null,
   };
   const value: Pick<
     TopicTurnContexts,
@@ -121,6 +124,7 @@ function contexts() {
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
         internal: state.internal,
+        dm: state.dm,
       };
     },
     async recordsDeletedAt() {
@@ -215,6 +219,10 @@ function setup(
     logger: {
       warn: (message, fields) => warned.push({ message, ...fields }),
     },
+    async keepTold(turnId, { notes }) {
+      const row = rowOf(turnId);
+      if (row !== undefined) row.toldNotes = notes;
+    },
     now: () => clock,
     ...(options.clockNote === undefined
       ? {}
@@ -228,6 +236,7 @@ function setup(
       sources: [],
       overflow: false,
       readInternal: false,
+      toldNotes: true,
       toldWork: false,
     });
   return {
@@ -929,6 +938,58 @@ export function topicSessionChecksContract(
         expect((await s.serve()).topic_session).toBe("drop");
       });
 
+      test("a DM's session holds the agent's notes of it from the turn told them until it starts anew", async () => {
+        const s = setup();
+        const held = async (notes: boolean) => {
+          s.state.dm = { notes, said: [] };
+          const { topic_session } = await s.serve();
+          return [topic_session, s.rows.at(-1)?.toldNotes];
+        };
+        expect(await held(false)).toEqual(["drop", false]);
+        expect(await held(true)).toEqual(["keep", true]);
+        expect(await held(false)).toEqual(["keep", true]);
+        s.tick(CONVERSATION_TOPIC_SESSION_IDLE_MS);
+        expect(await held(false)).toEqual(["drop", false]);
+      });
+
+      test("a DM's turn told an answer that held the notes, or a source not told now, holds what may say them", async () => {
+        const known = place("1.1");
+        for (const [said, notes] of [
+          [[], false],
+          [[{ sources: [known], notes: false }], false],
+          [[{ sources: [], notes: true }], true],
+          [[{ sources: [known, place("9.9")], notes: false }], true],
+        ] as [AnswerHeld[], boolean][]) {
+          const s = setup();
+          scope = await subject.topic();
+          s.state.sources = [known];
+          s.state.dm = { notes: false, said };
+          await s.serve();
+          expect(s.rows.at(-1)?.toldNotes).toBe(notes);
+        }
+      });
+
+      test("a DM's session starts anew before work opened from it could not be told of all it holds, a channel's goes on", async () => {
+        const s = setup();
+        for (const dm of [{ notes: false, said: [] }, null]) {
+          s.state.dm = dm;
+          const scope = await subject.topic();
+          await s.serve(turnOf(scope.topic_id));
+          const reads = turnOf(scope.topic_id);
+          await s.handOut(reads);
+          s.read(
+            reads,
+            Array.from({ length: TALK_GOES_ON_WITH_SOURCES }, (_, i) =>
+              place(`${i + 10}.0`),
+            ),
+          );
+          await s.end(reads);
+          expect((await s.serve(turnOf(scope.topic_id))).topic_session).toBe(
+            dm === null ? "keep" : "drop",
+          );
+        }
+      });
+
       test("drops on the first turn after the channel is no longer known to be internal, goes on from the next, and goes on once it is internal again", async () => {
         const s = setup();
         await s.serve();
@@ -983,6 +1044,7 @@ export function topicSessionChecksContract(
               sources: [],
               overflow: false,
               readInternal: false,
+              toldNotes: true,
               toldWork: false,
             };
             const tools = createConversationReadTools({

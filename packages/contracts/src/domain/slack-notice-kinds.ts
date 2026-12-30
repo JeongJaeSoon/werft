@@ -218,6 +218,7 @@ export const SLACK_NOTICE_KINDS = {
   workspaceStopped: log("stopped"),
   rolloutLowered: log("not_done"),
   taskFailed: log("not_done"),
+  taskLate: log("not_done"),
   routeFailed: log("not_done"),
   taskRepository: own("not_done"),
   taskAgentStopped: log("stopped"),

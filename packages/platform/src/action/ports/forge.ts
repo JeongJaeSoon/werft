@@ -20,6 +20,8 @@ export type ForgeRepository = {
   id: number;
   defaultBranch: string;
   private: boolean;
+  /** How much disk GitHub uses for its history; absent when it did not say. */
+  sizeKilobytes?: number;
   /** What its settings allow; absent when GitHub did not say. */
   mergeMethods?: readonly PullRequestMergeMethod[];
 };

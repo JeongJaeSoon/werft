@@ -10,17 +10,19 @@ import {
   submitPullRequestReviewResponseSchema,
 } from "../api/github-work.ts";
 import {
-  closeOtherPullRequestRequestSchema,
   closeOtherPullRequestResponseSchema,
-  commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
-  mergePullRequestRequestSchema,
   mergePullRequestResponseSchema,
-  openPullRequestRequestSchema,
   openPullRequestResponseSchema,
-  updatePullRequestRequestSchema,
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
+import {
+  closeOtherPullRequestRequestSchema,
+  commentPullRequestRequestSchema,
+  mergePullRequestRequestSchema,
+  openPullRequestRequestSchema,
+  updatePullRequestRequestSchema,
+} from "../api/pull-request-requests.ts";
 import { pullRequestNumberSchema } from "../github/github-repository.ts";
 import { actionResultSchema } from "./action-broker.ts";
 
@@ -382,6 +384,12 @@ export function githubMcpTools(github: AgentGitHub): GitHubMcpTool[] {
     },
   );
 }
+
+/** For a session whose pull requests only a person merges. */
+export const withoutMergeTools = (
+  tools: readonly GitHubMcpTool[],
+): GitHubMcpTool[] =>
+  tools.filter((tool) => GITHUB_MCP_TOOL_SWITCHES[tool] !== "merge");
 
 /** Said of every tool that writes text on GitHub. */
 const TEXT_CHECKED =

@@ -254,6 +254,10 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   THREAD_NOT_READ: later("Slack did not answer the read of the thread."),
 
+  MERGES_NOT_HERE: final(
+    "Werft merges no pull request from this session: it updates packages for a routine, or goes on from one that does, and no setting changes that. GitHub was not asked. A person can merge it on GitHub, or ask in a new session that does not go on from this one.",
+  ),
+
   // The session's own git push. git shows the message alone, in one line.
   PUSH_ASKER_LOST_ACCESS: asksRequester(
     "Nothing was pushed: the person who asked for this work may no longer use this session.",
@@ -285,6 +289,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     who: "merger",
     actor: "werft",
   }),
+  PUSH_NEVER_MERGES: fixable(
+    "Not pushed: this would bring the commits of an open pull request into the branch it merges into, and Werft merges none from this session: it updates packages for a routine, or goes on from one that does, and no setting changes that. The push can go without those commits. A person can merge the pull request on GitHub, or ask in a new session that does not go on from this one.",
+  ),
   PUSH_NO_COMMIT: fixable(
     "Not pushed: a branch holds a commit and a tag points at one, and this names something else.",
   ),

@@ -66,6 +66,7 @@ export function pushErrorOf(
     return agentError("PUSH_RUN_STARTING", { retryAfter: 60 });
   }
   if (outcome.settingsChanged) return agentError("PUSH_SETTINGS_CHANGED");
+  if (outcome.neverMerges) return agentError("PUSH_NEVER_MERGES");
   if (reasonCode !== undefined) {
     if (reasonCode === "merge_off")
       return agentError("PUSH_HOLDS_PULL_REQUEST");

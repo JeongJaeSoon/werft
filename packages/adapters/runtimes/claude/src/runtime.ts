@@ -598,6 +598,7 @@ export function buildSdkOptions(
       input.tool_name === "Bash"
         ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
         : undefined,
+      ...(hooks.takeNotes?.() ?? []),
     ].filter((text) => text !== undefined);
     if (under.length === 0) return {};
     return {

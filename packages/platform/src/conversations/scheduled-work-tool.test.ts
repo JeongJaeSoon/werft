@@ -87,6 +87,8 @@ function rig(
     said: [] as [string, string][],
     /** The private channels whose people were read first. */
     read: [] as string[],
+    /** The turns taken to have held the agent's notes of a DM. */
+    notes: [] as string[],
   };
   const turn: ConversationToolTurn = {
     turnId: id() as ConversationTurnId,
@@ -103,6 +105,9 @@ function rig(
     store: {
       admit: async () => ({ outcome: "admitted", turn }),
       markInternalRead: async () => options.marked ?? true,
+      markNotesRead: async (turnId) => {
+        seen.notes.push(turnId);
+      },
     },
     door: {
       membership: async () =>
@@ -310,6 +315,14 @@ describe("what is told", () => {
   ])("a channel %s is told of its own alone", async (_name, options) => {
     const told = await rig(ALL, options).list();
     expect([told.covers, names(told)]).toEqual(["this_channel", ["Here"]]);
+  });
+
+  test("[보안] a turn of a direct message told the list is taken to know the agent's notes of it, a channel's is not", async () => {
+    const [direct, channel] = [rig(ALL, { place: DM }), rig(ALL)];
+    await Promise.all([direct.list(), channel.list()]);
+    expect([direct.seen.notes.length, channel.seen.notes.length]).toEqual([
+      1, 0,
+    ]);
   });
 
   test("how far it goes is said whether or not something was left out", async () => {

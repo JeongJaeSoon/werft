@@ -89,6 +89,15 @@ export type MemberNotice =
    * permissions. `count`: theirs to approve, counted as it is sent.
    */
   | { kind: "slack_apps_to_approve"; facts: { count: number } }
+  /**
+   * Sessions installed a package before it was known to be malicious: `found`
+   * to each owner, `taken` to who started one of them and is no owner. An
+   * owner is not told whose sessions they are.
+   */
+  | {
+      kind: "malicious_package_found" | "malicious_package_taken";
+      facts: { name: string; version: string };
+    }
   /** An owner's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -120,6 +129,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_deletion_cancelled: true,
   conversation_deletions_released: true,
   slack_apps_to_approve: true,
+  malicious_package_found: true,
+  malicious_package_taken: true,
   test: true,
 };
 /**

@@ -49,6 +49,16 @@ export const hashWebSessionToken = hashApiKey;
 
 export const generatePasswordResetToken = () => mint("passwordResetToken");
 
+/**
+ * The link that opens the console's create-password screen, its path alone
+ * when the console's address is not set. The token rides in the fragment, as
+ * a setup link's does.
+ */
+export const passwordResetLink = (
+  token: string,
+  consoleOrigin: string | null,
+) => `${consoleOrigin ?? ""}/password#reset=${token}`;
+
 export function hashPassword(password: string): Promise<string> {
   return Bun.password.hash(password, { algorithm: "argon2id" });
 }

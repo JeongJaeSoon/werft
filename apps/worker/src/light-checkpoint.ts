@@ -12,6 +12,10 @@ import {
   readGitBundleHeaderFrom,
 } from "@werft-ai/runtime-core";
 import type { SessionHistory } from "./capture-history.ts";
+import {
+  type RemoteWaits,
+  submoduleGrounds,
+} from "./capture-submodule-remotes.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import { messageOf } from "./message-of.ts";
 import {
@@ -22,6 +26,7 @@ import {
   remoteFailure,
 } from "./remote-base.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
+import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { AttachLimitError } from "./workspace.ts";
 import type {
   captureWorkspace,
@@ -59,6 +64,26 @@ export function repositoryAccess(
     egressTraceId: options.egressTraceId?.(),
   };
 }
+
+/**
+ * What the captures of one save judge the workspace by, sharing the answers:
+ * `submoduleGrounds`, and the way to the session's own repository.
+ */
+export const captureGrounds = (
+  options: Pick<SessionCheckpointsOptions, "clonedCommit" | "remoteBase">,
+  bound: Parameters<typeof submoduleGrounds>[1],
+  waits: RemoteWaits,
+  judging = false,
+) => {
+  const repository = bound?.claim.workspace?.repository;
+  return {
+    ...submoduleGrounds(options, bound, waits, judging),
+    ...(options.remoteBase &&
+      repository && {
+        origin: repositoryAccess(options.remoteBase, repository),
+      }),
+  };
+};
 
 /** The commits a light checkpoint left to the session's own repository. */
 export const ownCommits = ({
@@ -293,6 +318,9 @@ export const overLimit = (
     ? !fits(result.capture)
     : result.overLimit === true;
 
+const lacks = (result: WorkspaceCaptureResult): boolean =>
+  result.status === "refused" && result.lacking === true;
+
 /**
  * A capture that leaves out what the `remote` has, when it is given, onto a
  * chain of its own kind: a light bundle builds only on light ones and a whole
@@ -307,7 +335,7 @@ export const overLimit = (
  */
 export async function captureOntoChain(
   capture: (
-    extra: Pick<CaptureInput, "base" | "remoteBase">,
+    extra: Pick<CaptureInput, "base" | "remoteBase" | "withoutDownload">,
   ) => Promise<WorkspaceCaptureResult>,
   {
     remote: { commits, unsure, pushed } = { commits: [] },
@@ -348,12 +376,14 @@ export async function captureOntoChain(
     },
   };
   const carried = previous?.carried;
-  const whole = () => capture((carried === undefined && chain) || {});
+  const whole = (how: Pick<CaptureInput, "withoutDownload"> = {}) =>
+    capture({ ...(carried === undefined && chain), ...how });
   if (commits.length === 0 && attached.length === 0) return whole();
   const tooLarge = (result: WorkspaceCaptureResult) => overLimit(result, fits);
   const leaving = async (
     left: readonly string[],
     named: ReadonlyArray<{ commit: string; branch: string }>,
+    how: Pick<CaptureInput, "withoutDownload"> = {},
   ) => {
     const told =
       named.length === 0
@@ -372,25 +402,40 @@ export async function captureOntoChain(
       ...(attached.length > 0 && { attached }),
       ...(told === undefined ? {} : { history: told }),
     };
-    if (carried === undefined) return capture({ remoteBase });
+    if (carried === undefined) return capture({ remoteBase, ...how });
     const needs = previous?.needs;
     const chained = await capture({
       remoteBase: { ...remoteBase, carried, ...(needs && { needs }) },
       ...chain,
+      ...how,
     });
     // As above: one that stands alone drops what the chain holds.
     return chained.status === "captured" &&
       chained.capture.bundle.incremental &&
       tooLarge(chained)
-      ? capture({ remoteBase })
+      ? capture({ remoteBase, ...how })
       : chained;
   };
-  const settle = async (light: WorkspaceCaptureResult) => {
-    if (light.status === "refused") return light.overLimit ? whole() : light;
+  const settle = async (
+    light: WorkspaceCaptureResult,
+    how: Pick<CaptureInput, "withoutDownload"> = {},
+  ) => {
+    if (light.status === "refused") {
+      if (!light.overLimit) return light;
+      // One that stands alone holds all that light one did, so old contents
+      // downloaded for it would be for nothing.
+      if (!light.measured || (chain && carried === undefined)) {
+        return whole(how);
+      }
+      const kept = await whole({ withoutDownload: true });
+      return lacks(kept) ? light : kept;
+    }
     // The workspace no longer holds any of the commits, so the bundle came out
     // whole, which cannot build on a light chain.
     const { bundle, remoteBase } = light.capture;
-    return remoteBase === undefined && bundle.incremental ? capture({}) : light;
+    return remoteBase === undefined && bundle.incremental
+      ? capture(how)
+      : light;
   };
   // Not where the chain already left one of `commits` out, which is there
   // because a bundle that kept them did not fit.
@@ -399,19 +444,25 @@ export async function captureOntoChain(
     unsure !== undefined &&
     (previous?.needs ?? []).every((need) => ofAttached.includes(need))
   ) {
+    // Not by downloading the old contents of a large repository, which the
+    // light one below does without.
+    const how = { withoutDownload: true };
     let kept =
-      attached.length > 0 ? await settle(await leaving([], [])) : await whole();
+      attached.length > 0
+        ? await settle(await leaving([], [], how), how)
+        : await whole(how);
     // What the chain holds of files since deleted, one that stands alone drops.
     if (
       kept.status === "captured" &&
       kept.capture.bundle.incremental &&
       !fits(kept.capture)
     ) {
-      kept = await capture({});
+      kept = await capture(how);
     }
-    if (kept.status === "captured" ? fits(kept.capture) : !kept.overLimit) {
-      return kept;
-    }
+    // What it lacks the light one downloads, where it needs that at all.
+    const settled =
+      kept.status === "captured" ? fits(kept.capture) : !kept.overLimit;
+    if (settled && !lacks(kept)) return kept;
   }
   const named =
     unsure === undefined

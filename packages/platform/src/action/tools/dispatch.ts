@@ -55,6 +55,7 @@ const isSwitch = (feature: string | null): feature is GitHubSwitch =>
 type SwitchState = {
   github: AgentGitHubSettings;
   ceiling?: GitHubCeiling | undefined;
+  neverMerges: boolean;
 };
 
 /** Why a switch is off now; null while it is on. */
@@ -63,6 +64,9 @@ function switchOff(
   state: SwitchState,
   place: AgentPlace,
 ): AgentError | null {
+  if (state.neverMerges && feature === "merge") {
+    return agentError("MERGES_NOT_HERE");
+  }
   const agentOff = state.github.features[feature] !== true;
   // A ceiling that was not read says nothing: the gate reads it again.
   const ceilingOff = state.ceiling?.[feature] === false;
@@ -97,8 +101,12 @@ export async function switchedOff(
   if (feature === undefined) return null;
   const state = await store.sessionState(call.sessionId, call.attemptId);
   if (state === null || state.github === null) return null;
-  const { github, ceiling, agentId } = state;
-  return switchOff(feature, { github, ceiling }, { consoleOrigin, agentId });
+  const { github, ceiling, neverMerges, agentId } = state;
+  return switchOff(
+    feature,
+    { github, ceiling, neverMerges },
+    { consoleOrigin, agentId },
+  );
 }
 
 /**
@@ -181,6 +189,8 @@ export type ToolCall = {
     ceiling?: GitHubCeiling;
     /** A look-around run's turn: only tools that read are served. */
     readsOnly: boolean;
+    /** A session a routine opened to update packages: a person merges. */
+    neverMerges: boolean;
     /** Why the tools are refused for who asked; null when they are not. */
     requesterRefusal: AttemptRequesterRefusal | null;
     /** Why they are refused in the session's channel, `list_repositories` too. */
@@ -250,8 +260,9 @@ export function createToolDispatcher(deps: {
 }) {
   return async function dispatch(call: ToolCall) {
     const { grant, tool, args, requestId, startedAt, github, state } = call;
-    const { agentId, ceiling } = state;
+    const { agentId, ceiling, neverMerges } = state;
     const place = { consoleOrigin: deps.consoleOrigin, agentId };
+    const switches = { github, ceiling, neverMerges };
     const failed = (error: AgentError) => toolAnswer({ error });
     // The tool stays listed so the session's config never moves: its refusal
     // is the answer, in the model's turn.
@@ -261,13 +272,16 @@ export function createToolDispatcher(deps: {
     }
     if (isSwitch(feature)) {
       // Named here with where it is off, before the gate would refuse it.
-      const off = switchOff(feature, { github, ceiling }, place);
+      const off = switchOff(feature, switches, place);
       if (off !== null) return failed(off);
     } else if (feature !== null && !github.features[feature]) {
       return failed(agentError("FEATURE_OFF", { place }));
     }
     if (state.readsOnly && GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool]) {
       return failed(agentError("LOOK_AROUND_READS_ONLY"));
+    }
+    if (neverMerges && GITHUB_MCP_TOOL_SWITCHES[tool] === "merge") {
+      return failed(agentError("MERGES_NOT_HERE"));
     }
     const lent = gitHubCallRefusal(
       GITHUB_MCP_TOOL_FOR_ANY_REQUESTER[tool] ? null : state.requesterRefusal,
@@ -309,7 +323,7 @@ export function createToolDispatcher(deps: {
     if (unapproved !== null) return failed(unapproved);
     const actor = actorFor(state.ownerId, state.actor, requestId);
     const { sessionId } = grant;
-    const mergeOff = switchOff("merge", { github, ceiling }, place);
+    const mergeOff = switchOff("merge", switches, place);
     const context: ToolContext = {
       services: deps.services(sessionId),
       actor,

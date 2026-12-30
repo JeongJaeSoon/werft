@@ -8,10 +8,13 @@ export {
   InboxRowAnswer,
   RequestTitle,
 } from "./inbox-request.tsx";
-export type {
-  ApprovalLayout,
-  SessionAction,
-  SessionActionProps,
+export { requestKeys } from "./request-keys.ts";
+export { SharedRequests, useRequestView } from "./request-view.tsx";
+export {
+  type ApprovalLayout,
+  PendingAnswers,
+  type SessionAction,
+  type SessionActionProps,
 } from "./session-actions.tsx";
 export type { AddressAsk } from "./session-address-ask.ts";
 export {
@@ -51,3 +54,21 @@ export type {
   SessionWatching,
   SessionWatchRow,
 } from "./session-watching.ts";
+export {
+  MoveMenu,
+  type MoveMenuProps,
+  type MoveTo,
+} from "./talk-move-menu.tsx";
+export {
+  type RenderTalkLink,
+  TalkLayout,
+  type TalkLink,
+  type TalkThreadRow,
+  ThreadLine,
+  ThreadLines,
+  ThreadList,
+  ThreadsButton,
+  ThreadsHead,
+  type ThreadTalk,
+} from "./talk-threads.tsx";
+export { WithheldFiles } from "./turn-words.tsx";

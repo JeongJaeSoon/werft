@@ -152,6 +152,7 @@ async function receive(options: {
     conversations: {
       findOrCreateConversation: async () => ({ id: "conv-1" }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     },
     stops: { stoppedBefore: async () => false },
     slack: {
@@ -709,6 +710,7 @@ function sharedChannelHandler(options: {
   handedOn?: string;
 }) {
   const stops: unknown[][] = [];
+  const statuses: string[] = [];
   const workspaceId = crypto.randomUUID();
   const agentId = crypto.randomUUID();
   const installationId = crypto.randomUUID();
@@ -853,6 +855,7 @@ function sharedChannelHandler(options: {
     },
     bindings: {
       findLiveSlackChannel: async () => live,
+      ensureDmBinding: async () => ({ ...binding, channelKind: "dm" }),
       resolveSlackChannel: async () => binding,
       findPendingApproval: async () => null,
       unconfirmExternalShared: async () => undefined,
@@ -871,8 +874,12 @@ function sharedChannelHandler(options: {
     }),
     botToken: async () => "bot-token",
     conversations: {
-      findOrCreateConversation: async () => ({ id: "conv-1" }),
+      findOrCreateConversation: async (place: object) => ({
+        ...place,
+        id: "conv-1",
+      }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     },
     stops: { stoppedBefore: async () => false },
     slack: {
@@ -881,7 +888,9 @@ function sharedChannelHandler(options: {
         kind: "public_channel",
         sharing: options.sharing,
       }),
-      setStatus: async () => undefined,
+      setStatus: async (_token: string, at: { threadTs: string }) => {
+        statuses.push(at.threadTs);
+      },
     },
     boundReplies: {
       deletedPosts: async () => [],
@@ -894,8 +903,12 @@ function sharedChannelHandler(options: {
       get: async () => ({ active_settings: { id: releaseId } }),
     },
     mentionTurns: {
-      start: async (request: MentionTurnRequest) => {
+      start: async (
+        request: MentionTurnRequest,
+        processing: () => Promise<void>,
+      ) => {
         turns.push(request);
+        await processing();
         return { outcome: "queued", turnId: `turn-${turns.length}` };
       },
     },
@@ -922,6 +935,7 @@ function sharedChannelHandler(options: {
     agentId,
     partners,
     stops,
+    statuses,
     turns,
     decisions,
     logged,
@@ -971,6 +985,28 @@ const postBy = (user: string, ts: string, text: string, threadTs?: string) => ({
   ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
   user,
   text,
+});
+
+describe("a message in the person's DM with the agent", () => {
+  const dm = (ts: string, threadTs?: string) => ({
+    ...postBy(MEMBER, ts, "how is it going?", threadTs),
+    channel: "D1",
+    channel_type: "im",
+  });
+
+  test("in no thread is of their talk, and sets no status that would open a thread", async () => {
+    const direct = sharedChannelHandler({ sharing: "internal" });
+    await direct.receive(dm("3.0"));
+    expect(direct.turns).toMatchObject([{ topicId: "floor-1" }]);
+    expect(direct.statuses).toEqual([]);
+  });
+
+  test("in a thread is of that thread, whose status it sets", async () => {
+    const direct = sharedChannelHandler({ sharing: "internal" });
+    await direct.receive(dm("3.0", "1.0"));
+    expect(direct.turns).toMatchObject([{ topicId: "topic-1" }]);
+    expect(direct.statuses).toEqual(["1.0"]);
+  });
 });
 
 describe("a mention that carries the posts behind it in a thread whose work closed", () => {

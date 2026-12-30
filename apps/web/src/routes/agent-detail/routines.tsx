@@ -116,6 +116,7 @@ const REFUSAL_REASON = {
   bad_day: "agent.routines.refused.schedule",
   bad_hours: "agent.routines.refused.schedule",
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
+  channel_guests: "agent.routines.refused.channel_guests",
   routine_changed: "agent.routines.refused.routine_changed",
   agent_deleted: "agent.routines.refused.agent_deleted",
 } as const satisfies Record<string, MessageKey>;
@@ -149,6 +150,46 @@ export function weekdayName(
   }).format(Date.UTC(2026, 11, 13 + day));
 }
 
+/** The schedule's days and times, without the time zone they are of. */
+export function scheduleWords(
+  t: Translate,
+  locale: string,
+  schedule: Routine["schedule"],
+): string {
+  switch (schedule.kind) {
+    case "once":
+      return t("agent.routines.schedule.once", {
+        date: schedule.date,
+        time: schedule.time,
+      });
+    case "daily":
+      return t("agent.routines.schedule.daily", { time: schedule.time });
+    case "weekdays":
+      return t("agent.routines.schedule.weekdays", { time: schedule.time });
+    case "weekly":
+      return t("agent.routines.schedule.weekly", {
+        days: [...schedule.days]
+          .sort((a, b) => a - b)
+          .map((day) => weekdayName(locale, day))
+          .join(", "),
+        time: schedule.time,
+      });
+    case "monthly":
+      return t("agent.routines.schedule.monthly", {
+        day: schedule.day,
+        time: schedule.time,
+      });
+    case "every_hours":
+      return t("agent.routines.schedule.every_hours", {
+        date: schedule.date,
+        time: schedule.time,
+        hours: schedule.hours,
+      });
+    default:
+      return t("agent.routines.schedule.unknown");
+  }
+}
+
 /** The schedule in the routine's own local time, with its time zone. */
 export function scheduleText(
   t: Translate,
@@ -156,41 +197,10 @@ export function scheduleText(
   schedule: Routine["schedule"],
   zone: string,
 ): string {
-  const text = (() => {
-    switch (schedule.kind) {
-      case "once":
-        return t("agent.routines.schedule.once", {
-          date: schedule.date,
-          time: schedule.time,
-        });
-      case "daily":
-        return t("agent.routines.schedule.daily", { time: schedule.time });
-      case "weekdays":
-        return t("agent.routines.schedule.weekdays", { time: schedule.time });
-      case "weekly":
-        return t("agent.routines.schedule.weekly", {
-          days: [...schedule.days]
-            .sort((a, b) => a - b)
-            .map((day) => weekdayName(locale, day))
-            .join(", "),
-          time: schedule.time,
-        });
-      case "monthly":
-        return t("agent.routines.schedule.monthly", {
-          day: schedule.day,
-          time: schedule.time,
-        });
-      case "every_hours":
-        return t("agent.routines.schedule.every_hours", {
-          date: schedule.date,
-          time: schedule.time,
-          hours: schedule.hours,
-        });
-      default:
-        return t("agent.routines.schedule.unknown");
-    }
-  })();
-  return t("agent.routines.schedule.zone", { schedule: text, zone });
+  return t("agent.routines.schedule.zone", {
+    schedule: scheduleWords(t, locale, schedule),
+    zone,
+  });
 }
 
 /**

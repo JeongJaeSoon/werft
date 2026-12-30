@@ -22,13 +22,13 @@ import {
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
 import { restoreStashes } from "./checkpoint-stash.ts";
+import { writeLocalExcludes } from "./local-workspace.ts";
 import {
   type CommittedInstructions,
   check,
   type Git,
   readCommittedInstructions,
   runGit,
-  writeLocalExcludes,
 } from "./workspace.ts";
 import {
   CHECKPOINT_GIT_CONFIG,

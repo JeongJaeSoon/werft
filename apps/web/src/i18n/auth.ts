@@ -53,6 +53,19 @@ export const authKo = {
   "bootstrap.linkInvalid.body":
     "이미 썼거나, {hours}시간이 지났거나, 더 새 링크로 바뀌었습니다. 아직 오너가 없다면 운영자에게 setup-link 명령을 다시 실행해 달라고 하세요.",
 
+  "passwordLink.title": "새 비밀번호 만들기",
+  "passwordLink.intro":
+    "만들면 모든 기기에서 로그아웃됩니다. 이 링크는 한 번만 쓸 수 있습니다.",
+  "passwordLink.closed":
+    "로그인은 지금처럼 회사 로그인으로 합니다. 이 비밀번호는 본인 확인에 입력합니다.",
+  "passwordLink.closed.emergency":
+    "회사 로그인이 안 될 때의 비상 로그인에도 씁니다.",
+  "passwordLink.submit": "비밀번호 만들기",
+  "passwordLink.done": "새 비밀번호를 만들었습니다. 다시 로그인하세요.",
+  "passwordLink.unusable.title": "이 링크는 쓸 수 없습니다",
+  "passwordLink.unusable.body":
+    "이미 썼거나, 60분이 지났거나, 새 링크로 바뀌었습니다. 링크를 준 사람에게 새 링크를 요청하세요.",
+
   "invite.title": "초대 수락",
   "invite.intro":
     "초대를 수락하면 워크스페이스에 들어갑니다. 이 이메일로 이미 계정이 있으면 그 비밀번호를, 처음이면 새로 쓸 비밀번호를 넣으세요.",
@@ -166,6 +179,19 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "bootstrap.linkInvalid.title": "This setup link can't be used",
   "bootstrap.linkInvalid.body":
     "It was already used, is more than {hours} hours old, or a newer link replaced it. If there is no owner yet, ask an operator to run the setup-link command again.",
+
+  "passwordLink.title": "Create a new password",
+  "passwordLink.intro":
+    "Creating it logs you out on every device. This link works once.",
+  "passwordLink.closed":
+    "Keep signing in through your company as you do now. You enter this password to confirm it is you.",
+  "passwordLink.closed.emergency":
+    "You also use it for the emergency login when company login does not work.",
+  "passwordLink.submit": "Create password",
+  "passwordLink.done": "Your new password is ready. Log in again.",
+  "passwordLink.unusable.title": "This link can't be used",
+  "passwordLink.unusable.body":
+    "It was already used, is more than 60 minutes old, or was replaced by a newer one. Ask the person who gave you the link for a new one.",
 
   "invite.title": "Accept invite",
   "invite.intro":
@@ -285,6 +311,20 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "bootstrap.linkInvalid.title": "この設定リンクは使えません",
   "bootstrap.linkInvalid.body":
     "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだオーナーがいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
+
+  "passwordLink.title": "新しいパスワードの作成",
+  "passwordLink.intro":
+    "作成すると、すべての端末からログアウトされます。このリンクは 1回だけ使えます。",
+  "passwordLink.closed":
+    "ログインはこれまでどおり会社のログインで行います。このパスワードは本人確認で入力します。",
+  "passwordLink.closed.emergency":
+    "会社のログインが使えないときの緊急ログインにも使います。",
+  "passwordLink.submit": "パスワードを作成",
+  "passwordLink.done":
+    "新しいパスワードを作成しました。もう一度ログインしてください。",
+  "passwordLink.unusable.title": "このリンクは使えません",
+  "passwordLink.unusable.body":
+    "すでに使われたか、60分が過ぎたか、新しいリンクに置き換えられました。リンクを渡した人に、新しいリンクを依頼してください。",
 
   "invite.title": "招待を承諾",
   "invite.intro":

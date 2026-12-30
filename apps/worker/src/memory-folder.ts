@@ -31,6 +31,7 @@ import {
   type MemoryHarvestResponse,
   memoryFolderNameSchema,
   memoryIndexSize,
+  memoryPathBeside,
   memoryPathSchema,
   memoryShownPath,
   REQUEST_BODY_MAX_BYTES,
@@ -563,8 +564,15 @@ export class MemoryFolder {
    * left it, deferred; one it held back or refused otherwise is as the
    * folder last had it, and gone when the folder had none; one it did not
    * answer for is as the folder last had it, deferred or not.
+   *
+   * The server does not know the names of the files deferred: one whose name
+   * it gave another file goes on under a free one, as the new file it is, so
+   * that it is never handed in as a change of that file. Answers those.
    */
-  taken(changes: readonly MemoryChange[], results: HarvestResults): void {
+  taken(
+    changes: readonly MemoryChange[],
+    results: HarvestResults,
+  ): { path: string; now: string }[] {
     const answers = new Map(results.map((result) => [result.path, result]));
     for (const change of changes) {
       const answer = answers.get(change.path);
@@ -603,7 +611,37 @@ export class MemoryFolder {
         }
       }
     }
+    // Once every answer is in: any of them may have deferred a file.
+    const renamed: { path: string; now: string }[] = [];
+    for (const change of changes) {
+      const answer = answers.get(change.path);
+      if (answer?.outcome !== "accepted" || answer.beside === undefined) {
+        continue;
+      }
+      const { path, revision } = answer.beside;
+      const body = change.body?.toString("utf8") ?? "";
+      const waiting = this.deferred.get(path);
+      if (waiting !== undefined && waiting !== body) {
+        const now = this.freeBeside(path);
+        this.deferred.set(now, waiting);
+        renamed.push({ path, now });
+      }
+      this.deferred.delete(path);
+      this.files.set(path, { body, revision });
+    }
     this.layOut();
+    return renamed;
+  }
+
+  /** A path beside `path`, in its directory, that no file of the folder has. */
+  private freeBeside(path: string): string {
+    const at = this.several === undefined ? 0 : path.indexOf("/") + 1;
+    for (let number = 2; ; number += 1) {
+      const beside = memoryPathBeside(path.slice(at), number);
+      if (beside === null) throw new Error("No name is left beside a file");
+      const free = path.slice(0, at) + beside;
+      if (!this.files.has(free) && !this.deferred.has(free)) return free;
+    }
   }
 
   /** A file's body as the folder lays it out. */
@@ -655,7 +693,9 @@ export class MemoryFolder {
  * names a path or a body; `notice` is what the next turn's input starts
  * with, when another session changed lines this one changed too, a file was
  * refused as merged with another session's changes or held apart from them,
- * or a file the turn deleted was kept as another session wrote it.
+ * a new file was kept beside another of its name, a file waiting for room
+ * was given another name, or a file the turn deleted was kept as another
+ * session wrote it.
  */
 export type MemoryHarvested = {
   changed: number;
@@ -750,6 +790,45 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
   return [
     "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:",
     ...named(paths),
+  ].join("\n");
+}
+
+/**
+ * The line a turn's input starts with after a harvest whose new file had the
+ * name of one put in the folder meanwhile, by whom is not known here: both
+ * are in the folder, the session's own under another name than it wrote, and
+ * nothing else tells the engine so.
+ */
+export function besideInputLine(
+  files: readonly { path: string; beside: string }[],
+): string | undefined {
+  if (files.length === 0) return undefined;
+  const more = files.length - NOTICE_MAX_LINES;
+  return [
+    "A new memory file you made has the name of one that was put in the folder after your copy of it was laid out, and both were kept: the name has that other file, and yours is the one beside it. Read both. Where they disagree, do not pick one yourself: ask the person which is right, and settle the two files when a turn lets you write memory:",
+    ...files
+      .slice(0, NOTICE_MAX_LINES)
+      .map((file) => `- ${shown(file.path)}, and yours ${shown(file.beside)}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
+/**
+ * The line a turn's input starts with after a harvest that kept a file under
+ * the name of one still waiting for room: the engine wrote that one under a
+ * name another file has now.
+ */
+export function renamedInputLine(
+  files: readonly { path: string; now: string }[],
+): string | undefined {
+  if (files.length === 0) return undefined;
+  const more = files.length - NOTICE_MAX_LINES;
+  return [
+    "These memory files of yours that are not saved yet have another name in your folder now, since a file that was saved has the name you gave them:",
+    ...files
+      .slice(0, NOTICE_MAX_LINES)
+      .map((file) => `- ${shown(file.path)}, now ${shown(file.now)}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
   ].join("\n");
 }
 
@@ -966,7 +1045,7 @@ export function sessionMemoryFolder(
         mine.calls.shift();
       }
       open = undefined;
-      held.taken(mine.changes, mine.answered);
+      const renamed = held.taken(mine.changes, mine.answered);
       const deleted = new Set(
         mine.changes.flatMap((change) =>
           change.body === null ? [change.path] : [],
@@ -1000,6 +1079,14 @@ export function sessionMemoryFolder(
               : [],
           ),
         ),
+        besideInputLine(
+          mine.answered.flatMap((file) =>
+            file.outcome === "accepted" && file.beside !== undefined
+              ? [{ path: file.path, beside: file.beside.path }]
+              : [],
+          ),
+        ),
+        renamedInputLine(renamed),
         keptInputLine(kept.map((file) => file.path)),
       ].filter((line) => line !== undefined);
       const notice = told.length === 0 ? undefined : told.join("\n\n");

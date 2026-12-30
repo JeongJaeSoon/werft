@@ -45,6 +45,7 @@ let readers: string[];
 let storeDown = false;
 /** What a request deleted in Slack takes from everyone. */
 let withheldTurns: number[] = [];
+let withheldMessages: number[] = [];
 let withheldPaths: string[] = [];
 
 beforeAll(async () => {
@@ -71,6 +72,8 @@ beforeAll(async () => {
         unnamed: [],
         turn: (sequence) =>
           withheldTurns.includes(sequence) ? "later_request" : null,
+        message: (sequence) =>
+          withheldMessages.includes(sequence) ? "later_request" : null,
         output: (path) =>
           withheldPaths.includes(path) ? "later_request" : null,
       }),
@@ -243,10 +246,14 @@ test("[보안] a file of a request deleted in Slack is given to nobody, whoever 
     withheldPaths = ["out/page.html"];
     expect(await status()).toEqual([200, 404]);
     withheldPaths = [];
+    // What the turn made goes, and not what its own message brought.
     withheldTurns = [1];
+    expect(await status()).toEqual([200, 404]);
+    withheldMessages = [1];
     expect(await status()).toEqual([404, 404]);
   } finally {
     withheldPaths = [];
+    withheldMessages = [];
     withheldTurns = [];
   }
   expect([...objects.keys()]).toEqual(kept);

@@ -15,9 +15,14 @@ export type AuditLogPage = ListAuditEventsResponse & { cursors: string[] };
  * What the caller is told of a target: its name as it is now, null for one
  * that is gone, that they may not see, or whose kind has no name. `hidden` is
  * a target of an agent they are not told of, or another person's key they may
- * not list, whose id goes too.
+ * not list, whose id goes too. `seen` is a session they see, with a title or
+ * without one.
  */
-export type AuditTargetName = { name: string | null; hidden: boolean };
+export type AuditTargetName = {
+  name: string | null;
+  hidden: boolean;
+  seen?: true;
+};
 
 /** Each target's, in order. */
 export type AuditTargetNames = (

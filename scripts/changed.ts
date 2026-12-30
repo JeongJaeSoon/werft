@@ -2,8 +2,9 @@
 // merge base with origin/main (commits, staged, unstaged and untracked files),
 // or only the files after --files, which the pre-push hook passes.
 // Locally it is the shortcut for the whole run; a pull request's
-// `check (static)` runs `typecheck --base HEAD^1` (the merge's first parent),
-// and a main push still typechecks everything.
+// `typecheck (shard n/of)` jobs run `typecheck --base HEAD^1` (the merge's
+// first parent), each with its `--shard` of the targets, and a main push still
+// typechecks everything.
 //
 // typecheck takes the changed packages and those that depend on them, because a
 // broken type surfaces where it is used. test takes the changed test files and
@@ -15,6 +16,7 @@ import { discover } from "../.github/scripts/test-files.ts";
 import {
   defaultJobs,
   runAll,
+  shardOf,
   type Target,
   typecheckTargets,
   type Workspace,
@@ -236,12 +238,16 @@ export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
 
 async function main(args: string[]) {
   const usage =
-    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | --files <file>...]";
+    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | --files <file>...] [--shard <n>/<of> (typecheck)]";
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
       args,
-      options: { base: { type: "string" }, files: { type: "boolean" } },
+      options: {
+        base: { type: "string" },
+        files: { type: "boolean" },
+        shard: { type: "string" },
+      },
       allowPositionals: true,
       strict: true,
     });
@@ -251,8 +257,10 @@ async function main(args: string[]) {
   }
   const [mode, ...named] = parsed.positionals;
   const base = parsed.values.base;
+  const shard = parsed.values.shard as string | undefined;
   if (
     (mode !== "typecheck" && mode !== "test") ||
+    (shard !== undefined && (mode !== "typecheck" || !shardOf([], shard))) ||
     named.length > 0 !== (parsed.values.files === true) ||
     (named.length > 0 && base !== undefined)
   ) {
@@ -281,7 +289,12 @@ async function main(args: string[]) {
   }
   if (picked.run === "typecheck") {
     console.log(picked.label);
-    return runAll(picked.targets, defaultJobs());
+    const targets = shardOf(picked.targets, shard) ?? [];
+    if (shard)
+      console.log(
+        `shard ${shard}: ${targets.map(({ name }) => name).join(" ")}`,
+      );
+    return runAll(targets, defaultJobs());
   }
   if (picked.run === "defer") {
     console.log(picked.message);

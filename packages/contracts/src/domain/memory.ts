@@ -242,6 +242,30 @@ export const memoryPathSchema = z
     { message: "no lone surrogate" },
   );
 
+/**
+ * The path of a file kept beside the one at `path`: `ops/logs-2.md` beside
+ * `ops/logs.md`. Its name is cut, between whole characters, to what a path
+ * holds and to the 255 bytes a Linux file system takes of one name; null when
+ * nothing of the name would be left.
+ */
+export function memoryPathBeside(path: string, number: number): string | null {
+  const at = path.lastIndexOf("/") + 1;
+  const stem = Array.from(
+    new Intl.Segmenter().segment(path.slice(at, -".md".length)),
+    ({ segment }) => segment,
+  );
+  for (; stem.length > 0; stem.pop()) {
+    const name = `${stem.join("")}-${number}.md`;
+    if (
+      at + name.length <= MEMORY_TITLE_MAX_LENGTH &&
+      new TextEncoder().encode(name).length <= 255
+    ) {
+      return path.slice(0, at) + name;
+    }
+  }
+  return null;
+}
+
 export type MemoryAccess = z.infer<typeof memoryAccessSchema>;
 
 export const MEMORY_SETTINGS = defineSettings({

@@ -205,6 +205,7 @@ function server(
         enabled: true,
         actor: creator,
         readsOnly: false,
+        neverMerges: false,
         requesterRefusal: null,
         turnId: "7",
       }),

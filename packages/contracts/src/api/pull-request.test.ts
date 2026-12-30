@@ -7,7 +7,7 @@ import {
   PULL_REQUEST_FIELD_TEXT_MAX,
   pullRequestParamsSchema,
   updatePullRequestRequestSchema,
-} from "./pull-request.ts";
+} from "./pull-request-requests.ts";
 
 const opens = (fields: Record<string, unknown>) =>
   openPullRequestRequestSchema.safeParse({ head: "fix", ...fields }).success;

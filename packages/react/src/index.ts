@@ -75,6 +75,7 @@ export {
   type SessionEventFrame,
   useAdminTerminateSession,
   useAnswer,
+  useAnswering,
   usePendingRequests,
   useSendMessage,
   useSession,

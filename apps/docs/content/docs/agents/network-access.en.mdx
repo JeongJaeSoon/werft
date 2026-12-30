@@ -358,6 +358,18 @@ A newly released version is fetched once [the set period](/run-server/self-hosti
 - Turning an agent's switch off refuses the next request of a session that is already running, too.
 - Each change leaves a receipt (`update_agent` for an agent, `set_new_agent_packages` for the default).
 
+### The package security screen [#package-security]
+
+Workspace owners see the public packages sessions fetched under **Admin > Package security** in the console. Of sessions they cannot see, only how many there are is shown. What is blocked and what is told is in [malicious packages](/run-server/self-hosting/explanation/isolation#malicious-packages) and [vulnerable versions and updates](/run-server/self-hosting/explanation/isolation#vulnerable-packages).
+
+| Tab | What it shows | What a row lets you do |
+| --- | --- | --- |
+| **Security updates** | The packages to fix in each repository, and how that stands | Hand them to an agent, turn automatic updates on or off |
+| **Blocked** | The blocked versions and why | Allow a wrongly blocked version, stop allowing it |
+| **Installed** | The versions fetched and the sessions that fetched them | — |
+
+Automatic updates are a [routine](/autonomy/routines) turned on for each repository, and are off at first. They cover only versions installed by sessions that everyone in the notification channel can open, and the details say how many packages that leaves out. When an installed version is later found to be malicious, a notice appears at the top of the screen. Replace the secrets used in those sessions, then press **Mark as handled**.
+
 ## Web search [#web-search]
 
 Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
