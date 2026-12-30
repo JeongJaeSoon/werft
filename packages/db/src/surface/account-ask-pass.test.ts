@@ -1427,6 +1427,37 @@ describe("work that stopped for want of an account", () => {
     },
   );
 
+  test("in a channel one that takes the asker's own is asked for as theirs, though the agent's would do", async () => {
+    await agentAccountIn();
+    await takes("{user,agent}");
+    const of = await threadSession();
+    expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
+    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+  });
+
+  test("a session attached to the thread for its person alone waits for none", async () => {
+    const of = await directSession();
+    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    await run("DELETE FROM session_links WHERE id = $1", [of.linkId]);
+    expect(await needs().inSlack(of.sessionId)).toBe(false);
+    await run(
+      "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'D0MINJI', $5, $6, 'allow')",
+      [of.sessionId, WORKSPACE, AGENT, INSTALL, THREAD, MINJI],
+    );
+    expect(await needs().unconnected(of)).toEqual([]);
+  });
+
+  test("a session whose thread was closed is in Slack no more", async () => {
+    const of = await directSession();
+    expect(await needs().inSlack(of.sessionId)).toBe(true);
+    await run(
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned' WHERE id = $1",
+      [of.linkId],
+    );
+    expect(await needs().inSlack(of.sessionId)).toBe(false);
+  });
+
   test("[보안] no server is named in work handed on from where a guest reads", async () => {
     const of = await threadSession();
     const giver = await threadSession({ thread: "1700000000.000900" });
