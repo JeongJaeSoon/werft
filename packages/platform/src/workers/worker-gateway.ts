@@ -172,7 +172,7 @@ import {
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import { claimLeaseOnWire } from "./claim-lease-wire.ts";
-import { additionalWorkspaceRepositories } from "./claim-repositories.ts";
+import { claimRepositories } from "./claim-repositories.ts";
 import {
   type ClaimSessionDeps,
   claimSessionFields,
@@ -1759,11 +1759,11 @@ export function createWorkerGateway(
             ...launchContents(binding, extensions, mcp),
           });
           const issued = await issuedBundlesOf(binding.sessionId);
-          const additional = await additionalWorkspaceRepositories(
+          const { repository, additional } = await claimRepositories(
             deps,
-            binding.sessionId,
+            binding,
             repositoryToken,
-            request.capabilities?.repository_pins === true,
+            request.capabilities,
           );
           return {
             session_id: binding.sessionId,
@@ -1794,8 +1794,8 @@ export function createWorkerGateway(
               ...(githubOwners === null ? {} : { github: githubOwners }),
             },
             workspace: {
-              repository: binding.repository && {
-                ...binding.repository,
+              repository: repository && {
+                ...repository,
                 access: { kind: "egress_token", token: repositoryToken },
               },
               ...(additional.length === 0
