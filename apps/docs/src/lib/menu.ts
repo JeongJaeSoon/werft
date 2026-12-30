@@ -60,6 +60,8 @@ export const guides: MenuEntry[] = [
       "agents/permissions",
       "agents/access-by-place",
       "agents/network-access",
+      "agents/web-reading",
+      "agents/secrets",
     ],
   },
   {
