@@ -13,6 +13,7 @@ import { AgentFace, shortSessionId } from "@werft-ai/react/components";
 import {
   APP_NAV_ROOMY,
   EmptyState,
+  FilterBar,
   formatBytes,
   formatTableDateTime,
   Link,
@@ -160,19 +161,8 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
         {t(everyones ? "accessLog.introAll" : "accessLog.intro")}
       </Text>
       <OutcomeLine outcome={outcome} live />
-      <div
-        className={
-          everyones
-            ? "flex flex-wrap items-center gap-2 max-md:[&>[data-slot=native-select-wrapper]]:flex-auto"
-            : "flex flex-wrap items-center gap-2"
-        }
-      >
+      <FilterBar>
         <SegmentedControl
-          className={
-            everyones
-              ? "max-md:w-full max-md:[&>button]:flex-1 max-md:[&>button]:justify-center"
-              : undefined
-          }
           aria-label={t("accessLog.column.result")}
           value={result}
           onValueChange={(value) => narrow(() => setResult(value as Result))}
@@ -186,7 +176,6 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
         {everyones ? (
           <NativeSelect
             aria-label={t("networkAccess.table.agent")}
-            className="max-w-full"
             value={picked}
             onChange={(event) => {
               const { value } = event.target;
@@ -220,7 +209,7 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
         </NativeSelect>
         <SearchInput
           type="search"
-          wrapperClassName="flex-1 max-md:max-w-none max-md:basis-full md:ml-auto md:max-w-60"
+          wrapperClassName="ml-auto"
           aria-label={t("accessLog.find")}
           placeholder={t("accessLog.find")}
           // The API's own bound.
@@ -231,7 +220,7 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
             narrow(() => setFind(value));
           }}
         />
-      </div>
+      </FilterBar>
       {lines.isPending ? (
         <StatusScreen kind="loading" />
       ) : lines.data === undefined ? (

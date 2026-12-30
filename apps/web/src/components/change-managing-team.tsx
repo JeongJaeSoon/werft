@@ -586,7 +586,7 @@ function Consequences({
         />
       </Part>
       <details className="group flex flex-col">
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -667,7 +667,7 @@ function Line({
         <Button
           type="button"
           variant="link"
-          className="relative h-5 px-0 font-normal max-md:after:absolute max-md:after:-inset-x-1 max-md:after:-inset-y-3"
+          className="h-5 px-0 font-normal"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen((before) => !before)}
@@ -721,7 +721,7 @@ function Choices({
               <Field
                 key={item.id}
                 orientation="horizontal"
-                className="min-h-8 items-center gap-2.5 max-md:min-h-11"
+                className="min-h-8 items-center gap-2.5 max-lg:min-h-11"
               >
                 <Checkbox
                   checked={chosen[group.kind].has(item.id)}

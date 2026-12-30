@@ -10,6 +10,7 @@ const twMerge = extendTailwindMerge({
             "3xs",
             "caption",
             "description",
+            "button",
             "control",
             "body",
             "part",
@@ -19,7 +20,7 @@ const twMerge = extendTailwindMerge({
           ],
         },
       ],
-      rounded: [{ rounded: ["control", "row", "card"] }],
+      rounded: [{ rounded: ["control", "row", "menu", "card"] }],
       shadow: [
         { shadow: ["card", "control", "drawer", "pop", "segment-thumb"] },
       ],

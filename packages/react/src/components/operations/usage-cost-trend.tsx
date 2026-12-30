@@ -41,7 +41,7 @@ const CHART_HEIGHT = "calc(var(--spacing) * 63)";
 const PRESSED =
   "cursor-pointer border-solid bg-transparent text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring";
 const CHIP =
-  "inline-flex h-8 min-w-0 max-w-60 items-center gap-2 rounded-control border border-border px-3 text-description aria-pressed:border-link aria-pressed:bg-sidebar-selected aria-pressed:text-sidebar-selected-text";
+  "inline-flex h-(--werft-control-height) min-w-0 max-w-60 items-center gap-2 rounded-control border border-border px-3 text-description aria-pressed:border-link aria-pressed:bg-sidebar-selected aria-pressed:text-sidebar-selected-text";
 const LINE =
   "flex min-h-11 items-center gap-3 border-0 border-border border-t px-4 text-control aria-pressed:bg-sidebar-selected";
 

@@ -175,7 +175,7 @@ export function SessionBriefs({
   if (briefs.length === 0) return null;
   return (
     <details data-slot="session-briefs" className="group/briefs min-w-0">
-      <summary className="flex w-fit cursor-pointer max-md:min-h-11 list-none items-center gap-1 rounded-control font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex w-fit cursor-pointer max-lg:min-h-11 list-none items-center gap-1 rounded-control font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           className="size-4 text-muted-foreground transition-transform group-open/briefs:rotate-90 motion-reduce:transition-none"
           strokeWidth={1.5}

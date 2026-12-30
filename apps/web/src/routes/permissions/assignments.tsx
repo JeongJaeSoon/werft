@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   FieldLabel,
+  FilterBar,
   NativeSelect,
   RadioGroup,
   RadioGroupItem,
@@ -139,7 +140,7 @@ export function Assignments({
           </AlertActions>
         </Alert>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <FilterBar>
         {rows.length > 0 ? (
           <>
             <SearchInput
@@ -148,7 +149,6 @@ export function Assignments({
               placeholder={t("permissions.findTarget")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              wrapperClassName="max-md:max-w-none max-md:basis-full"
             />
             <NativeSelect
               aria-label={t("permissions.target")}
@@ -174,7 +174,7 @@ export function Assignments({
           <Plus aria-hidden="true" />
           {t("permissions.addTarget")}
         </Button>
-      </div>
+      </FilterBar>
       <EntrySplit
         label={t("permissions.assignments")}
         list={

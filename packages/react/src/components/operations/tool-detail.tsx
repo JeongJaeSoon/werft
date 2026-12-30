@@ -164,7 +164,6 @@ export function ToolDetail({
             <div className="mb-3 flex flex-wrap gap-2">
               <SegmentedControl
                 aria-label={messages.callPick}
-                size="sm"
                 value={callPick}
                 onValueChange={(value) =>
                   onCallPickChange(value as ToolCallPick)
@@ -178,7 +177,6 @@ export function ToolDetail({
               </SegmentedControl>
               <SegmentedControl
                 aria-label={messages.callSort}
-                size="sm"
                 value={callSort}
                 onValueChange={(value) =>
                   onCallSortChange(value as ToolCallSort)

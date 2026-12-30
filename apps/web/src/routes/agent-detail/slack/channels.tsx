@@ -201,8 +201,7 @@ function InviteCopy({
       <CopyButton
         value={command}
         variant="ghost"
-        size="sm"
-        className="h-5 min-w-5 px-1"
+        size="icon-sm"
         aria-label={t("slack.copyInvite")}
         title={command}
         icon="copy"
@@ -220,7 +219,7 @@ function InviteCopy({
           value={command}
           size={command.length}
           aria-label={t("slack.inviteCommand")}
-          className="h-6 w-auto px-2 font-mono text-caption"
+          className="w-auto max-w-full font-mono"
           onFocus={(event) => event.currentTarget.select()}
         />
       ) : null}

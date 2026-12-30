@@ -263,7 +263,7 @@ function WatchActions({
     : [];
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:mt-4 max-md:gap-y-4">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-lg:mt-4 max-lg:gap-y-4">
         {children}
         <Button
           type="button"

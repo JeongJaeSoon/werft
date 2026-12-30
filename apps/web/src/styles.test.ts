@@ -65,7 +65,9 @@ describe("styles.css", () => {
   test("shows keyboard focus on every interactive element", () => {
     const rule =
       css.match(/([^}]*):focus-visible\s*\{[^}]*outline:[^}]*\}/)?.[0] ?? "";
-    for (const selector of ["a", "button", "input", "select"]) {
+    // A line field is ringed around what is drawn of it (packages/ui).
+    const line = ":not(.werft-line-field)";
+    for (const selector of ["a", "button", `input${line}`, `select${line}`]) {
       expect(rule).toContain(`${selector}:focus-visible`);
     }
   });
