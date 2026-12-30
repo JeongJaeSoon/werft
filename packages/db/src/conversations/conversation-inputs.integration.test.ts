@@ -187,17 +187,9 @@ integration("web inputs in conversation_inputs (0319)", () => {
     expect(rows.map((row) => row.input_text)).toEqual(["deploy"]);
   });
 
-  test("two retries racing leave one row and one topic", async () => {
+  test("two retries racing leave one row, in the DM's one talk", async () => {
     for (let round = 0; round < 5; round += 1) {
       const conversationId = await dm(member);
-      const topics = () =>
-        pool
-          .query(
-            "SELECT count(*)::int AS n FROM conversation_topics WHERE conversation_id = $1",
-            [conversationId],
-          )
-          .then(({ rows }) => rows[0]?.n as number);
-      const before = await topics();
       const same = request({ conversationId });
       const [a, b] = await Promise.all([
         inputs.takeWebInput(same),
@@ -212,7 +204,11 @@ integration("web inputs in conversation_inputs (0319)", () => {
       expect(
         await inputRows("client_message_id = $1", [same.clientMessageId]),
       ).toHaveLength(1);
-      expect(await topics()).toBe(before + 1);
+      const { rows: topics } = await pool.query(
+        "SELECT id FROM conversation_topics WHERE conversation_id = $1",
+        [conversationId],
+      );
+      expect(topics).toEqual([{ id: a.receipt.topicId }]);
     }
   });
 

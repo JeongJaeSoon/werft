@@ -65,6 +65,7 @@ const work: StoredWork = {
     null,
   ],
   channels: ["C2"],
+  staysPrivate: false,
 };
 
 function world(
@@ -75,8 +76,10 @@ function world(
     member?: ChannelMembership;
     threadTask?: ConversationThreadTask;
     ended?: "mark" | "keep" | "sources";
+    found?: StoredWork[];
   } = {},
 ) {
+  const notesRead: string[] = [];
   const places: WorkPlace[] = [];
   const settled: unknown[] = [];
   const kept: { ids: string[]; sources: SourceKey[] } = {
@@ -87,6 +90,9 @@ function world(
     turns: {
       threadTask: async () => over.threadTask ?? null,
       markInternalRead: async () => over.ended !== "mark",
+      async markNotesRead(turnId) {
+        notesRead.push(turnId);
+      },
       async addDirectSources(_turnId, keys) {
         kept.sources.push(...keys);
         return over.ended !== "sources";
@@ -107,7 +113,7 @@ function world(
     finder: {
       async search(place) {
         places.push(place);
-        return { works: [work], more: false };
+        return { works: over.found ?? [work], more: false };
       },
       read: async () => null,
     },
@@ -132,6 +138,7 @@ function world(
     } as never,
   });
   return {
+    notesRead,
     places,
     settled,
     kept,
@@ -270,6 +277,21 @@ describe("conversationWorkTool", () => {
       expect(told).not.toHaveProperty("works");
     }
   });
+
+  test("[보안] a DM's turn told of work that stays its person's is taken to know the notes", async () => {
+    const turn = turnOf({ place: { kind: "dm", personUserId: userId } });
+    const audiences: MemoryAudience[] = [
+      { kind: "person", userId, teamId: null },
+    ];
+    for (const [found, notesRead] of [
+      [[work], []],
+      [[work, { ...work, staysPrivate: true }], [turn.turnId]],
+    ] as const) {
+      const w = world(turn, { audiences, found: [...found] });
+      await w.told();
+      expect(w.notesRead).toEqual([...notesRead]);
+    }
+  });
 });
 
 describe("conversationStatusTool", () => {
@@ -283,8 +305,11 @@ describe("conversationStatusTool", () => {
       ended?: boolean;
       task?: null;
       open?: boolean;
+      /** The note of the one thing it waits for; absent, it waits for none. */
+      note?: string | null;
     } = {},
   ) {
+    const notesRead: string[] = [];
     const asked: StatusAsk[] = [];
     const places: unknown[] = [];
     const door = async () => over.member ?? "member";
@@ -301,13 +326,18 @@ describe("conversationStatusTool", () => {
       store: {
         waits: async (ask: StatusAsk) => {
           asked.push(ask);
-          return [];
+          return over.note === undefined
+            ? []
+            : [{ for: "time", note: over.note, since: AT, until: AT }];
         },
       } as never,
       turns: {
         threadTask: async () =>
           over.task === null ? null : ({ sessionId: "task-1" } as never),
         markInternalRead: async () => over.ended !== true,
+        markNotesRead: async (turnId) => {
+          notesRead.push(turnId);
+        },
       },
       people: createTurnPeople({
         store: { askersOf: async () => over.askers ?? { kind: "none" } },
@@ -327,7 +357,13 @@ describe("conversationStatusTool", () => {
       { about: "waits" },
       { turn, requestId: "r" },
     );
-    return { ask: asked[0], places, told: structuredContent, isError };
+    return {
+      ask: asked[0],
+      notesRead,
+      places,
+      told: structuredContent,
+      isError,
+    };
   }
   const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
   const inDm = () => turnOf({ place: { kind: "dm", personUserId: userId } });
@@ -407,5 +443,20 @@ describe("conversationStatusTool", () => {
   test("[보안] a turn that can no longer keep what it read is told nothing", async () => {
     const { ask, isError } = await askedIn(turnOf(), { ended: true });
     expect([ask, isError]).toEqual([undefined, true]);
+  });
+
+  test("[보안] a DM's turn told what a wait was noted with is taken to know the notes", async () => {
+    const turn = inDm();
+    const read = async (note?: string | null, of = turn) =>
+      (
+        await askedIn(of, {
+          audiences: alone,
+          ...(note !== undefined && { note }),
+        })
+      ).notesRead;
+    expect(await read("ask about May again")).toEqual([turn.turnId]);
+    expect(await read(null)).toEqual([]);
+    expect(await read()).toEqual([]);
+    expect(await read("ask about May again", turnOf())).toEqual([]);
   });
 });

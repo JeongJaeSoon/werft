@@ -46,7 +46,7 @@ export async function putWords(
       ${word})`);
   await run(sql`
     UPDATE turns SET message = ${word}, terminal_reason = ${word},
-      result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
+      talk_before = ${said}::jsonb, result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
   await run(sql`
     UPDATE sessions SET title = ${word}, task_request = ${said}::jsonb,
       task_interpretation = ${said}::jsonb, restore_failure_reason = ${word},
@@ -197,6 +197,9 @@ export async function putWords(
       ${`${word}.zip`}, 'too_many')
     ON CONFLICT (workspace_id, team_id, channel_id, ts, file_id)
       DO UPDATE SET name = excluded.name`);
+  await run(sql`
+    INSERT INTO conversation_topic_summaries (id, topic_id, text, from_at)
+    VALUES (gen_random_uuid(), ${topicId}::uuid, ${word}, now())`);
   await run(sql`
     INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,

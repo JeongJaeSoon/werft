@@ -5,6 +5,7 @@ import {
   Outlet,
   useRouter,
   useRouterState,
+  useSearch,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
 import { queryScopeOf, sessionQuery } from "@werft-ai/core";
@@ -87,6 +88,8 @@ import { useSavedLocale } from "../i18n/saved-locale.ts";
 import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
+import { threadTitle } from "./dm-state.ts";
+import { useOpenThread } from "./dm-talk-data.ts";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -272,6 +275,7 @@ function AuthedShell() {
   const run = { pending: logout.isPending, run: () => logout.mutate() };
   const pathname = usePathname();
   const head = usePhoneHead(groups, pathname);
+  const threadHead = useThreadHead(pathname);
   useTabTitle(head.title);
   // Drawn on a phone only, not merely hidden from md: the tabs would repeat
   // the sidebar's rows by name in the document.
@@ -296,13 +300,13 @@ function AuthedShell() {
       <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
         {phone ? (
           <ShellPhoneHeader
-            head={head}
+            head={threadHead ?? head}
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
             // no sidebar to hold the button. The account page and the teams
             // are settings, where the design draws none.
-            work={startsConversations(pathname)}
+            work={threadHead === null && startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -371,13 +375,21 @@ interface PhoneHead {
     /** An agent's overview. */
     | { readonly agent: string }
     /** An agent's routines. */
-    | { readonly routinesOf: string };
+    | { readonly routinesOf: string }
+    /** The person's own talk with an agent, or the list of its threads. */
+    | { readonly talkWith: string; readonly threads: boolean };
 }
 
 function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
   if (typeof back === "string") return { to: back } as const;
   if ("session" in back)
     return { to: "/sessions/$id", params: { id: back.session } } as const;
+  if ("talkWith" in back)
+    return {
+      to: "/dm/$agentId",
+      params: { agentId: back.talkWith },
+      search: back.threads ? { threads: true } : {},
+    } as const;
   if ("agent" in back)
     return {
       to: "/agents/$id",
@@ -525,6 +537,27 @@ function usePhoneHead(
   return here.group === work
     ? { title, own }
     : { title, own, back: settingsBack(pathname) };
+}
+
+/**
+ * What the line says while a thread of a talk, or their list, covers it; null
+ * otherwise. It leads back one step: to the list a thread was opened from, or
+ * to the talk.
+ */
+function useThreadHead(pathname: string): PhoneHead | null {
+  const { t } = useI18n();
+  const agentId = DM_AGENT_PATH.exec(pathname)?.[1] ?? "";
+  const { topic, threads } = useSearch({ strict: false });
+  const { thread } = useOpenThread(agentId, topic ?? null, false);
+  if (agentId === "" || (topic === undefined && threads !== true)) return null;
+  return {
+    title: thread ? threadTitle(t, thread) : t("dm.talk.threads"),
+    own: true,
+    back: {
+      talkWith: agentId,
+      threads: topic !== undefined && threads === true,
+    },
+  };
 }
 
 function ShellPhoneHeader({

@@ -43,6 +43,20 @@ export const turnInputHanded = (input: {
       AND resource = ${conversationTurnInputScope(input.sessionId)}
       AND key = ${input.turnId})`);
 
+/** The turn of its task that input became; null while it is not in it. */
+export const turnInputHandedAs = (input: {
+  workspaceId: string;
+  sessionId: SessionId;
+  turnId: string;
+}) =>
+  expression(sql`
+  (SELECT (r.target_ref ->> 'turn_id')::integer
+    FROM idempotency_keys k JOIN receipts r ON r.id = k.receipt_id
+    WHERE k.principal = ${input.workspaceId}
+      AND k.operation = ${APPEND_MESSAGE}
+      AND k.resource = ${conversationTurnInputScope(input.sessionId)}
+      AND k.key = ${input.turnId})`);
+
 /** A turn of `session` made at `since` or later. */
 export const turnSince = (session: Expression, since: Expression) =>
   condition(sql`EXISTS (SELECT 1 FROM turns t

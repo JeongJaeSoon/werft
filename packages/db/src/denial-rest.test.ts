@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { webSessionIdSchema } from "@werft-ai/contracts";
+import { type SessionId, webSessionIdSchema } from "@werft-ai/contracts";
 import type { Caller, WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, ne, sql } from "drizzle-orm";
@@ -209,6 +209,15 @@ test("[보안] once a set-aside request is deleted, every turn that was handed i
     deletedAt: new Date(),
   });
   expect(await judged()).toEqual({ turns: [4, 6, 7], messages: [4] });
+  // Taken out since, the first of them was handed it still.
+  const out = await createPostgresSessionStops(db as never).cancelQueued({
+    principal: owner,
+    sessionId: id as SessionId,
+    idempotencyKey: randomUUID(),
+    turn: taken.turnId,
+  });
+  expect(out.outcome).toBe("cancelled");
+  expect((await judged()).turns).toEqual([4, 6, 7]);
 });
 
 /** What a waiting poll asks between its reads: whether to read again. */

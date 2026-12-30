@@ -322,6 +322,48 @@ describe("an agent finds its own work", () => {
     expect(titles(await search({ words: [mark] }, inDm()))).toEqual([mark]);
   });
 
+  test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
+    const mark = `stays${randomUUID().slice(0, 8)}`;
+    const one = async (
+      scope: "private" | "workspace",
+      {
+        staysPrivate = false,
+        started = true,
+        folders = [] as string[] | null,
+      } = {},
+    ) => {
+      const id = await work({ title: mark, session: { staysPrivate } });
+      await db
+        .insert(schema.sessionShares)
+        .values({ sessionId: id, ownerId: ws, workspaceId: ws, scope });
+      await db
+        .update(schema.turns)
+        .set({
+          startedAt: started ? new Date() : null,
+          memoryAccess: "read_write",
+          memoryFolderIds: folders,
+        })
+        .where(eq(schema.turns.sessionId, id));
+      return id;
+    };
+    const expected = new Map([
+      [await one("private"), false],
+      [await one("private", { staysPrivate: true }), true],
+      [await one("private", { folders: null }), true],
+      [await one("private", { folders: null, started: false }), false],
+      // Others are shown it already.
+      [await one("workspace", { folders: null }), false],
+    ]);
+    expect(
+      new Map(
+        (await search({ words: [mark] }, inDm())).map((found) => [
+          found.id,
+          found.staysPrivate,
+        ]),
+      ),
+    ).toEqual(expected);
+  });
+
   test("not by a message that was deleted since", async () => {
     const mark = `gone${randomUUID().slice(0, 8)}`;
     const ts = "1700000000.000100";
@@ -590,6 +632,32 @@ describe("an agent finds its own work", () => {
       });
       expect(await search({ words: [mark] })).toEqual([]);
       expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] stays its person's where it was made in their DM", async () => {
+      const mark = `idea${randomUUID().slice(0, 8)}`;
+      const conversationId = randomUUID();
+      await db.insert(schema.conversations).values({
+        id: conversationId,
+        workspaceId: ws,
+        agentId,
+        kind: "dm",
+        personUserId: asker,
+      } as never);
+      const mine = await proposal(mark, PUBLIC, { conversationId } as never);
+      const shared = await proposal(mark, PUBLIC);
+      const found = new Map(
+        (await search({ words: [mark] }, inDm())).map((one) => [
+          one.id,
+          one.staysPrivate,
+        ]),
+      );
+      expect(found).toEqual(
+        new Map([
+          [mine, true],
+          [shared, false],
+        ]),
+      );
     });
 
     /** One a look-around made, its card in the public channel. */

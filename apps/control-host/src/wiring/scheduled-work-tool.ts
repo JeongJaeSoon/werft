@@ -44,10 +44,13 @@ export function wireScheduledWorkTool(
   async function askerOf(
     turn: ConversationToolTurn,
   ): Promise<ScheduledWorkAsker | null> {
-    const { workspaceId, agentId, turnId, thread } = turn;
+    const { workspaceId, agentId, turnId, place, thread } = turn;
     const slackUserId = await slackAskerOf(db, turnId);
     const app = await deps.appStore.findForAgent(workspaceId, agentId);
-    if (slackUserId === null || thread === null || !app?.appId) return null;
+    const channel = place.kind === "dm" ? place.channel : place;
+    if (slackUserId === null || channel === undefined || !app?.appId) {
+      return null;
+    }
     const { appId } = app;
     const botToken = await slackBotToken(deps.secrets(), workspaceId, app.id);
     const person =
@@ -55,16 +58,16 @@ export function wireScheduledWorkTool(
         ? ({ kind: "unconfirmed" } as const)
         : await confirmSlackPerson(
             { slack: deps.botApi, links: deps.links, logger: deps.logger },
-            { workspaceId, teamId: thread.teamId, slackUserId, botToken },
+            { workspaceId, teamId: channel.teamId, slackUserId, botToken },
           );
     const confirmed = person.kind === "confirmed" ? person : null;
     const caller = confirmed && consoleCallerOf(confirmed, workspaceId);
     const at = {
       workspaceId,
       agentId,
-      teamId: thread.teamId,
-      channelId: thread.channelId,
-      threadTs: thread.ts,
+      teamId: channel.teamId,
+      channelId: channel.channelId,
+      threadTs: thread?.ts ?? "",
     };
     /** Whether Slack says if they are in the channel, and has it read. */
     const placeKnown = async (channelId: string) => {

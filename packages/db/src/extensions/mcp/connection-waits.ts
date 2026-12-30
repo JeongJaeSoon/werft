@@ -163,18 +163,23 @@ export async function endConnectionWait(
 
 /**
  * Keeps that a person stopped the work of the session's waits, or of those
- * `askedBy` asked for, taken up too. `goingOf` is the query of the ids of those
+ * `askedBy` asked for, or of the turn `asked`, taken up too. `goingOf` is the query of the ids of those
  * that would have gone on, given which waits `w` the stop is of: read in the
  * same statement, before the stop is kept. How many they were.
  */
 export async function stopConnectionWaits(
   tx: Database,
-  { sessionId, askedBy }: { sessionId: string; askedBy: string | null },
+  {
+    sessionId,
+    askedBy,
+    asked,
+  }: { sessionId: string; askedBy: string | null; asked?: number },
   goingOf: (ofStop: SQL) => SQL,
 ): Promise<number> {
   const ofStop = (w: SQL) => sql`(${w}.session_id = ${sessionId}::uuid
     AND ${w}.state IN ('waiting', 'going_on')
-    ${askedBy === null ? sql`` : sql`AND ${w}.requester_user_id = ${askedBy}::uuid`})`;
+    ${askedBy === null ? sql`` : sql`AND ${w}.requester_user_id = ${askedBy}::uuid`}
+    ${asked === undefined ? sql`` : sql`AND ${w}.turn_sequence = ${asked}`})`;
   const rows = rowsOf<{ stopped: boolean }>(
     await tx.execute(sql`
       WITH going AS (${goingOf(ofStop(sql`w`))})

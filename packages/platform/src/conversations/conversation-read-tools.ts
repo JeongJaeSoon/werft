@@ -767,6 +767,10 @@ export function createConversationReadTools(deps: {
       if (member === "shut") {
         return { outcome: "refused", reason: "not_channel_member" };
       }
+      // What was said and done there may have come from the agent's notes.
+      if (turn.place.kind === "dm") {
+        await deps.store.markNotesRead(turn.turnId);
+      }
       try {
         switch (read.tool) {
           case "read_thread":

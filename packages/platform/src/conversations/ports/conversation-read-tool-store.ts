@@ -10,6 +10,7 @@ import type {
   ConversationTurnLeaseId,
   RetiredConversationReadTool,
   SCHEDULED_WORK_TOOL,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -35,7 +36,12 @@ export type ConversationToolPlace =
       /** Not known to be public: a kind no binding names is held private. */
       private: boolean;
     }
-  | { kind: "dm"; personUserId: string };
+  | {
+      kind: "dm";
+      personUserId: string;
+      /** The DM in Slack, once Slack has placed the topic there. */
+      channel?: { teamId: string; channelId: string };
+    };
 
 /** The turn a read tool call is for, as the server holds it, never as asked. */
 export type ConversationToolTurn = {
@@ -48,7 +54,10 @@ export type ConversationToolTurn = {
   requester: { kind: string; id: string };
   installationId: string | null;
   place: ConversationToolPlace;
-  /** The topic's Slack thread; null for a web topic Slack has not placed. */
+  /**
+   * The topic's Slack thread; null for a web topic Slack has not placed, and
+   * for a DM's own talk, which is in none.
+   */
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
@@ -145,6 +154,8 @@ export type ConversationTopicTurn = {
   overflow: boolean;
   /** A tool of it read what only an internal channel's turn is given. */
   readInternal: boolean;
+  /** It held the agent's notes of its DM, or what it held was not kept. */
+  toldNotes: boolean;
   /** `find_work` told it of the agent's work. */
   toldWork: boolean;
 };
@@ -186,9 +197,10 @@ export interface ConversationReadToolStore {
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
        * follow-up tool, the wait tool, the scheduled work tool, one every turn
-       * has or one that hands work on: each counts the same. Only the names of
-       * a read tool, the scheduled work tool and the one that finds the agent's
-       * other work are kept as what the turn read.
+       * has, one that hands work on or the one that reads a DM's record: each
+       * counts the same. Only the names of a read tool, the scheduled work tool
+       * and the one that finds the agent's other work are kept as what the turn
+       * read.
        */
       tool:
         | ConversationReadTool
@@ -200,7 +212,8 @@ export interface ConversationReadToolStore {
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL
         | typeof SCHEDULED_WORK_TOOL
-        | GivingToolName;
+        | GivingToolName
+        | typeof TALK_RECORD_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;
@@ -275,6 +288,11 @@ export interface ConversationReadToolStore {
    * before it is handed on; false when the turn is no longer running.
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
+  /**
+   * Keeps that a DM's turn read what may say the agent's notes of it again,
+   * before it is handed on (`TalkTold.notes`).
+   */
+  markNotesRead(turnId: ConversationTurnId): Promise<void>;
   /**
    * The places among `places` no agent reads any more: Slack or an owner
    * deleted the post, or an owner hid the thread it is in.
