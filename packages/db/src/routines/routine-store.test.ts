@@ -16,10 +16,14 @@ import {
   type RoutineStore,
   RoutineTransitionRefusedError,
 } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
@@ -32,6 +36,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -1941,6 +1946,31 @@ describe("routine store", () => {
       { sourceId, mark: "one" },
     ]);
     expect(await store.lastMarks(crypto.randomUUID())).toBeNull();
+  });
+
+  test("openedSession finds the session made under a run's own key in its workspace, and no other's", async () => {
+    const run = { id: crypto.randomUUID() };
+    const opened = (id = run.id, workspaceId = world.workspaceId) =>
+      store.openedSession({ id }, workspaceId);
+    expect(await opened()).toBeNull();
+    const made = await createSessionUnitOfWorkWithoutSurface(
+      db,
+    ).acceptInputAtomic({
+      principal: testCaller(world.workspaceId),
+      idempotencyKey: run.id,
+      payloadHash: crypto.randomUUID(),
+      title: "morning rounds",
+      titleSource: "derived",
+      repository: "none",
+      agentReleaseId: await fixtureRelease(db, world.workspaceId),
+      model: TEST_MODEL,
+      message: "look around",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    expect(await opened()).toBe(made.response.session_id);
+    expect(await opened(crypto.randomUUID())).toBeNull();
+    expect(await opened(run.id, crypto.randomUUID())).toBeNull();
   });
 
   test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {

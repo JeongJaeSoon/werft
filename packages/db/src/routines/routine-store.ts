@@ -68,6 +68,7 @@ import {
   principalReceipt,
   routineTurnStatuses,
   sessionCleanedUp,
+  sessionMadeUnderKey,
   sessionPart,
   sessionParts,
   sessionProviderTokens,
@@ -708,6 +709,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             providerTokens: Number(row.provider_tokens),
           };
     },
+
+    openedSession: ({ id }, workspaceId) =>
+      sessionMadeUnderKey(db, { principal: workspaceId, key: id }),
 
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),

@@ -251,6 +251,7 @@ function world(
     claim: unused,
     openRuns: unused,
     joinedSession: unused,
+    openedSession: unused,
     skipsBefore: unused,
     pause: unused,
     resume: unused,

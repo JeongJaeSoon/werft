@@ -360,6 +360,7 @@ export type RoutinePassDeps = {
     | "openRuns"
     | "skipsBefore"
     | "joinedSession"
+    | "openedSession"
     | "attachRunSession"
     | "finishRun"
     | "runBudgetRefused"
@@ -745,6 +746,17 @@ export async function runRoutinePass(
     }
   }
 
+  /** A look-around's session: nothing spent before it, its first turn. */
+  const noteOpened = async (run: RoutineRunRecord, sessionId: string) => {
+    await deps.store.attachRunSession(run.id, {
+      sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    result.started += 1;
+  };
+
   // A look-around run posts nothing before it has something to propose, so
   // it has no thread: its session opens on its own, keyed by the run, under
   // the channel's conversation and shared as a message there would be, through
@@ -851,17 +863,17 @@ export async function runRoutinePass(
         left_out: [...handed.leftOut.values()].reduce((a, b) => a + b, 0),
       });
     }
-    await deps.store.attachRunSession(run.id, {
-      sessionId,
-      sessionTokensAtStart: 0,
-      turnSequence: 1,
-      noticeTs: null,
-    });
-    result.started += 1;
+    await noteOpened(run, sessionId);
   };
 
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
+    if (routine.kind === "look_around") {
+      // A pass that stopped before it noted the session it opened: whatever
+      // became of the routine since, the run's work is there.
+      const opened = await deps.store.openedSession(run, routine.workspaceId);
+      if (opened !== null) return noteOpened(run, opened);
+    }
     // A try still waiting in its line leaves it with the run.
     const leaveLine = async () => {
       const last = await deps.turns.latest(run.id);

@@ -399,6 +399,11 @@ export interface RoutineStore {
   skipsBefore(run: RoutineRunRecord): Promise<RoutineSkipCount[]>;
   /** The session a run would join; null when there is none. */
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
+  /** The session made under the run's own key; null when none was. */
+  openedSession(
+    run: Pick<RoutineRunRecord, "id">,
+    workspaceId: string,
+  ): Promise<string | null>;
   /** `on` to `paused`. */
   /** Never `channel_shared`: recording a share pauses its channel's routines. */
   pause(
