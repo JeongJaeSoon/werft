@@ -1,5 +1,7 @@
 import {
   SESSION_CLEANUP_DEFERRED_REASON_VALUES,
+  SESSION_REMOVAL_CAUSE_VALUES,
+  type SessionRemovalCause,
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -47,6 +49,9 @@ export const sessionCleanups = pgTable(
       .references(() => sessions.id),
     workspaceId: uuid("workspace_id"),
     state: text().$type<(typeof SESSION_CLEANUP_STATES)[number]>().notNull(),
+    // What put it away, from `deleted` on. Null on a row of a release before
+    // this was kept, which `removalCause` reads all the same.
+    cause: text().$type<SessionRemovalCause>(),
     // New for each notice: the outbox line's dedupe key.
     noticeId: uuid("notice_id").notNull(),
     // The installation's period when the session was told.
@@ -95,6 +100,10 @@ export const sessionCleanups = pgTable(
       sql`${table.state} IN (${sql.raw(sqlList(SESSION_CLEANUP_STATES))})
         AND ${table.slackNotice} IN (${sql.raw(sqlList(SESSION_CLEANUP_NOTICE_RESULTS))})
         AND ${table.periodDays} BETWEEN 30 AND 3650`,
+    ),
+    check(
+      "session_cleanups_cause_check",
+      sql`${table.cause} IN (${sql.raw(sqlList(SESSION_REMOVAL_CAUSE_VALUES))})`,
     ),
     check(
       "session_cleanups_state_check",
