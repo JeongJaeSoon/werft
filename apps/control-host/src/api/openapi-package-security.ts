@@ -77,6 +77,7 @@ const UPDATE = {
   repository_id: "example-app",
   name: "example/app",
   state: "needed",
+  last_checked_at: null,
   packages: [
     {
       registry: "npm",
