@@ -404,6 +404,7 @@ export const SESSION_TABLE_ITEM = {
   code_channels: "places",
   control_intents: "lifecycle",
   conversation_engagements: "places",
+  conversation_follow_ups: "waits",
   conversation_hide_requests: "audit",
   conversation_inputs: ["conversation", "sources"],
   conversation_judgments: "history",
