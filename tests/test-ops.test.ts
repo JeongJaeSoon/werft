@@ -1404,6 +1404,7 @@ case "$*" in
   *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check"|*"object-store-cli.ts check-target") exit 0 ;;
   *"checkpoint-pins-cli.ts lost-files") cat "${world}/lost-files"; exit 0 ;;
   *"checkpoint-pins-cli.ts give-up-lost-files "*)
+    echo "$last" > "${world}/gave-up"
     : > "${world}/lost-files"
     [ "$(cat "${world}/versions")" != "0 0" ] || { echo 0 > "${world}/moved-files"; echo 0 > "${world}/moved-records"; }
     exit 0 ;;
@@ -1669,7 +1670,7 @@ exec "${process.execPath}" "$@"
     ] as const)(
       "a LocalStack that lost %s stops the upgrade with what was lost, and goes on once that list is approved",
       async (_, answers, said, back, lost, after) => {
-        const { dir, upgrade, steps, pending } = await installation({
+        const { dir, upgrade, steps, pending, world } = await installation({
           "moved-files": "2",
           "moved-records": "1",
           ...answers,
@@ -1735,7 +1736,12 @@ exec "${process.execPath}" "$@"
         expect((await upgrade("--approve-lost-files", "")).exitCode).toBe(2);
         expect(await notable()).toEqual([]);
 
-        const approved = await upgrade("--approve-lost-files", list);
+        // Under a name no list of the upgrade has: what is given up is what
+        // the operator approved, not the list made in this run.
+        const own = join(dir, "approved");
+        await writeFile(own, await readFile(list, "utf8"));
+        const approved = await upgrade("--approve-lost-files", own);
+        expect(await readFile(join(world, "gave-up"), "utf8")).toBe(`${own}\n`);
         expect(approved.stderr).toContain("upgrade: done");
         expect(approved.exitCode).toBe(0);
         expect(await notable()).toEqual([
@@ -1746,7 +1752,7 @@ exec "${process.execPath}" "$@"
         const [record] = await readdir(approvals);
         expect(
           JSON.parse(await readFile(join(approvals, record ?? ""), "utf8")),
-        ).toMatchObject({ approval_file: list, lost });
+        ).toMatchObject({ approval_file: own, lost });
       },
       SHARED_MS,
     );
