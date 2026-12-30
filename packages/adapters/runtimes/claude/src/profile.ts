@@ -244,11 +244,11 @@ export function runtimeEnvironment(
   if (host.NODE_USE_ENV_PROXY !== undefined) {
     environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
   }
-  // Where the image keeps Node's headers: without it node-gyp would download
-  // them (apps/worker/Dockerfile).
-  if (host.npm_package_config_node_gyp_nodedir !== undefined) {
-    environment.npm_package_config_node_gyp_nodedir =
-      host.npm_package_config_node_gyp_nodedir;
+  // What the image tells tools of its own files (apps/worker/Dockerfile):
+  // Node's headers, which node-gyp would download, and the matplotlib
+  // settings that draw Korean and Japanese.
+  for (const name of ["npm_package_config_node_gyp_nodedir", "MATPLOTLIBRC"]) {
+    if (host[name] !== undefined) environment[name] = host[name];
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

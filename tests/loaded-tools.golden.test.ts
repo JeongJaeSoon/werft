@@ -38,16 +38,25 @@ const NO_STORES = {} as never;
 
 type Row = { whole: string[]; named: string[]; instructions: string };
 
-/** Only the names: a work session finds the definitions as it needs them. */
+/**
+ * Only the names, but for a tool marked to be there from the start: a work
+ * session finds the other definitions as it needs them.
+ */
 function workSession(): Row {
   const werft = [
     ...werftMcpParts({ version: "test" }, NO_STORES),
     handoffPart(NO_STORES),
-  ].flatMap((part) => (part.tools ?? []).map(({ name }) => name));
+  ].flatMap((part) => part.tools ?? []);
   return {
-    whole: [],
+    whole: werft
+      .filter((tool) => tool.loadedAtStart)
+      .map(({ name, description, inputSchema }) =>
+        JSON.stringify({ name, description, inputSchema }),
+      ),
     named: [
-      ...werft.map((name) => `mcp__werft__${name}`),
+      ...werft
+        .filter((tool) => !tool.loadedAtStart)
+        .map(({ name }) => `mcp__werft__${name}`),
       ...GITHUB_MCP_FIXED_TOOLS.map((name) => `mcp__github__${name}`),
     ],
     instructions: `${WERFT_MCP_INSTRUCTIONS}\n\n${SESSION_TOOLS}`,

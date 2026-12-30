@@ -63,6 +63,7 @@ import {
   packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  temporaryDirectory,
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
@@ -469,6 +470,7 @@ export function runtimeStart(
         : { memoryDirectory: launch.memoryDirectory }),
       ...(launch.hideAsk === undefined ? {} : { hideAsk: launch.hideAsk }),
       readableDirectories: [turnFilesDirectory(config.runtime.home)],
+      tmpDir: temporaryDirectory(config.runtime.home),
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),

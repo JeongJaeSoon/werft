@@ -616,7 +616,7 @@ describe("app Dockerfiles", () => {
     );
     expect(shipped).toContain(" /usr/local/share/doc/sarasa/LICENSE\n");
     expect(
-      read("packages/adapters/runtimes/claude/src/repository-instructions.ts"),
+      read("packages/platform/src/extensions/builtin/parts/guide-texts.ts"),
     ).toContain(`${folder}SarasaUiJ-Regular.ttf`);
   });
 

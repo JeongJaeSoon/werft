@@ -168,7 +168,7 @@ await works(
   "npm --version && npx --version && python3 --version && pip --version && go version && command -v gofmt && make --version && gcc --version && g++ --version && curl --version && jq --version",
 );
 await works("no root", 'test "$(id -u)" != 0 && ! command -v sudo');
-// The path SESSION_TOOLS names. A script a font lacks draws as its box for a
+// The path the cjk-fonts guide names (guide-texts.ts). A script a font lacks draws as its box for a
 // missing character, the same for each.
 await files({
   "fonts/make.py": `
@@ -243,14 +243,42 @@ await works(
   "cd py && python3 -m venv .venv && .venv/bin/pip install iniconfig==2.1.0",
 );
 
-// What TMP_RUNS_NOTHING tells the agent (repository-instructions.ts).
+// The second is what a limited container's /tmp does to the first.
 const cython = "pip install --no-binary pyyaml pyyaml==6.0.3";
+await works("a build that runs a compiled tool", cython);
 await refused(
-  "a build that runs a compiled tool from /tmp",
-  cython,
+  "the same build in /tmp",
+  `TMPDIR=/tmp ${cython} --force-reinstall --no-cache-dir`,
   /failed to map segment/,
 );
-await works("the same build outside /tmp", `TMPDIR=$HOME/.cache ${cython}`);
+// matplotlib only warns of a letter its font lacks, and draws a box.
+await files({
+  "chart/make.py": `
+import warnings
+warnings.simplefilter("error")
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+def draw():
+    figure, axes = plt.subplots()
+    axes.plot([-1, 0, 1], [3, 1, 2], label="서울 매출")
+    axes.set_title("월별 매출 東京の売上 ひらがな ⚙ $x^2$")
+    axes.legend()
+    figure.savefig("chart/chart.png")
+    plt.close(figure)
+
+draw()
+plt.rcParams["font.family"] = "sans-serif"
+draw()
+print("drawn")
+`,
+});
+await works(
+  "a matplotlib chart that names no font draws Korean and Japanese",
+  "pip install matplotlib==3.10.8 && python3 chart/make.py && rm -r chart",
+  "drawn",
+);
 await native;
 
 const after = await checkpoint();

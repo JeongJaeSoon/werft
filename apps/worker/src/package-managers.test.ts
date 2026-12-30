@@ -24,6 +24,7 @@ import {
   packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  temporaryDirectory,
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
@@ -33,7 +34,7 @@ const RELAY = "http://127.0.0.1:41000";
 const HOME = "/home/worker";
 
 describe("packageManagerFiles", () => {
-  const files = packageManagerFiles(HOME, RELAY);
+  const files = packageManagerFiles(RELAY);
 
   test("npm reads the relay as its registry", () => {
     expect(files.npm).toBe("registry=http://127.0.0.1:41000/packages/npm/\n");
@@ -59,12 +60,11 @@ describe("packageManagerFiles", () => {
       GOPROXY: "http://127.0.0.1:41000/packages/go",
       GOSUMDB: "sum.golang.org http://127.0.0.1:41000/packages/gosum",
       GOFLAGS: "-mod=readonly -modcacherw",
-      GOTMPDIR: "/home/worker/go/tmp",
     });
   });
 
   test("the session's own modules skip the proxy and the checksum database", () => {
-    const go = packageManagerFiles(HOME, RELAY, undefined, [
+    const go = packageManagerFiles(RELAY, undefined, [
       "github.com/o/a",
       "github.com/o/b",
     ]).go.split("\n");
@@ -144,7 +144,7 @@ describe("packageManagerFiles", () => {
   });
 
   test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {
-    const github = packageManagerFiles(HOME, RELAY, {
+    const github = packageManagerFiles(RELAY, {
       npm: ["acme", "acme-labs"],
       rubygems: ["acme"],
     });
@@ -177,13 +177,8 @@ describe("the files and directories under HOME", () => {
   afterEach(async () => {
     await rm(base, { recursive: true, force: true });
   });
-  const goBuilds = async () =>
-    /^GOTMPDIR=(.*)$/m.exec(
-      await readFile(join(home, PACKAGE_MANAGER_FILES.go), "utf8"),
-    )?.[1] ?? "";
 
-  test("what is downloaded and installed goes to the workspace volume, inside .git, where no capture takes it", async () => {
-    await writePackageManagerConfig(home, RELAY);
+  test("what is downloaded, built and installed goes to the workspace volume, inside .git, where no capture takes it", async () => {
     await placePackageDirectories(home, workspace);
     for (const name of PACKAGE_DIRECTORIES) {
       await writeFile(join(home, name, "download"), name);
@@ -191,7 +186,9 @@ describe("the files and directories under HOME", () => {
         join(workspace, ".git", "werft-packages-"),
       );
     }
-    expect((await stat(await goBuilds())).isDirectory()).toBe(true);
+    expect(await realpath(temporaryDirectory(home))).toStartWith(
+      join(workspace, ".git", "werft-packages-"),
+    );
 
     // The next worker on the volume removes it all before it places its own,
     // Go's read-only modules included.
@@ -230,17 +227,24 @@ describe("the files and directories under HOME", () => {
     await releasePackageDirectories(workspace);
   });
 
-  test("a workspace without .git, and a directory already in HOME, stay as they are, and Go still has where to build", async () => {
+  test("a workspace without .git, and a directory already in HOME, stay as they are, and the session still has a TMPDIR", async () => {
     await rm(join(workspace, ".git"), { recursive: true });
-    await writePackageManagerConfig(home, RELAY);
     await placePackageDirectories(home, workspace);
     expect(await readdir(workspace)).toEqual([]);
-    expect(await realpath(await goBuilds())).toBe(join(home, "go", "tmp"));
+    const temporary = temporaryDirectory(home);
+    expect(await realpath(temporary)).toBe(temporary);
 
     await mkdir(join(workspace, ".git"));
     await placePackageDirectories(home, workspace);
-    expect(await realpath(await goBuilds())).toBe(join(home, "go", "tmp"));
+    expect(await realpath(temporary)).toBe(temporary);
     expect(await realpath(join(home, ".npm"))).not.toBe(join(home, ".npm"));
+  });
+
+  test("links that cannot be made still leave the session a TMPDIR", async () => {
+    // A file where a link's folder should be.
+    await writeFile(join(home, ".cargo"), "");
+    await expect(placePackageDirectories(home, workspace)).rejects.toThrow();
+    expect((await stat(temporaryDirectory(home))).isDirectory()).toBe(true);
   });
 
   test("replaces each file under HOME, an earlier address gone, readable by the worker alone", async () => {

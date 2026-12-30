@@ -36,6 +36,12 @@ export type WerftMcpTool<Call = WerftMcpCall> = {
   /** Writes in Werft: listed without the read-only hint. */
   writes?: true;
   /**
+   * An engine that leaves a server's tools to a search sends this one whole
+   * from the first request all the same. For the few a model must see before
+   * it knows to look for them.
+   */
+  loadedAtStart?: true;
+  /**
    * Whether the call's session sees the tool, asked on every list and every
    * call: a session it is not available to finds no such tool. Every
    * session sees a tool without it.

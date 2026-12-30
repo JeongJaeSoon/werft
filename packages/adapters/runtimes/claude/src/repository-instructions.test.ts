@@ -14,7 +14,6 @@ import {
   MEMORY_SEEN_FROM_HERE,
   SESSION_TOOLS,
   systemPromptAppend,
-  TMP_RUNS_NOTHING,
   WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
 
@@ -139,7 +138,7 @@ describe("systemPromptAppend", () => {
       "whether a person, a task or a routine asks",
       "when they want no pull request, only to see the change, or a push straight to a branch, do exactly that",
       "open the pull request with X as its `base`, and push nothing to X itself",
-      "open no other then, and push your commits to that pull request's own branch",
+      "open no other, and push your commits to that pull request's own branch",
       "answer it with no branch and no pull request",
       "one question, once",
       "that it is only in this session's workspace, which no person can open or push from",
@@ -176,26 +175,6 @@ describe("systemPromptAppend", () => {
       `platform\n\n${EVERY_RUN}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
     );
     expect(systemPromptAppend({ tools: ["Read"] })).toBe(EVERY_RUN);
-  });
-
-  test("the word on /tmp is for a worker whose /tmp runs nothing, read from the mount seen there", () => {
-    const told = (...mounts: string[]) =>
-      systemPromptAppend({ tools: ["Bash"] }, mounts.join("\n")).replace(
-        `${EVERY_RUN}\n\n`,
-        "",
-      );
-    const all = (...parts: string[]) =>
-      [SESSION_TOOLS, ...parts, CHANGE_STAYS_HERE].join("\n\n");
-    const root = "overlay / overlay ro,relatime 0 0";
-    const docker = "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0";
-    const kubernetes = "tmpfs /tmp tmpfs rw,relatime,size=262144k 0 0";
-    expect(told(root, docker)).toBe(all(TMP_RUNS_NOTHING));
-    expect(told(root, kubernetes)).toBe(all());
-    expect(told(root, docker, kubernetes)).toBe(all());
-    // Another path's option, and no mount of its own.
-    expect(told(root, "tmpfs /tmp/x tmpfs rw,noexec 0 0")).toBe(all());
-    // Without a shell there is nothing to run.
-    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBe(EVERY_RUN);
   });
 
   test("an empty or missing file adds nothing", () => {
