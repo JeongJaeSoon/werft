@@ -476,7 +476,7 @@ function MySessionRow({
             {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="min-w-5 shrink-[999]! truncate">
+                <span className="min-w-5 shrink-[1e4]! truncate">
                   {session.agent?.name ?? t("session.agent.hidden")}
                 </span>
               </>

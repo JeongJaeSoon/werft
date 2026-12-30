@@ -737,10 +737,15 @@ describe("room", () => {
       const page = await open("/sessions", 390, { on: longNames, locale });
       for (const path of ["/sessions", "/my-sessions"]) {
         await page.goto(`${longNames.url}${path}`);
-        const times = page.locator('[data-slot="table-summary"] time:visible');
+        // When it was, or how long it has waited.
+        const waits = '[data-slot="row-wait"]:visible';
+        const times = page.locator(
+          `[data-slot="table-summary"] time:visible, ${waits}`,
+        );
         for (const width of [390, 360]) {
           await page.setViewportSize({ width, height: 844 });
           await times.first().waitFor();
+          if (path === "/sessions") await page.locator(waits).first().waitFor();
           const cut = await times.evaluateAll((all) =>
             all.flatMap((time) => {
               const words = document.createRange();
