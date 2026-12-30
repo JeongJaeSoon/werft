@@ -1,4 +1,3 @@
-import { MEMORY_TITLE_MAX_LENGTH } from "@werft-ai/contracts";
 import { type MemoryFileState, memoryFileMove } from "./document-machine.ts";
 import { checkMemoryFile, type MemoryFileVerdict } from "./harvest-checks.ts";
 import type { mergeMemoryLines } from "./index-merge.ts";
@@ -37,19 +36,6 @@ export function memoryHarvestDeletion(input: {
     return { kind: "hand_back", revision: input.currentRevision };
   }
   return { kind: "delete", to: move.to };
-}
-
-/**
- * The name a new file is kept under when another session's new file has its
- * own: `logs-2.md` beside `logs.md`, cut to what a path may be long.
- */
-export function memoryPathBeside(path: string, number: number): string {
-  const end = `-${number}.md`;
-  const stem = [...path.slice(0, -".md".length)];
-  while (stem.join("").length + end.length > MEMORY_TITLE_MAX_LENGTH) {
-    stem.pop();
-  }
-  return `${stem.join("")}${end}`;
 }
 
 /**

@@ -83,9 +83,9 @@ export type MemoryHarvestFileResult =
        */
       unmerged?: string[];
       /**
-       * Another session made a file of this name first. That one keeps the
-       * name and is what `revision` and `body` are of; the one handed in is
-       * kept whole as this file beside it.
+       * Another file had this name first. That one keeps the name and is what
+       * `revision` and `body` are of; the one handed in is kept whole as this
+       * file beside it.
        */
       beside?: { path: string; revision: number };
     }

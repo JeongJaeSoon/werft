@@ -1480,6 +1480,55 @@ describe("an agent's memory folder in the database", () => {
       );
     });
 
+    test("one that says what a numbered file does already is not kept twice, though a number before that is free", async () => {
+      const { agentId, turn, session } = await agentWithSession();
+      const later = async (body: string) => {
+        const ref = await (await session()).turn();
+        return { ref, answer: await memory.harvest(ref, [put(LOGS, body)]) };
+      };
+      await memory.harvest(await turn(), [put(LOGS, days(30))]);
+      const { ref } = await later(days(90));
+      await later(days(60));
+      await memory.harvest(ref, [put("logs-2.md", null, 1)]);
+      expect((await later(days(60))).answer).toEqual(
+        kept(1, days(30), { path: "team/logs-3.md", revision: 1 }),
+      );
+      expect(await filesOf(agentId)).toEqual({
+        [LOGS]: days(30),
+        "logs-3.md": days(60),
+      });
+    });
+
+    test("it is given no name the same request has for another text, taken or not", async () => {
+      const { turn, session } = await agentWithSession();
+      await memory.harvest(await turn(), [put(LOGS, days(30))]);
+      const late = await (await session()).turn();
+      expect(
+        await memory.harvest(late, [
+          put("logs-2.md", `${token}\n`),
+          put(LOGS, days(90)),
+        ]),
+      ).toEqual({
+        files: [
+          { path: "logs-2.md", outcome: "refused", reason: "secret" },
+          ...kept(1, days(30), { path: "team/logs-3.md", revision: 1 }).files,
+        ],
+      });
+    });
+
+    test("one whose directory leaves its name no room for a number is merged with the file there, and neither text is lost", async () => {
+      const { agentId, turn, session } = await agentWithSession();
+      const path = `${"d".repeat(195)}/a.md`;
+      await memory.harvest(await turn(), [put(path, "- 30 days\n")]);
+      await memory.harvest(await (await session()).turn(), [
+        put(path, "- 90 days\n"),
+      ]);
+      const { [path]: body, ...others } = await filesOf(agentId);
+      expect(others).toEqual({});
+      expect(body).toContain("30 days");
+      expect(body).toContain("90 days");
+    });
+
     test("a file of another folder has no part in it", async () => {
       const { agentId, turn, session } = await agentWithSession();
       await memory.harvest(await turn(), [put(LOGS, days(30))]);

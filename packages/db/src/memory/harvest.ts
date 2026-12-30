@@ -6,6 +6,7 @@ import {
   type MemoryAccess,
   type MemoryHarvestRefusalReason,
   type MemoryHarvestTurnRefusal,
+  memoryPathBeside,
   memoryShownPath,
 } from "@werft-ai/contracts";
 import {
@@ -28,7 +29,6 @@ import {
   memoryHarvestRefusal,
   memoryHarvestWrite,
   memoryLineTexts,
-  memoryPathBeside,
   type mergeMemoryLines,
   newIndexLines,
   type SourceSet,
@@ -521,24 +521,24 @@ async function wasHanded(
 }
 
 /**
- * The path a new file is written at: its own, or a free one beside it when
- * another session's file, made since this session was handed the folder, has
- * the name and says something else. A file this session wrote itself, whose
- * answer it lost, is no other's.
+ * The path a new file is written at: its own, or one beside it when a file
+ * put there since this session was handed the folder has the name and says
+ * something else. That is the numbered file that says the same already, or
+ * else the first number neither the folder nor `asked`, what the request
+ * names, has: a file refused stays the session's under its name. A file this
+ * session wrote itself, whose answer it lost, is no other's, and one whose
+ * name has no room for a number is merged as an edit is.
  */
 async function pathForNew(
   db: Database,
   sessionId: string,
   folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
   { path, body }: { path: string; body: string },
 ): Promise<string> {
   const bodySha256 = sha256(body);
-  const taken = (at: string) => {
-    const file = folder.get(at);
-    return file?.state === "active" && file.bodySha256 !== bodySha256 && file;
-  };
-  const other = taken(path);
-  if (!other) return path;
+  const other = folder.get(path);
+  if (other?.state !== "active" || other.bodySha256 === bodySha256) return path;
   const [own] = await db
     .select({ revision: memoryRevisions.revision })
     .from(memoryRevisions)
@@ -550,9 +550,23 @@ async function pathForNew(
       ),
     );
   if (own !== undefined) return path;
+  for (const file of folder.values()) {
+    const number = Number(/-(\d+)\.md$/.exec(file.path)?.[1]);
+    if (
+      number >= 2 &&
+      file.state === "active" &&
+      file.bodySha256 === bodySha256 &&
+      file.path === memoryPathBeside(path, number)
+    ) {
+      return file.path;
+    }
+  }
   for (let number = 2; ; number += 1) {
     const beside = memoryPathBeside(path, number);
-    if (!taken(beside)) return beside;
+    if (beside === null) return path;
+    if (folder.get(beside)?.state !== "active" && !asked.has(beside)) {
+      return beside;
+    }
   }
 }
 
@@ -622,6 +636,7 @@ async function harvestBody(
   db: Database,
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
   file: CheckedMemoryFile & { body: string },
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
@@ -629,7 +644,7 @@ async function harvestBody(
     return refuseFile(db, turn, file.path, file.body, turn.whole);
   const path =
     file.baseRevision === null
-      ? await pathForNew(db, turn.ref.sessionId, folder, file)
+      ? await pathForNew(db, turn.ref.sessionId, folder, asked, file)
       : file.path;
   const doc = folder.get(path);
   // Handed to the session and gone since: a person deleted it for good or
@@ -865,6 +880,7 @@ async function harvestFileAlone(
   tx: Database,
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
+  asked: ReadonlySet<string>,
   file: CheckedMemoryFile,
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
@@ -882,7 +898,7 @@ async function harvestFileAlone(
             file.path,
             file.baseRevision,
           )
-        : harvestBody(savepoint, turn, folder, { ...file, body }, merge),
+        : harvestBody(savepoint, turn, folder, asked, { ...file, body }, merge),
     );
   } catch {
     await recordRefusalAlone(tx, {
@@ -932,11 +948,19 @@ export async function harvestIn(
   const again = await answerAgain(tx, request, sorted, unread);
   if (again !== null) return again;
 
+  const asked = new Set([...sorted, ...unread].map((file) => file.path));
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
   const deleted: MemoryDeletionRecord["items"] = [];
   for (const file of sorted) {
-    const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
+    const outcome = await harvestFileAlone(
+      tx,
+      turn,
+      folder,
+      asked,
+      file,
+      merge,
+    );
     if (outcome.result.outcome === "deleted" && outcome.row !== undefined) {
       deleted.push({
         document_id: outcome.row.id,

@@ -2292,6 +2292,80 @@ describe("files the folder has no room for", () => {
     });
   });
 
+  test("a deferred file whose name the server gave another file of the session goes on under a free name, told, and is handed in as a new file: the other one is not written over", async () => {
+    let room = false;
+    const requests: MemoryHarvestRequest[] = [];
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({ folders: ["team"], index: "", files: [] }),
+      memoryHarvest: async (request) => {
+        requests.push(request);
+        return {
+          files: request.files.map(({ path }) =>
+            path === "team/logs.md"
+              ? {
+                  path,
+                  outcome: "accepted" as const,
+                  revision: 1,
+                  body: "30 days\n",
+                  beside: { path: "team/logs-2.md", revision: 1 },
+                }
+              : room
+                ? {
+                    path,
+                    outcome: "accepted" as const,
+                    revision: 1,
+                    body: null,
+                  }
+                : {
+                    path,
+                    outcome: "refused" as const,
+                    reason: "folder_size" as const,
+                  },
+          ),
+        };
+      },
+    });
+    const path = join(
+      await port.mount({ ...SCOPE, turn_id: null } as never),
+      "team",
+    );
+    port.turnStarts("read_write", "team");
+    writeFileSync(join(path, "logs-2.md"), "the second log server\n");
+    await port.harvest(SCOPE as never);
+
+    port.turnStarts("read_write", "team");
+    writeFileSync(join(path, "logs.md"), "90 days\n");
+    const { notice } = await port.harvest({ ...SCOPE, turn_id: "5" } as never);
+    expect(notice).toContain("- team/logs.md, and yours team/logs-2.md");
+    expect(notice).toContain("- team/logs-2.md, now team/logs-2-2.md");
+    expect(port.folderNotice()).toBe(`${DEFERRED_HEAD}\n- team/logs-2-2.md`);
+    const laidOut = {
+      "logs-2-2.md": "the second log server\n",
+      "logs-2.md": "90 days\n",
+      "logs.md": "30 days\n",
+    };
+    const inFolder = () =>
+      Object.fromEntries(
+        readdirSync(path).map((name) => [
+          name,
+          readFileSync(join(path, name), "utf8"),
+        ]),
+      );
+    expect(inFolder()).toEqual(laidOut);
+
+    room = true;
+    port.turnStarts("read_write", "team");
+    await port.harvest({ ...SCOPE, turn_id: "6" } as never);
+    expect(requests.at(-1)?.files).toEqual([
+      {
+        path: "team/logs-2-2.md",
+        base_revision: null,
+        body: "the second log server\n",
+      },
+    ]);
+    expect(inFolder()).toEqual(laidOut);
+  });
+
   test("the deferred files' line names the first 20 paths and how many more there are past them", () => {
     const paths = Array.from({ length: 22 }, (_, at) => `d${pad(at, 2)}.md`);
     expect(deferredInputLine(paths)).toBe(
