@@ -4,16 +4,21 @@ import type {
   EgressLogReached,
   ListAgentEgressLogQuery,
   ListEgressLogResponse,
+  ListSessionRefusedAddressesResponse,
   ListWorkspaceEgressLogQuery,
+  SessionRefusedAddress,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
   NOT_FOUND,
   readsPresentTeamOnly,
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
+import { egressRecordsOf } from "./egress-denial-read.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import { viewerFor } from "./session-viewer.ts";
 
@@ -36,7 +41,33 @@ export interface EgressLogRoutes {
   packageHosts: readonly string[];
 }
 
+/** A session's refused address before what would open it is known. */
+export type SessionRefusal = Omit<
+  SessionRefusedAddress,
+  "action" | "notice"
+> & {
+  agent_gone: boolean;
+  /** Whether the reader is among those the request's answer is told to. */
+  asked: boolean;
+};
+
 export interface EgressLogReadStore {
+  /** The agent of the session's release; null for a session without one. */
+  sessionAgent(sessionId: string): Promise<string | null>;
+  /**
+   * What each ended turn of the session was refused, by turn and then
+   * address. With `ownOnly`, only of the turns that ran the reader's own
+   * request, none for anyone who is no member of the workspace, and why a
+   * request was returned only to whoever made it.
+   */
+  refusalsOfSession(input: {
+    workspaceId: string;
+    sessionId: string;
+    agentId: string | null;
+    presentTeamOnly: boolean;
+    readerId: string;
+    ownOnly: boolean;
+  }): Promise<SessionRefusal[]>;
   /**
    * What the workspace's sessions reached and were refused, the latest day
    * first. Sessions are only those `viewer` may view. With `agentId`, that
@@ -92,19 +123,26 @@ export function egressLogNoticeOf(
   return line.last_reason === "not_listed" ? "credential_route" : null;
 }
 
-/** What the reader may do that would open a refused address. */
+/** What of a refused line says what would open it. */
+type Judged = Pick<
+  EgressLogRefusal,
+  | "agent_gone"
+  | "agent_id"
+  | "allowed"
+  | "blocked"
+  | "host"
+  | "last_reason"
+  | "port"
+  | "request"
+  | "secret_levels"
+> & { asked?: SessionRefusal["asked"] | undefined };
+
+/**
+ * What the reader may do that would open a refused address. An open request is
+ * asked for again only by a reader it is known not to answer.
+ */
 export function egressLogActionOf(
-  line: Pick<
-    EgressLogRefusal,
-    | "agent_gone"
-    | "agent_id"
-    | "allowed"
-    | "blocked"
-    | "last_reason"
-    | "request"
-    | "secret_levels"
-  > &
-    Pick<EgressLogDenied, "notice">,
+  line: Omit<Judged, "host" | "port"> & Pick<EgressLogDenied, "notice">,
   may: { allow: boolean; request: boolean },
 ): EgressLogDenied["action"] {
   const helps =
@@ -124,7 +162,7 @@ export function egressLogActionOf(
   const state = line.request?.state;
   return may.request &&
     line.agent_id !== null &&
-    state !== "open" &&
+    (state !== "open" || line.asked === false) &&
     state !== "allowed"
     ? "request"
     : null;
@@ -170,41 +208,86 @@ export function createEgressLogReadService(deps: {
         next_cursor: page.nextCursor,
       };
     }
-    const [routed, model] = await Promise.all([
-      routes.routed(caller.ownerId),
-      routes.modelEndpoints(caller.ownerId),
-    ]);
-    const may = {
-      allow: await wouldAllow(authorization, caller, "workspace.manage", {
-        kind: "workspace",
-        id: caller.ownerId,
-      }),
-      request: await wouldAllow(
-        authorization,
-        caller,
-        "egress_request.create",
-        scope,
-      ),
-    };
+    const judged = await judge(
+      caller,
+      await wouldAllow(authorization, caller, "egress_request.create", scope),
+    );
     return {
-      items: page.items.map((item) => {
-        if (item.result === "reached") return item;
-        const { agent_gone, ...line } = item;
-        const notice = egressLogNoticeOf(line, {
-          routed,
-          model,
-          packageHosts: routes.packageHosts,
-        });
-        return {
-          ...line,
-          notice,
-          action: egressLogActionOf({ ...line, agent_gone, notice }, may),
-        };
-      }),
+      items: page.items.map((item) =>
+        item.result === "reached" ? item : judged(item),
+      ),
       next_cursor: page.nextCursor,
     };
   };
+  /** Says of a refused line what would open it, and what the caller may do. */
+  const judge = async (caller: Caller, request: boolean) => {
+    const [routed, model, allow] = await Promise.all([
+      routes.routed(caller.ownerId),
+      routes.modelEndpoints(caller.ownerId),
+      wouldAllow(authorization, caller, "workspace.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      }),
+    ]);
+    const { packageHosts } = routes;
+    return <Line extends Judged>({ agent_gone, asked, ...line }: Line) => {
+      const notice = egressLogNoticeOf(line, { routed, model, packageHosts });
+      return {
+        ...line,
+        notice,
+        action: egressLogActionOf(
+          { ...line, agent_gone, asked, notice },
+          { allow, request },
+        ),
+      };
+    };
+  };
   return {
+    /**
+     * Under a session's answers: every turn's to the workspace's owners and
+     * the agent's managers, and to whoever else may read the session what
+     * the turns they asked for themselves were refused.
+     */
+    async listSessionRefusedAddresses(
+      caller: Caller,
+      sessionId: string,
+    ): Promise<ListSessionRefusedAddressesResponse> {
+      await requirePermitted(authorization, caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+      const person = consoleUserOf(caller);
+      if (person === null) {
+        throw consoleSessionRequired(
+          "A session's refused addresses are read from a signed-in console session, not with an API key",
+        );
+      }
+      const agentId = await store.sessionAgent(sessionId);
+      const manages = await wouldAllow(
+        authorization,
+        caller,
+        "egress_request.create",
+        egressRecordsOf(caller, agentId),
+      );
+      const refusals = await store.refusalsOfSession({
+        workspaceId: caller.ownerId,
+        sessionId,
+        agentId,
+        presentTeamOnly:
+          manages &&
+          (await readsPresentTeamOnly(
+            authorization,
+            caller,
+            "egress_denial.read",
+          )),
+        readerId: person.id,
+        ownOnly: !manages,
+      });
+      const asks = { may_request_any: manages };
+      if (refusals.length === 0) return { items: [], ...asks };
+      return { items: refusals.map(await judge(caller, true)), ...asks };
+    },
+
     /** Every agent's lines, or one's: the workspace's owners only. */
     listWorkspaceEgressLog: (
       caller: Caller,

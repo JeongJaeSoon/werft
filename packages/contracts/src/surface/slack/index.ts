@@ -15,3 +15,4 @@ export * from "./slack-outbox-channel.ts";
 export * from "./slack-proactive.ts";
 export * from "./slack-shadow-day-results.ts";
 export * from "./slack-system-app.ts";
+export * from "./spoke-first.ts";

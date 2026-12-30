@@ -1815,7 +1815,15 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
     ).name;
   expect(on).toEqual({
     workflow_run: {
-      workflows: [name("ci.yml"), name("images.yml"), name("k8s-netpol.yml")],
+      workflows: [
+        "ci.yml",
+        "images.yml",
+        "k8s-netpol.yml",
+        "property-daily.yml",
+        "worker-compat.yml",
+        "package-retention.yml",
+        "main-push-run.yml",
+      ].map(name),
       types: ["completed"],
       branches: ["main"],
     },
@@ -1828,7 +1836,7 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
   // A green run clears what failed before. A cancelled push run counts too: a
   // job may have failed before it was cancelled.
   expect(report?.if).toBe(
-    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule'\n    && contains(fromJSON('["K8s NetworkPolicy","property daily","Worker compatibility","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.

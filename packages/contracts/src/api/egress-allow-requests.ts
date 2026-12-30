@@ -127,7 +127,7 @@ export const createEgressAllowRequestResponseSchema = z
     /**
      * `created`: a new request. `joined`: the agent was added to the open
      * request for that host:port. `already_requested`: the agent had asked
-     * already; nothing changed.
+     * already; the caller is told the answer too.
      */
     outcome: z.enum(["created", "joined", "already_requested"]),
     request: egressAllowRequestSchema,

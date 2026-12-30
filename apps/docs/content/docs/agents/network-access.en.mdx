@@ -17,7 +17,8 @@ Allowed addresses are managed only on the console screens. They are not for API 
 | --- | --- | --- | --- |
 | Workspace owner | Read, add, and remove all | Read all | Allow and decline |
 | Agent manager | Read addresses applying to their agent | Read for their agent | Submit and read status |
-| Regular member · API key | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
+| Member who asked for the work | Not allowed (`403`) | Read those refused in the turns they asked for, [under the session's answers](#refused-under-answers) | Submit for those addresses and read status |
+| Other members · guests · people of other organizations · API keys | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
 ## Add and remove allowed addresses
 
@@ -150,9 +151,23 @@ A push gets through `GET …/info/refs?service=git-receive-pack` (only the part 
 
 Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row has the first and last dates it was refused (`first_denied_on` and `last_denied_on`, counted in UTC) and the recorded refused turns (`denied_turns`). The turns are only those of the sessions the reader can view, and `denied_turns` is left out when they can view none.
 
-When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
+### Under a session's answers [#refused-under-answers]
+
+When a turn ends after an address was refused, the web session shows the `host:port` and the reason under that answer. Paths and queries are not shown. A turn asked for in Slack shows them too once its session is opened on the web.
+
+- **Who sees them**: workspace owners and the agent's managers see those of every turn. The member who asked for the work sees only those of the turns they asked for. Anyone else who can open the session, guests, and people of other organizations do not see the section. A guest or a person of another organization can neither see nor ask, even as a manager of the agent or an owner.
+- **Button**: owners get **Allow**. Managers and the member who asked for the work get **Ask to allow**. A refusal that allowing would not end shows what to do instead of a button.
+- **Status**: an address that was asked for shows where the request stands now: **Requested**, **Allowed**, or **Declined**.
+
+`GET /v1/sessions/{id}/refused-addresses` returns the same. It lists ended turns only, and each line has a `turn_id` and the same fields as a refused line of the [access log](#read-reached-and-refused-addresses-together). API keys are refused.
+
+### Under an answer in Slack [#refused-in-slack]
+
+When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. **Open on the web** on that line opens the session, where you can ask to allow the address. The button is there only when the person reading the line can open that session on the web. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
 Where the readers are not confirmed to be members alone, the line names no address and says only "Some outside addresses were blocked. An agent manager can see them in the console under Access log." It gives no count either. That covers a channel shared with another organization or with a pending invitation to one, a turn asked for by a guest or a person of another organization, a channel whose kind or sharing is unknown, and a channel that holds a guest, whose members could not be confirmed, or that holds a person of no known kind. When the stored member list is missing or old, Werft asks Slack right before it sends the post. If no answer comes within a few seconds, the post goes out at once without the addresses, and that channel is not asked about again for a minute. An agent manager or a workspace owner reads the blocked addresses in the console. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+
+### Fields of a refused row [#refused-fields]
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
@@ -232,7 +247,15 @@ All three accept `route` to read one route, and page by 50 rows (up to 100 with 
 
 ## Submit and handle allow requests
 
-Agent managers can ask workspace owners to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify.
+Agent managers can ask workspace owners to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify. The member who asked for the work can request only addresses refused in the turns they asked for, and must be able to view that session when they ask.
+
+### Members who asked for the work: ask under the answer [#ask-under-an-answer]
+
+1. Under the answer in the web session, click **Ask to allow** on the address.
+2. Optionally add a note for the workspace owners and send it. If someone else already asked, the address shows as requested, and you join that request without a note.
+3. Once an owner allows or declines it, the status under the answer changes. If your Slack account is linked, you also get the result in a direct message.
+
+The work does not continue by itself after the address is allowed. Ask for it again.
 
 ### Agent managers: submit an allow request [#agent-admins-submit-an-allow-request]
 
@@ -243,12 +266,13 @@ Agent managers can ask workspace owners to allow a refused destination for their
 
 You can also ask from the conversation. When an address is blocked while the agent works, it can put up a card with the reason written on it. Only the person who asked for the work sees the card, in the thread in Slack and in the session's conversation on the web. Pressing **Ask to allow** sends the request with that reason as its note. Nothing is sent before that, and a workspace owner still decides.
 
-- Only the agent's managers and workspace owners who can open the session get a card. The right is checked again when the button is pressed.
-- When another member asked for the work, the agent says whom to ask.
+- The member who asked for the work, the agent's managers and workspace owners get a card, as long as they can open the session. The right is checked again when the button is pressed. On the web, the card for the member who asked for the work appears once the turn ends.
 - No card is put up where guests or people from another organization can read.
 - After a request is declined, no new card for it is put up in the same session. You can ask again in the console. No card is put up for an address that allowing would not open.
 
-A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
+A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate. A second person who asks for the same agent is added to the request as well, and everyone who asked gets the owner's decision in a Slack direct message. It does not go to anyone who is not a member when it is sent (deactivated, blocked, a guest, or of another organization) or who cannot see the agent. Unless they manage the agent, they must also still be able to view the session they asked from.
+
+When a request comes from a session the owner cannot view, the session's title, content and link are not shown. The owner sees only the address, the agent, who asked, and the note.
 
 When an agent's responsible team changes, the agent's open requests are cancelled (`cancelled`) and whoever asked is told why. Once the agent is refused again, a new request can be made. An agent's refused addresses, reached addresses and request status show only what came after the present team took it; a workspace owner sees all of them ([When the responsible team changes](/agents/managers#change-team)).
 
@@ -257,7 +281,7 @@ When an agent's responsible team changes, the agent's open requests are cancelle
 1. Open the **Requests** tab on **Website access** to see open requests (the default) or closed ones. `open_count` also appears beside the Settings and Website access menu items.
 2. To allow, pick the whole workspace or the requesting agents as the scope in the allow dialog. With the agents scope, one entry is added per active requesting agent (deleted agents are skipped). Picked methods make entries that open only those methods; leaving methods out makes them read-only (GET, HEAD, OPTIONS). Path patterns are not accepted here. The console's allow dialog picks methods under **Advanced**: if the requesting agents have refused methods, it starts with those methods picked, and otherwise with **Read only**. The picked methods show on the **Advanced** line before saving and can be changed. The proxy judges a method both as written and in upper case, so a request refused with a lower-case method such as `get` is still refused when GET is picked in the allow dialog. Only an entry with **All requests** lets it through.
 3. Allowing re-runs the same checks as [adding an address](#add-and-remove-allowed-addresses). Private addresses still require `"acknowledge_private": true`, and any validation failure leaves the request open. On success, adding entries, closing the request, and writing receipts (`decide_egress_request` plus `allow_egress_destination` per row) commit in a single transaction.
-4. To decline a request, enter a reason and press **Decline**. The reason is shown to the requesting agent managers, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason.
+4. To decline a request, enter a reason and press **Decline**. The reason is shown to whoever asked and to the agent's managers, who can open a new request if the agent is refused again. A button on the same screen declines all open workspace requests with one reason.
 
 ### Allow request responses and error codes
 

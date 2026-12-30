@@ -21,6 +21,7 @@ import {
   requirePermitted,
   requirePermittedOnceConfirmed,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import { viewerFor } from "../sessions/index.ts";
 import {
@@ -33,7 +34,8 @@ import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
 
 // Requests to allow an address an agent was refused. The agent's managers ask
-// from the console, only for an address the agent was refused; owners
+// from the console, only for an address the agent was refused, and whoever
+// asked for a turn, only for one that turn was refused; owners
 // allow (through the allowed addresses' own judgment) or return them.
 // Nothing here opens a connection: an allowed address is a row the egress
 // proxy asks about.
@@ -127,13 +129,34 @@ function personOf(caller: Caller): string {
   return user.id;
 }
 
-/** An agent's manager asks for an address that agent was refused. */
+/**
+ * The request as one who asked but does not manage the agent reads it: their
+ * own ask, and of anyone else's only that it was made.
+ */
+const asAskerReads = (
+  request: EgressAllowRequest,
+  userId: string,
+): EgressAllowRequest => ({
+  ...request,
+  agents: request.agents.map(
+    ({ agent_id, requested_by, note, requested_at }) =>
+      requested_by?.user_id === userId
+        ? { agent_id, requested_by, note, requested_at }
+        : { agent_id, requested_by: null, note: null, requested_at },
+  ),
+  last_returned: null,
+});
+
+/**
+ * An agent's manager asks for an address that agent was refused, or whoever
+ * asked for the turn it was refused in, while they may read that session.
+ */
 export const egressAllowAsk =
   ({
     authorization,
     store,
   }: Pick<EgressAllowRequestServiceDeps, "authorization"> & {
-    store: Pick<EgressAllowRequestStore, "create">;
+    store: Pick<EgressAllowRequestStore, "create" | "refusedTurnAskedBy">;
   }) =>
   async (
     caller: Caller,
@@ -141,12 +164,40 @@ export const egressAllowAsk =
     body: CreateEgressAllowRequest,
   ): Promise<CreateEgressAllowRequestResponse> => {
     const agentId = rawAgentId.toLowerCase();
-    await requirePermitted(authorization, caller, "egress_request.create", {
-      kind: "agent",
-      id: agentId,
-    });
-    const userId = personOf(caller);
+    const agent = { kind: "agent" as const, id: agentId };
+    const { viewer } = await viewerFor(authorization, caller);
     const host = egressHostOf(body.host);
+    const manages = await wouldAllow(
+      authorization,
+      caller,
+      "egress_request.create",
+      agent,
+    );
+    const person = consoleUserOf(caller);
+    const sessionId =
+      manages || person === null || host === null || !UUID.test(agentId)
+        ? null
+        : await store.refusedTurnAskedBy({
+            viewer,
+            userId: person.id,
+            workspaceId: caller.ownerId,
+            agentId,
+            address: { host, port: body.port },
+          });
+    if (sessionId === null) {
+      await requirePermitted(
+        authorization,
+        caller,
+        "egress_request.create",
+        agent,
+      );
+    } else {
+      await requirePermitted(authorization, caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+    }
+    const userId = personOf(caller);
     if (host === null) {
       throw refused(
         "BAD_REQUEST",
@@ -156,22 +207,27 @@ export const egressAllowAsk =
     }
     // A manager is allowed whatever the id names.
     const made = await store.create({
-      ...(await viewerFor(authorization, caller)),
+      viewer,
       principal: caller,
       actorUserId: userId,
       workspaceId: caller.ownerId,
       agentId,
-      presentTeamOnly: await readsPresentTeamOnly(
-        authorization,
-        caller,
-        "egress_denial.read",
-      ),
+      presentTeamOnly:
+        manages &&
+        (await readsPresentTeamOnly(
+          authorization,
+          caller,
+          "egress_denial.read",
+        )),
       host,
       port: body.port,
       note: body.note ?? null,
     });
-    const created = accepted(made);
-    return { outcome: created.outcome, request: created.request };
+    const { outcome, request } = accepted(made);
+    return {
+      outcome,
+      request: manages ? request : asAskerReads(request, userId),
+    };
   };
 
 export function createEgressAllowRequestService(
