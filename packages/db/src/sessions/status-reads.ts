@@ -19,6 +19,7 @@ import {
   toldErrors,
   turns,
 } from "../schema.ts";
+import { addressRequestsIn } from "./address-requests.ts";
 import { placedFor } from "./egress-bundle-match.ts";
 import { sourceKept } from "./pending-requests.ts";
 import { answerable, takesAnswers } from "./pending-status.ts";
@@ -194,6 +195,10 @@ export const sessionStatusReads = (
   toldById: (sessionId: string, id: string) => toldById(db, sessionId, id),
   deniedPorts: (sessionId: string, hosts: readonly string[]) =>
     deniedPorts(db, sessionId, hosts),
+  addressRequests: (
+    sessionId: string,
+    agent: { workspaceId: string; agentId: string },
+  ) => addressRequestsIn(db, sessionId, agent),
   openApprovals: (sessionId: string) => openApprovals(db, sources, sessionId),
   standing: (sessionId: string) => standingNow(db, sessionId),
   /** Every address placed for the agent, or for its whole workspace. */
