@@ -211,8 +211,9 @@ export function followUpNext(
     inTime ? { do: "queue", attempt } : { do: "server_down" };
   if (last === null) return now < dueAt ? { do: "wait" } : again(1);
   if (last.state === "decided") {
-    // Until then a stop of its thread's work may still take it back.
-    return { do: last.underWay ? "wait" : "woken" };
+    // Until then a stop of its thread's work may still take it back. No longer
+    // than the grace: a post held in the outbox may never go.
+    return { do: last.underWay && inTime ? "wait" : "woken" };
   }
   if (last.state === "running" && last.queued) return { do: "wait" };
   return TIMED_OUT.has(last.endReason ?? "not_taken")

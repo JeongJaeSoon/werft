@@ -62,6 +62,9 @@ describe("two passes over one due reminder", () => {
 
     const { turnId } = await w.runNext(REPLY);
     await w.endings();
+    // Its answer is not in the thread yet: it waits, and no second turn runs.
+    expect(await followUpPass(w)).toMatchObject({ queued: 0, woken: 0 });
+    await w.outboxSent();
     await followUpPass(w);
     await followUpPass(w);
     expect(await rowOf(id)).toEqual({

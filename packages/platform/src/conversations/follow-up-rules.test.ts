@@ -316,4 +316,15 @@ describe("a due follow-up's next step", () => {
       followUpNext(tried({ endReason: "turn_limit" }), due + 60_000, due),
     ).toEqual({ do: "woken" });
   });
+
+  test("one that decided waits for its answer to reach the thread, no longer than 10 minutes", () => {
+    const answering = tried({
+      state: "decided",
+      endReason: null,
+      underWay: true,
+    });
+    const end = due + SCHEDULED_TURN_GRACE_MS;
+    expect(followUpNext(answering, end - 1, due)).toEqual({ do: "wait" });
+    expect(followUpNext(answering, end, due)).toEqual({ do: "woken" });
+  });
 });
