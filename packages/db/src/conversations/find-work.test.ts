@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   createWorkFinder,
+  SOURCE_SET_LIMIT,
   type StoredWork,
   sourceSetOf,
   type WorkPlace,
@@ -52,6 +53,8 @@ describe("an agent finds its own work", () => {
     title?: string;
     request?: string;
     answer?: string | undefined;
+    /** Said once what it left running in the background ended. */
+    after?: string;
     /** The status of its last turn. */
     ended?: string;
     errorCode?: string;
@@ -64,6 +67,7 @@ describe("an agent finds its own work", () => {
     title = `work ${randomUUID()}`,
     request = "do it",
     answer,
+    after,
     ended = "completed",
     errorCode,
     channelId = PUBLIC,
@@ -123,9 +127,9 @@ describe("an agent finds its own work", () => {
         said("from a subagent", {
           payload: { type: "assistant", parent_tool_use_id: "t1" },
         }),
-        said("after the turn", {
-          neutral: { text: "after the turn", after_turn: 1 },
-        }),
+        ...(after === undefined
+          ? []
+          : [said(after, { neutral: { text: after, after_turn: 1 } })]),
       ] as never);
     }
     return id;
@@ -283,7 +287,7 @@ describe("an agent finds its own work", () => {
     ]);
     expect(titles(await search({ words: ["자산 실사"] }))).toHaveLength(2);
     expect(titles(await search({ words: ["장비를"] }))).toEqual(["다른 일"]);
-    // Its own last words, and not a subagent's or what came after the turn.
+    // Its own last words, and not a subagent's.
     expect(await search({ words: ["표를"] })).toMatchObject([
       { answer: `표를 만들었다 ${mark}` },
     ]);
@@ -630,12 +634,9 @@ describe("an agent finds its own work", () => {
     };
     const FIRST = ["title", "request", "first answer"];
     const stepsOf = (first: boolean, last: boolean) => [
-      ...[
-        "first a look around",
-        "It is 5 minutes.",
-        "from a subagent",
-        "after the turn",
-      ].map((text) => (first ? text : null)),
+      ...["first a look around", "It is 5 minutes.", "from a subagent"].map(
+        (text) => (first ? text : null),
+      ),
       last ? "I could not look that up." : null,
     ];
     expect(await told(null)).toEqual({
@@ -662,6 +663,104 @@ describe("an agent finds its own work", () => {
         ...none,
       });
     }
+  });
+
+  test("what it said once its background work ended is its last answer", async () => {
+    const mark = `later${randomUUID().slice(0, 8)}`;
+    const id = await work({
+      answer: "I started the count.",
+      after: `The count came to 11. ${mark}`,
+    });
+    expect(await search({ words: [mark] })).toMatchObject([
+      { id, answer: `The count came to 11. ${mark}` },
+    ]);
+  });
+
+  test("[보안] work that read more posts than one set lists is told while none was deleted, and says why it is not once one was or they are not known", async () => {
+    // Those of other tests, from before what is asked of here began.
+    await client.query(
+      "UPDATE deleted_sources SET marked_at = now() - interval '2 hours'",
+    );
+    const LONG = Array.from({ length: SOURCE_SET_LIMIT }, nextTs);
+    const [asked, past] = [nextTs(), nextTs()];
+    const cut = { overflow: true } as const;
+    /** The second turn's set was cut: of what it inherits, `asked` is left out. */
+    const inheriting = await answeredTwice(
+      { sources: sourcesOf([asked]) },
+      sourcesOf(LONG.slice(0, 2), LONG.slice(2), cut),
+    );
+    /** One turn alone read more than a set lists. */
+    const reading = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf(LONG, [], cut),
+      session: { createdAt: new Date() },
+    });
+    const unknown = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf([nextTs()], [], cut),
+    });
+    const told = async () => {
+      const works = await search({});
+      return [inheriting, reading, unknown].map((id) => {
+        const one = works.find((each) => each.id === id);
+        return [one?.request != null, one?.answer != null, one?.unverified];
+      });
+    };
+    const [whole, none] = [
+      [true, true, false],
+      [false, false, true],
+    ];
+    expect(await told()).toEqual([whole, whole, none]);
+    // One no list of that turn's names: its channel alone tells.
+    await deleted(past);
+    expect(await told()).toEqual([whole, none, none]);
+    // One the turn before it lists.
+    await deleted(asked);
+    expect(await told()).toEqual([[false, false, true], none, none]);
+  });
+
+  test("[보안] work that waits for a person says so wherever it is told of, and what it asks only where its words are told", async () => {
+    const id = await work({ session: { status: "running" }, ended: "running" });
+    const asksFor = (kind: string, payload: object) =>
+      client.query(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at)
+         SELECT $1, session_id, id, 'att', $3, $4::jsonb, 'h', now() + interval '1 hour', now()
+         FROM turns WHERE session_id = $2`,
+        [randomUUID(), id, kind, JSON.stringify({ kind, ...payload })],
+      );
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ('att', $1, 'exe', 1, 1, 0, 'lost', now())",
+      [id],
+    );
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(schema.sessions.id, id));
+    await asksFor("permission", { tool: "Bash", input: { command: "ls" } });
+    await asksFor("question", {
+      questions: [{ question: "Which of the two?" }],
+    });
+    const told = async (place: WorkPlace) => {
+      const one = (await search({}, place)).find((each) => each.id === id);
+      return [one?.state, one?.waitsFor.map(({ what }) => what)];
+    };
+    const whole = ["waits_for_a_person", ["Bash", "Which of the two?"]];
+    expect(await told(inPublic())).toEqual(whole);
+    expect(await told(inDm())).toEqual(whole);
+    // A question is of what its turn read; that turn's posts are known no more.
+    await db
+      .update(schema.turns)
+      .set({ sources: sourcesOf([nextTs()], [], { overflow: true }) } as never)
+      .where(eq(schema.turns.sessionId, id));
+    expect(await told(inPublic())).toEqual([
+      "waits_for_a_person",
+      ["Bash", null],
+    ]);
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C0OTHER"] })
+      .where(eq(schema.sessions.id, id));
+    expect(await told(inPublic())).toEqual(["waits_for_a_person", []]);
   });
 
   test("the answer to its first request too, when it answered another after it", async () => {

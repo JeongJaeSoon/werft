@@ -475,10 +475,11 @@ export function beginConversationTurn(
  * every message the turn read, held to the end of the caller's transaction, and
  * whether one was deleted. A turn whose sources overflowed is held as well to
  * every delete since it began in the channels those past the cut can be of: its
- * own, each one its conversation's turns read the posts of, and the DM its web
- * inputs were mirrored in. Takes no row lock: a caller locks the turn after, as
- * a delete takes marks before the rows holding them. `sources` is the set as
- * checked, for a caller to see it unchanged.
+ * own, each one its conversation's turns read the posts of, each one the works
+ * it was told of were said in, and the DM its web inputs were mirrored in.
+ * Takes no row lock: a caller locks the turn after, as a delete takes marks
+ * before the rows holding them. `sources` is the set as checked, for a caller
+ * to see it unchanged.
  */
 export async function lockedTurnReadDeleted(
   tx: Database,
@@ -513,6 +514,12 @@ export async function lockedTurnReadDeleted(
             JOIN conversation_turns o ON o.conversation_id = ct.conversation_id
             JOIN conversation_turn_channel_reads r ON r.turn_id = o.id
             WHERE ct.id = ${turnId}::uuid AND r.method = 'history'
+            UNION
+            SELECT c.team_id, unnest(w.channel_ids)
+            FROM agent_work_reads w
+            JOIN conversation_turns ct ON ct.id = w.turn_id
+            JOIN conversations c ON c.id = ct.conversation_id
+            WHERE w.turn_id = ${turnId}::uuid
             UNION
             SELECT i.slack_team_id, i.slack_channel_id
             FROM conversation_turns ct

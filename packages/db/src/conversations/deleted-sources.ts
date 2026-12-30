@@ -1,4 +1,5 @@
 import {
+  SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
   sourceSetOf,
@@ -524,20 +525,72 @@ export const sourcesStand = (sources: SQL, workspaceId: SQL): SQL =>
   sql`(NOT coalesce(${sources} ? 'overflow', false)
     AND ${sourceDeletedAt(sources, workspaceId)} IS NULL)`;
 
+/**
+ * Whether a message was deleted, since the session of `turn` began, in a
+ * channel that a source past the cut of `sources` can be of: one it lists, one
+ * the session answers in or was told of, and one its conversation read. What
+ * was read for it was read within the hour before.
+ */
+const deletedPastCut = (turn: SQL, sources: SQL, workspaceId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM deleted_sources pd
+    JOIN sessions ps ON ps.id = ${turn}.session_id
+    WHERE pd.workspace_id = ${workspaceId}
+      AND pd.marked_at >= ps.created_at - interval '1 hour'
+      AND (pd.channel_id IN (SELECT listed.source ->> 'channel_id'
+          FROM jsonb_array_elements((${sources} -> 'direct')
+            || (${sources} -> 'inherited')) listed(source))
+        OR pd.channel_id = ANY(ps.told_channel_ids)
+        OR EXISTS (SELECT 1 FROM session_links pl
+          WHERE pl.session_id = ps.id AND pl.channel_id = pd.channel_id)
+        OR EXISTS (SELECT 1 FROM conversation_turns pt
+          JOIN conversation_turn_channel_reads pr ON pr.turn_id = pt.id
+          WHERE pt.conversation_id = ps.parent_conversation_id
+            AND pr.channel_id = pd.channel_id)
+        OR EXISTS (SELECT 1 FROM agent_work_reads pw
+          LEFT JOIN conversation_turns pt ON pt.id = pw.turn_id
+          WHERE (pw.session_id = ps.id
+              OR pt.conversation_id = ps.parent_conversation_id)
+            AND (pw.channel_ids IS NULL
+              OR pd.channel_id = ANY(pw.channel_ids)))))`;
+
+/**
+ * `sourcesStand` of the set of a session's `turn`, one that was cut too. What
+ * a cut set left out, the turns before it list as their own; what one turn's
+ * own list left out is judged by the channels it can be of. False for a cut
+ * set that lists fewer than one holds: what it came from is not known.
+ */
+export const turnSourcesStand = (turn: SQL, workspaceId: SQL): SQL => {
+  const held = sql`held.sources`;
+  return sql`(CASE WHEN NOT coalesce(${turn}.sources ? 'overflow', false)
+    THEN ${sourceDeletedAt(sql`${turn}.sources`, workspaceId)} IS NULL
+    ELSE (SELECT NOT bool_or(
+        ${sourceDeletedAt(held, workspaceId)} IS NOT NULL
+        OR (${held} ? 'overflow' AND (SELECT count(DISTINCT listed.source)
+            FROM jsonb_array_elements((${held} -> 'direct')
+              || (${held} -> 'inherited')) listed(source))
+          < ${SOURCE_SET_LIMIT}::int)
+        OR (jsonb_array_length(${held} -> 'direct') >= ${SOURCE_SET_LIMIT}::int
+          AND ${deletedPastCut(turn, held, workspaceId)}))
+      FROM (SELECT ht.sources FROM turns ht
+          WHERE ht.session_id = ${turn}.session_id
+            AND ht.sequence <= ${turn}.sequence AND ht.sources IS NOT NULL
+        UNION ALL
+        SELECT hc.sources FROM session_carried_turns hc
+          WHERE hc.session_id = ${turn}.session_id
+            AND hc.sources IS NOT NULL) held) END)`;
+};
+
 /** Whether the title was made from the session's first turn, not given. */
 export const titleMade = (session: SessionRowName): SQL =>
   sql`coalesce(${sql.raw(session)}.title_source IN ('derived', 'generated'), false)`;
 
 /**
- * The session's title as a turn is told it (`sourcesStand`), by the sources of
- * the session's first turn.
+ * The session's title as a turn is told it: one made from the session's first
+ * turn only while the sources of that turn `stand`.
  */
-export const toldTitle = (session: SessionRowName, firstSources: SQL): SQL => {
-  const s = sql.raw(session);
-  return sql`(CASE WHEN NOT ${titleMade(session)}
-      OR ${sourcesStand(firstSources, sql`${s}.workspace_id`)}
-    THEN ${s}.title END)`;
-};
+export const toldTitle = (session: SessionRowName, stand: SQL): SQL =>
+  sql`(CASE WHEN NOT ${titleMade(session)} OR ${stand}
+    THEN ${sql.raw(session)}.title END)`;
 
 /**
  * When Slack deleted a direct source of the session's first turn, whose

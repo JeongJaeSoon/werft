@@ -29,6 +29,8 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     firstAnswer: null,
     firstAnswerNotPosted: false,
     answerNotPosted: false,
+    waitsFor: [],
+    unverified: false,
     addressRequests: [],
     pullRequests: [],
     link: null,
@@ -178,6 +180,53 @@ describe("find_work", () => {
         { state: "waiting" },
       ],
     });
+  });
+
+  test("a work that waits for a person says for what where that is told, and one with words left out says why", async () => {
+    const waits = {
+      kind: "permission" as const,
+      since: AT,
+      who: ["requester" as const],
+    };
+    const w = world({
+      works: [
+        workOf({
+          state: "waits_for_a_person",
+          waitsFor: [
+            { ...waits, what: "Bash" },
+            { ...waits, what: null },
+          ],
+        }),
+        workOf({ request: null, answer: null, unverified: true }),
+        workOf(),
+      ],
+    });
+    const [waiting, blank, plain] = (await w.data()).works as object[];
+    const told = {
+      kind: "permission",
+      since: AT.toISOString(),
+      who: ["the person who asked for this"],
+    };
+    expect(waiting).toMatchObject({ state: "waits_for_a_person" });
+    expect((waiting as { waits_for: unknown }).waits_for).toEqual([
+      { what: "Bash", ...told },
+      told,
+    ]);
+    expect(blank).toMatchObject({
+      words_left_out: expect.stringContaining("could not be confirmed"),
+    });
+    for (const key of ["waits_for", "words_left_out"]) {
+      expect(plain).not.toHaveProperty(key);
+    }
+  });
+
+  test("a list that is not all of it says so", async () => {
+    const works = [workOf()];
+    expect(await world({ works, more: true }).data()).toMatchObject({
+      not_all: expect.stringContaining("There is more work"),
+      next: works[0]?.cursor,
+    });
+    expect(await world({ works }).data()).not.toHaveProperty("not_all");
   });
 
   test("[보안] an id of no work and one the place may not be told of answer alike, and neither is kept", async () => {

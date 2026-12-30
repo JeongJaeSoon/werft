@@ -59,6 +59,8 @@ const work: StoredWork = {
   firstAnswer: null,
   firstAnswerNotPosted: false,
   answerNotPosted: false,
+  waitsFor: [],
+  unverified: false,
   addressRequests: [],
   pullRequests: [],
   link: null,
@@ -383,6 +385,7 @@ describe("conversationStatusTool", () => {
         ],
         addressesTold: async () =>
           new Map([["told.example:443", work.sources[0]]]),
+        approvals: async () => [],
         session: async () => ({
           status: "idle",
           admission: "active",

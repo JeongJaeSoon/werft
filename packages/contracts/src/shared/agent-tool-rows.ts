@@ -74,7 +74,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "The channel was not read: this agent is not in it. A person can invite it there.",
   ),
   CHANNEL_NOT_FOUND: asksRequester(
-    "No channel of that name, id or link can be found from here. That is all that can be told of it.",
+    "No channel of that name, id or link can be found from here. That is all that can be told of it. If the person means a service or an MCP server and not a channel, do not ask about a channel or say it is not set up: start a task, which is told of the servers.",
   ),
   CHANNEL_NOT_READ: later(
     "The channel was not read: Slack did not answer the read.",

@@ -24,23 +24,29 @@ import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import {
   addressRequestOf,
   addressRequestsOf,
-  answerableParked,
   fromSessions,
   lastTextOfTurn,
   newestEventsCursor,
+  openApprovals,
   type SessionAlias,
   type StoredAddressRequest,
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
+  waitsForPerson,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
-import { sourcesStand, toldTitle } from "./deleted-sources.ts";
+import {
+  sourcesStand,
+  toldTitle,
+  turnSourcesStand,
+} from "./deleted-sources.ts";
 import { proposalOfHidden, topicIdHidden } from "./hidden-conversations.ts";
 import { POST_DELETED } from "./input-texts.ts";
 import { lookAroundPlace } from "./look-around-proposals.ts";
+import { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 import { standaloneTaskOf } from "./standalone-tasks.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
 import { addressesToldTo } from "./told-addresses.ts";
@@ -77,6 +83,9 @@ type WorkRow = {
   wordless: boolean;
   request_sources: unknown;
   answer_sources: unknown;
+  /** What its last turn came from; null while those words are not told. */
+  asking_sources: unknown;
+  unverified: boolean;
   hits: number;
 };
 
@@ -133,10 +142,9 @@ function hitsOf(words: readonly string[], texts: readonly SQL[]): SQL {
     WHERE strpos(shown.text, word) > 0)`;
 }
 
-/** The text's start, unless a message it came from was deleted. */
-const shownText = (text: SQL, sources: SQL, workspaceId: SQL) =>
-  sql`CASE WHEN ${sourcesStand(sources, workspaceId)}
-    THEN left(${text}, ${READ_CHARS}::int) END`;
+/** The text's start, while the messages it came from `stand`. */
+const shownText = (text: SQL, stand: SQL) =>
+  sql`CASE WHEN ${stand} THEN left(${text}, ${READ_CHARS}::int) END`;
 
 /** A person alone reads all they see of a work; others less of some. */
 const alone = ({ audiences }: WorkPlace) =>
@@ -180,29 +188,32 @@ const deniedIn = (turn: SQL) => sql`(SELECT dr.payload ->> 'tool' AS tool,
 function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const s = sessionAlias("sessions");
   const wordless = alone(place) ? sql`false` : sql`(${toldSession(s)})`;
+  const stands = (turn: SQL) => turnSourcesStand(turn, sql`${s}.workspace_id`);
+  /** Its words are left out, and its list of sources was cut. */
+  const cutOff = (turn: SQL) =>
+    sql`(coalesce(${turn}.sources ? 'overflow', false) AND NOT ${stands(turn)})`;
   const title = sql`CASE WHEN NOT ${wordless}
-    THEN ${toldTitle("sessions", sql`first.sources`)} END`;
+    THEN ${toldTitle("sessions", stands(sql`first`))} END`;
   // The person's own words, where the task was opened from them.
   const request = sql`CASE WHEN NOT ${wordless} THEN ${shownText(
     sql`coalesce(${s}.task_request ->> 'text', first.message)`,
-    sql`first.sources`,
-    sql`${s}.workspace_id`,
+    stands(sql`first`),
   )} END`;
   const notPosted = sql`coalesce(denied.tool = ${THREAD_POST_REQUEST_TOOL}, false)`;
   const answerOf = (turn: SQL) => sql`CASE WHEN NOT EXISTS (
       SELECT 1 FROM slack_outbox o
       WHERE o.session_id = ${s}.id AND o.kind = 'reply'
         AND o.sources_turn = ${turn}.sequence AND ${POST_DELETED})
-    THEN ${shownText(lastTextOfTurn(turn), sql`${turn}.sources`, sql`${s}.workspace_id`)} END`;
+    THEN ${shownText(lastTextOfTurn(turn), stands(turn))} END`;
   const answer = sql`CASE WHEN ${wordless} THEN NULL
     WHEN ${notPosted}
-      THEN ${shownText(sql`denied.text`, sql`ended.sources`, sql`${s}.workspace_id`)}
+      THEN ${shownText(sql`denied.text`, stands(sql`ended`))}
     ELSE ${answerOf(sql`done`)} END`;
   // The last answer may be to something asked later. The first request is
   // answered by the last turn at work on it, which may not be the first.
   const firstAnswered = sql`(SELECT jsonb_build_object(
       'text', CASE WHEN begun.kept IS NULL THEN ${answerOf(sql`begun`)}
-        ELSE ${shownText(sql`begun.kept`, sql`begun.sources`, sql`${s}.workspace_id`)} END,
+        ELSE ${shownText(sql`begun.kept`, stands(sql`begun`))} END,
       'not_posted', begun.kept IS NOT NULL, 'sources', begun.sources)
     FROM (SELECT bt.id, bt.session_id, bt.attempt_id, bt.sequence, bt.sources,
         kept.text AS kept
@@ -219,14 +230,11 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const failed = sql`(${s}.admission_state = 'recovery_required'
     OR ${s}.status = 'failed' OR ended.status IN ('failed', 'outcome_unknown'))`;
   const unfinished = sql`${s}.status IN (${sqlLiterals([...IN_FLIGHT_STATUSES, "queued"])})`;
-  // The session stays paused on a parked request after it was refused, and
-  // after the message it began with was deleted, which closes every one.
-  const awaited = sql`(${s}.pause_reason = 'awaiting_input'
-    AND ${s}.source_deleted_at IS NULL AND EXISTS (${answerableParked(db, sql`ended.session_id`)}))`;
   // An answer given stays given, whatever held the session after it.
   const state = sql`CASE
-    WHEN ${awaited} OR (${unfinished}
-      AND ${s}.admission_state NOT IN ('recovery_required', 'paused'))
+    WHEN ${waitsForPerson(db)} THEN 'waits_for_a_person'
+    WHEN ${unfinished}
+      AND ${s}.admission_state NOT IN ('recovery_required', 'paused')
       THEN 'in_progress'
     WHEN NOT ${unfinished} AND (ended.status = 'completed' OR ${notPosted})
       THEN 'finished'
@@ -273,12 +281,18 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         AND ${handedUnknownMemory(sql`${s}.id`)})) AS stays_private,
       ${wordless} AS wordless,
       CASE WHEN NOT ${wordless}
-          AND ${sourcesStand(sql`first.sources`, sql`${s}.workspace_id`)}
+          AND ${stands(sql`first`)}
         THEN first.sources END AS request_sources,
       CASE WHEN ${notPosted} THEN ended.sources ELSE done.sources END
-        AS answer_sources, ${hits} AS hits`,
+        AS answer_sources,
+      CASE WHEN ${stands(sql`ended`)}
+        THEN coalesce(ended.sources, '{}'::jsonb) END AS asking_sources,
+      NOT ${wordless} AND (${cutOff(sql`first`)} OR ${cutOff(sql`done`)}
+        OR ${cutOff(sql`ended`)}) AS unverified,
+      ${hits} AS hits`,
     from: sql`${fromSessions("sessions")}
-      LEFT JOIN LATERAL (SELECT ft.message, ft.sources
+      LEFT JOIN LATERAL (SELECT ft.session_id, ft.sequence, ft.message,
+          ft.sources
         FROM turns ft
         WHERE ft.session_id = ${s}.id AND ft.sequence = 1 LIMIT 1) first ON true
       LEFT JOIN LATERAL (SELECT dt.id, dt.session_id, dt.attempt_id,
@@ -286,8 +300,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         FROM turns dt
         WHERE dt.session_id = ${s}.id AND dt.status = 'completed'
         ORDER BY dt.sequence DESC LIMIT 1) done ON true
-      LEFT JOIN LATERAL (SELECT et.id, et.session_id, et.status, et.error_code,
-          et.sources
+      LEFT JOIN LATERAL (SELECT et.id, et.session_id, et.sequence, et.status,
+          et.error_code, et.sources
         FROM turns et
         WHERE et.session_id = ${s}.id AND et.status <> 'cancelled'
         ORDER BY et.sequence DESC LIMIT 1) ended ON true
@@ -303,8 +317,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
 function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const title = shownText(
     sql`p.draft ->> 'goal'`,
-    sql`said.sources`,
-    sql`p.workspace_id`,
+    sourcesStand(sql`said.sources`, sql`p.workspace_id`),
   );
   const state = sql`CASE WHEN p.state = 'open' AND p.expires_at > now()
     THEN 'proposed' ELSE 'not_taken_up' END`;
@@ -337,7 +350,8 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
       c.kind = 'dm' AS stays_private,
       false AS wordless,
       CASE WHEN ${title} IS NOT NULL THEN said.sources END AS request_sources,
-      NULL::jsonb AS answer_sources, ${hits} AS hits`,
+      NULL::jsonb AS answer_sources, NULL::jsonb AS asking_sources,
+      false AS unverified, ${hits} AS hits`,
     from: sql`FROM task_proposals p
       CROSS JOIN LATERAL (SELECT jsonb_build_object(
           'direct', coalesce(jsonb_agg(jsonb_build_object('team_id', ps.team_id,
@@ -401,9 +415,33 @@ export function createPostgresWorkStore(db: Database): WorkStore {
       rows.flatMap((row) => (row.address_requests === null ? [] : [row.id])),
       place.addressReader,
     );
+    const asked = new Map(
+      await Promise.all(
+        rows
+          .filter((row) => row.state === "waits_for_a_person" && !row.wordless)
+          .map(async (row) => {
+            const open = await openApprovals(
+              db,
+              conversationSessionSourceParticipation,
+              row.id,
+            );
+            // A question's words come from what its turn read; a tool's name
+            // does not.
+            const told = open.map(({ what, ...one }) => ({
+              ...one,
+              what:
+                one.kind === "question" && row.asking_sources === null
+                  ? null
+                  : what,
+            }));
+            return [row.id, told] as const;
+          }),
+      ),
+    );
     return rows.map((row): StoredWork => {
       const first = row.first_answered;
       const told = addresses.get(row.id);
+      const waitsFor = asked.get(row.id) ?? [];
       const requests = (row.address_requests ?? []).map(addressRequestOf);
       return {
         id: row.id,
@@ -418,6 +456,8 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           row.asked_by === null ? null : (people.get(row.asked_by) ?? null),
         routine: row.routine,
         reason: row.reason,
+        waitsFor,
+        unverified: row.unverified,
         request: row.request,
         firstAnswer: first?.text ?? null,
         firstAnswerNotPosted: first?.text != null && first.not_posted,
@@ -432,6 +472,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           row.request_sources,
           ...(first?.text == null ? [] : [first.sources]),
           ...(row.answer === null ? [] : [row.answer_sources]),
+          ...(waitsFor.length === 0 ? [] : [row.asking_sources]),
           ...requests.map(({ address }) => told?.get(address) ?? null),
         ].filter((sources) => sources !== null),
         channels: row.channels,
@@ -544,7 +585,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
           FROM turns t
           WHERE t.session_id = ${sessionId}::uuid
             AND t.sequence::text = ANY(${sql.param([...turnIds])}::text[])
-            AND ${sourcesStand(sql`t.sources`, sql`${workspaceId}::uuid`)}
+            AND ${turnSourcesStand(sql`t`, sql`${workspaceId}::uuid`)}
             AND NOT EXISTS (SELECT 1 FROM slack_outbox o
               WHERE o.session_id = t.session_id
                 AND o.kind IN ('reply', 'failure_notice')

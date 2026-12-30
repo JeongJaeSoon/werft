@@ -29,7 +29,7 @@ import {
   personSubject,
   unlessUndecided,
 } from "../person-holds.ts";
-import { addressRequestView } from "./find-work.ts";
+import { addressRequestView, approvalView } from "./find-work.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
 
@@ -75,6 +75,8 @@ function setupOf(agentId: string) {
       menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
       path: agent("mcp"),
       docs: docsOf("agents/mcp-servers"),
+      who: "This menu is where an agent manager connects the agent's own account. A person connects their own account of a server at `own_account`, and no manager does it for them.",
+      own_account: { menu: "My account > Linked accounts", path: "/account" },
     },
     skills: {
       menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
@@ -617,12 +619,7 @@ export function statusTool<Call extends { requestId: string }>(
           section: { state: "waiting", ...ONLY_HOW_IT_IS },
         };
       }
-      const items = open.map((each) => ({
-        what: each.what,
-        kind: each.kind,
-        since: each.since.toISOString(),
-        who: each.who.map(agentWhoOf),
-      }));
+      const items = open.map(approvalView);
       return {
         line:
           open.length === 0
@@ -666,9 +663,10 @@ export function statusTool<Call extends { requestId: string }>(
     },
 
     async session(ask, _judge, lately) {
-      const [session, stopped] = await Promise.all([
+      const [session, stopped, asked] = await Promise.all([
         store.session(ask),
         lately(),
+        store.approvals(ask),
       ]);
       if (session === null) {
         return {
@@ -677,8 +675,13 @@ export function statusTool<Call extends { requestId: string }>(
         };
       }
       const paused = session.admission === "paused";
-      const state = paused ? "paused" : session.status;
-      const line = `The ${ask.topicId === null ? "session" : "thread's task"} is ${spoken(state)}.`;
+      const state =
+        asked.length > 0
+          ? "waits_for_a_person"
+          : paused
+            ? "paused"
+            : session.status;
+      const line = `The ${ask.topicId === null ? "session" : "thread's task"} ${asked.length > 0 ? "" : "is "}${spoken(state)}.`;
       if (!ask.opens) return { line, section: { state, ...ONLY_HOW_IT_IS } };
       return {
         line,
