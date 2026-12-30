@@ -511,9 +511,10 @@ describe("Table 폰 꼴", () => {
   }
 
   test.each([
-    // The name and the numbers stay whole (151 each); the state gives way to 88.
-    [390, 389, true],
-    [390, 390, false],
+    // Three columns of 151 each: on a phone all stay whole.
+    [390, 452, true],
+    [390, 453, false],
+    // On a tablet the state gives way to 88.
     [820, 389, true],
     [820, 390, false],
     [1024, 200, false],

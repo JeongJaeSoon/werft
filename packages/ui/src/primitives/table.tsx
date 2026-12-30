@@ -237,9 +237,12 @@ function fitTable(table: HTMLTableElement): void {
     table.removeAttribute("data-fitted");
     return;
   }
-  const least = stacks
-    ? leastColumnWidths(measured, ratios, headings)
-    : headings;
+  // A finger has no hover to read a cut cell by: on a phone only the row's
+  // name may give way.
+  const give = isFrom("48rem")
+    ? ratios
+    : ratios.map((ratio, index) => (index === 0 ? ratio : 0));
+  const least = stacks ? leastColumnWidths(measured, give, headings) : headings;
   if (stacks && least.reduce((a, b) => a + b, 0) > room) {
     table.removeAttribute("data-fitted");
     table.setAttribute("data-narrow", "");

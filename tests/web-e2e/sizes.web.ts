@@ -41,6 +41,8 @@ async function open(
 ) {
   const page = await openPage(on, { width, locale, trace: false });
   page.setDefaultTimeout(10_000);
+  // How wide a time is depends on how long ago it was.
+  await page.clock.setFixedTime(NOW);
   await page.emulateMedia({
     reducedMotion: still ? "reduce" : "no-preference",
   });
@@ -262,7 +264,7 @@ describe("room", () => {
     ["/sessions", 1023, false],
     ["/sessions", 390, true],
     ["/agents", 768, true],
-    ["/members/teams", 390, false],
+    ["/members/teams", 390, true],
   ])(
     "%s at %i: rows only where the columns do not fit",
     async (path, width, rows) => {
@@ -282,6 +284,23 @@ describe("room", () => {
                 .map((head) => head.textContent),
             ),
         ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "오너 종료"]);
+      await page.context().close();
+    },
+  );
+
+  test.each([
+    ["ko-KR", false],
+    ["en-US", true],
+  ])(
+    "on a phone a time that would be cut takes a row, %s: %p",
+    async (locale, rows) => {
+      const page = await open(`/agents/${AGENT}`, 390, { locale });
+      const table = page.locator('[data-slot="table"]').first();
+      await table.waitFor();
+      expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
+        rows,
+      );
+      expect(await table.locator("[data-cut]").count()).toBe(0);
       await page.context().close();
     },
   );
@@ -330,6 +349,8 @@ describe("motion", () => {
             return [x, y, width, height].join();
           }),
         );
+    // The tab's count comes last.
+    await page.locator('[data-slot="item-count"]').first().waitFor();
     const before = await others();
     const at = await box(button);
     await page.mouse.move(at.x + 1, at.y + at.height / 2);
