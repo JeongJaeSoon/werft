@@ -1376,6 +1376,7 @@ export type {
   ArchivedObjectSource,
   ArchiveObjectStore,
 } from "./sessions/archive-objects.ts";
+export { LOST_VERSION } from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

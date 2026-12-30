@@ -210,7 +210,8 @@ export const modelCallSchema = z
     place_label: z.string().nullable(),
     // True for a private channel the reader is not in: it has no label.
     place_private: z.literal(true).optional(),
-    // The number of its turn and of the call in it, from 1.
+    // The number of its turn and of the call in it, from 1. The call's is null
+    // beside a turn when the file storage lost calls that may be of that turn.
     turn_sequence: countSchema.nullable(),
     turn_call: countSchema.nullable(),
     // null unless a successful answer began.
@@ -283,9 +284,10 @@ export const modelCallDetailResponseSchema = z
     // The calls about it in its session or conversation, oldest first.
     near: z
       .object({
-        call_count: countSchema,
+        // Null for what cannot be told since the file storage lost some.
+        call_count: countSchema.nullable(),
         // Which of them it is, from 1.
-        position: countSchema,
+        position: countSchema.nullable(),
         items: z.array(modelCallSchema),
       })
       .strict(),

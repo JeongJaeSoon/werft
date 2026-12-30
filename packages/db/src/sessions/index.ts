@@ -14,6 +14,7 @@ export {
   type ArchivedObjectSource,
   type ArchiveObjectStore,
   createArchiveCache,
+  LOST_VERSION,
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";

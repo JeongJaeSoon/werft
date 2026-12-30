@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -31,6 +32,8 @@ export const sessionCarriedTurns = pgTable(
     askedBy: text("asked_by"),
     // What the agent said in answer; null when it said nothing.
     answered: text(),
+    // The file storage lost records some of the answer may have been in.
+    answerLost: boolean("answer_lost").notNull().default(false),
     saidAt: timestamp("said_at", { withTimezone: true }).notNull(),
     // As the turn's own: a direct one that was deleted withholds the row.
     sources: jsonb().$type<(typeof turns.$inferSelect)["sources"]>(),

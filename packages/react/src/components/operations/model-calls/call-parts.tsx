@@ -111,8 +111,7 @@ export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {
 
 /** A session's call of no turn: the place of one is left empty. */
 export const turnless = (call: ModelCall): boolean =>
-  workOf(call.kind) === "session" &&
-  (call.turn_sequence === null || call.turn_call === null);
+  workOf(call.kind) === "session" && call.turn_sequence === null;
 
 /** What it was for: its turn, a helper's work, or a conversation's step. */
 export function CallWorkText({
@@ -126,8 +125,9 @@ export function CallWorkText({
   if (work !== "session") {
     return <Marked mark={<WorkMark work={work} />}>{m.works[work]}</Marked>;
   }
-  return turn === null || nth === null ? null : (
-    <span>{m.turnCall(turn, nth)}</span>
+  if (turn === null) return null;
+  return (
+    <span>{nth === null ? m.turnCallLost(turn) : m.turnCall(turn, nth)}</span>
   );
 }
 
