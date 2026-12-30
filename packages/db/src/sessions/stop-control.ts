@@ -363,13 +363,12 @@ export function createPostgresSessionStops(
         if (cancelled > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
-        const handedOnStopped =
-          askedAs === undefined &&
-          (await participation.handingSessionStopped(tx, {
-            sessionId,
-            askedBy: ownInputOf,
-            ...(input.restart ? { forgets: true as const } : {}),
-          }));
+        const handedOnStopped = await participation.handingSessionStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+          ...(askedAs === undefined ? {} : { asked: askedAs }),
+          ...(input.restart ? { forgets: true as const } : {}),
+        });
         let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         let unsaved: "kept" | "lost" | null = null;
         if (input.restart) {

@@ -230,6 +230,7 @@ export function createDmMoves(deps: {
         await deps.interrupts.interrupt(caller, sessionId, {
           idempotencyKey: key,
           body: { target_turn_id: stopped.runningTurnId },
+          ofMessage: true,
         });
       }
       // What it says may differ by now: what was asked stands.
@@ -245,7 +246,7 @@ export function createDmMoves(deps: {
           ),
           mode: "enqueue",
         },
-        undoes: true,
+        undoes: Number(turn),
         readBefore: given.readBefore,
       });
       return asked.turn_id;

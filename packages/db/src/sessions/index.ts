@@ -24,6 +24,8 @@ export {
 } from "./asked-slack-scopes.ts";
 export {
   askedPost,
+  doneForMessage,
+  doneWithMessage,
   otherWorkSince,
   workGoing,
   workStopped,

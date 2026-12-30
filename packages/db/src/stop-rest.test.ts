@@ -294,7 +294,7 @@ describe.each(["a call was denied", "the work was stopped"] as const)(
       await ends(worker);
       await noOneSends(worker.sessionId, "checks finished");
       await sendInput(db, owner, worker.sessionId, "undo that one", {
-        undoes: true,
+        undoes: 1,
       });
       const undo = await takesTurn(worker);
       expectWords(undo.message, "undo that one", []);

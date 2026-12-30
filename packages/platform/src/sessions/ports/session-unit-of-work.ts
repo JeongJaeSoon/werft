@@ -331,8 +331,11 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.staysPrivate`, from this message on: one given to a
   // session its person alone sees.
   staysPrivate?: true;
-  /** Asks to undo a message taken out: work that rests goes on resting. */
-  undoes?: true;
+  /**
+   * Asks to undo a message taken out, which was this turn: work that rests
+   * goes on resting.
+   */
+  undoes?: number;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a

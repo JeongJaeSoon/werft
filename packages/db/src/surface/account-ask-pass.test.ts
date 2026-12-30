@@ -2178,7 +2178,7 @@ describe("work that stopped for want of an account", () => {
         expect(await offered()).toBe(0);
         await run(
           `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth, text_authors, sent_by_person, delivery_started_at, ended_at)
-           SELECT session_id, 2, 'undo that one', 'completed', attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth || '{"undoes":true}', '[]', true, now() + interval '1 second', now() + interval '2 seconds' FROM turns`,
+           SELECT session_id, 2, 'undo that one', 'completed', attempt_id, requester_kind, requester_id, actor_id, slack_message, requester_auth || '{"undoes":1}', '[]', true, now() + interval '1 second', now() + interval '2 seconds' FROM turns`,
         );
         await connect();
         expect(await offered()).toBe(0);

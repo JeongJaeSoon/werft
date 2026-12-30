@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   ConversationInputId,
   ConversationTopicId,
+  HandoffId,
   MoveDmMessageRequest,
   SessionId,
 } from "@werft-ai/contracts";
@@ -20,6 +21,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
+import { stoppedHandoffsLine } from "../handoffs/index.ts";
 import {
   createPostgresMessageFiles,
   createPostgresSessionStops,
@@ -65,9 +67,12 @@ function moves(
     post?: ThreadPostText;
     /** The refusal the threads' work gives every message. */
     refusing?: ConstructorParameters<typeof SessionServiceError>[0];
+    /** What happens once the input is taken back, and its turn runs still. */
+    halfWay?: () => Promise<unknown>;
   } = {},
 ) {
   const { refusing } = over;
+  const stops = createPostgresSessionStops(db);
   const authorization = {
     authorize: async () =>
       ({ outcome: "allow", reason_code: "allowed" }) as never,
@@ -93,7 +98,14 @@ function moves(
         },
       }),
     },
-    stops: createPostgresSessionStops(db),
+    stops: {
+      ...stops,
+      cancelQueued: async (input) => {
+        const stopped = await stops.cancelQueued(input);
+        await over.halfWay?.();
+        return stopped;
+      },
+    },
     interrupts: createInterruptService({
       authorization,
       store: createPostgresTurnInterrupts(db),
@@ -532,6 +544,192 @@ describe("moving a message of the talk", () => {
       });
     },
   );
+
+  describe("out of a thread that handed work to other agents", () => {
+    /** Work the turn handed on, still being done. */
+    async function handsOn(
+      { sessionId, dm }: { sessionId: string; dm: Dm },
+      turn: number,
+      title: string,
+    ) {
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(schema.agentHandoffs).values({
+        id: randomUUID() as HandoffId,
+        workspaceId: world.workspaceId,
+        giverAgentId: world.agentId,
+        receiverAgentId: randomUUID(),
+        giverSessionId: sessionId as SessionId,
+        giverTurnSequence: turn,
+        sendKey: title,
+        title,
+        askedByUserId: dm.userId,
+        personWroteAt: new Date(),
+        nextOpenAt: new Date(),
+      });
+      await client.exec("SET session_replication_role = origin");
+    }
+
+    /** What of it still goes on. */
+    const goesOn = async (sessionId: string) =>
+      (
+        await client.query<{ title: string }>(
+          `SELECT title FROM agent_handoffs
+           WHERE giver_session_id = $1 AND state <> 'ended' ORDER BY title`,
+          [sessionId],
+        )
+      ).rows.map(({ title }) => title);
+
+    /** Two messages of the talk in one thread, the second one's turn at work. */
+    async function twoAtWork() {
+      const dm = await world.person({ linked: false });
+      const first = await work.askedFor(dm, "write the notes");
+      const { sessionId, topicId } = first;
+      await work.ended(sessionId, 1, "written", "interrupted");
+      // Its worker's next one needs no save of it.
+      await client.query(
+        `UPDATE turns SET terminal_reason = 'interrupted_before_input'
+         WHERE session_id = $1`,
+        [sessionId],
+      );
+      await client.query("DELETE FROM queue_messages WHERE session_id = $1", [
+        sessionId,
+      ]);
+      const more = await dm.writeOnWeb("and rename the file");
+      await dm.decided(more.turnId, "which?");
+      const second = more.receipt.inputId;
+      await move(dm, second, null, { kind: "thread", topic_id: topicId });
+      await asks(db, sessionId, QUESTION);
+      const out = async (
+        messageId: ConversationInputId,
+        over?: Parameters<typeof moves>[0],
+      ) => {
+        await move(dm, messageId, topicId, { kind: "talk" }, over);
+        const sequence = (await turnsOf(sessionId)).at(-1)?.sequence ?? 0;
+        return stoppedHandoffsLine(db, { sessionId, sequence });
+      };
+      return { sessionId, dm, first: first.messageId, second, out };
+    }
+
+    test("what the message at work handed on ends, and what another did goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      const told = await at.out(at.second);
+      expect(await goesOn(at.sessionId)).toEqual(["of the first"]);
+      expect(told).toContain('- "of the second" to "": stopped');
+      expect(told).toContain("do not say that it was undone");
+      expect(told).not.toContain("of the first");
+    });
+
+    test("what a message whose turn is over handed on ends, and what another did goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the second"]);
+    });
+
+    test("what the message handed on while it was being taken out ends too", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await at.out(at.second, {
+        halfWay: () => handsOn(at, 2, "of the second"),
+      });
+      expect(await goesOn(at.sessionId)).toEqual(["of the first"]);
+    });
+
+    test("what a turn that went on with the message handed on is the message's", async () => {
+      const at = await twoAtWork();
+      await client.query(
+        `INSERT INTO turns (session_id, sequence, message, status,
+           asked_sequence, prepended_turn)
+         VALUES ($1, 3, 'its worker was lost', 'completed', 1, 1)`,
+        [at.sessionId],
+      );
+      await handsOn(at, 2, "of the second");
+      await handsOn(at, 3, "once more of the first");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the second"]);
+    });
+
+    test("what the message handed on ends where another joined it only later", async () => {
+      const at = await twoAtWork();
+      await client.query(
+        `INSERT INTO turns (session_id, sequence, message, status,
+           asked_sequence, prepended_turn)
+         VALUES ($1, 3, 'an answer came back', 'completed', 1, 2)`,
+        [at.sessionId],
+      );
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 3, "of the two");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+    });
+
+    describe.each([
+      ["took the first along", "UPDATE turns SET taken_along_by = 2", 1],
+      ["was given the first ahead", "UPDATE turns SET prepended_turn = 1", 2],
+      [
+        "was told the first again, its work not saved",
+        "UPDATE turns SET quoted_after = 0, quoted_through = 1",
+        2,
+      ],
+    ])("whose second message %s", (_, given, turn) => {
+      test.each(["first", "second"] as const)(
+        "what was handed on for the two goes on without the %s, and the agent is told so",
+        async (which) => {
+          const at = await twoAtWork();
+          await client.query(
+            `${given} WHERE session_id = $1 AND sequence = $2`,
+            [at.sessionId, turn],
+          );
+          await handsOn(at, 2, "of the two");
+          const told = await at.out(at[which]);
+          expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+          expect(told).toContain('- "of the two" to "": still being done');
+        },
+      );
+    });
+
+    test("what a turn that took two posts handed on goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 2, "of the two");
+      await client.exec("SET session_replication_role = replica");
+      for (const seq of [901, 902]) {
+        await client.query(
+          `INSERT INTO conversation_inputs (id, workspace_id, agent_id,
+             topic_id, seq, slack_team_id, slack_channel_id, slack_ts,
+             requester_kind, requester_id, turn_id)
+           SELECT $2::uuid, $3, $4, $2::uuid, $5::int, 'T0MOVES', 'C0MOVES',
+             '1700000000.000' || $5::int, 'user', $6, id
+           FROM turns WHERE session_id = $1 AND sequence = 2`,
+          [
+            at.sessionId,
+            randomUUID(),
+            world.workspaceId,
+            world.agentId,
+            seq,
+            at.dm.userId,
+          ],
+        );
+      }
+      await client.exec("SET session_replication_role = origin");
+      await at.out(at.second);
+      expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+    });
+
+    test("a stop of the whole work ends what every message handed on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: work.effects(at.dm).caller,
+        sessionId: at.sessionId as SessionId,
+        idempotencyKey: randomUUID(),
+      });
+      expect(await goesOn(at.sessionId)).toEqual([]);
+    });
+  });
 
   test("out of a thread at work, the agent is asked to go on with the rest", async () => {
     const dm = await world.person({ linked: false });

@@ -102,7 +102,7 @@ export async function sendInput(
   principal: AcceptSessionInput["principal"],
   sessionId: string,
   message: string,
-  of: { undoes?: true } = {},
+  of: { undoes?: number } = {},
 ): Promise<void> {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
     ...of,

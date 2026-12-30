@@ -15,7 +15,7 @@ export async function turnRequesterRecord(
     principal,
     wokenBy,
     undoes,
-  }: { principal: Principal; wokenBy?: WokenBy; undoes?: true },
+  }: { principal: Principal; wokenBy?: WokenBy; undoes?: number },
   by: {
     usage: UsageDecision | null;
     requester: Requester;

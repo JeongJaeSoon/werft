@@ -368,7 +368,7 @@ describe("who has a stopped wait go on", () => {
     await stopped();
     await lifted();
     await sendInput(db, world.asker, world.sessionId, "undo that one", {
-      undoes: true,
+      undoes: 1,
     });
     await endLast("completed");
     expect(await wake()).toEqual(NOTHING);

@@ -126,7 +126,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         /** As `AppendMessageInput.staysPrivate`. */
         staysPrivate?: true;
         /** As `AppendMessageInput.undoes`. */
-        undoes?: true;
+        undoes?: number;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
         /** As `AppendMessageInput.readBefore`. */
