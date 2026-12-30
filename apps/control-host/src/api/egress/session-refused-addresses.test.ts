@@ -219,6 +219,20 @@ describe("who is shown what a turn was refused", () => {
     expect(await seen(who)).toEqual(shown as never);
   });
 
+  test("[보안] a manager is shown nothing from before the present team came, an owner and the asker are", async () => {
+    await run("DELETE FROM agent_team_periods WHERE agent_id = $1", [agentId]);
+    await run(
+      `INSERT INTO agent_team_periods (agent_id, workspace_id, team_id, started_at)
+       SELECT id, workspace_id, managing_team_id, now() FROM agents WHERE id = $1`,
+      [agentId],
+    );
+    const shown = await Promise.all(
+      (["manager", "asker", "owner"] as const).map(seen),
+    );
+    await run("DELETE FROM agent_team_periods WHERE agent_id = $1", [agentId]);
+    expect(shown.map((lines) => lines.length)).toEqual([0, 1, 2]);
+  });
+
   test("[보안] each may ask for what they are shown, and is refused the rest", async () => {
     for (const [who, other] of [
       ["asker", "other.example.com"],
