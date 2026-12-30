@@ -575,15 +575,16 @@ function SessionPanel({
       data-window-body={stopped.length + asked.length === 1 || undefined}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading
-          ref={heading}
-          level={2}
-          tabIndex={-1}
-          className="[overflow-wrap:anywhere]"
-        >
-          {title}
-        </Heading>
-        <div className="flex">
+        {/* Beside the title; its field, once open, on a line of its own. */}
+        <div className="flex items-start gap-2 max-lg:min-h-11 max-lg:items-center has-[form]:flex-wrap">
+          <Heading
+            ref={heading}
+            level={2}
+            tabIndex={-1}
+            className="min-w-0 [overflow-wrap:anywhere]"
+          >
+            {title}
+          </Heading>
           <SessionGlanceRename sessionId={session.id} />
         </div>
         <Text as="div" variant="meta">

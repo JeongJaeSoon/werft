@@ -337,8 +337,7 @@ export function AgentBudget({
   });
 
   const title = t("agentBudget.title");
-  // Around the whole section, not its `onSubmit`: the button is in the title
-  // row. The same while it loads, so the section is not drawn anew after.
+  // The same while it loads, so the section is not drawn anew after.
   const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
     sets ? (
       <form onSubmit={onSubmit} noValidate>
@@ -396,22 +395,7 @@ export function AgentBudget({
   };
 
   return framed(
-    <SettingsSection
-      title={title}
-      actions={
-        sets ? (
-          // aria-disabled, not disabled: Enter on it keeps the focus there.
-          <Button
-            type="submit"
-            size="sm"
-            aria-disabled={save.isPending || !changed || undefined}
-            busy={save.isPending && t("settings.saving")}
-          >
-            {t("settings.save")}
-          </Button>
-        ) : undefined
-      }
-    >
+    <SettingsSection title={title}>
       <OutcomeLine outcome={outcome} live />
       {/* Not the section's `rows`: the notes go under them, as in the design. */}
       <RowList variant="joined" aria-label={title}>
@@ -466,6 +450,16 @@ export function AgentBudget({
                   setError(undefined);
                 }}
               />
+            }
+            actions={
+              // aria-disabled, not disabled: Enter on it keeps the focus there.
+              <Button
+                type="submit"
+                aria-disabled={save.isPending || !changed || undefined}
+                busy={save.isPending && t("settings.saving")}
+              >
+                {t("settings.save")}
+              </Button>
             }
           />
         ) : (
