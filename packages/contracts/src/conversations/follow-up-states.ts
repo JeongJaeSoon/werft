@@ -78,10 +78,15 @@ export type FollowUpChainHold = (typeof FOLLOW_UP_CHAIN_HOLD_VALUES)[number];
 /**
  * Why a follow-up is held. One of `work_stopped` came due while a person had
  * stopped the work of its thread, whoever set it, and is told to the agent
- * with the words that take the work on.
+ * with the words that take the work on. Written out: a bundler keeps a list
+ * that spreads another where nothing reads either.
  */
 export const FOLLOW_UP_HOLD_REASON_VALUES = [
-  ...FOLLOW_UP_CHAIN_HOLD_VALUES,
+  "waits_for_person",
+  "thread_quiet",
   "work_stopped",
-] as const;
+] as const satisfies readonly [
+  ...typeof FOLLOW_UP_CHAIN_HOLD_VALUES,
+  "work_stopped",
+];
 export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];
