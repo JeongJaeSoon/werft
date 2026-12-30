@@ -54,6 +54,8 @@ import { reasonCode } from "./refusal.ts";
 import type { Notify } from "./toast.tsx";
 
 const PREVIEW = "managing-team-change";
+/** The `reason_code` of a change decided on other lists than there are now. */
+const CHANGED = "preview_changed";
 
 /** The lists a change may keep something of, as the request names them. */
 type KeepKind = keyof ManagingTeamKeep;
@@ -181,8 +183,9 @@ function ChangeForm({
   const team = choices.find((one) => one.id === teamId);
   const refusal = (error: ApiError) => {
     const reason = reasonCode(error);
-    return reason === "team_not_allowed"
-      ? t("managingTeam.notAllowed")
+    if (reason === "team_not_allowed") return t("managingTeam.notAllowed");
+    return reason === CHANGED
+      ? t("agentBudget.conflict")
       : refusalText(t, error, "agent.managers.manage", role);
   };
 
@@ -204,16 +207,26 @@ function ChangeForm({
   const change = useMutation<
     SetAgentManagingTeamResponse,
     ApiError,
-    { readonly team: TeamChoice; readonly keep: Keep }
+    { readonly team: TeamChoice; readonly shown: ManagingTeamChangePreview }
   >({
-    mutationFn: ({ team: to, keep }) =>
+    mutationFn: ({ team: to, shown }) =>
       unwrap(
         client.PUT("/v1/agents/{id}/managing-team", {
           params: { path: { id: agent.id } },
-          body: { team_id: to.id, keep },
+          body: {
+            team_id: to.id,
+            keep: keepOf(shown, chosen),
+            // A server that answers none refuses the field.
+            ...(shown.revision === undefined
+              ? {}
+              : { expected_revision: shown.revision }),
+          },
         }),
       ),
     onMutate: () => onBusy(true),
+    onError: async (error) => {
+      if (reasonCode(error) === CHANGED) await preview.refetch();
+    },
     onSettled: () => onBusy(false),
     onSuccess: async (_answer, { team: to }) => {
       onClose();
@@ -241,7 +254,7 @@ function ChangeForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!team || !preview.data || change.isPending) return;
-        change.mutate({ team, keep: keepOf(preview.data, chosen) });
+        change.mutate({ team, shown: preview.data });
       }}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -276,14 +289,7 @@ function ChangeForm({
           ))}
         </NativeSelect>
       </div>
-      {teamId === "" ? null : preview.data ? (
-        <Consequences
-          preview={preview.data}
-          chosen={chosen}
-          disabled={change.isPending}
-          onToggle={toggle}
-        />
-      ) : preview.error ? (
+      {teamId === "" ? null : preview.error ? (
         reasonCode(preview.error) === undefined ? (
           <LoadFailure
             error={preview.error}
@@ -292,10 +298,19 @@ function ChangeForm({
         ) : (
           <FormError>{refusal(preview.error)}</FormError>
         )
+      ) : preview.data ? (
+        <Consequences
+          preview={preview.data}
+          chosen={chosen}
+          disabled={change.isPending}
+          onToggle={toggle}
+        />
       ) : (
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
-      {change.error ? <RefusalNote>{refusal(change.error)}</RefusalNote> : null}
+      {change.error && !preview.error ? (
+        <RefusalNote>{refusal(change.error)}</RefusalNote>
+      ) : null}
       <div data-window-foot className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
@@ -307,7 +322,7 @@ function ChangeForm({
         </Button>
         <Button
           type="submit"
-          disabled={!preview.data || change.isPending}
+          disabled={!preview.data || !!preview.error || change.isPending}
           busy={change.isPending && t("managingTeam.saving")}
         >
           {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}

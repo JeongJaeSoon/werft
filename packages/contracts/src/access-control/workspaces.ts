@@ -19,6 +19,7 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
+import { NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
@@ -140,16 +141,26 @@ export const auditRetentionDaysSchema = z
 
 export const ACHIEVEMENT_TRANSCRIPT_VALUES = ["none", "recent"] as const;
 
-const achievementJudgeFields = {
+const achievementJudgeValues = {
   /** An `openai_decisions` connection; null leaves `luna` rules unjudged. */
-  connection_id: z.string().min(1).max(200).nullable().default(null),
-  threshold: z.number().min(0).max(1).default(0.9),
-  on_evidence: z.boolean().default(true),
-  every_n_turns: z.number().int().min(5).max(100).nullable().default(null),
-  on_idle: z.boolean().default(false),
-  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES).default("recent"),
-  daily_budget_usd: z.number().nonnegative().default(1),
-  max_per_session: z.number().int().positive().default(20),
+  connection_id: z.string().min(1).max(200).nullable(),
+  threshold: z.number().min(0).max(1),
+  on_evidence: z.boolean(),
+  every_n_turns: z.number().int().min(5).max(100).nullable(),
+  on_idle: z.boolean(),
+  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES),
+  daily_budget_usd: z.number().nonnegative(),
+  max_per_session: z.number().int().positive(),
+};
+const achievementJudgeFields = {
+  connection_id: achievementJudgeValues.connection_id.default(null),
+  threshold: achievementJudgeValues.threshold.default(0.9),
+  on_evidence: achievementJudgeValues.on_evidence.default(true),
+  every_n_turns: achievementJudgeValues.every_n_turns.default(null),
+  on_idle: achievementJudgeValues.on_idle.default(false),
+  transcript: achievementJudgeValues.transcript.default("recent"),
+  daily_budget_usd: achievementJudgeValues.daily_budget_usd.default(1),
+  max_per_session: achievementJudgeValues.max_per_session.default(20),
 };
 
 /** How the workspace's achievement judge runs. What a write accepts. */
@@ -281,7 +292,15 @@ export const auditSlackTextResponseSchema = z
   })
   .strict();
 
-export const achievementJudgeRequestSchema = achievementJudgeSettingsSchema;
+/** The values sent change; the rest stay as they are. */
+export const achievementJudgeRequestSchema = z
+  .object(achievementJudgeValues)
+  .strict()
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type AchievementJudgeRequest = z.infer<
+  typeof achievementJudgeRequestSchema
+>;
 export const achievementJudgeResponseSchema = z
   .object({
     achievement_judge: achievementJudgeSettingsSchema,
@@ -307,9 +326,6 @@ export const webFetchPreflightRequestSchema = z
 export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
-
-const namesOne = (body: object) => Object.keys(body).length > 0;
-const NAMES_ONE = { message: "Name at least one value to change" };
 
 const webSearchSettingSchema = z
   .object({
