@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TaskProposalId } from "@werft-ai/contracts";
+import {
+  type TaskProposalId,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
 import {
   createWorkFinder,
   type StoredWork,
@@ -48,7 +51,7 @@ describe("an agent finds its own work", () => {
   type Work = {
     title?: string;
     request?: string;
-    answer?: string;
+    answer?: string | undefined;
     /** The status of its last turn. */
     ended?: string;
     errorCode?: string;
@@ -453,6 +456,32 @@ describe("an agent finds its own work", () => {
     }
   });
 
+  test("[보안] of the works in one list, each one's addresses to whoever asked for that work", async () => {
+    const other = idOf(await person(db, ws, "member"));
+    // Each refused in a turn of the same number.
+    const theirs = await work();
+    const mine = await work();
+    await db
+      .update(schema.turns)
+      .set({ requesterId: other })
+      .where(eq(schema.turns.sessionId, theirs));
+    await refused(theirs, "theirs.example.com");
+    await refused(mine, "mine.example.com");
+    const told = async (userId: string) => {
+      const works = await search(
+        {},
+        { ...inDm(), addressReader: { userId, manages: false } },
+      );
+      return [theirs, mine].map((id) =>
+        works
+          .find((one) => one.id === id)
+          ?.addressRequests.map(({ address }) => address),
+      );
+    };
+    expect(await told(asker)).toEqual([[null], ["mine.example.com:443"]]);
+    expect(await told(other)).toEqual([["theirs.example.com:443"], [null]]);
+  });
+
   test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
     const mark = `stays${randomUUID().slice(0, 8)}`;
     const one = async (
@@ -749,6 +778,65 @@ describe("an agent finds its own work", () => {
     expect(await answers()).toEqual([both[0], "The other is 9.", [ts]]);
     await deleted(ts);
     expect(await answers()).toEqual([null, "The other is 9.", []]);
+  });
+
+  test("[보안] an answer that was not posted, the first or the last, while every post it rests on stands", async () => {
+    const [stands, goes] = [nextTs(), nextTs()];
+    const kept = async (ts: string, asksAgain: boolean) => {
+      const over = { ended: "interrupted", sources: sourcesOf([ts]) };
+      const id = asksAgain
+        ? await answeredTwice({ ...over, answer: undefined })
+        : await work(over);
+      await db.insert(schema.sessionShares).values({
+        sessionId: id,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+      });
+      await client.query(
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, settled_reason)
+         SELECT $1, session_id, id, 'att', 'permission', $3::jsonb, 'h', now(), 'request_denied'
+         FROM turns WHERE session_id = $2 AND sequence = 1`,
+        [
+          randomUUID(),
+          id,
+          JSON.stringify({
+            kind: "permission",
+            tool: THREAD_POST_REQUEST_TOOL,
+            input: { text: `kept ${ts}` },
+          }),
+        ],
+      );
+      return id;
+    };
+    const ids = [
+      await kept(stands, true),
+      await kept(goes, true),
+      await kept(stands, false),
+      await kept(goes, false),
+    ];
+    const told = async () => {
+      const answers = [];
+      for (const id of ids) {
+        const one = await finder().read(inDm(), id);
+        answers.push([one?.firstAnswer, one?.answer]);
+      }
+      return answers;
+    };
+    const second = "I could not look that up.";
+    expect(await told()).toEqual([
+      [`kept ${stands}`, second],
+      [`kept ${goes}`, second],
+      [null, `kept ${stands}`],
+      [null, `kept ${goes}`],
+    ]);
+    await deleted(goes);
+    expect(await told()).toEqual([
+      [`kept ${stands}`, second],
+      [null, second],
+      [null, `kept ${stands}`],
+      [null, null],
+    ]);
   });
 
   test("a long answer kept in parts is found and told whole", async () => {
