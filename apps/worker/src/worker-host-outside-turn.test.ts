@@ -3058,12 +3058,24 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
   });
 
   test.each([
-    ["to go for a new one", "worker_change", "new worker", "stop"],
+    [
+      "to go for a new one",
+      { stop_background_for: "worker_change" },
+      "worker_change",
+      "new worker",
+      "stop",
+    ],
     // A worker set to wait its background work out stops it for a person.
-    ["to stop by a person", "turn_interrupted", "by a person", "wait"],
+    [
+      "to stop by a person",
+      { stopped_by_person: true },
+      "turn_interrupted",
+      "by a person",
+      "wait",
+    ],
   ] as const)(
     "a worker asked %s stops the work, says so, captures, and leaves the way an idle one does",
-    async (_asked, stop_background_for, why, afterIdleGrace) => {
+    async (_asked, stop, reason, why, afterIdleGrace) => {
       const work = running();
       const { captures, gateway, host } = harness(oneTurn, {
         ...unhurried,
@@ -3078,14 +3090,14 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
       const loop = host.runLoop();
       await eventually(() => gateway.finalized.length === 1);
 
-      gateway.askBackgroundStop({ stop_background_for });
+      gateway.askBackgroundStop(stop);
       const summary = await loop;
 
       expect(summary.outcome).toBe("idle");
       expect(summary.reason).toContain(why);
       expect(work.signals).toEqual(["shells", "subagents", "SIGTERM"]);
       expect(stoppedNotices(gateway).map((notice) => notice.reason)).toEqual([
-        stop_background_for,
+        reason,
       ]);
       expect(captures.at(-1)?.kind).toBe("before_idle_exit");
       expect(gateway.releases).toHaveLength(1);

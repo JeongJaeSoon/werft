@@ -106,6 +106,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listConversationReplies",
     "readOverview",
     "readTimeline",
+    "streamConsoleEvents data.agent_id",
   ],
   "it is a browser's name": ["listLoginSessions"],
 };

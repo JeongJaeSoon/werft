@@ -59,14 +59,14 @@ describe("nextInputResponseSchema stop_background_for", () => {
     ...extra,
   });
 
-  test.each(["worker_change", "turn_interrupted"])(
-    "carries what the stop is for: %s",
-    (stop_background_for) => {
-      expect(
-        nextInputResponseSchema.parse(stop({ stop_background_for })),
-      ).toMatchObject({ stop_background: true, stop_background_for });
-    },
-  );
+  test.each([
+    { stop_background_for: "worker_change" },
+    { stopped_by_person: true },
+  ])("carries what the stop is for: %p", (what) => {
+    expect(nextInputResponseSchema.parse(stop(what))).toEqual(
+      stop(what) as never,
+    );
+  });
 
   test("a worker still stops for a reason it does not know, and one from before the field for any", () => {
     for (const stop_background_for of ["something_new", 7, null]) {
@@ -76,10 +76,16 @@ describe("nextInputResponseSchema stop_background_for", () => {
       expect(parsed.stop_background).toBe(true);
       expect(parsed.stop_background_for).toBeUndefined();
     }
-    const older = nextInputResponseSchema.omit({ stop_background_for: true });
-    expect(older.parse(stop({ stop_background_for: "worker_change" }))).toEqual(
-      stop({}) as never,
-    );
+    const older = nextInputResponseSchema.omit({
+      stop_background_for: true,
+      stopped_by_person: true,
+    });
+    for (const what of [
+      { stop_background_for: "worker_change" },
+      { stopped_by_person: true },
+    ]) {
+      expect(older.parse(stop(what))).toEqual(stop({}) as never);
+    }
   });
 });
 

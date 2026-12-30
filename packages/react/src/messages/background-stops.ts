@@ -39,6 +39,6 @@ export const backgroundStopsJa: Record<keyof typeof backgroundStopsKo, string> =
     "session.event.backgroundTasksStopped.workerChange":
       "次の依頼を新しい worker で処理するために、バックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
     "session.event.backgroundTasksStopped.subagent": "サブエージェント",
-    "session.background.running": "バックグラウンドで作業中です。",
+    "session.background.running": "バックグラウンドで作業が続いています。",
     "session.background.stopping": "バックグラウンド作業を停止しています。",
   };

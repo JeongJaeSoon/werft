@@ -781,6 +781,41 @@ describe("the thread of a session whose idle worker stopped background work", ()
     ]);
   });
 
+  test("is told of no seat when a person stopped the work, though a worker of an older release gives that as its reason", async () => {
+    const sessionId = await threaded();
+    const fence = fenceOf(sessionId, A);
+    const [ended] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    await db.insert(schema.controlIntents).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      kind: "interrupt",
+      targetTurnId: ended?.id,
+      attemptId: fence.attemptId,
+      receiptId: crypto.randomUUID(),
+      issuedAt: new Date(),
+    });
+    const said = [
+      stopped(1, ["npm"], "seat_handover"),
+      engineEvent(2, "the build finished"),
+    ];
+
+    expect(await append(fence, said)).toMatchObject({ outcome: "ok" });
+    // Sent again, as when its answer was lost, it is the same event.
+    expect(await append(fence, said)).toMatchObject({ outcome: "ok" });
+
+    expect(await posts()).toEqual([]);
+    expect((await stored(sessionId)).map(({ neutral }) => neutral)).toEqual([
+      { after_turn: true, stopped_by_person: true },
+      { after_turn: true },
+    ]);
+    expect((await read(sessionId))[0]).toMatchObject({
+      payload: { reason: "seat_handover", stopped_by_person: true },
+    });
+  });
+
   test("is told nothing of work stopped for any other reason", async () => {
     const sessionId = await threaded();
 

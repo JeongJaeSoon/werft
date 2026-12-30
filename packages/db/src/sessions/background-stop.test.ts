@@ -119,9 +119,11 @@ const shown = async ({ sessionId }: Worker) =>
   (await createPostgresSessionReader(db).getSession(owner.ownerId, sessionId))
     ?.background_work;
 const polls = async (worker: Worker) => {
-  const { input, stop_background, stop_background_for } =
-    await gateway.nextInput(worker.principal, worker.scope);
-  return { input: input?.message, stop_background, stop_background_for };
+  const { input, stop_background, stopped_by_person } = await gateway.nextInput(
+    worker.principal,
+    worker.scope,
+  );
+  return { input: input?.message, stop_background, stopped_by_person };
 };
 const settled = async (receiptId: string) => {
   const { status, result } = await receiptRow(db, receiptId);
@@ -137,12 +139,12 @@ const askedAgo = (ms: number) =>
 const TOLD = {
   input: undefined,
   stop_background: true,
-  stop_background_for: "turn_interrupted",
+  stopped_by_person: true,
 } as const;
 const NOTHING = {
   input: undefined,
   stop_background: undefined,
-  stop_background_for: undefined,
+  stopped_by_person: undefined,
 };
 const STOPPED = {
   status: "succeeded" as const,

@@ -1,6 +1,8 @@
 import {
   type CheckpointBlockReason,
   receiptActorSchema,
+  stoppedBackgroundCommands,
+  stoppedForSeatHandover,
 } from "@werft-ai/contracts";
 import { and, desc, eq, exists, gt, isNotNull, isNull } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
@@ -67,6 +69,24 @@ export async function backgroundStopAsked(
     )
     .limit(1);
   return row !== undefined;
+}
+
+/**
+ * Those of a worker's new events that say it stopped its background work for a
+ * seat handover when a person had it stopped: a worker of an older release is
+ * not told whose stop it is.
+ */
+export async function stopsByPerson<E extends { data: unknown }>(
+  db: Database,
+  attemptId: string,
+  events: readonly E[],
+): Promise<ReadonlySet<E>> {
+  const stops = events.filter(
+    ({ data }) =>
+      stoppedBackgroundCommands(data) !== null && stoppedForSeatHandover(data),
+  );
+  const asked = stops.length > 0 && (await backgroundStopAsked(db, attemptId));
+  return new Set(asked ? stops : []);
 }
 
 /**

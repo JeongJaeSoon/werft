@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  TURN_INTERRUPT_REASON,
-  WORKER_CHANGE_REASON,
-} from "../api/neutral-event.ts";
+import { WORKER_CHANGE_REASON } from "../api/neutral-event.ts";
 import { timestampSchema, turnIdSchema } from "../shared/ids.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 
@@ -17,9 +14,13 @@ export const nextInputStops = {
   stop_background: z.literal(true).optional(),
   // A value this worker does not know changes only the words of the stop.
   stop_background_for: z
-    .enum([WORKER_CHANGE_REASON, TURN_INTERRUPT_REASON])
+    .literal(WORKER_CHANGE_REASON)
     .optional()
     .catch(undefined),
+  // With `stop_background`: a person stopped that work. A field of its own, as
+  // a worker older than it refuses a new `stop_background_for`; that one drops
+  // this and stops as for a seat handover.
+  stopped_by_person: z.literal(true).optional(),
   // Capture once more and go even when that fails too, naming the turn on the
   // release (`unsaved`). A worker that does not know it stays, as before.
   leave_unsaved: z.literal(true).optional(),

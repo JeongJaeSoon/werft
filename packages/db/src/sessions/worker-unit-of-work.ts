@@ -7,6 +7,7 @@ import {
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  STOPPED_BY_PERSON_FIELD,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
@@ -144,6 +145,7 @@ import {
 import {
   backgroundStopAsked,
   settleBackgroundStops,
+  stopsByPerson,
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
@@ -2389,6 +2391,7 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
+          const byPerson = await stopsByPerson(tx, fence.attemptId, fresh);
           const rows = fresh.map((event) => {
             floor = notBefore(new Date(event.occurred_at), floor);
             return {
@@ -2398,7 +2401,13 @@ export function createPostgresWorkerUnitOfWork(
               neutral:
                 afterTurn === null
                   ? (input.neutral?.(event) ?? null)
-                  : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+                  : {
+                      ...input.neutral?.(event),
+                      ...(byPerson.has(event) && {
+                        [STOPPED_BY_PERSON_FIELD]: true,
+                      }),
+                      [AFTER_TURN_FIELD]: true,
+                    },
               turnId: turnRowId,
               attemptId: fence.attemptId,
               sourceSequence: event.source_sequence,
@@ -2406,7 +2415,8 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
-          await tellSeatStop(tx, notices, fence, fresh);
+          const seatStops = fresh.filter((event) => !byPerson.has(event));
+          await tellSeatStop(tx, notices, fence, seatStops);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);
           }

@@ -142,9 +142,13 @@ export class OwedCapture {
 
   /** Why this answer to a poll asks the background work to stop, if it does. */
   stopAskedBy(
-    next: Pick<NextInputResponse, "stop_background" | "stop_background_for">,
+    next: Pick<
+      NextInputResponse,
+      "stop_background" | "stop_background_for" | "stopped_by_person"
+    >,
   ): StopAskedFor | null {
     if (next.stop_background !== true) return null;
+    if (next.stopped_by_person === true) return TURN_INTERRUPT_REASON;
     return next.stop_background_for ?? SEAT_HANDOVER_REASON;
   }
 

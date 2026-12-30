@@ -10,6 +10,7 @@ import {
   type ConsoleChanges,
   createConsoleChanges,
 } from "@werft-ai/platform";
+import type { HiddenAgentRefs } from "./agent-refs.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import type {
@@ -33,6 +34,7 @@ export type ConsoleSubscriber = {
 export interface ConsoleNotifierOptions {
   feed: SessionEventFeed;
   changes: ConsoleChanges;
+  hiddenAgentRefs: HiddenAgentRefs;
   logger: Pick<StructuredLogger, "warn">;
   permissionsChanged?: (workspaceId: string) => void;
   windowMs?: number;
@@ -61,6 +63,7 @@ export class ConsoleNotifier {
   // One read at a time, so a later state never lands first; what gathers while
   // it runs waits in #pending and goes out as a single read after it.
   #reading: Promise<void> | null = null;
+  readonly #telling = new Set<Promise<void>>();
 
   constructor(options: ConsoleNotifierOptions) {
     this.#options = options;
@@ -75,7 +78,8 @@ export class ConsoleNotifier {
 
   /** Settles once every read begun so far has been delivered. */
   async settled(): Promise<void> {
-    while (this.#reading) await this.#reading;
+    while (this.#reading || this.#telling.size > 0)
+      await Promise.all([this.#reading, ...this.#telling]);
   }
 
   close(): void {
@@ -99,22 +103,51 @@ export class ConsoleNotifier {
     }
     if (id?.startsWith("talk:")) {
       const [, workspaceId, userId, agentId = ""] = id.split(":");
-      for (const subscriber of this.#subscribers) {
-        const { ownerId, actor } = subscriber.caller;
-        // A key acts for who made it, and reads none of their DMs.
-        if (
-          ownerId === workspaceId &&
-          actor?.principal.kind === "user" &&
-          actor.userId === userId
-        )
-          subscriber.send({ event: "talk", data: { agent_id: agentId } });
-      }
+      const telling = this.#tellTalk(workspaceId, userId, agentId).finally(() =>
+        this.#telling.delete(telling),
+      );
+      this.#telling.add(telling);
       return;
     }
     if (this.#subscribers.size === 0) return;
     if (id === null) this.#resync = true;
     else this.#pending.add(id.toLowerCase());
     if (this.#cancelWindow === null) this.#flush();
+  }
+
+  // Who is no longer told of the agent still has the DM on screen: it is read
+  // again with everything else, and the frame names no agent.
+  async #tellTalk(
+    workspaceId: string | undefined,
+    userId: string | undefined,
+    agentId: string,
+  ): Promise<void> {
+    // A key acts for who made it, and reads none of their DMs.
+    const theirs = () =>
+      [...this.#subscribers].filter(
+        ({ caller: { ownerId, actor } }) =>
+          ownerId === workspaceId &&
+          actor?.principal.kind === "user" &&
+          actor.userId === userId,
+      );
+    const [one] = theirs();
+    if (one === undefined) return;
+    try {
+      const { agentIds: hidden } = await this.#options.hiddenAgentRefs(
+        one.caller,
+        { agentIds: [agentId], releaseIds: [] },
+      );
+      for (const subscriber of theirs())
+        subscriber.send(
+          hidden.size > 0
+            ? { event: "resync", data: {} }
+            : { event: "talk", data: { agent_id: agentId } },
+        );
+    } catch (error) {
+      this.#options.logger.warn("Word of a DM could not be judged; dropped", {
+        error_name: error instanceof Error ? error.name : "Error",
+      });
+    }
   }
 
   // Sends what gathered and holds the window open; a window that ends with
@@ -197,6 +230,7 @@ export class ConsoleNotifier {
 export function consoleRoutes(deps: {
   db: Parameters<typeof createPostgresConsoleChanges>[0];
   authorization: AuthorizationPolicy;
+  hiddenAgentRefs: HiddenAgentRefs;
   notifier: SessionEventFeed & SessionEventWakeup;
   logger: Pick<StructuredLogger, "info" | "warn">;
   shutdown: { readonly stopWaiting: AbortSignal };
@@ -214,6 +248,7 @@ export function consoleRoutes(deps: {
       authorization: deps.authorization,
       reader: createPostgresConsoleChanges(deps.db),
     }),
+    hiddenAgentRefs: deps.hiddenAgentRefs,
     logger: deps.logger,
   });
   const { stopWaiting } = deps.shutdown;

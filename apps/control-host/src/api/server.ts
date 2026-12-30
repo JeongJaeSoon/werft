@@ -2016,13 +2016,13 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   consoleOrigin,
   listener,
 });
-const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
+const judges = { authorization, hiddenAgentRefs: sessions.hiddenAgentRefs };
+const stream = consoleRoutes({ ...judges, db, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
-  authorization,
-  hiddenAgentRefs: sessions.hiddenAgentRefs,
+  ...judges,
   photoVersions: profiles.photoVersions,
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
