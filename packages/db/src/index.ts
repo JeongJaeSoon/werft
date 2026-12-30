@@ -155,6 +155,7 @@ import {
 } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import type { SignalTelling } from "./sessions/signal-windows.ts";
+import { sessionStatusReads as sessionStatusReadsWith } from "./sessions/status-reads.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import {
@@ -1221,6 +1222,10 @@ export const createPostgresPendingRequests = (db: Database) =>
     withheldTurns: judgedTurnsOf,
   });
 
+/** What `get_status` reads of a session. */
+export const sessionStatusReads = (db: Database) =>
+  sessionStatusReadsWith(db, sessionSources);
+
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>
   createCheckpointHistoryWith(db, withheldChanges);
@@ -1364,7 +1369,6 @@ export {
 } from "./sessions/setting-section.ts";
 export * from "./sessions/settings-document.ts";
 export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
-export { sessionStatusReads } from "./sessions/status-reads.ts";
 export * from "./sessions/stop-control.ts";
 export * from "./sessions/storage-counter-check.ts";
 export { endHandedSession } from "./sessions/system-terminate.ts";

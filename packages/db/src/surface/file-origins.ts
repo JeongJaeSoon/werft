@@ -119,13 +119,15 @@ const directKeys = sql`jsonb_array_elements(
   LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
 const askedByKey = sql`(NOT was.read OR i.turn_id = t.id)`;
 
+const postOfTurn = placeOf(
+  sql`(t.slack_message->>'team_id')`,
+  sql`(t.slack_message->>'channel_id')`,
+  sql`(t.slack_message->>'ts')`,
+);
+
 /** The messages that asked for turn `t`. */
 const placesOfTurn = sql`array_remove(ARRAY(
-  SELECT ${placeOf(
-    sql`(t.slack_message->>'team_id')`,
-    sql`(t.slack_message->>'channel_id')`,
-    sql`(t.slack_message->>'ts')`,
-  )}
+  SELECT ${postOfTurn}
   UNION SELECT ${placeOf(
     sql`(k.value->>'team_id')`,
     sql`(k.value->>'channel_id')`,
@@ -143,6 +145,8 @@ type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
   skipped: string | null;
   /** Those it goes on from. */
   parts: readonly number[];
+  /** The message it was taken with. */
+  post: Place | null;
 };
 
 const turnRowsOf = async (db: Database, sessionId: string) =>
@@ -152,6 +156,7 @@ const turnRowsOf = async (db: Database, sessionId: string) =>
       SELECT t.sequence, t.asked_sequence AS asked,
         CASE WHEN t.prepended_turn < t.sequence THEN t.prepended_turn END
           AS cut, t.prepend_skip_reason AS skipped, ${goesOnFrom} AS parts,
+        ${postOfTurn} AS post,
         ${quotable} AS quotable,
         CASE WHEN t.quoted_after IS NOT NULL THEN jsonb_build_object(
             'after', t.quoted_after, 'through', t.quoted_through)
@@ -214,6 +219,31 @@ const toldOfReturns = async (db: Database, sessionId: string) =>
       WHERE told.giver < told.turn`),
   );
 
+/**
+ * The turns taken with a message that asked for work before, as one is once an
+ * account the work waited for is connected, each with the turns of that work.
+ * `rows` are in order.
+ */
+function takenUpAgain(rows: readonly TurnRow[]) {
+  const works = new Map<number, number[]>();
+  const askedBy = new Map<Place, number>();
+  const again: { turn: number; of: readonly number[] }[] = [];
+  for (const { sequence, asked, post } of rows) {
+    const began = asked ?? sequence;
+    if (post !== null) {
+      const before = askedBy.get(post);
+      if (before !== undefined && asked === null) {
+        again.push({ turn: sequence, of: [...(works.get(before) ?? [])] });
+      }
+      askedBy.set(post, began);
+    }
+    const work = works.get(began);
+    if (work === undefined) works.set(began, [sequence]);
+    else work.push(sequence);
+  }
+  return again;
+}
+
 async function turnsOf(
   db: Database,
   sessionId: string,
@@ -223,6 +253,9 @@ async function turnsOf(
   const others = new Map<number, number[]>();
   const follows = (turn: number, other: number) =>
     others.set(turn, [...(others.get(turn) ?? []), other]);
+  for (const { turn, of } of takenUpAgain(rows)) {
+    for (const before of of) follows(turn, before);
+  }
   for (const { input, turn } of await handedAlong(db, sessionId)) {
     follows(turn, input);
   }
