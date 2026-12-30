@@ -1,5 +1,4 @@
 import {
-  type ProgressNoteText,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -35,6 +34,7 @@ import {
   sessionClosed,
   sessionHoldMark,
   sessionNeedsInput,
+  storedProgressNote,
   unfinishedTurnMark,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -404,15 +404,16 @@ async function toldOf(
       )) === null)
       ? note
       : null;
-  const words: ProgressNoteText | null = kept && {
-    plan: kept.plan,
-    now: kept.now,
-    changed: kept.changed,
-    learned: kept.learned,
-    blockedOn: kept.blocked_on,
-  };
   return {
-    note: words,
+    note:
+      kept &&
+      storedProgressNote({
+        plan: kept.plan,
+        now: kept.now,
+        changed: kept.changed,
+        learned: kept.learned,
+        blockedOn: kept.blocked_on,
+      }),
     sources: kept?.sources ?? null,
     sourcesTurn: kept?.sources == null ? null : kept.turn_sequence,
     personName: named?.name ?? null,

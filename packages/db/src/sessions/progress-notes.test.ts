@@ -73,12 +73,51 @@ test("a note takes the last one's place; the same words again are no news", asyn
   });
 });
 
+const STEPS: NonNullable<ProgressNoteText["steps"]> = [
+  { title: "Find the cause", state: "done" },
+  { title: "Check staging", state: "now" },
+];
+
+test("the steps come back as they were written, and an earlier release reads the row as the current one's", async () => {
+  const call = await runningTurn();
+  const note = { ...NOTE, steps: STEPS, now: "Check staging" };
+  await write(call, note);
+  expect(await progressNoteOf(db, call.sessionId)).toMatchObject(note);
+  // What it shows of a row: `now`, else `plan`.
+  const { rows } = await client.query(
+    "SELECT coalesce(now, plan) AS shown FROM session_progress_notes WHERE session_id = $1",
+    [call.sessionId],
+  );
+  expect(rows).toEqual([{ shown: "Check staging" }]);
+
+  // A step that moved on under the same `now` is news.
+  const first = (await revisionOf(call.sessionId)) as number;
+  await write(call, { ...note, steps: STEPS.slice(1) });
+  expect(await revisionOf(call.sessionId)).toBe(first + 1);
+
+  // One an earlier release wrote since has its words and no steps.
+  const earlier = { ...NOTE, plan: "Retry three times.", now: null };
+  await write(call, earlier);
+  const read = await progressNoteOf(db, call.sessionId);
+  expect(read).toMatchObject(earlier);
+  expect(read?.steps).toBeUndefined();
+});
+
 test("a secret in a note is not kept, and a note that could not be checked leaves the last one", async () => {
   const call = await runningTurn();
   const pat = fakeSecret("github-pat");
-  expect(await write(call, { ...NOTE, now: `trying ${pat}` })).toBe(true);
+  const title = `trying ${pat}`;
+  expect(
+    await write(call, {
+      ...NOTE,
+      steps: [{ title, state: "now" }],
+      now: title,
+    }),
+  ).toBe(true);
   const kept = await progressNoteOf(db, call.sessionId);
-  expect(unsaid(kept?.now ?? "", pat)).toBe("trying [Hidden key: GitHub]");
+  for (const said of [kept?.now, kept?.steps?.[0]?.title]) {
+    expect(unsaid(said ?? "", pat)).toBe("trying [Hidden key: GitHub]");
+  }
   await expect(
     whileChecksFail(() => write(call, { ...NOTE, now: "on to the next" })),
   ).rejects.toThrow();

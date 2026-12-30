@@ -21,7 +21,9 @@ export const sessionProgressNotes = pgTable(
       .references(() => sessions.id),
     // The turn that wrote it.
     turnSequence: integer("turn_sequence").notNull(),
+    // The note's steps (storedProgressNote), or an earlier release's plan.
     plan: text(),
+    // The current step's title.
     now: text(),
     changed: text(),
     learned: text(),

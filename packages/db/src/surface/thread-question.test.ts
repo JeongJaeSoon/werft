@@ -555,6 +555,14 @@ test("the web says what the agent does now, whom it waits on and where its messa
     waits_on_name: null,
     slack_url: url,
   });
+
+  // The post is given the steps, and the web the current one's title.
+  const steps = [{ title: "Ask for the last choice", state: "now" as const }];
+  const now = "Ask for the last choice";
+  await noted(now, `\n${JSON.stringify(steps)}`);
+  const [due] = (await store().progressDue?.(10, 0)) ?? [];
+  expect(due?.note).toMatchObject({ steps, plan: null, now });
+  expect(await sessionProgressOf(db, sessionId)).toMatchObject({ now });
 });
 
 test.each([
