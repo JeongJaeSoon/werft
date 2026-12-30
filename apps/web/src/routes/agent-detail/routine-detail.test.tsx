@@ -89,18 +89,12 @@ describe("루틴 한 줄의 쪽", () => {
   });
 
   test.each([
-    [
-      "ko",
-      "검색으로 찾은 글에서 만듦: #product, C0NEWS, 비공개 채널 C0SALES (",
-    ],
+    ["ko", "검색으로 찾은 글에서 만듦: #product, C0NEWS, 비공개 채널 ("],
     [
       "en",
-      "Made from posts found by search: #product, C0NEWS, Private channel C0SALES (",
+      "Made from posts found by search: #product, C0NEWS, Private channel (",
     ],
-    [
-      "ja",
-      "検索で見つけた投稿から作成: #product、C0NEWS、非公開チャンネル C0SALES (",
-    ],
+    ["ja", "検索で見つけた投稿から作成: #product、C0NEWS、非公開チャンネル ("],
   ] as const)(
     "a task written from posts a search found says which channels and when (%s)",
     async (locale, words) => {
@@ -1532,7 +1526,7 @@ describe("둘러보기가 보는 채널", () => {
       "제안 1건 · 올리지 못함",
       "#partner 건너뜀: 다른 회사와 공유된 채널",
       "C0GONE 건너뜀: 에이전트가 채널에 들어가 있지 않음",
-      "비공개 채널 C0CLOSED 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
+      "비공개 채널 건너뜀: 비공개 채널이거나 에이전트에게 보이지 않음",
     ]);
   });
 
@@ -1688,15 +1682,13 @@ describe("둘러보기가 보는 채널", () => {
       [`PUT ${PUT}`]: () =>
         json(200, { routine: line, receipt_id: null, refused: [] }),
     });
-    await waitFor(() =>
-      expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널 C0CLOSED"),
-    );
-    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널 C0HOME");
+    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널"));
+    expect(factOf("보고하는 곳")).toStartWith("홈 채널 비공개 채널");
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "볼 채널" }));
     const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
     const box = await within(dialog).findByRole("checkbox", {
-      name: /비공개 채널 C0CLOSED/,
+      name: /비공개 채널/,
     });
     await waitFor(() =>
       expect(dialog.textContent).toContain("비공개 채널이라 고를 수 없음"),
@@ -1813,7 +1805,7 @@ describe("둘러보기의 열린 제안", () => {
     });
     expect(
       (await rowOf("패키지 둘에 보안 경고가 떴습니다")).textContent,
-    ).toContain("본 곳: #support, C0GONE, 비공개 채널 C0CLOSED (지난 하루)");
+    ).toContain("본 곳: #support, C0GONE, 비공개 채널 (지난 하루)");
   });
 
   for (const [reason, why, homeLink] of [

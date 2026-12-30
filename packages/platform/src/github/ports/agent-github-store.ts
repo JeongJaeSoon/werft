@@ -2,6 +2,7 @@ import type {
   AgentGitHubPushBlock,
   AgentGitHubSettings,
   AgentGitHubSettingsRow,
+  NamedPerson,
   PushAttached,
   ReceiptListItem,
   RepositoryCeiling,
@@ -165,4 +166,9 @@ export interface AgentGitHubStore {
    * (their ids are never reused). An id no row ever held is left out.
    */
   repositoryNames(ids: readonly string[]): Promise<Map<string, string>>;
+  /** The workspace's members among `ids`, those of receipts the reader is shown. */
+  namedPeople(
+    workspaceId: string,
+    ids: readonly (string | null)[],
+  ): Promise<NamedPerson[]>;
 }

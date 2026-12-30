@@ -254,20 +254,16 @@ async function usageOf(
         ),
       )
   ).map(({ id }) => id);
-  if (pinned.length === 0) {
-    return {
-      pinned_repository_count: 0,
-      agent_count: 0,
-      active_session_count: 0,
-      user_link: userLink,
-    };
-  }
-  const names = sql`(${agentReleases.policyPins} -> 'github' -> 'repositories') ?| ARRAY[${sql.join(
-    pinned.map((id) => sql`${id}`),
-    sql`, `,
-  )}]::text[]`;
+  const named = sql`${agentReleases.policyPins} -> 'github' -> 'repositories'`;
   const [agentRow] = await db
-    .select({ count: sql<number>`count(DISTINCT ${agents.id})::int` })
+    .select({
+      count: sql<number>`(count(*) FILTER (WHERE (${named}) ?| ARRAY[${sql.join(
+        pinned.map((id) => sql`${id}`),
+        sql`, `,
+      )}]::text[]))::int`,
+      // One whose release names no repositories may use any of them.
+      exact: sql<boolean>`count(*) FILTER (WHERE jsonb_typeof(${named}) IS DISTINCT FROM 'array') = 0`,
+    })
     .from(agents)
     .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
     .where(
@@ -275,7 +271,6 @@ async function usageOf(
         eq(agents.workspaceId, row.workspaceId),
         notDeleted(agents),
         eq(agents.githubEnabled, true),
-        names,
         row.role === "reviewer"
           ? sql`${agentReleases.policyPins} #>> '{github,features,review}' = 'true'`
           : undefined,
@@ -294,6 +289,7 @@ async function usageOf(
   return {
     pinned_repository_count: pinned.length,
     agent_count: agentRow?.count ?? 0,
+    agent_count_exact: agentRow?.exact ?? false,
     active_session_count: sessionRow?.count ?? 0,
     user_link: userLink,
   };

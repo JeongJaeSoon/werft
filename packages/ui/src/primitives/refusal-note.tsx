@@ -317,14 +317,16 @@ function Beside({
       if (!(event.target instanceof Node) || !button.contains(event.target))
         return;
       close();
-      // Refused again without a word of it changing, unless it is at work.
-      setTimeout(() => {
+      const look = () => {
         if (
           button.isConnected &&
           !button.matches(":disabled, [aria-disabled='true']")
         )
           on.current.onAgain();
-      });
+      };
+      // Refused again without a word of it changing, unless it is at work: a
+      // mutation says so in a timeout of its own, set after this one.
+      setTimeout(() => setTimeout(look));
     };
     const gone = new MutationObserver(() => {
       if (!button.isConnected || !by.isConnected) on.current.onGone();

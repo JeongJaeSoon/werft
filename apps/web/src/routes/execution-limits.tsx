@@ -657,7 +657,10 @@ function LimitDialog({
         onSubmit={submit}
       >
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldLabel htmlFor={`${id}-value`}>{title}</FieldLabel>
+          {/* The window's title says it to whoever sees. */}
+          <FieldLabel htmlFor={`${id}-value`} className="sr-only">
+            {title}
+          </FieldLabel>
           <div className="flex flex-wrap items-center gap-2">
             <LimitControl
               name={name}

@@ -679,7 +679,9 @@ describe("성과", () => {
           json(200, { ...OUTCOMES, merged_pr_count: merged }),
       });
       expect(
-        await screen.findAllByText("이 기간에 성과가 없습니다."),
+        await screen.findAllByText(
+          "이 기간에 성과 규칙으로 센 성과가 없습니다.",
+        ),
       ).toHaveLength(1);
       await waitFor(() =>
         expect(api.calls.some((c) => c.path === "/v1/usage/outcomes")).toBe(

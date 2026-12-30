@@ -31,7 +31,7 @@ const banner = () =>
 const shell = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
 test("an owner is told once that everyone in the teams started as their manager", async () => {
-  const told = /지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다/;
+  const told = /팀 역할이 팀 관리자와 팀 멤버로 나뉘었습니다/;
   const self = me();
   const open = () =>
     renderAt("/", {

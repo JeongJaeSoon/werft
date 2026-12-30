@@ -31,6 +31,8 @@ export const shellKo = {
   "shell.statusUnknown": "상태를 알지 못함",
   "shell.start.lead":
     "에이전트를 고르고 첫 글을 씁니다. 세션이 하나 생기고 내 세션에 보입니다.",
+  "shell.start.leadChosen":
+    "첫 글을 씁니다. 세션이 하나 생기고 내 세션에 보입니다.",
   "shell.start.agent": "에이전트",
   "shell.start.find": "에이전트 찾기",
   "shell.start.none": "말을 걸 수 있는 에이전트가 없습니다.",
@@ -62,6 +64,8 @@ export const shellKo = {
   "shell.more.note.packageSecurity": "보안 업데이트, 차단, 설치 기록",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
   "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, API 키",
+  "shell.newVersion": "새 버전이 나왔습니다.",
+  "shell.newVersion.refresh": "새로 고침",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -151,7 +155,7 @@ export const shellKo = {
   "shell.adminsAdded.open": "멤버 보기",
   "shell.adminsAdded.close": "닫기",
   "shell.teamManagersMade":
-    "지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다. 팀마다 팀 관리자로 둘 사람만 남기고, 나머지는 팀 멤버로 바꿔 주세요.",
+    "팀 역할이 팀 관리자와 팀 멤버로 나뉘었습니다. 원래 있던 사람은 모두 팀 관리자이니, 권한을 줄일 사람만 팀 멤버로 바꾸세요.",
   "shell.teamManagersMade.open": "팀 보기",
   "shell.teamManagersMade.close": "닫기",
   "shell.keysRevoked.one": "오너가 내 API 키를 폐기했습니다: {name}",
@@ -194,6 +198,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.statusUnknown": "Status unknown",
   "shell.start.lead":
     "Pick an agent and write the first message. A session is created and shows in My sessions.",
+  "shell.start.leadChosen":
+    "Write the first message. A session is created and shows in My sessions.",
   "shell.start.agent": "Agent",
   "shell.start.find": "Find an agent",
   "shell.start.none": "There is no agent you can talk to.",
@@ -228,6 +234,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "Organization, connections & tools, system",
   "shell.more.note.account":
     "Language & theme, linked accounts, signed-in devices, API keys",
+  "shell.newVersion": "A new version is out",
+  "shell.newVersion.refresh": "Refresh",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -319,7 +327,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.adminsAdded.open": "See members",
   "shell.adminsAdded.close": "Close",
   "shell.teamManagersMade":
-    "Everyone who was in a team started as a team manager. In each team, keep only the people who should be team managers, and change the rest to team members.",
+    "People in a team are now team managers or team members. Everyone already in one is a team manager, so change only those who should do less to team member.",
   "shell.teamManagersMade.open": "See teams",
   "shell.teamManagersMade.close": "Close",
   "shell.keysRevoked.one": "An owner revoked your API key: {name}",
@@ -362,6 +370,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.statusUnknown": "状態不明",
   "shell.start.lead":
     "エージェントを選んで最初のメッセージを書きます。セッションが1件作成され、自分のセッションに表示されます。",
+  "shell.start.leadChosen":
+    "最初のメッセージを書きます。セッションが1件作成され、自分のセッションに表示されます。",
   "shell.start.agent": "エージェント",
   "shell.start.find": "エージェントを検索",
   "shell.start.none": "話しかけられるエージェントがありません。",
@@ -396,6 +406,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
   "shell.more.note.account":
     "言語・テーマ、アカウント連携、ログイン中の端末、API キー",
+  "shell.newVersion": "新しいバージョンが出ました",
+  "shell.newVersion.refresh": "再読み込み",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
@@ -487,7 +499,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.adminsAdded.open": "メンバーを見る",
   "shell.adminsAdded.close": "閉じる",
   "shell.teamManagersMade":
-    "チームにいた人は全員、チーム管理者として始まりました。チームごとに、チーム管理者にする人だけを残し、ほかの人はチームメンバーに変えてください。",
+    "チームの役割がチーム管理者とチームメンバーに分かれました。元からいた人は全員チーム管理者なので、権限を減らす人だけチームメンバーに変えてください。",
   "shell.teamManagersMade.open": "チームを見る",
   "shell.teamManagersMade.close": "閉じる",
   "shell.keysRevoked.one": "オーナーがあなたの API キーを失効しました: {name}",

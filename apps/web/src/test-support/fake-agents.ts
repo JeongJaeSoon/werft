@@ -101,6 +101,7 @@ export function agentServer({
   afterActivate,
   settingsRefusal,
   activity = [],
+  people = [],
   settingsRepository = null,
   ownerlessSince,
   card = CARD,
@@ -122,6 +123,8 @@ export function agentServer({
   afterActivate?: (settings: SavedSettings) => void;
   settingsRefusal?: string;
   activity?: readonly unknown[];
+  /** The people the activity names. */
+  people?: AgentDetail["people"];
   settingsRepository?: string | null;
 } = {}) {
   const versions: AgentVersion[] = [version(1, card)];
@@ -345,7 +348,8 @@ export function agentServer({
             );
       return json(201, { ...detail(), settings_save });
     },
-    [`GET ${path}/github/activity`]: () => json(200, { items: activity }),
+    [`GET ${path}/github/activity`]: () =>
+      json(200, { items: activity, people }),
     [`PUT ${path}/managing-team`]: async (request: Request) => {
       const body = (await request.json()) as { team_id: string };
       if (body.team_id !== TEAM.id)

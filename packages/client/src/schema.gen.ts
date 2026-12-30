@@ -5148,7 +5148,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the workspace's sessions reached and were refused
-         * @description What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. `agent_id` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners (`egress_access.read` and `egress_denial.read` on the workspace; with `result`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description What the workspace's sessions reached outside and were refused, in one list, a line per agent, address and way out. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; `at_least` then has the same three of what was counted, and is left out when none was; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. `agent_id` keeps one agent's lines; an id that is no agent of this workspace, or a deleted one, is 404. Owners (`egress_access.read` and `egress_denial.read` on the workspace; with `result`, the one it asks for); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5170,7 +5170,7 @@ export interface paths {
         };
         /**
          * Network access: the addresses the agent's sessions reached and were refused
-         * @description The agent's lines, as GET /v1/workspace/egress-log lists them. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. Of an agent that changed its managing team, anyone but the workspace's owners reads only what came since the present team has it. Owners, the agent's managers and its teams' members (`egress_access.read` and `egress_denial.read` on the agent; with `result`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The agent's lines, as GET /v1/workspace/egress-log lists them. The latest UTC date first, then by host and port; `limit` lines a page (default 50, at most 100), and `next_cursor` back as `cursor` for the next. `first_on` and `last_on` are UTC dates; they, the lines and the counts cover every session. `turns` counts, and `sessions` names, only sessions the caller may view, `sessions` at most the latest three, each with the time; both are left out when they may view none. `result` keeps one kind of line, `from` what was reached or refused on that UTC date or later (a turn that went on past midnight counts whole, so its line can begin on the day before), `q` the addresses that contain it. A `reached` line is one way out (`route`): `forward` for an allowed address, `public_web_read` for one public web read opened, `repository` for a git clone or fetch and `packages` for a public package registry, with `route_ref` the repository's catalog id or the registry's name. `allowed_by` names the wildcards that opened it. `requests`, `bytes_sent` and `bytes_received` are null together when none or not all of it was counted, as for git and package requests of before the egress proxy counted them; `at_least` then has the same three of what was counted, and is left out when none was; a TLS tunnel the proxy does not read into counts as one request. A `denied` line tells the reasons and methods as `GET /v1/workspace/egress-denials` does, and how the address stands now: `blocked`, `allowed` (since it was last refused), `request` (the agent's latest request to allow it: `open`, `allowed`, `returned` with its `reason`, or `cancelled`; null for none, and once an allowed address was refused again) and, for `key_rules`, `secret_levels`, where the secrets are kept whose own limits hold it off. `notice` says why allowing the address opens nothing: `packages_route` for a public package registry's, which only the agent's `packages_enabled` opens, `credential_route` for one Werft calls with a key of its own, or null. `action` is what the caller may do that would open it: `allow` (answer `request` when it is open, else add the address), `request`, or null, as it always is with a `notice` and for an agent that is archived or deleted. Of an agent that changed its managing team, anyone but the workspace's owners reads only what came since the present team has it. Owners, the agent's managers and its teams' members (`egress_access.read` and `egress_denial.read` on the agent; with `result`, the one it asks for); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6334,7 +6334,7 @@ export interface paths {
         };
         /**
          * The agent's Slack channel bindings
-         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
+         * @description Live bindings of the channels of the agent's Slack app, and its DM binding (`surface_kind: dm`, no `external_surface_id`): the home channel first, then oldest first; up to 500. Channel ids only; the console resolves names. A binding's `status` is `ready` (in use), `pending_approval` (a private channel waiting for one of the agent's managers) or `left` (the bot was removed from or left the private channel: inactive, no input is taken and nothing is sent there, `membership.state` is `awaiting_invite`, `approved_at` is null; its `mode` and `ceiling` are kept). A code channel, opened for one session's work, has `code_channel: true`; once it was archived with its work it is left out until it is opened again in Slack, unless it is the home channel or under an emergency stop. Owners, the agent's managers and the active people in its managing team and additional teams. Whoever may not change the bindings gets no row for a private channel they are not in now, or cannot be confirmed to be in: `hidden_private_channels` counts those, and is 0 for whoever may.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -17351,6 +17351,11 @@ export interface components {
                 requests: number | null;
                 bytes_sent: number | null;
                 bytes_received: number | null;
+                at_least?: {
+                    requests: number;
+                    bytes_sent: number;
+                    bytes_received: number;
+                };
             } | {
                 agent_id: string | null;
                 agent_name: string | null;
@@ -17708,6 +17713,17 @@ export interface components {
                 /** Format: uuid */
                 receipt_id: string;
                 repository: string;
+            }[];
+            /** @description The members of this workspace the rows above name by id, each once, by display name and photo alone: never an email or a role. Empty when the caller is not told who they are; someone who is no member of the workspace has no entry. Absent from a server older than the field. */
+            people?: {
+                /** Format: uuid */
+                user_id: string;
+                /** @description Null for a person with no display name of their own. */
+                display_name: string | null;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                /** @description False once their membership of the workspace, or their account, is disabled. */
+                active: boolean;
             }[];
         };
         ReceiptAcceptedResponse: {
@@ -19911,6 +19927,7 @@ export interface components {
             usage?: {
                 pinned_repository_count: number;
                 agent_count: number;
+                agent_count_exact?: boolean;
                 active_session_count: number;
                 user_link: boolean;
             } | null;
@@ -23942,8 +23959,13 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 revision: number;
-                /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field. */
+                /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field. */
                 managing_slack_channel_id?: string | null;
+                /** @description The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field. */
+                managing_slack_channel?: {
+                    name: string | null;
+                    is_private: boolean | null;
+                } | null;
                 /** @description The team's active team managers, earliest added first. Absent from an API older than this field. */
                 managers?: {
                     /** Format: uuid */
@@ -23968,8 +23990,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revision: number;
-            /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field. */
+            /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field. */
             managing_slack_channel_id?: string | null;
+            /** @description The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field. */
+            managing_slack_channel?: {
+                name: string | null;
+                is_private: boolean | null;
+            } | null;
             /** @description The actions the caller may take on this team now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field. */
             actions?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review")[];
             /** @description Whether the workspace's permissions give this team a role or a permission of its own. Only a workspace owner then adds or removes its people. Told to those who hold `team.members.manage`. */
@@ -24001,8 +24028,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             revision: number;
-            /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field. */
+            /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field. */
             managing_slack_channel_id?: string | null;
+            /** @description The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field. */
+            managing_slack_channel?: {
+                name: string | null;
+                is_private: boolean | null;
+            } | null;
             /** @description The actions the caller may take on this team now. A screen offers these and no others; each act is still judged when it is asked for. Absent from a server older than the field. */
             actions?: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "team.members.manage" | "team.channel.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.emergency_resume" | "agent.managers.manage" | "agent.without_manager.assign" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.pause" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.workspace_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "conversation.hide" | "conversation.hide_request" | "conversation.delete" | "session.execution_revoke" | "session.close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review")[];
             members: {
@@ -24028,8 +24060,13 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 revision: number;
-                /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field. */
+                /** @description The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field. */
                 managing_slack_channel_id?: string | null;
+                /** @description The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field. */
+                managing_slack_channel?: {
+                    name: string | null;
+                    is_private: boolean | null;
+                } | null;
             };
             receipt_id: string | null;
         };
@@ -27787,6 +27824,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30773,6 +30811,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30843,6 +30882,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -30911,6 +30951,7 @@ export interface components {
                 external_shared?: boolean;
                 shared_tools?: boolean;
                 shared_files?: boolean;
+                code_channel?: boolean;
                 revision: number;
                 /** Format: date-time */
                 created_at: string;
@@ -93035,6 +93076,7 @@ export interface operations {
                      *           "created_at": "2026-10-23T09:00:00Z",
                      *           "revision": 3,
                      *           "managing_slack_channel_id": null,
+                     *           "managing_slack_channel": null,
                      *           "managers": [
                      *             {
                      *               "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -93152,7 +93194,8 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 1,
-                     *         "managing_slack_channel_id": null
+                     *         "managing_slack_channel_id": null,
+                     *         "managing_slack_channel": null
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -93398,6 +93441,7 @@ export interface operations {
                      *       "created_at": "2026-10-23T09:00:00Z",
                      *       "revision": 3,
                      *       "managing_slack_channel_id": null,
+                     *       "managing_slack_channel": null,
                      *       "members": [
                      *         {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
@@ -93652,7 +93696,8 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 4,
-                     *         "managing_slack_channel_id": null
+                     *         "managing_slack_channel_id": null,
+                     *         "managing_slack_channel": null
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -93967,7 +94012,11 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 4,
-                     *         "managing_slack_channel_id": "C0123ABCD"
+                     *         "managing_slack_channel_id": "C0123ABCD",
+                     *         "managing_slack_channel": {
+                     *           "name": "ops",
+                     *           "is_private": false
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -94243,7 +94292,8 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 3,
-                     *         "managing_slack_channel_id": null
+                     *         "managing_slack_channel_id": null,
+                     *         "managing_slack_channel": null
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -94394,7 +94444,8 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 5,
-                     *         "managing_slack_channel_id": null
+                     *         "managing_slack_channel_id": null,
+                     *         "managing_slack_channel": null
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -94543,7 +94594,8 @@ export interface operations {
                      *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "created_at": "2026-10-23T09:00:00Z",
                      *         "revision": 3,
-                     *         "managing_slack_channel_id": null
+                     *         "managing_slack_channel_id": null,
+                     *         "managing_slack_channel": null
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }

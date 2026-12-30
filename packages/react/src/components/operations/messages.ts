@@ -281,6 +281,8 @@ export type ToolCallSort = "recent" | "slowest";
 export type ToolCallPick = "failed" | "all";
 
 export interface ToolDetailMessages {
+  readonly noteMore: string;
+  readonly noteLess: string;
   readonly calls: string;
   readonly total: string;
   readonly median: string;
@@ -343,6 +345,7 @@ function format(
 ): OperationsFormat {
   const nf = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : locale);
   const duration = (s: number) => {
+    if (s > 0 && s < 60) return seconds(String(Math.max(1, Math.floor(s))));
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     return h ? hours(h, m) : minutes(m);
@@ -499,6 +502,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "도구 이름으로 찾기",
       },
       toolDetail: {
+        noteMore: "더 보기",
+        noteLess: "접기",
         calls: "호출",
         total: "합친 시간",
         median: "중앙값",
@@ -679,6 +684,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "ツール名で検索",
       },
       toolDetail: {
+        noteMore: "もっと見る",
+        noteLess: "閉じる",
         calls: "呼び出し",
         total: "合計時間",
         median: "中央値",
@@ -863,6 +870,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "Find a tool by name",
       },
       toolDetail: {
+        noteMore: "Show more",
+        noteLess: "Show less",
         calls: "Calls",
         total: "Total time",
         median: "Median",

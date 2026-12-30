@@ -6971,6 +6971,14 @@ describe("세션 상세 레이아웃", () => {
       expect(meta.textContent).not.toContain("정서윤");
       expect(meta.textContent).toContain(from);
       expect(meta.textContent).not.toContain("API에서 시작");
+      // The details say the same two, and name nobody else.
+      const info = document.querySelector("[data-slot='session-info']");
+      const said = (label: string) =>
+        [...(info?.querySelectorAll("dt") ?? [])].find(
+          (name) => name.textContent === label,
+        )?.nextElementSibling?.textContent;
+      expect(said("요청자")).toBe(deleted ? "삭제된 루틴" : "루틴");
+      expect(said("시작한 곳")).toBe(from.replace("에서 시작", ""));
       // Centred, and a long name wraps inside the line.
       expect(line.className).toContain("text-center");
       expect(line.className).toContain("[overflow-wrap:anywhere]");

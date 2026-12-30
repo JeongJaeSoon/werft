@@ -32,6 +32,7 @@ export const teamsKo = {
   "teams.channel.change": "관리 채널 바꾸기",
   "teams.channel.none": "아직 정하지 않았습니다",
   "teams.channel.current": "지정됨: {channel}",
+  "teams.channel.unnamed": "이름을 확인하지 못한 채널",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
     "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.",
@@ -189,6 +190,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.channel.change": "Change managing channel",
   "teams.channel.none": "Not set yet",
   "teams.channel.current": "Set: {channel}",
+  "teams.channel.unnamed": "a channel whose name could not be checked",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
     "No public channel matches, and it is not a channel ID or a channel link. A private channel cannot be found by name, so paste its ID or link.",
@@ -346,6 +348,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.channel.change": "管理チャンネルを変更",
   "teams.channel.none": "まだ設定されていません",
   "teams.channel.current": "設定済み: {channel}",
+  "teams.channel.unnamed": "名前を確認できないチャンネル",
   "teams.channel.placeholder": "#general · C0123ABCD",
   "teams.channel.invalid":
     "一致する公開チャンネルがなく、チャンネル ID でもチャンネルのリンクでもありません。非公開チャンネルは名前では探せないため、ID かリンクを貼り付けてください。",

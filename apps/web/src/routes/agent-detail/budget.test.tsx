@@ -417,7 +417,7 @@ describe("에이전트 월 예산", () => {
     );
   });
 
-  test("[저장]은 구역 제목 줄에 있고, 저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
+  test("[저장]은 금액 칸과 한 줄에 있고,저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
     const user = await setupUser();
     const { api } = renderAt(
       CARD,
@@ -425,8 +425,9 @@ describe("에이전트 월 예산", () => {
     );
     const box = await section();
     const save = await within(box).findByRole("button", { name: "저장" });
-    const title = within(box).getByRole("heading", { name: "월 예산" });
-    expect(title.parentElement?.parentElement?.contains(save)).toBe(true);
+    expect(
+      save.closest('[data-slot="setting-row"]')?.contains(amountField(box)),
+    ).toBe(true);
     expect(save.getAttribute("aria-disabled")).toBe("true");
     expect(box.textContent).not.toContain("저장하지 않은");
     await user.clear(amountField(box));

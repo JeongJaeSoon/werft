@@ -2192,7 +2192,7 @@ const app = createApiApp({
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(
       router,
-      access.teams,
+      access.teams(slackLookups.startChannels),
       access.agentAdmins,
       access.managingTeams,
       slackChannels,

@@ -429,7 +429,9 @@ function FilteredApps({
   );
   const fresh = read ? { items, total, start: from } : undefined;
   useEffect(() => {
-    if (fresh) last.current = fresh;
+    // An empty one is not held: it would say no app was found while one is
+    // looked for.
+    if (fresh) last.current = fresh.items.length > 0 ? fresh : undefined;
     else if (failure) last.current = undefined;
   });
   const shown = fresh ?? (failure ? undefined : last.current);

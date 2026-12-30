@@ -36,14 +36,17 @@ export function useSlackApp(agentId: string) {
   const connect = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: async () => {
-      if (!record || record.uncertain)
+      if (!record || record.uncertain) {
         await unwrap(
           client.POST("/v1/agents/{id}/slack/app", {
             params: { path: { id: agentId } },
             body: { replace_uncertain: record?.uncertain === true },
           }),
         );
-      await refresh();
+        // Not waited for: among what it reads are Slack's own channels, and
+        // the button would say it is at work until Slack answers.
+        void refresh();
+      }
       return unwrap(
         client.POST("/v1/agents/{id}/slack/install/start", {
           params: { path: { id: agentId } },
