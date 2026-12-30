@@ -11,9 +11,11 @@ import { type InputSources, readCutOff } from "./cut-off-input.ts";
 import { settleStatus } from "./session-events.ts";
 import {
   everHeld,
+  goesWithWord,
   handedInVain,
   leavesNoRest,
-  waitsOut,
+  timeOf,
+  timeWaitsForWord,
 } from "./session-rest.ts";
 import type {
   SessionSourceParticipation,
@@ -66,7 +68,7 @@ export async function settleRest(
       endedAt: DB_NOW,
       terminalReason: cancelledFor(TURN_TAKEN_ALONG_REASON),
     })
-    .where(and(queued, waitsOut(TURNS)))
+    .where(and(queued, goesWithWord(tx, TURNS)))
     .returning({ id: turns.id, sequence: turns.sequence });
   if (cancelled.length > 0) {
     const now = await dbNow(tx);
@@ -78,6 +80,20 @@ export async function settleRest(
     });
     await settleStatus(tx, { sessionId, now });
   }
+  // What came of a time goes with the word its own wait is for, while that
+  // wait is open for it.
+  await tx.execute(sql`
+    UPDATE turns h SET taken_along_by = word.sequence
+    FROM agent_waits w, LATERAL (
+      SELECT q.sequence FROM turns q
+      WHERE q.session_id = w.session_id AND q.status = 'queued'
+        AND NOT ${timeWaitsForWord(tx, sql`w.id`, sql.raw("q"))}
+      ORDER BY q.sequence LIMIT 1) word
+    WHERE h.session_id = ${sessionId}::uuid
+      AND h.terminal_reason = ${TURN_TAKEN_ALONG_REASON}
+      AND w.id = ${timeOf(sql.raw("h"))} AND w.state = 'waking'
+      AND h.taken_along_by IS DISTINCT FROM word.sequence
+      AND ${notTakenYet(sql.raw("h"))}`);
   const [word] = await tx
     .select({ sequence: turns.sequence })
     .from(turns)
@@ -93,6 +109,7 @@ export async function settleRest(
         eq(turns.sessionId, sessionId),
         eq(turns.terminalReason, TURN_TAKEN_ALONG_REASON),
         sql`${turns.takenAlongBy} IS DISTINCT FROM ${word.sequence}`,
+        sql`${timeOf(TURNS)} IS NULL`,
         notTakenYet(TURNS),
       ),
     );

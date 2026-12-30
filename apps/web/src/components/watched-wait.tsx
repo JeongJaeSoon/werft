@@ -139,6 +139,7 @@ const TIME_NEXT_LABEL = {
   waiting: "waits.next.time.waiting",
   waking: "waits.next.time.waking",
   connection: "waits.next.time.connection",
+  work_stopped: "waits.next.time.work_stopped",
   done: "waits.next.time.done",
   needs_person: "waits.next.time.needs_person",
 } as const satisfies Record<string, MessageKey>;

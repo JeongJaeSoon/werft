@@ -18,6 +18,8 @@ export const watchedWaitsKo = {
     "다시 볼 때가 되어 에이전트가 보고 있습니다. 더 볼 것이 없으면 여기서 끝납니다.",
   "waits.next.time.connection":
     "다시 볼 때가 됐지만 모델 연결에 문제가 있어 보지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 봅니다. 워크스페이스 오너에게 알려 주세요.",
+  "waits.next.time.work_stopped":
+    "세션이 사람의 답을 기다리거나 멈춰 있습니다. 답하거나 다시 말하면 이어서 봅니다. {due} 전에 말하면 그때 보고, 그 뒤에 말하면 그 말과 함께 봅니다. 말하기 전에 세션이 닫히면 여기서 끝납니다.",
   "waits.next.time.done": "그때 다시 봤고, 더 볼 것이 없습니다.",
   "waits.next.time.needs_person":
     "다시 볼 때가 됐고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 멤버가 글을 쓰면 이어서 합니다.",
@@ -179,6 +181,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "It was time, and the agent is looking again now. If there is nothing more to look at, this ends here.",
   "waits.next.time.connection":
     "It is time to look again, but a problem with the model connection keeps the agent from it. If the connection works again by {date}, it looks by itself. Please let a workspace owner know.",
+  "waits.next.time.work_stopped":
+    "The session is stopped or waits for a person's answer. Answer or write again and the agent looks: at {due} if you write before then, or together with your message if you write later. If the session closes first, this ends here.",
   "waits.next.time.done":
     "The agent looked again then, and there is nothing more to look at.",
   "waits.next.time.needs_person":
@@ -345,6 +349,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "見直しの時刻になり、エージェントが確認しています。ほかに見るものがなければ、ここで終わります。",
   "waits.next.time.connection":
     "見直しの時刻になりましたが、モデル接続に問題があるため確認できません。{date}までに接続が復旧すれば自動で確認します。ワークスペースオーナーに知らせてください。",
+  "waits.next.time.work_stopped":
+    "セッションが人の回答を待っているか、停止しています。回答するかもう一度書き込むと見直します。{due}より前に書き込むとその時刻に、それより後ならその書き込みと一緒に見直します。書き込む前にセッションが閉じると、ここで終わります。",
   "waits.next.time.done":
     "その時刻に見直しを行い、ほかに見るものはありません。",
   "waits.next.time.needs_person":

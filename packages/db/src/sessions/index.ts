@@ -436,6 +436,7 @@ export {
   sessionRests,
   takenOut,
   takesSetAside,
+  timeWaitsForWord,
   undoing,
   waitsForWord,
   wordsAfterStop,
