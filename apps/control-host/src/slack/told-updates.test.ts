@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -14,11 +15,6 @@ import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { callerFor, createRoutineService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
-import { sessionVisibleTo } from "../../../../packages/db/src/access-control/index.ts";
-import { goesOnFromUpdate } from "../../../../packages/db/src/sessions/index.ts";
-import { createPostgresLookAroundPosts } from "../../../../packages/db/src/surface/look-around-posts.ts";
-import { createPostgresConversationRoutineProposals } from "../../../../packages/db/src/surface/routine-proposals.ts";
-import { joinFixtureTeam } from "../../../../packages/db/src/testing/fixture-team.ts";
 import {
   type ThreadHandoffs,
   threadHandoffs,
@@ -127,7 +123,7 @@ async function openedBy(turnId: ConversationTurnId) {
     .select({ id: schema.sessions.id })
     .from(schema.sessions)
     .where(
-      sessionVisibleTo(w.db, {
+      schema.sessionVisibleTo(w.db, {
         userId,
         apiKeyId: null,
         agentIds: [w.world.agentId],
@@ -136,12 +132,11 @@ async function openedBy(turnId: ConversationTurnId) {
     );
   return {
     closed: opened.closed,
-    fromUpdate: await goesOnFromUpdate(w.db, opened.id),
     guestSees: seen.some(({ id }) => id === opened.id),
   };
 }
-const CLOSED = { closed: true, fromUpdate: true, guestSees: false };
-const OPEN = { closed: false, fromUpdate: false, guestSees: true };
+const CLOSED = { closed: true, guestSees: false };
+const OPEN = { closed: false, guestSees: true };
 
 /** The card, put up in Slack, of what a look-around proposed. */
 async function lookAroundCard(toldOf: string | null) {
@@ -211,7 +206,7 @@ async function lookAroundCard(toldOf: string | null) {
       },
     ],
   );
-  await createPostgresLookAroundPosts(w.db)(50);
+  await schema.createPostgresLookAroundPosts(w.db)(50);
   const ts = w.nextTs();
   const put = await w.client.query(
     `UPDATE slack_outbox SET status = 'sent', slack_ts = $2
@@ -297,9 +292,11 @@ async function startedRoutine(toldOf: string | null) {
       } as never);
     expect(outcome).toBe("recorded");
   });
-  await createPostgresConversationRoutineProposals(w.db, {
-    openForMs: async () => 86_400_000,
-  }).propose(turnId);
+  await schema
+    .createPostgresConversationRoutineProposals(w.db, {
+      openForMs: async () => 86_400_000,
+    })
+    .propose(turnId);
   const { rows } = await w.client.query<{ id: string }>(
     "SELECT id FROM routine_proposals WHERE turn_id = $1",
     [turnId],

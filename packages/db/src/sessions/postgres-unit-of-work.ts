@@ -146,9 +146,9 @@ import {
   agentsWords,
   type HandedSessionParticipation,
   passedThrough,
+  takeWordsSaid,
   withoutHandedWork,
   wokeTheTurn,
-  wordsSaid,
 } from "./handed-participation.ts";
 import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
@@ -561,9 +561,8 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
-        // What the turn that opens it was told of is asked through that turn.
-        const words = wordsSaid({ principal: input.principal }, passedOn);
-        await participation.takeWords(tx, sessionId, words);
+        const by = { principal: input.principal };
+        await takeWordsSaid(tx, participation, sessionId, by, passedOn);
         await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
@@ -951,9 +950,7 @@ export function createPostgresSessionUnitOfWork(
           given: withAuthors(carried.given, passedOn?.textAuthors),
           ownMessageLength: lost.ownMessageLength,
           handedOn: conversationTurnId !== undefined,
-          ...(input.continueTurn === undefined
-            ? {}
-            : { continues: input.continueTurn }),
+          ...(input.continueTurn && { continues: input.continueTurn }),
           toldFor: answer?.toldFor ?? null,
           ...askedBy,
           channel: input.channel ?? null,
@@ -961,8 +958,7 @@ export function createPostgresSessionUnitOfWork(
           ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
-        const words = wordsSaid(input, passedOn);
-        await participation.takeWords(tx, sessionId, words);
+        await takeWordsSaid(tx, participation, sessionId, input, passedOn);
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;

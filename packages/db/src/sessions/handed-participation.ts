@@ -6,6 +6,7 @@ import type {
   WokenBy,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
+import type { SessionInputParticipation } from "./input-participation.ts";
 
 /** Where words come from: sessions, and turns and routines told of others'. */
 export type WordsOf = {
@@ -170,7 +171,7 @@ export const wokeTheTurn = async (
  * nobody wrote for says it in its own words, which hold what it was told of,
  * and a routine's run in the routine's.
  */
-export const wordsSaid = (
+const wordsSaid = (
   {
     wokenBy,
     conversationTurnId,
@@ -187,6 +188,19 @@ export const wordsSaid = (
     routines: routine === undefined ? [] : [routine],
   };
 };
+
+/**
+ * Has the session, its row held, take the words its input says. What the turn
+ * that opens a session was told of is asked through that turn, not given here.
+ */
+export const takeWordsSaid = (
+  tx: Database,
+  participation: Pick<SessionInputParticipation, "takeWords">,
+  sessionId: string,
+  input: Parameters<typeof wordsSaid>[0],
+  handed: HandedInput | null | undefined,
+): Promise<void> =>
+  participation.takeWords(tx, sessionId, wordsSaid(input, handed));
 
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({
