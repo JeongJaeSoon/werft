@@ -120,7 +120,8 @@ export function TurnRoutineCards({
 }
 
 const Cards = ({ cards }: { readonly cards: readonly RoutineCard[] }) => (
-  <div className="flex w-full flex-col gap-3">
+  // The talk clips what is drawn past its edge, a card's outline included.
+  <div className="flex w-full flex-col gap-3 pr-px">
     {cards.map((card) => (
       <RoutineCardView key={card.id} card={card} />
     ))}
