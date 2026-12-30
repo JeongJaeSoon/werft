@@ -402,9 +402,9 @@ describe("the team page", () => {
       "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
     });
     await answered.promise;
-    await screen.findByRole("table");
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByRole("table")).toBeDefined();
+    expect(screen.queryByRole("table") === null).toBe(true);
+    expect(screen.getAllByText("불러오는 중입니다").length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "플랫폼 팀" })).toBeNull();
     expect(
       screen.queryByText("팀을 고르면 멤버와 맡은 에이전트가 보입니다."),

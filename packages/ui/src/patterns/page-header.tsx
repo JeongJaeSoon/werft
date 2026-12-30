@@ -203,7 +203,7 @@ export function PageHeader({
     <h1
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
-      className="m-0 text-balance font-semibold text-foreground text-title"
+      className="m-0 min-w-0 text-balance wrap-anywhere font-semibold text-foreground text-title"
       aria-describedby={hasDescription ? descriptionId : undefined}
     >
       {title}

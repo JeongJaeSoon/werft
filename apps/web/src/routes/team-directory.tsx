@@ -163,11 +163,15 @@ export function TeamDirectoryScreen() {
                 />
               ) : (
                 <ListFrame list={listed}>
-                  <TeamTable
-                    rows={rows}
-                    pickedId={picked?.id}
-                    onPick={opened.show}
-                  />
+                  {rows.length > 0 ? (
+                    <TeamTable
+                      rows={rows}
+                      pickedId={picked?.id}
+                      onPick={opened.show}
+                    />
+                  ) : (
+                    <Skeleton lines={3} label={t("status.loading.title")} />
+                  )}
                   <CursorListFailure list={teams} />
                   <ListPagination list={listed} above={above} />
                 </ListFrame>
