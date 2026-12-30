@@ -545,6 +545,25 @@ describe("[보안] a DM's talk and threads", () => {
     expect(answer).not.toHaveProperty("sent_files");
   });
 
+  test("say that a message written in Slack is deleted as soon as Slack said so", async () => {
+    const dm = await world.person();
+    const { ts } = await dm.writeInSlack("from Slack");
+    await dm.writeInSlack("another");
+    const states = async () =>
+      (await talkOf(dm)).items.map(
+        (item) => item.kind === "message" && item.body_state,
+      );
+    expect(await states()).toEqual([null, null]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: world.teamId,
+      channelId: dm.channelId,
+      ts,
+      at: new Date(),
+    });
+    expect(await states()).toEqual(["deleted", null]);
+  });
+
   test("are told of once an answer rests on a post of another channel that Slack deleted", async () => {
     const dm = await world.person({ linked: false });
     const { turnId } = await dm.writeOnWeb("what is new?");
