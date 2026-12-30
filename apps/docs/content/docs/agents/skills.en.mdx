@@ -43,7 +43,7 @@ Attach only the skills the agent needs. Every attached skill adds its name and d
 
 You do not add MCP servers to each agent. The agents share the servers connected to the workspace, and you turn each one on or off per agent. To attach an MCP server to an agent:
 
-1. A workspace owner registers and connects the server under **Settings > Connections & tools > MCP servers**. [Connect everyday work tools](/agents/permissions#common-mcp-servers) lists the buttons to click, in order.
+1. A workspace owner registers and connects the server under **Settings > Connections & tools > MCP servers**. [Connect everyday work tools](/agents/mcp-servers#common-mcp-servers) lists the buttons to click, in order.
 2. On the agent's **MCP servers** page, check that the server is on. If it is off, a workspace owner or an agent manager turns it on.
 3. Ask the agent to start new work. MCP tools are loaded only in work sessions.
 
@@ -58,7 +58,7 @@ Even then, a skill is not attached if it has no current version, if it is a GitH
 The screen for turning default install on and off is not ready yet. Until then, a workspace owner calls the API from a signed-in session. API keys are refused with `403 web_session_required`.
 
 - **Skills**: send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. A name that was never registered returns `404`. The current value is `default_install` in `GET /v1/workspace/skills`.
-- **Workspace MCP servers**: send the same body to `PUT /v1/workspace/mcp-servers/{id}/default-install`. It is on at first; turned off, new agents start with that server off. A server that needs OAuth or static token authentication also starts off, whatever this setting says, unless the workspace connection is `active` ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
+- **Workspace MCP servers**: send the same body to `PUT /v1/workspace/mcp-servers/{id}/default-install`. It is on at first; turned off, new agents start with that server off. A server that needs OAuth or static token authentication also starts off, whatever this setting says, unless the workspace connection is `active` ([Workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers)).
 
 You can turn off anything attached by default on each agent: skills on the agent's **Skills** page, MCP servers on its **MCP servers** page. Changing default install later leaves the choices on existing agents as they are.
 
@@ -81,5 +81,5 @@ The automatic check of a repository skill looks at whether the modules that Pyth
 ## Read next
 
 - [Skill repositories](/integrations/github#skill-repositories): connecting and updating GitHub skill repositories
-- [Permissions](/agents/permissions): workspace MCP servers and task session loading rules
+- [Connect MCP servers](/agents/mcp-servers): workspace MCP servers and task session loading rules
 - [One-to-one conversations](/agents/dm): moving from a short conversation to a task session
