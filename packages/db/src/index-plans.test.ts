@@ -17,6 +17,7 @@ import * as schema from "./schema.ts";
 import { auditReads } from "./sessions/audit-reads.ts";
 import { settleStaleStatuses } from "./sessions/session-events.ts";
 import { toolDescriptionsOf } from "./sessions/tool-calls.ts";
+import { rowsOf } from "./statement-rows.ts";
 import { createBudgetLedger } from "./testing/budget-ledger.ts";
 import { finalizeTurn, testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
@@ -68,10 +69,12 @@ const updatesOf = (table: string, work: (tx: Database) => Promise<unknown>) =>
   db.transaction(async (tx) => {
     // PGlite never sets these back to zero.
     const read = async () => {
-      const { rows } = await tx.execute<{ all: number; hot: number }>(sql`
-        SELECT pg_stat_get_xact_tuples_updated(${table}::regclass)::int AS all,
-          pg_stat_get_xact_tuples_hot_updated(${table}::regclass)::int AS hot`);
-      return rows[0] ?? { all: 0, hot: 0 };
+      const [row] = rowsOf<{ all: number; hot: number }>(
+        await tx.execute(sql`
+          SELECT pg_stat_get_xact_tuples_updated(${table}::regclass)::int AS all,
+            pg_stat_get_xact_tuples_hot_updated(${table}::regclass)::int AS hot`),
+      );
+      return row ?? { all: 0, hot: 0 };
     };
     const before = await read();
     await work(tx as unknown as Database);
@@ -231,12 +234,12 @@ test("a heartbeat writes no index of attempts", async () => {
 
 test("settling a reservation whose end is known writes no index", async () => {
   const callId = `call-${randomUUID()}`;
-  const agentId = randomUUID();
-  await saveBudgetLimit(db, owner.ownerId, { agentId }, { costUsd: 10 });
+  const agent = { kind: "agent" as const, agentId: randomUUID() };
+  await saveBudgetLimit(db, owner.ownerId, agent, { costUsd: 10 });
   const reserved = await createBudgetLedger(db).reserve({
     callId,
     workspaceId: owner.ownerId,
-    choice: { rootKind: "none", owner: { kind: "agent", agentId } },
+    choice: { rootKind: "none", owner: agent },
     reserve: { costUsd: 1, tokens: 1 },
     unmetered: true,
   });
