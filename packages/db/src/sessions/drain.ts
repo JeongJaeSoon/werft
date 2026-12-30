@@ -50,8 +50,7 @@ export function drainOf(state: AdmissionState): Drain | undefined {
 
 /**
  * The pause or close receipt still waiting on its execution. Only looked up
- * while the session is draining, the one time it can hold one, since the
- * target_ref match reads receipts without an index.
+ * while the session is draining, the one time it can hold one.
  */
 export function openDrainReceipt(sessionId: string) {
   return and(

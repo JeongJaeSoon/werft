@@ -1087,6 +1087,7 @@ export const judgmentBatches = pgTable(
       table.closedAt,
     ),
     index("judgment_batches_closed_idx").on(table.closedAt),
+    index("judgment_batches_conversation_idx").on(table.conversationId),
   ],
 );
 

@@ -698,11 +698,12 @@ export const budgetReservations = pgTable(
   },
   (table) => [
     index("budget_reservations_account_idx").on(table.accountId),
-    index("budget_reservations_unknown_idx")
+    // Without `state`, which every settle moves: one of a call whose end is
+    // known then leaves the indexes alone. Readers still ask for `reserved`,
+    // as one closed since keeps its unknown_at and stays here.
+    index("budget_reservations_unknown_at_idx")
       .on(table.accountId)
-      .where(
-        sql`${table.state} = 'reserved' AND ${table.unknownAt} IS NOT NULL`,
-      ),
+      .where(sql`${table.unknownAt} IS NOT NULL`),
     check(
       "budget_reservations_root_kind_check",
       sql`${table.rootKind} IN (${sql.raw(sqlList(BUDGET_ROOT_KIND_VALUES))})`,

@@ -1083,6 +1083,7 @@ export const conversationJudgments = pgTable(
     index("conversation_judgments_batch_idx")
       .on(table.judgmentBatchId)
       .where(sql`${table.judgmentBatchId} IS NOT NULL`),
+    index("conversation_judgments_conversation_idx").on(table.conversationId),
   ],
 );
 

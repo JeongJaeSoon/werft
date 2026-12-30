@@ -322,7 +322,7 @@ async function replayOf(
     : { outcome: "conflict" };
 }
 
-/** What an account's reservations of unknown end hold (budget_reservations_unknown_idx). */
+/** What an account's reservations of unknown end hold (budget_reservations_unknown_at_idx). */
 async function unknownHeldIn(
   tx: Database,
   accountId: BudgetAccountId | null,
