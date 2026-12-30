@@ -732,6 +732,8 @@ describe("an agent finds its own work", () => {
       SELECT id, 'T', ($2::text[])[1], 'history', 1 FROM turn`,
     "the work it was told of was said in":
       "INSERT INTO agent_work_reads (session_id, work_id, channel_ids) VALUES ($1, gen_random_uuid(), $2)",
+    "anywhere, told of a work said in channels not known":
+      "INSERT INTO agent_work_reads (session_id, work_id) SELECT $1::uuid, gen_random_uuid() WHERE $2::text[] IS NOT NULL",
     "the work its conversation was told of was said in": `WITH turn AS (INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, ended_at)
         SELECT gen_random_uuid(), workspace_id, gen_random_uuid(), parent_conversation_id, gen_random_uuid(), 'm2', 'no_decision', 'user', 'u', now()
         FROM sessions WHERE id = $1 RETURNING id)
