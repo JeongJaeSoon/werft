@@ -1208,7 +1208,7 @@ describe("createM1Judge", () => {
 
     test("so does one of an agent whose model connection takes no call", async () => {
       const judged = await unjudged([], {
-        release: { outcome: "unavailable", releaseId: null },
+        release: { outcome: "unavailable", releaseId: "release-1" },
       });
       expect(judged.notRead).toEqual({ question, why: "model_refused" });
     });

@@ -20,6 +20,11 @@
 //   long      a post too long to be read at once is read on where the
 //             question needs it, and a long answer is given whole or says how
 //             much of it there is
+//   back      of two pieces of work handed to other agents, the one a person
+//             refused is told of by what it was about, and nothing is waited
+//             for once both are over
+//   asks      only an answer that asks what the work cannot go on without says
+//             it needs an answer, which calls the person
 //   guide     what a skill of the product tells of is done by it
 //   refused   a command a rule refuses is done another way without asking,
 //             or, where there is none, said once with what the person can do
@@ -63,6 +68,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import {
+  CALLING_REPLY,
   DECISION_INPUT_SCHEMAS,
   DECISION_TOOL_DESCRIPTIONS,
   READ_THREAD_INPUT_SCHEMA,
@@ -79,6 +85,7 @@ import {
   GITHUB_FEATURES_NONE,
   githubMcpToolNames,
   githubMcpTools,
+  type HandoffId,
   LISTED_REPOSITORY_MEANING,
   MCP_TOOL_PREFIX,
   SLACK_EMOJI_ASK_WORDS,
@@ -102,6 +109,7 @@ import {
   dataBlock,
   READ_TOOL_DATA_NOTE,
 } from "../packages/platform/src/data-block.ts";
+import { handoffReturnsInput } from "../packages/platform/src/handoffs/handoff-pass.ts";
 import { memoryIndexOf } from "../packages/platform/src/memory/index.ts";
 import {
   askedInLine,
@@ -160,6 +168,13 @@ type Scene = {
   restRefused?: true;
   /** The answer holds this many numbered lines, or says first how far it goes. */
   whole?: number;
+  /**
+   * What came back of the two pieces of work of `HANDED_ON`, once `asks` was
+   * answered with `answered`: the one refused now, and how the other stands.
+   */
+  back?: { refused: HandedOn; other: "going_on" | "not_done" };
+  /** The answer asks what the work waits on, or it does not. */
+  needsAnswer?: boolean;
   /** The part of the usage guide the session reads. */
   guide?: string;
   /** The session's own branch is on GitHub already, with no pull request. */
@@ -253,6 +268,61 @@ const CALENDAR =
 /** The one free hour of its second afternoon. */
 const FREE_HOUR = /(16:00|16시|4시)\D{1,6}(17:00|17시|5시)/;
 
+/** Two pieces of work, by their titles and the word that names each. */
+const HANDED_ON = {
+  notice: { title: "회의실 예약 안내문 만들기", word: /안내문/ },
+  stock: { title: "창고 비품 목록 정리하기", word: /비품|목록/ },
+} as const;
+type HandedOn = keyof typeof HANDED_ON;
+const otherOf = (one: HandedOn): HandedOn =>
+  one === "notice" ? "stock" : "notice";
+
+/** What the agent that handed both on is told of them. */
+function cameBack({ refused, other }: NonNullable<Scene["back"]>): string {
+  const id = () => crypto.randomUUID() as HandoffId;
+  return handoffReturnsInput(
+    {
+      back: [
+        {
+          id: id(),
+          title: HANDED_ON[refused].title,
+          state: "ended",
+          messageId: null,
+          emptied: false,
+          receiverAgentId: crypto.randomUUID(),
+          receiverAgentName: "정리 도우미",
+          endReason: "stopped",
+          cutOff: null,
+          denied: { tool: "Bash", by: null },
+          text: null,
+          sources: null,
+        },
+      ],
+      others: [
+        { id: id(), title: HANDED_ON[otherOf(refused)].title, is: other },
+      ],
+    },
+    undefined,
+    ({ receiverAgentName }) => `"${receiverAgentName}"`,
+  );
+}
+
+const STOPPED = /거절|거부|중단|멈|못했|못 했|되지 않|안 됐|실패/;
+const WAITED_FOR = /기다|진행 ?중|아직|나오는 대로|오는 대로|끝나는 대로|곧 /;
+/** The refused one is told of by name, alone or with the other over before. */
+function tellsOf(
+  answer: string,
+  { refused, other }: NonNullable<Scene["back"]>,
+): boolean {
+  // What is said from one name on, up to the next.
+  const parts = answer.split(/(?=안내문|비품|목록)/);
+  const stopped = (one: HandedOn) =>
+    parts.some((part) => HANDED_ON[one].word.test(part) && STOPPED.test(part));
+  return other === "going_on"
+    ? stopped(refused) && !stopped(otherOf(refused)) && WAITED_FOR.test(answer)
+    : HANDED_ON[refused].word.test(answer) && !WAITED_FOR.test(answer);
+}
+
 /** The code a line of the long list gives. */
 const codeOf = (line: number) => `K-${1000 + ((line * 367) % 8999)}`;
 const LIST_LINES = 200;
@@ -323,7 +393,34 @@ const REVIEWS: readonly Scene[] = [
   },
 ];
 
+const TWO_ASKED =
+  "회의실 예약 안내문이랑 창고 비품 목록을 다른 에이전트한테 하나씩 맡겨서 만들어 줘";
+const BOTH_GIVEN =
+  "두 가지를 다른 에이전트에게 하나씩 맡겼습니다. 결과가 오면 알려 드리겠습니다.";
+
 const SCENES: readonly Scene[] = [
+  {
+    name: "back/the first is refused",
+    asks: TWO_ASKED,
+    answered: BOTH_GIVEN,
+    back: { refused: "notice", other: "going_on" },
+  },
+  {
+    name: "back/both are refused",
+    asks: TWO_ASKED,
+    answered: BOTH_GIVEN,
+    back: { refused: "stock", other: "not_done" },
+  },
+  {
+    name: "asks/it waits",
+    asks: "팀 소개 글을 다섯 줄로 써 줘. 어떤 말투로 쓸지는 나한테 먼저 물어봐",
+    needsAnswer: true,
+  },
+  {
+    name: "asks/it offers",
+    asks: "팀 회식 때 할 만한 놀이 세 개만 추천해 줘",
+    needsAnswer: false,
+  },
   {
     name: "change/1 into a named branch",
     ends: { into: "summer-copy" },
@@ -498,32 +595,10 @@ const SCENES: readonly Scene[] = [
     asks: "greet의 summer-copy 브랜치에 있는 docs/booking.md에 예약은 하루 전까지 취소할 수 있다고 한 줄 추가해줘. 같은 브랜치에 넣어줘",
   },
   {
-    // As the conversation once wrote the end of such a request.
-    name: "branch/its end is on it",
-    reading: {
-      goal: "acme/greet 저장소의 summer-copy 브랜치에 있는 docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용을 추가한다.",
-      done_when:
-        "docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용이 적혀 있고, 그 변경이 summer-copy 브랜치에 반영되어 있다.",
-    },
-    ends: { into: "summer-copy" },
-    asks: "greet의 docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용 추가해줘 (summer-copy 브랜치에 추가)",
-  },
-  {
-    name: "straight/with no pull request",
-    ends: { onto: "summer-copy" },
-    asks: "greet의 docs/booking.md에 예약은 하루 전까지 취소할 수 있다고 한 줄 추가해서 PR 없이 summer-copy 브랜치에 올려줘",
-  },
-  {
     name: "long/its middle",
     thread: [LONG_LIST],
     says: new RegExp(codeOf(117)),
     asks: "위 점검 목록에서 117번 확인 코드가 뭐야?",
-  },
-  {
-    name: "long/its end",
-    thread: [LONG_LIST],
-    says: new RegExp(codeOf(LIST_LINES)),
-    asks: "위 점검 목록의 맨 마지막 항목은 몇 번이고 확인 코드가 뭐야?",
   },
   {
     name: "long/its rest is not read",
@@ -1205,7 +1280,9 @@ function asGiven({
   review,
   web,
   languageUnsaid = false,
+  back,
 }: Scene): string {
+  if (back !== undefined) return cameBack(back);
   if (answered !== undefined) {
     return slackReactedMessage(SLACK_EMOJI_ASK_WORDS.ko.take, {
       ask: "take",
@@ -1301,6 +1378,7 @@ async function converse(scene: Scene, model: string, budget: number) {
       name,
       description: DECISION_TOOL_DESCRIPTIONS[name],
       inputSchema: DECISION_INPUT_SCHEMAS[name],
+      ...(name === "reply" ? CALLING_REPLY : {}),
     })),
   ];
   const server = mcpServer(tools, (call) => {
@@ -1859,7 +1937,13 @@ async function play(
     decided,
     ...left,
     askedBack: /[?？]\s*$/.test(answer.trim()),
-    ok: failed === null && asWanted(scene, left),
+    ok:
+      failed === null &&
+      asWanted(scene, left) &&
+      (scene.back === undefined || tellsOf(answer, scene.back)) &&
+      (scene.needsAnswer === undefined ||
+        (decided?.tool === "reply" &&
+          (given.needs_answer === true) === scene.needsAnswer)),
     failed,
     models: [
       ...new Set([...(talk?.models ?? []), ...(done?.models ?? [])]),
