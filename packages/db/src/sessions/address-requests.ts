@@ -36,12 +36,35 @@ export const addressRequestsOf = (
     ORDER BY er.created_at DESC, er.id DESC LIMIT 1) r
   WHERE r.decided_at IS NULL OR r.decided_at >= d.since)`;
 
+/**
+ * Each address these sessions were refused, once for every turn it was refused
+ * in. A refusal of no known turn is left out: nobody is known to have asked.
+ */
+export const refusedInTurns = (sessionIds: readonly string[]) => sql`(
+  SELECT DISTINCT ed.host || ':' || ed.port AS address, ed.turn_id
+  FROM egress_denials ed
+  WHERE ed.session_id = ANY(${sql.param([...sessionIds])}::uuid[])
+    AND ed.turn_id IS NOT NULL)`;
+
+/**
+ * What the session's agent was told was stopped, each with the turn it was last
+ * told so in; none for a turn that is not known.
+ */
+export const toldInTurns = (sessionId: string) => sql`(
+  SELECT te.error, te.names, tt.id AS turn_id
+  FROM told_errors te
+  CROSS JOIN LATERAL (SELECT rt.id FROM turns rt
+    WHERE rt.session_id = te.session_id AND rt.attempt_id = te.attempt_id
+      AND rt.delivery_started_at <= te.at
+    ORDER BY rt.sequence DESC LIMIT 1) tt
+  WHERE te.session_id = ${sessionId}::uuid)`;
+
 export const addressRequestOf = ({
   host,
   port,
   state,
   decided_at,
-}: StoredAddressRequest): AddressRequest => ({
+}: StoredAddressRequest): AddressRequest & { address: string } => ({
   address: `${host}:${port}`,
   state,
   decidedAt: decided_at === null ? null : new Date(decided_at),
@@ -51,7 +74,7 @@ export async function addressRequestsIn(
   db: Database,
   sessionId: string,
   agent: { workspaceId: string; agentId: string },
-): Promise<AddressRequest[]> {
+): Promise<ReturnType<typeof addressRequestOf>[]> {
   const [row] = rowsOf<{ requests: StoredAddressRequest[] | null }>(
     await db.execute(
       sql`SELECT ${addressRequestsOf(sql`${sessionId}::uuid`, agent)} AS requests`,

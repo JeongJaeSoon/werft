@@ -371,6 +371,7 @@ export const sceneStatusPart = (
       connections: async () => connections(),
       stopped: async () => [],
       stoppedOf: async () => null,
+      addressesTold: async () => new Map(),
       packages: async () => ({ enabled: true, minReleaseAgeDays: 0 }),
       addresses: async () => ({ entries: [], publicWebRead: false }),
       secrets: async () => [],

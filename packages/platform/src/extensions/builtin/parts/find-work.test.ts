@@ -27,6 +27,7 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     request: "Deploy the docs.",
     answer: "The docs are up.",
     firstAnswer: null,
+    firstAnswerNotPosted: false,
     answerNotPosted: false,
     addressRequests: [],
     pullRequests: [],
@@ -140,6 +141,7 @@ describe("find_work", () => {
         workOf(),
         workOf({
           firstAnswer: "It is 5 minutes.",
+          firstAnswerNotPosted: true,
           answerNotPosted: true,
           addressRequests: [
             {
@@ -148,6 +150,7 @@ describe("find_work", () => {
               decidedAt: AT,
             },
             { address: "b.example.com:443", state: "waiting", decidedAt: null },
+            { address: null, state: "waiting", decidedAt: null },
           ],
         }),
       ],
@@ -155,6 +158,7 @@ describe("find_work", () => {
     const [plain, told] = (await w.data()).works as object[];
     for (const key of [
       "first_answer",
+      "first_answer_seen_by",
       "last_answer_seen_by",
       "address_requests_now",
     ]) {
@@ -162,6 +166,7 @@ describe("find_work", () => {
     }
     expect(told).toMatchObject({
       first_answer: "It is 5 minutes.",
+      first_answer_seen_by: expect.stringContaining("the person who asked"),
       last_answer_seen_by: expect.stringContaining("the person who asked"),
       address_requests_now: [
         {
@@ -170,6 +175,7 @@ describe("find_work", () => {
           decided_at: AT.toISOString(),
         },
         { address: "b.example.com:443", state: "waiting" },
+        { state: "waiting" },
       ],
     });
   });

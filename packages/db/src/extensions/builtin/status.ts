@@ -3,16 +3,18 @@ import {
   sessionExtensionSchema,
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
-import type {
-  AddressRequest,
-  StatusAddress,
-  StatusApproval,
-  StatusAsk,
-  StatusConnections,
-  StatusSession,
-  StatusStopped,
-  StatusSwitch,
-  WerftStatusStore,
+import {
+  type AddressReader,
+  type AddressRequest,
+  namedAddressOf,
+  type StatusAddress,
+  type StatusApproval,
+  type StatusAsk,
+  type StatusConnections,
+  type StatusSession,
+  type StatusStopped,
+  type StatusSwitch,
+  type WerftStatusStore,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { readAgentBudget } from "../../agents/index.ts";
@@ -63,6 +65,10 @@ export type WerftStatusReads = {
       sessionId: string,
       agent: { workspaceId: string; agentId: string },
     ): Promise<AddressRequest[]>;
+    addressesTold(
+      session: { workspaceId: string; sessionId: string },
+      reader: AddressReader | null,
+    ): Promise<ReadonlyMap<string, unknown>>;
     openApprovals(sessionId: string): Promise<StatusApproval[]>;
     standing(sessionId: string): Promise<StatusSession | null>;
     addresses(agent: {
@@ -176,10 +182,12 @@ export function createPostgresWerftStatusStore(
     };
     return told.map((one) => {
       const request = now.get(hostOf(one) ?? "")?.request;
+      const names = namedAddressOf(one.error, one.names);
       return {
         error: one.error,
         at: one.at,
         still: stillOf(one),
+        ...(names && { names }),
         ...(request && { request }),
       };
     });
@@ -203,6 +211,11 @@ export function createPostgresWerftStatusStore(
       const [stopped] = await judged(ask, sessionId, [told]);
       return stopped ?? null;
     },
+
+    addressesTold: async ({ workspaceId, sessionId }, reader) =>
+      sessionId === null
+        ? new Map()
+        : session.addressesTold({ workspaceId, sessionId }, reader),
 
     async packages(ask) {
       const [agent, days] = await Promise.all([

@@ -60,6 +60,7 @@ export type FoundWork = {
   firstAnswer: string | null;
   /** Its person alone was shown the answer, and did not post it. */
   answerNotPosted: boolean;
+  firstAnswerNotPosted: boolean;
   /** Of the addresses it was refused, those someone asked to have allowed. */
   addressRequests: readonly AddressRequest[];
   pullRequests: readonly { url: string; state: string }[];
@@ -180,10 +181,12 @@ export const addressRequestView = ({
   state,
   decidedAt,
 }: AddressRequest) => ({
-  address,
+  ...(address === null ? {} : { address }),
   state,
   ...(decidedAt === null ? {} : { decided_at: decidedAt.toISOString() }),
 });
+
+const NOT_POSTED = "the person who asked, alone: they chose not to post it";
 
 const shownWork = (work: FoundWork): Record<string, unknown> => ({
   id: work.id,
@@ -198,13 +201,9 @@ const shownWork = (work: FoundWork): Record<string, unknown> => ({
   ...(work.reason === null ? {} : { reason: work.reason }),
   first_request: work.request,
   ...(work.firstAnswer === null ? {} : { first_answer: work.firstAnswer }),
+  ...(work.firstAnswerNotPosted ? { first_answer_seen_by: NOT_POSTED } : {}),
   last_answer: work.answer,
-  ...(work.answerNotPosted
-    ? {
-        last_answer_seen_by:
-          "the person who asked, alone: they chose not to post it",
-      }
-    : {}),
+  ...(work.answerNotPosted ? { last_answer_seen_by: NOT_POSTED } : {}),
   // After the answer, which was written before they were decided.
   ...(work.addressRequests.length === 0
     ? {}

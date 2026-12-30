@@ -15,6 +15,7 @@ const PLACE: WorkPlace = {
   viewers: [],
   except: null,
   handsOnFrom: null,
+  addressReader: null,
 };
 const AT = new Date("2026-12-08T01:00:00.000Z");
 
@@ -33,6 +34,7 @@ const workOf = (over: Partial<StoredWorkDetail> = {}): StoredWorkDetail => ({
   request: "Deploy them.",
   answer: null,
   firstAnswer: null,
+  firstAnswerNotPosted: false,
   answerNotPosted: false,
   addressRequests: [],
   pullRequests: [],
@@ -77,8 +79,12 @@ function world(
     store: {
       search: async () => ({ works: [work], more: false }),
       read: async () => work,
-      deletedReplyTurns: async ({ turnIds }) =>
-        turnIds.filter((id) => deleted.includes(id)),
+      turnSources: async ({ turnIds }) =>
+        new Map(
+          turnIds
+            .filter((id) => !deleted.includes(id))
+            .map((id) => [id, `sources of ${id}`]),
+        ),
     },
     events: {
       async readEvents(ownerId, sessionId, { after, limit }) {
@@ -165,6 +171,27 @@ describe("createWorkFinder", () => {
       withheld(3),
       tool,
     ]);
+  });
+
+  test("[보안] a work read whole lists the sources of the turns whose words its steps tell, and of no other", async () => {
+    const events = [
+      said(1, "one", { turn_id: "1" }),
+      said(2, "gone", { turn_id: "2" }),
+      event(3, "tool_use", { tool_call: { name: "Bash" } }, { turn_id: "3" }),
+      event(4, "error", { message: "It broke." }, { turn_id: "4" }),
+      said(5, "of no turn", { turn_id: null }),
+    ];
+    const listed = async (over: Partial<StoredWorkDetail> = {}) => {
+      const work = workOf({ sources: ["of the work"], ...over });
+      const { finder } = world(work, events, { deleted: ["2"] });
+      return (await finder.read(PLACE, work.id))?.sources;
+    };
+    expect(await listed()).toEqual([
+      "of the work",
+      "sources of 1",
+      "sources of 4",
+    ]);
+    expect(await listed({ wordless: true })).toEqual(["of the work"]);
   });
 
   test("[보안] what a call would have cost and what was left of the budget are not told", async () => {
