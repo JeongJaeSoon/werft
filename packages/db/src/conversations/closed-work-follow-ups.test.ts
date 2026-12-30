@@ -498,6 +498,22 @@ describe("a session that left its thread", () => {
   });
 });
 
+test("a session the cleanup took away holds nothing of the thread's", async () => {
+  const { worker, world } = await inThread();
+  const followUp = await sets(world);
+  await rests(worker, "stopped on the web");
+  expect((await stateOf(followUp)).workStopped).toBe(true);
+  await work.ends(worker);
+  await db.execute(sql`
+    INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
+      last_used_at, notified_at, slack_notice, notice_settled_at,
+      delete_after, deleted_at, purge_after)
+    VALUES (${worker.sessionId}::uuid, 'deleted', ${randomUUID()}::uuid, 30,
+      now(), now(), 'sent', now(), now(), now(), now() + interval '7 days')`);
+  expect((await stateOf(followUp)).workStopped).toBe(false);
+  expect((await wake(followUp)).outcome).not.toBe("held");
+});
+
 test("a hidden session holds nothing of the thread's, and what it held is over", async () => {
   const { worker, world } = await inThread();
   const followUp = await sets(world);

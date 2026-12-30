@@ -538,6 +538,10 @@ test("in a private channel one stopped with its work is held though no one was a
   const followUp = await sets(world);
   expect((await wake(followUp)).outcome).toBe("wait");
   await rests(worker, "stopped on the web");
+  // One known to have left is not waited for.
+  expect(
+    await wake(followUp, { asker: "not_member", dryRun: true }),
+  ).toMatchObject({ outcome: "dropped", reason: "asker_gone" });
   expect(await wake(followUp)).toEqual(HELD);
 });
 

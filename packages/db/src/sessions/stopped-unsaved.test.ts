@@ -551,6 +551,20 @@ describe.each([...STOP_REACHES])(
       expect(await dropped(worker)).toHaveLength(1);
     });
 
+    test("a session all saved, whose worker then said it can save no more", async () => {
+      const { worker, place } = await working(async (at) => {
+        await finalizeTurn(gateway, at, "1", 0);
+        await cannotSave(at, "transcript_too_large");
+      });
+      const next = await heldUntilResumed(worker, place);
+      await gateway.ready(next.worker.principal, {
+        ...next.worker.scope,
+        restored_revision: 0,
+      });
+      expect(await says(worker, "go on now", writer)).toBe("accepted");
+      expect(await dropped(worker)).toEqual([]);
+    });
+
     test("a session on the save before its last, of which it tells nothing new", async () => {
       const { worker, place } = await working(async (at) => {
         await secondHanded(at);
