@@ -46,7 +46,7 @@ export const loginDirectoryKo = {
     "앞으로 {name}에서 비활성화된 사람은 멤버 화면에서 직접 비활성화해야 합니다.",
   "loginDirectory.turnOff": "끄기",
   "loginDirectory.confirmTitle": "{name}에서 비활성화된 {count}명이 있습니다",
-  "loginDirectory.confirmPeople": "{people} 님을 Werft에서도 비활성화합니다.",
+  "loginDirectory.confirmPeople": "이 사람들을 Werft에서도 비활성화합니다.",
   "loginDirectory.confirmAfter":
     "앞으로는 묻지 않고 비활성화한 뒤 오너에게 알립니다.",
   "loginDirectory.confirm": "비활성화하고 켜기",
@@ -105,7 +105,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.heardNone":
     "Nothing yet. {name} sends a check when the app is turned on.",
   "loginDirectory.google.off":
-    "Once a Google Workspace admin allows it, Werft checks the accounts every hour.",
+    "Once a Google admin allows it, Werft checks the accounts every hour.",
   "loginDirectory.google.connect": "Connect as a Google admin",
   "loginDirectory.google.again": "Reconnect",
   "loginDirectory.google.disconnect": "Disconnect",
@@ -128,7 +128,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.turnOff": "Turn off",
   "loginDirectory.confirmTitle": "Already deactivated in {name}: {count}",
   "loginDirectory.confirmPeople":
-    "Werft deactivates these people too: {people}.",
+    "These people will be deactivated in Werft too.",
   "loginDirectory.confirmAfter":
     "From now on, Werft does this without asking and tells the owners.",
   "loginDirectory.confirm": "Deactivate and turn on",
@@ -146,7 +146,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.refused.consent_not_lasting":
     "Google gave no lasting permission. Connect again.",
   "loginDirectory.refused.not_an_administrator":
-    "This Google account cannot see the company's accounts. Connect as a Google Workspace admin.",
+    "This Google account cannot see the company's accounts. Connect as a Google admin.",
   "loginDirectory.refused.admin_api_off":
     "The Admin SDK API is off in the Google Cloud project. Turn it on, then connect again.",
   "loginDirectory.refused.unavailable":
@@ -208,7 +208,7 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
     "今後 {name} で無効になった人は、メンバー画面で手動で無効にする必要があります。",
   "loginDirectory.turnOff": "オフにする",
   "loginDirectory.confirmTitle": "{name} で無効になっている人が{count}人います",
-  "loginDirectory.confirmPeople": "{people} さんを Werft でも無効にします。",
+  "loginDirectory.confirmPeople": "次の人を Werft でも無効にします。",
   "loginDirectory.confirmAfter":
     "今後は確認せずに無効にし、オーナーに知らせます。",
   "loginDirectory.confirm": "無効にしてオンにする",

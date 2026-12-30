@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { personSchema } from "../shared/named-person.ts";
 
 /** Following a sign-in provider: who it turns off there is turned off here. */
 
@@ -52,12 +53,10 @@ export const loginDirectorySchema = z
       })
       .strict()
       .nullable(),
-    to_confirm: z
-      .array(z.object({ user_id: z.uuid(), display_name: z.string() }).strict())
-      .meta({
-        description:
-          "While `confirm`: the members already off at the provider, by name. Empty otherwise.",
-      }),
+    to_confirm: z.array(personSchema).meta({
+      description:
+        "While `confirm`: the members already off at the provider, by name. Empty otherwise.",
+    }),
   })
   .strict();
 export type LoginDirectoryView = z.infer<typeof loginDirectorySchema>;

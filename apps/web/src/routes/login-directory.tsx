@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
+  DirectoryBrokenReason,
+  DirectoryConnectRefusal,
   LoginDirectoryResponse,
   LoginDirectoryView,
   LoginProviderView,
@@ -24,13 +26,14 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { queryKeysOf, scopedKey } from "../api/queries.ts";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
-import { reasonCode, reasonRefusal } from "../components/refusal.ts";
+import { reasonKey, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { Action } from "../components/setting-action.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
-import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 
 /** The `state` this tab left for a Google administrator's consent with. */
@@ -49,9 +52,20 @@ const FIRST_CHECK_POLL_MS = 3_000;
 export function connectRefusalKey(error: ApiError): MessageKey {
   if (error.code === "BACKEND_UNAVAILABLE")
     return "loginDirectory.refused.unavailable";
-  const key = `loginDirectory.refused.${String(reasonCode(error))}`;
-  return isMessageKey(key) ? key : "loginDirectory.refused.consent_not_proven";
+  return (
+    reasonKey(error, CONNECT_REFUSALS) ??
+    "loginDirectory.refused.consent_not_proven"
+  );
 }
+
+const CONNECT_REFUSALS: Readonly<Record<DirectoryConnectRefusal, MessageKey>> =
+  {
+    consent_not_proven: "loginDirectory.refused.consent_not_proven",
+    permission_missing: "loginDirectory.refused.permission_missing",
+    consent_not_lasting: "loginDirectory.refused.consent_not_lasting",
+    not_an_administrator: "loginDirectory.refused.not_an_administrator",
+    admin_api_off: "loginDirectory.refused.admin_api_off",
+  };
 
 const REFUSALS: Readonly<Record<string, MessageKey>> = {
   provider_off: "loginDirectory.providerOff",
@@ -59,11 +73,16 @@ const REFUSALS: Readonly<Record<string, MessageKey>> = {
 };
 
 const STATE_BADGE = {
-  on: "green",
-  checking: "gray",
-  confirm: "amber",
-  broken: "amber",
-} as const satisfies Record<LoginDirectoryView["state"], string>;
+  on: ["green", "loginDirectory.state.on"],
+  checking: ["gray", "loginDirectory.state.checking"],
+  confirm: ["amber", "loginDirectory.state.confirm"],
+  broken: ["amber", "loginDirectory.state.broken"],
+} as const satisfies Record<LoginDirectoryView["state"], [string, MessageKey]>;
+
+const BROKEN = {
+  refused: "loginDirectory.google.refused",
+  unreachable: "loginDirectory.google.unreachable",
+} as const satisfies Record<DirectoryBrokenReason, MessageKey>;
 
 const directoryKey = (client: ApiClient, id: string) =>
   scopedKey(client, "login-directory", id);
@@ -342,15 +361,12 @@ export function AutomaticDeactivation({
         />
       );
     const { state, broken, heard_at } = directory;
+    const [tone, said] = STATE_BADGE[state];
     return (
       <>
         <SettingRow
           title={row}
-          badge={
-            <Badge variant={STATE_BADGE[state]}>
-              {t(`loginDirectory.state.${state}`)}
-            </Badge>
-          }
+          badge={<Badge variant={tone}>{t(said)}</Badge>}
           actions={
             <>
               {broken ? connecting(t("loginDirectory.google.again")) : null}
@@ -387,9 +403,7 @@ export function AutomaticDeactivation({
                   ? null
                   : t("loginDirectory.google.checking")}
               {broken ? (
-                <Text variant="sub">
-                  {t(`loginDirectory.google.${broken.reason}`)}
-                </Text>
+                <Text variant="sub">{t(BROKEN[broken.reason])}</Text>
               ) : null}
             </>
           }
@@ -476,12 +490,14 @@ export function AutomaticDeactivation({
         })}
         consequence={
           <>
-            <span className="block max-h-48 overflow-y-auto wrap-anywhere">
-              {t("loginDirectory.confirmPeople", {
-                people: toConfirm
-                  .map((person) => person.display_name)
-                  .join(", "),
-              })}
+            <span className="block">{t("loginDirectory.confirmPeople")}</span>
+            <span className="my-2 grid max-h-48 gap-2 overflow-y-auto text-foreground">
+              {toConfirm.map(({ user_id, display_name, photo_url }) => (
+                <span key={user_id} className="flex items-center gap-2">
+                  <MemberPhoto name={display_name} photo={photo_url} />
+                  <span className="min-w-0 wrap-anywhere">{display_name}</span>
+                </span>
+              ))}
             </span>
             <span className="block">{t("loginDirectory.confirmAfter")}</span>
           </>

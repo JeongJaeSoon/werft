@@ -198,10 +198,11 @@ describe("a provider Werft asks", () => {
   });
 
   test("names who is already off, and turns off exactly them", async () => {
-    const people = ["한소희", "Diego Ramos"].map((display_name) => ({
-      user_id: randomUUID(),
-      display_name,
-    }));
+    const photo = `/v1/members/${randomUUID()}/photo?v=1`;
+    const people = [
+      { user_id: randomUUID(), display_name: "한소희", photo_url: photo },
+      { user_id: randomUUID(), display_name: "Diego Ramos" },
+    ];
     let directory = byGoogle({
       state: "confirm",
       heard_at: AT,
@@ -215,7 +216,12 @@ describe("a provider Werft asks", () => {
       },
     });
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("한소희, Diego Ramos");
+    for (const { display_name } of people) {
+      expect(within(dialog).getByText(display_name)).toBeTruthy();
+    }
+    expect(
+      [...dialog.querySelectorAll("img")].map((img) => img.getAttribute("src")),
+    ).toEqual([photo]);
     expect(writes(api.calls)).toEqual([]);
     await (await setupUser()).click(
       within(dialog).getByRole("button", { name: "비활성화하고 켜기" }),
