@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -100,21 +101,40 @@ export const memberNow = (workspaceId: SQL, userId: SQL): SQL => sql`EXISTS (
               WHERE ai.workspace_id = la.workspace_id AND ai.status = 'active'
                 AND i.status = 'verified' AND i.team_id = la.external_tenant)))))`;
 
-/** What the people kinds say of each linked Slack account. */
-export function createPostgresLinkedSlackAccountStore(
+const accountsOf = readEach(
+  async (db, asked: [workspaceId: string, userId: string][]) => {
+    const rows = await readAccounts(
+      db,
+      sql`la.workspace_id = ANY(${sql.param([...new Set(asked.map(([workspace]) => workspace))])}::uuid[])
+        AND la.user_id = ANY(${sql.param([...new Set(asked.map(([, user]) => user))])}::uuid[])
+        AND (la.status <> 'revoked' OR told.kind <> 'member') AND ${linkSpeaks}`,
+    );
+    return asked.map(([workspace, user]) =>
+      rows.flatMap(({ userId, account }) =>
+        account.workspaceId === workspace.toLowerCase() &&
+        userId === user.toLowerCase()
+          ? [account]
+          : [],
+      ),
+    );
+  },
+);
+
+async function readAccounts(
   db: Database,
-): LinkedSurfaceAccountStore {
-  const read = async (tail: SQL): Promise<LinkedSurfaceAccount[]> =>
-    rowsOf<{
-      workspace_id: string;
-      team_id: string;
-      slack_user_id: string;
-      kind: SlackUserKind | null;
-      installs: { installationId: string; agentId: string }[] | null;
-      ask: boolean;
-    }>(
-      await db.execute(sql`
-        SELECT la.workspace_id, la.external_tenant AS team_id,
+  tail: SQL,
+): Promise<{ userId: string; account: LinkedSurfaceAccount }[]> {
+  return rowsOf<{
+    workspace_id: string;
+    user_id: string;
+    team_id: string;
+    slack_user_id: string;
+    kind: SlackUserKind | null;
+    installs: { installationId: string; agentId: string }[] | null;
+    ask: boolean;
+  }>(
+    await db.execute(sql`
+        SELECT la.workspace_id, la.user_id, la.external_tenant AS team_id,
           la.external_user_id AS slack_user_id, told.kind, live.installs,
           (la.status <> 'revoked' AND live.since IS NOT NULL
             AND ${TOLD_BEFORE}) AS ask
@@ -129,26 +149,37 @@ export function createPostgresLinkedSlackAccountStore(
           WHERE ai.workspace_id = la.workspace_id AND ai.status = 'active'
             AND i.status = 'verified' AND i.team_id = la.external_tenant) live ON true
         WHERE la.provider = 'slack' AND ${tail}`),
-    ).map((row) => ({
+  ).map((row) => ({
+    userId: row.user_id,
+    account: {
       workspaceId: row.workspace_id,
       teamId: row.team_id,
       slackUserId: row.slack_user_id,
       kind: row.kind,
       installs: row.installs ?? [],
       ask: row.ask,
-    }));
+    },
+  }));
+}
+
+/** What the people kinds say of each linked Slack account. */
+export function createPostgresLinkedSlackAccountStore(
+  db: Database,
+): LinkedSurfaceAccountStore {
   return {
     async accountsOf(workspaceId, userId) {
       if (!UUID.test(workspaceId) || !UUID.test(userId)) return [];
-      return read(
-        sql`la.workspace_id = ${workspaceId}::uuid AND la.user_id = ${userId}::uuid
-          AND (la.status <> 'revoked' OR told.kind <> 'member') AND ${linkSpeaks}`,
-      );
+      return accountsOf(db, workspaceId, userId);
     },
-    due: (limit) =>
-      read(sql`la.status <> 'revoked' AND live.since IS NOT NULL
-        AND (${TOLD_BEFORE} OR told.seen_at < statement_timestamp() - ${TOLD_FOR})
-        ORDER BY told.seen_at NULLS FIRST, la.id LIMIT ${limit}`),
+    due: async (limit) =>
+      (
+        await readAccounts(
+          db,
+          sql`la.status <> 'revoked' AND live.since IS NOT NULL
+            AND (${TOLD_BEFORE} OR told.seen_at < statement_timestamp() - ${TOLD_FOR})
+            ORDER BY told.seen_at NULLS FIRST, la.id LIMIT ${limit}`,
+        )
+      ).map(({ account }) => account),
   };
 }
 
@@ -197,13 +228,22 @@ export async function personalKeyOwner(
   db: Database,
   keyId: string | null,
 ): Promise<string | null> {
-  if (keyId === null || !UUID.test(keyId)) return null;
-  const [key] = await db
-    .select({ userId: apiKeys.createdByUserId })
-    .from(apiKeys)
-    .where(and(eq(apiKeys.id, keyId), eq(apiKeys.kind, "personal")));
-  return key?.userId ?? null;
+  return keyId === null || !UUID.test(keyId)
+    ? null
+    : personalKeyMaker(db, keyId);
 }
+
+const personalKeyMaker = readEach(async (db, asked: [keyId: string][]) => {
+  const keys = await db
+    .select({ id: apiKeys.id, userId: apiKeys.createdByUserId })
+    .from(apiKeys)
+    .where(
+      and(inArray(apiKeys.id, asked.flat()), eq(apiKeys.kind, "personal")),
+    );
+  return asked.map(
+    ([id]) => keys.find((key) => key.id === id.toLowerCase())?.userId ?? null,
+  );
+});
 
 /**
  * Whether the guest setting, as it reads now, keeps a turn from the person it
@@ -218,6 +258,24 @@ export const guestTurnClosed = async (
   (kind === "guest" || kind === "external") &&
   !(await createPostgresSlackGuestSetting(db).enabled(workspaceId));
 
+const toldOfSlackUser = readEach(
+  async (db, asked: [workspaceId: string, slackUserId: string | null][]) =>
+    (
+      await rowsOfEach<{ kind: SlackUserKind }>(
+        db,
+        {
+          workspace_id: ["uuid", asked.map(([workspace]) => workspace)],
+          slack_user_id: ["text", asked.map(([, user]) => user)],
+        },
+        sql`SELECT k.kind FROM ${slackPeopleKinds} k
+          JOIN ${slackInstallations} i ON i.id = k.installation_id
+          WHERE i.workspace_id = asked.workspace_id
+            AND k.slack_user_id = asked.slack_user_id
+          ORDER BY k.seen_at DESC, (k.kind = 'member') LIMIT 1`,
+      )
+    ).map(([told]) => told?.kind ?? null),
+);
+
 /**
  * What is stored of the person behind a requester, and who they are when they
  * have an account: Slack is not asked in the middle of a write. Null when no
@@ -230,17 +288,10 @@ export async function storedRequester(
 ): Promise<{ kind: HeldKind; userId: string | null } | null> {
   // One with no linked account, whose team the requester does not name.
   if (requester.kind === "slack_user") {
-    const [told] = rowsOf<{ kind: SlackUserKind }>(
-      await db.execute(sql`
-        SELECT k.kind FROM ${slackPeopleKinds} k
-        JOIN ${slackInstallations} i ON i.id = k.installation_id
-        WHERE i.workspace_id = ${workspaceId}::uuid
-          AND k.slack_user_id = ${requester.id}
-        ORDER BY k.seen_at DESC, (k.kind = 'member') LIMIT 1`),
-    );
-    return told?.kind === "member"
+    const kind = await toldOfSlackUser(db, workspaceId, requester.id);
+    return kind === "member"
       ? null
-      : { kind: told?.kind ?? "unconfirmed", userId: null };
+      : { kind: kind ?? "unconfirmed", userId: null };
   }
   const userId =
     requester.kind === "user"

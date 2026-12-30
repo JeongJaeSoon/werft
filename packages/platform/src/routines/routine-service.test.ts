@@ -20,7 +20,10 @@ import {
   callerFor,
 } from "../access-control/policy.ts";
 import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
-import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
+import type {
+  AnswerMembership,
+  ChannelMemberQuestion,
+} from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
@@ -355,6 +358,20 @@ function world(
         : { block: way.block };
     },
   };
+  const findLiveSlackChannel = async (
+    installationId: string,
+    channelId: string,
+  ) =>
+    BINDINGS.find(
+      (b) => b.installationId === installationId && b.channelId === channelId,
+    ) ?? null;
+  const cachedMembership = async ({
+    channelId,
+    userId,
+  }: ChannelMemberQuestion) => {
+    memberAsks.push(`cached ${channelId} ${userId}`);
+    return member === "unknowable" ? "unconfirmed" : member;
+  };
   const service = createRoutineService({
     authorization,
     store,
@@ -363,11 +380,8 @@ function world(
         workspaceId === WORKSPACE
           ? (BINDINGS.find((b) => b.id === id) ?? null)
           : null,
-      findLiveSlackChannel: async (installationId, channelId) =>
-        BINDINGS.find(
-          (b) =>
-            b.installationId === installationId && b.channelId === channelId,
-        ) ?? null,
+      findLiveSlackChannel,
+      forOneRead: () => ({ findLiveSlackChannel }),
     },
     github: {
       enabled: async (workspaceId, agentId) =>
@@ -401,10 +415,8 @@ function world(
         memberAsks.push(`answer ${channelId} ${userId}`);
         return member as AnswerMembership;
       },
-      cachedMembership: async ({ channelId, userId }) => {
-        memberAsks.push(`cached ${channelId} ${userId}`);
-        return member === "unknowable" ? "unconfirmed" : member;
-      },
+      cachedMembership,
+      forOneRead: () => ({ cachedMembership }),
     },
     channelNames: async (caller, agentId, channelIds) => {
       nameAsks.push(`${caller.actor?.userId} ${agentId} ${channelIds}`);

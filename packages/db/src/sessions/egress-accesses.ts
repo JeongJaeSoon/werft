@@ -276,7 +276,11 @@ export function addEgressAccessBatch(
     if (rows.size > 0) {
       await tx
         .insert(egressAccesses)
-        .values([...rows.values()])
+        // In one order whatever the batch's: two proxies adding to the same
+        // rows then wait for each other instead of deadlocking.
+        .values(
+          [...rows].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, row]) => row),
+        )
         .onConflictDoUpdate({
           target: TURN_ADDRESS,
           set: {
