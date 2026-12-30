@@ -118,10 +118,7 @@ export function ownAccountPart(deps: {
             if (server !== undefined) {
               const waits = await deps.needs.waitFor({ ...call, server });
               return waits === false
-                ? said(
-                    "Nothing noted: no such MCP server waits to be connected. Call this without `server` to see which ones do.",
-                    true,
-                  )
+                ? errorResult(NOT_ONE_OF_THEM)
                 : said(waits === "goes_on" ? WAITS : ASKED_AGAIN);
             }
             const names = await deps.needs.unconnected(call);
