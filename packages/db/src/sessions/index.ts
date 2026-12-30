@@ -617,6 +617,8 @@ export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,
+  lastDenial,
+  personEndMark,
   personStop,
   personStopMark,
   pickedUpMark,

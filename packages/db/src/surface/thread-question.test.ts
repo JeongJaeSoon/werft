@@ -558,7 +558,7 @@ test("the web says what the agent does now, whom it waits on and where its messa
 });
 
 test.each([
-  ["deny", "denied", /^idle:1:cut/],
+  ["deny", "denied", /^denied:1:\d+$/],
   ["allow", "allowed", /^running:1/],
 ] as const)(
   "a permission decided on the web, %s, has its card drawn once more and for good, and nothing posted beside it",
@@ -627,6 +627,10 @@ test.each([
     );
     const [told] = (await store().progressDue?.(10, 0)) ?? [];
     expect(told?.state).toMatch(standing);
+    // Who denied it, and when.
+    expect([told?.personName ?? null, typeof told?.since]).toEqual(
+      decision === "deny" ? [expect.any(String), "number"] : [null, "object"],
+    );
     const rows = await db
       .select({ dedupeKey: schema.slackOutbox.dedupeKey })
       .from(schema.slackOutbox);

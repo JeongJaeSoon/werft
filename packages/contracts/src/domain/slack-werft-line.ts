@@ -32,6 +32,9 @@ export type SlackWerftWord =
   | "halted"
   | "stopped"
   | "stoppedBy"
+  | "denied"
+  | "deniedBy"
+  | "mentionToGoOn"
   | "resumed"
   | "wentOn"
   | "over"
@@ -81,6 +84,10 @@ const ko = {
   halted: "멈춤",
   stopped: "{at}에 멈췄어요",
   stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  denied: "요청을 거절했어요",
+  deniedBy: "{name} 님이 요청을 거절했어요",
+  // After either of the two, where a reply that names no one stays unheard.
+  mentionToGoOn: "이어서 하려면 에이전트를 멘션하세요",
   resumed: "{at}에 다시 켜졌어요",
   // Under a notice that asked something of a person, where its buttons were:
   // the work went on, or there is nothing left to do of it.
@@ -137,6 +144,9 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "停止",
     stopped: "{at} に停止しました",
     stoppedBy: "{name} さんが {at} に停止しました",
+    denied: "リクエストを拒否しました",
+    deniedBy: "{name} さんがリクエストを拒否しました",
+    mentionToGoOn: "続けるにはエージェントをメンションしてください",
     resumed: "{at} に再開しました",
     wentOn: "続きを進めています",
     over: "もう対応しなくて大丈夫です",
@@ -186,6 +196,9 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "Stopped",
     stopped: "Stopped at {at}",
     stoppedBy: "Stopped by {name} at {at}",
+    denied: "Request denied",
+    deniedBy: "{name} denied the request",
+    mentionToGoOn: "Mention the agent to go on",
     resumed: "Turned back on at {at}",
     wentOn: "Carrying on with it",
     over: "You no longer need to do this",
