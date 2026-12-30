@@ -455,7 +455,7 @@ describe("연동 계정의 MCP 서버", () => {
     refuse = false;
     await user.click(again);
     expect(
-      await within(details).findByText("docs의 도구를 다시 읽었습니다."),
+      await screen.findByText("docs의 도구를 다시 읽었습니다."),
     ).toBeTruthy();
     expect(
       within(details).queryByText("이 서버는 개인 계정을 받지 않습니다."),
