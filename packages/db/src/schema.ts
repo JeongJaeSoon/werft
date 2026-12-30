@@ -2,6 +2,7 @@
 // table lives in its owner folder (docs/architecture/table-owners.md).
 export * from "./access-control/schema.ts";
 export * from "./access-control/schema-agent-teams.ts";
+export * from "./access-control/schema-login-directories.ts";
 export * from "./access-control/schema-permissions.ts";
 export * from "./action/schema.ts";
 export * from "./agents/schema.ts";

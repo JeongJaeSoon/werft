@@ -291,6 +291,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
+  login_directories: "kind token_hash account_email broken_reason",
+  login_directory_people: "external_id user_name profile addresses",
   login_methods: "issuer subject email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",

@@ -220,6 +220,8 @@ describe("database schema", () => {
       "key_custody",
       "launch_plans",
       "linked_accounts",
+      "login_directories",
+      "login_directory_people",
       "login_methods",
       "login_providers",
       "login_settings",

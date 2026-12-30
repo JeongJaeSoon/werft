@@ -97,6 +97,9 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   invites: { invited_by: "ends" },
   launch_plans: { decided_by: "record" },
   linked_accounts: { user_id: "ends", external_user_id: "ends" },
+  login_directories: { connected_by: "record" },
+  // What the company says of them, which may turn them on again.
+  login_directory_people: { user_id: "record" },
   login_methods: { user_id: "asked", deleted_by: "record" },
   login_providers: { created_by: "record", deleted_by: "record" },
   login_settings: { emergency_admin_user_id: "asked" },

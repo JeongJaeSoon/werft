@@ -28,6 +28,8 @@
 | `credential_bindings` | `access-control` | Musterrolle |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
+| `login_directories` | `access-control` | Musterrolle. 로그인 서비스의 계정 상태를 따르는 연결 하나. SCIM은 토큰의 해시를, Google은 다음에 확인할 때와 끊긴 까닭을 둔다. 행이 없으면 따르지 않는다 |
+| `login_directory_people` | `access-control` | Musterrolle. 로그인 서비스가 알려 준 계정의 명단이고, 멤버의 명단이 아니다. 서비스가 말한 상태(`active`)와 이미 반영한 상태(`acted`)가 다르면 아직 반영할 것이 있다. 연결을 꺼도 id는 남는다(`access-control/login-directories.ts`) |
 | `login_methods` | `access-control` | Musterrolle |
 | `login_providers` | `access-control` | Musterrolle |
 | `login_settings` | `access-control` | Musterrolle |
