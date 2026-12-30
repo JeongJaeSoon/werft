@@ -53,7 +53,7 @@ type Notice = {
   sign: SlackNoticeSign;
   /** Where the kind's own readers are not its: one person, or their DM. */
   to?: "one" | "dm";
-  later?: "result";
+  later?: "result" | "gone";
   /** Told to one person, this is what everyone in the thread is told of it. */
   everyone?: SlackPublicLine;
   /** Said in the thread when Slack will not show it to its person alone. */
@@ -137,6 +137,7 @@ export const SLACK_NOTICE_KINDS = {
   ownAccountPage: part,
   egressDenied: ownBeside("not_done", "addressesUnopened"),
   egressDeniedMore: part,
+  egressDeniedPage: part,
   egressDeniedWithheld: ownBeside("not_done", "addressesUnopened"),
   "tool.reconnect_own": turnOfOne("confirmationAwaited"),
   "tool.connect_own": turnOfOne("confirmationAwaited"),
@@ -145,6 +146,7 @@ export const SLACK_NOTICE_KINDS = {
   "tool.refused_own": ownBeside("not_done", "confirmationSkipped"),
   "tool.refused": ownBeside("not_done", "serverRefused"),
   "tool.off": log("not_done"),
+  "tool.passed": own("not_done"),
 
   // Money.
   budgetAccountUser: ownBeside("not_done", "requestUnanswered"),
@@ -304,6 +306,7 @@ export const SLACK_NOTICE_KINDS = {
   mcpAskAlreadyChosen: own("not_done"),
   mcpAskNotYours: own("not_done"),
   mcpAskChanged: own("not_done"),
+  mcpAskPostNotFound: own("not_done"),
 
   // A channel and what the agent does in it.
   "channel.reads": log("note"),
@@ -346,7 +349,7 @@ export const SLACK_NOTICE_KINDS = {
   lookAroundStartPost: log("note"),
   "look_around.unread": log("not_done"),
   "look_around.readable": log("note"),
-  "emoji.pick": turnOfOne(),
+  "emoji.pick": { ...turnOfOne(), later: "gone" },
   "emoji.finished": dm("log", "done"),
 
   // Routines and reminders. A run's first line keeps the run's thread, so it
@@ -418,7 +421,7 @@ export const SLACK_NOTICE_KINDS = {
   cleanupDeferredTask: log("note"),
   cleanupDeferredSession: log("note"),
   writeInNewThread: own("note"),
-  hideAsk: turnOfOne(),
+  hideAsk: { ...turnOfOne(), later: "gone" },
   hideAsked: own("waiting"),
   hideAlreadyAsked: own("waiting"),
   hideNotYours: own("not_done"),

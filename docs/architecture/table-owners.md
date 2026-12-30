@@ -46,9 +46,9 @@
 | `workspaces` | `access-control` | Musterrolle |
 | `agent_pull_request_settings` | `action` | Kiel |
 | `pull_requests` | `action` | Kiel |
-| `push_follow_ups` | `action` | Kiel |
-| `push_intents` | `action` | Kiel |
-| `push_requests` | `action` | Kiel |
+| `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
+| `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
+| `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 답을 받지 못한 것은 나중에 GitHub에 물어 끝을 적는다. 그래도 모르면 사람이 끝낸다. 그 commit에서 PR을 열러 보낸 때도 여기에 적는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
@@ -105,6 +105,7 @@
 | `extension_attachments` | `extensions` | Takelage |
 | `extension_bundles` | `extensions` | Takelage |
 | `mcp_account_asks` | `extensions` | Takelage. 턴을 부른 사람에게만 Slack으로 묻는 MCP 계정 물음 한 건. 버튼 값은 이 줄의 id만 싣는다. 그 턴이나 서버가 지워지면 같이 지워진다 |
+| `mcp_connection_waits` | `extensions` | Takelage. 계정이 없거나 풀려 멈춘 턴 하나가 그 계정을 기다리는 일. 24시간 안에 연결되면 한 번만 이어서 한다. 세션이나 서버가 지워지면 같이 지워진다 |
 | `retired_catalog_mcp` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드는 이 표를 고치지 않고 읽기만 한다 |
 | `skill_default_installs` | `extensions` | Takelage |
 | `skill_git_sources` | `extensions` | Takelage |

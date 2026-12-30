@@ -59,6 +59,7 @@ import {
   runtimeEnvironment,
   validateRuntimeConfig,
 } from "./profile.ts";
+import { PROGRESS_TOOL, ProgressReminder } from "./progress-reminder.ts";
 import { askThrough, relayedToolDescriptions } from "./remote-mcp.ts";
 import {
   mountsHere,
@@ -556,6 +557,7 @@ export function buildSdkOptions(
   // The engine runs PostToolUse or PostToolUseFailure for every call that ran
   // and none for one a rule refused.
   const notByRule = new Set<string>();
+  const progress = new ProgressReminder();
   const settle: HookCallback = async (input) => {
     if (!("tool_use_id" in input)) return {};
     notByRule.add(input.tool_use_id);
@@ -570,6 +572,12 @@ export function buildSdkOptions(
       input.agent_id === undefined
     ) {
       hooks.wakeupScheduled?.(input.tool_use_id, input.tool_response);
+    }
+    if (
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === PROGRESS_TOOL
+    ) {
+      progress.noteWritten();
     }
     if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
@@ -608,6 +616,7 @@ export function buildSdkOptions(
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
+    progress.turnEnded();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
   if (config.classifierApproval === true) {
@@ -655,15 +664,17 @@ export function buildSdkOptions(
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);
     const folder = folderOf(input.cwd);
-    const decision = await hooks.onPermission({
-      ...(folder === undefined ? {} : { folder }),
-      input: toolInput,
-      requestId: `permission-denied:${input.tool_use_id}`,
-      signal,
-      tool,
-      toolUseId: input.tool_use_id,
-      classifier,
-    });
+    const decision = await progress.waiting(
+      hooks.onPermission({
+        ...(folder === undefined ? {} : { folder }),
+        input: toolInput,
+        requestId: `permission-denied:${input.tool_use_id}`,
+        signal,
+        tool,
+        toolUseId: input.tool_use_id,
+        classifier,
+      }),
+    );
     if (decision.behavior === "deny" && decision.interrupt === true) {
       // Set aside for a park, not refused by anyone. The refusal is held
       // until the interrupt that comes beside it aborts this hook, so the
@@ -735,6 +746,12 @@ export function buildSdkOptions(
     for (const call of input.tool_calls) notByRule.delete(call.tool_use_id);
     if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
+    // The note is the main thread's to write.
+    const old =
+      input.agent_id === undefined && servedTools.has(PROGRESS_TOOL)
+        ? progress.due()
+        : undefined;
+    if (old !== undefined) told.push(old);
     if (told.length === 0) return {};
     return {
       hookSpecificOutput: {
@@ -813,21 +830,23 @@ export function buildSdkOptions(
               : undefined;
         const limit = classifier && classifierLimitOf(classifier.reason);
         const folder = folders.get(options.toolUseID);
-        const decision = await hooks.onPermission({
-          ...(folder === undefined ? {} : { folder }),
-          input: toolInput,
-          requestId: options.requestId,
-          signal: options.signal,
-          tool,
-          toolUseId: options.toolUseID,
-          ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
-          ...(classifier === undefined ? {} : { classifier }),
-          ...(limit === undefined ? {} : { classifierLimit: limit }),
-          ...(granted === ELSEWHERE || heldAsk(options)
-            ? { held: true as const }
-            : {}),
-          ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
-        });
+        const decision = await progress.waiting(
+          hooks.onPermission({
+            ...(folder === undefined ? {} : { folder }),
+            input: toolInput,
+            requestId: options.requestId,
+            signal: options.signal,
+            tool,
+            toolUseId: options.toolUseID,
+            ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
+            ...(classifier === undefined ? {} : { classifier }),
+            ...(limit === undefined ? {} : { classifierLimit: limit }),
+            ...(granted === ELSEWHERE || heldAsk(options)
+              ? { held: true as const }
+              : {}),
+            ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
+          }),
+        );
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
           // Handed out only for a call whose key is this one.
@@ -962,6 +981,7 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
+              progress.toolStarted();
               const folder = folderOf(input.cwd);
               if (folder !== undefined) folders.set(input.tool_use_id, folder);
               // A person allowed this call once after auto mode refused it:

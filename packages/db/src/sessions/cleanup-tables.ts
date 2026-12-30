@@ -60,6 +60,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator notice: its session ids are a JSON array, not a key.
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
+  mcp_connection_waits: "purge",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",

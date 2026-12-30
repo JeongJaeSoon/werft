@@ -28,6 +28,7 @@ const need = (over: Partial<AccountAskDue> = {}): AccountAskDue => ({
   conversationScope: null,
   locale: "ko",
   waitedMs: 1_000,
+  connectedSince: false,
   ...over,
 });
 
@@ -52,6 +53,7 @@ async function pass(
 ) {
   const steps: string[] = [];
   const cards: SurfaceOutboxEntry[] = [];
+  const copies: SurfaceOutboxEntry[] = [];
   const result = await createSlackAccountAskPass({
     store: {
       unposted: async () => given.unposted ?? [],
@@ -79,8 +81,10 @@ async function pass(
     outbox: {
       enqueue: async (entry) => {
         given.enqueue?.(entry);
-        steps.push("card");
-        cards.push(entry);
+        // Its copy for later, in their direct messages.
+        const copy = "body" in entry && entry.body?.by_dm;
+        steps.push(copy ? "dm" : "card");
+        (copy ? copies : cards).push(entry);
         return "enqueued";
       },
     },
@@ -94,14 +98,14 @@ async function pass(
         : given.consoleOrigin,
     logger: { warn: () => {} },
   })({ limit: 10, deadline: Date.now() + 60_000 });
-  return { steps, cards, result };
+  return { steps, cards, copies, result };
 }
 
 describe("asking a turn's requester about their own account", () => {
   test("the card goes to them alone, before the question opens", async () => {
     const due = need();
     const { steps, cards } = await pass({ due: [due] });
-    expect(steps).toEqual(["card", "opened:review,decline"]);
+    expect(steps).toEqual(["card", "dm", "opened:review,decline"]);
     expect(cards[0]).toMatchObject({
       kind: "notice",
       surfaceUserId: "U0ASKED",
@@ -114,8 +118,11 @@ describe("asking a turn's requester about their own account", () => {
   });
 
   test("asks to connect the server first when there is no account of it", async () => {
-    const { steps, cards } = await pass({ now: { connected: false } });
-    expect(steps).toEqual(["card", "opened:decline"]);
+    const { steps, cards, copies } = await pass({ now: { connected: false } });
+    expect(steps).toEqual(["card", "dm", "opened:decline"]);
+    // What its post says once a day went by: nothing of a question to come.
+    expect(copies[0]?.body?.over).toContain("Linear");
+    expect(copies[0]?.body?.over).not.toContain("여쭤볼게요");
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
       "https://app.example/settings/linked-accounts",
     );
@@ -139,7 +146,32 @@ describe("asking a turn's requester about their own account", () => {
     const { steps } = await pass({
       now: { chosen: "allow", connected: false },
     });
-    expect(steps).toEqual(["card", "opened:decline"]);
+    expect(steps).toEqual(["card", "dm", "opened:decline"]);
+  });
+
+  test("one who connected it since is asked whether to use it, and nothing starts by that", async () => {
+    const due = need({ connectedSince: true, waitedMs: 11 * 60_000 });
+    // Not even for one who allowed it here before.
+    const { steps, cards } = await pass({
+      due: [due],
+      now: { chosen: "allow" },
+    });
+    expect(steps).toEqual(["card", "dm", "opened:review,decline"]);
+    expect(cards[0]).toMatchObject({
+      kind: "notice",
+      surfaceUserId: "U0ASKED",
+      dedupeKey: `mcp_ask_connected:${due.id}`,
+    });
+  });
+
+  test("one who connected it since is left with their question while Slack does not say who shares the channel", async () => {
+    const due = [need({ connectedSince: true, waitedMs: 11 * 60_000 })];
+    expect((await pass({ due, now: { place: "unconfirmed" } })).steps).toEqual(
+      [],
+    );
+    expect((await pass({ due, now: { place: "external" } })).steps).toEqual([
+      "drop",
+    ]);
   });
 
   test("one who declined in the thread is told so alone, and not asked", async () => {
@@ -304,7 +336,7 @@ describe("asking a turn's requester about their own account", () => {
 
   test("Slack not answering leaves what is kept to decide by", async () => {
     const { steps } = await pass({ slackDown: true });
-    expect(steps).toEqual(["card", "opened:review,decline"]);
+    expect(steps).toEqual(["card", "dm", "opened:review,decline"]);
   });
 
   test("a card that is not queued opens no question, and the rest go on", async () => {
@@ -316,7 +348,7 @@ describe("asking a turn's requester about their own account", () => {
         if (entry.dedupeKey.endsWith(broken.id)) throw new Error("no row");
       },
     });
-    expect(steps).toEqual(["card", "opened:review,decline", "carryOut"]);
+    expect(steps).toEqual(["card", "dm", "opened:review,decline", "carryOut"]);
     expect(result).toEqual({ asked: 1, carriedOut: 1, toldUnposted: 0 });
   });
 });

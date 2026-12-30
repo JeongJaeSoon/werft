@@ -7,7 +7,6 @@ import type {
   ConversationKind,
   ConversationTurnId,
   ProgressNoteText,
-  PushRequestState,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
@@ -56,7 +55,7 @@ export type SurfacePromptCard = {
   deciderName?: string | null;
   /** Whom the card may call, whoever asked for the work first. */
   mentionUserIds?: string[];
-  display: PendingRequestDisplay | ({ kind: "push" } & SurfacePushDisplay);
+  display: PendingRequestDisplay;
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
@@ -358,26 +357,6 @@ export type SurfaceOutboxUnderStopTable = Record<
 >;
 
 /**
- * The sends a reaction gets, its lease running out included: asking again
- * is safe (Slack answers `already_reacted` to one it holds).
- */
-export const SURFACE_REACTION_MAX_ATTEMPTS = 5;
-
-/** The least time between two sends of one progress message. */
-export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
-/**
- * What each progress edit an install begins adds to the wait before its next
- * one, from every replica, so its edits average one per this long; edits
- * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
- * edit held back by it is taken by a later pass, once woken or on the pass
- * loop's interval.
- */
-export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
-/** The longest a surface is taken to sit on a card edit before applying it. */
-export const SURFACE_CARD_SETTLE_WINDOW_MS = 5 * 60_000;
-
-/**
  * `uncertain`: the send was under way when its lease ran out or its answer
  * never came, so Slack may hold the message; it is never sent again.
  * `voided_by_delete`: one of its sources was deleted in Slack before its
@@ -416,6 +395,16 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   /** The receipts that count this line as told, set right if it is not sent. */
   receipt_ids?: string[];
   link_url?: string;
+  /**
+   * The addresses Werft itself links in `text`, shown by their labels. Any
+   * other link that has a label is written out with where it goes.
+   */
+  own_links?: readonly string[];
+  /**
+   * On the line to a person who can connect the server their work waits for:
+   * whose connection it is, for its button. `again`: one that had ended.
+   */
+  connects?: { account: "own" | "agent" | "workspace"; again: boolean };
   locale?: UserLocale;
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */
@@ -997,12 +986,10 @@ export type UnmirroredWebInput = {
 
 /**
  * Which card a pressed message is said to be: a permission or question
- * card by its request, a push card by its push request, a turn's notice by
- * the turn's public id.
+ * card by its request, a turn's notice by the turn's public id.
  */
 export type SurfacePostedCardKey =
   | { kind: "prompt"; requestId: string }
-  | { kind: "push"; pushRequestId: string }
   | { kind: "turn"; turnId: number };
 
 /** Where a session's progress message is: its link, the agent and the thread. */
@@ -1013,18 +1000,6 @@ export type SurfaceProgressLink = {
   threadId: string;
 };
 
-/** A push request of an earlier version as its card shows it. */
-export type SurfacePushDisplay = {
-  repositoryId: string;
-  repositoryName: string | null;
-  targetBranch: string;
-  gitCommit: string;
-  state: PushRequestState;
-  /** It waited for a decision until an update ended it, and was not sent. */
-  endedUnsent: boolean;
-  decidedByUserId: string | null;
-};
-
 export type SurfaceOutboxSettle =
   | { status: "sent"; slackTs: string }
   /** `retryInMs`: the wait Slack asked for, kept for a progress message's next update. */
@@ -1033,10 +1008,9 @@ export type SurfaceOutboxSettle =
   | { status: "pending"; retryInMs: number; errorCode: string };
 
 /**
- * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a private
- * channel push's requester gone from it (`*_requester_left`), or how it ended
- * (`done` for a turn's notice from before the cards).
+ * What a posted card shows: its buttons (`open`, and the three words an
+ * earlier version wrote for a push's), or how it ended (`done` for a turn's
+ * notice from before the cards, and for a push's).
  */
 export type SurfaceCardRendered =
   | CardChoice
@@ -1046,15 +1020,12 @@ export type SurfaceCardRendered =
   | "allowedSession"
   | "denied"
   | "answered"
-  | "approved"
-  | "rejected"
   | "expired"
   | "waitEnded"
   | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"
-  | "notPushed"
   | "done"
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.
@@ -1097,6 +1068,7 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   channelId: string;
   /** Whose channel it is; without it, who reads the card is not known. */
   install?: { agentId: string; installationId: string };
+  threadTs?: string;
   messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;

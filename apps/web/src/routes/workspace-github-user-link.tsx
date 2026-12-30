@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -39,19 +39,6 @@ import { sectionTarget } from "./integration-sections.tsx";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";
-
-export function githubSettingsQuery(client: ApiClient, workspaceId: string) {
-  return {
-    queryKey: githubSettingsKey(client, workspaceId),
-    queryFn: (): Promise<GitHubSettingsResponse> =>
-      unwrap(
-        client.GET("/v1/workspaces/{id}/github-settings", {
-          params: { path: { id: workspaceId } },
-        }),
-      ),
-    enabled: workspaceId !== "",
-  };
-}
 
 /** Whether people can link their GitHub account in this workspace. */
 export function userLinkReady(settings: GitHubSettingsResponse | undefined) {

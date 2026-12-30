@@ -1,3 +1,9 @@
+/** Slack's answers that an ephemeral will not reach its person on a retry. */
+export const SLACK_EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
+  "user_not_in_channel",
+  "user_not_found",
+]);
+
 /** Why a row aimed at a person rather than a conversation was refused. */
 export const SLACK_USER_CHANNEL_CODE = "user_channel";
 

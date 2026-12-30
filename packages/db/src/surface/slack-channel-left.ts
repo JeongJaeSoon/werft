@@ -20,6 +20,14 @@ export const channelLeft = (installationId: SQL, channelId: SQL) => sql`EXISTS (
 )`;
 
 /**
+ * Whether outbox row `row`'s post is out of reach, for its redraw: in a
+ * channel the bot left. One that went by direct message stands there, and its
+ * row's channel is only the one it tells of.
+ */
+export const postOutOfReach = (row: SQL) =>
+  sql`(NOT (${row}.body ? 'by_dm') AND ${channelLeft(sql`${row}.installation_id`, sql`${row}.channel_id`)})`;
+
+/**
  * Only the notice that a channel waits for approval (a `notice` of no
  * session) may go to a channel whose binding waits, or was rejected and has
  * no live binding since. A channel the bot left takes nothing at all, a

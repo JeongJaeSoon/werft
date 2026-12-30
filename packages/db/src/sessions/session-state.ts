@@ -423,6 +423,7 @@ export const SESSION_TABLE_ITEM = {
   launch_plans: "audit",
   lost_checkpoint_notices: "lifecycle",
   mcp_account_asks: "asks",
+  mcp_connection_waits: "waits",
   memory_candidates: "agent_memory",
   memory_documents: "agent_memory",
   memory_dropped_paths: "agent_memory",

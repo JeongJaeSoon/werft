@@ -74,7 +74,6 @@ const LOCKED_CHANNEL = "C0LOCKED";
 const LOCKED_THREAD = "1761300000.000300";
 const LOCKED_SESSION = "019a0000-0000-7000-8000-0000000000a6";
 const LOCKED_LINK = "019a0000-0000-7000-8000-0000000000b2";
-const PUSH = "019a0000-0000-7000-8000-0000000000c1";
 // A channel whose ceiling lets a person read and nothing more.
 const NARROW_CHANNEL = "C0NARROW";
 const NARROW_THREAD = "1761300000.000400";
@@ -219,7 +218,7 @@ const toolDisplay = () =>
 
 /**
  * The request as the database holds it once the press landed: what the
- * presser decided, by them; a push closed unpushed.
+ * presser decided, by them.
  */
 function displayFor(requestId: string): SurfacePromptCard["display"] {
   const base = {
@@ -228,18 +227,6 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
     createdAt: NOW.toISOString(),
     expiresAt: NOW.toISOString(),
   };
-  if (requestId === PUSH) {
-    return {
-      kind: "push",
-      repositoryId: "repo-1",
-      repositoryName: "JeongJaeSoon/werft-sandbox",
-      targetBranch: "agent/x",
-      gitCommit: "a".repeat(40),
-      state: "rejected",
-      endedUnsent: true,
-      decidedByUserId: null,
-    };
-  }
   if (requestId.startsWith("q")) {
     return {
       ...base,
@@ -298,9 +285,7 @@ function claimed(): Omit<SurfaceCardClaim, "channelId" | "messageTs"> {
           },
         ]
       : [
-          pressedCard?.kind === "push"
-            ? `push:${LINK}:${pressedCard.pushRequestId}`
-            : `prompt:${LINK}:${pressedCard?.requestId}`,
+          `prompt:${LINK}:${pressedCard?.requestId}`,
           {
             kind: "input_notice" as const,
             body: { text: "asked", blocks: asked, locale: "ja" as const },
@@ -577,6 +562,7 @@ function deps(): SlackInteractionDeps {
         githubLinkable: false,
       }),
       codeChannels: async () => new Set(),
+      answerAccount: async () => "taken",
       unlink: async (...args) => {
         calls.push({ method: "home_unlink", args });
         return "unlinked";
@@ -1722,23 +1708,6 @@ describe("Slack interactions", () => {
     });
   });
 
-  test("a push card's buttons decide nothing, settle the card and tell the presser push approval is gone", async () => {
-    for (const action of [
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      SLACK_INTERACTION_ACTIONS.pushReject,
-    ]) {
-      calls = [];
-      expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_not_sent",
-      });
-      expect(called("update")).toHaveLength(1);
-      const [told] = called("ephemeral");
-      expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
-      );
-    }
-  });
-
   test("an answer that throws after Slack was answered tells the presser", async () => {
     answerError = new Error("connection reset");
     const result = await send(
@@ -2868,7 +2837,6 @@ describe("a card's value against the message pressed", () => {
   const NARROW_SESSION = "019a0000-0000-7000-8000-0000000000ab";
   const NARROW_LINK = "019a0000-0000-7000-8000-0000000000b3";
   const MIRROR_LINK = "019a0000-0000-7000-8000-0000000000b4";
-  const OTHER_PUSH = "019a0000-0000-7000-8000-0000000000c2";
   const onA = { channel: CHANNEL, thread: THREAD_TS };
   const onNarrow = { channel: NARROW_CHANNEL, thread: NARROW_THREAD };
   const linkOf = (
@@ -2968,20 +2936,6 @@ describe("a card's value against the message pressed", () => {
       "q_1",
       "session.approve",
       "answered",
-    ],
-    [
-      "push.approve",
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      PUSH,
-      "session.approve",
-      "push_not_sent",
-    ],
-    [
-      "push.reject",
-      SLACK_INTERACTION_ACTIONS.pushReject,
-      PUSH,
-      "session.approve",
-      "push_not_sent",
     ],
     [
       "turn.continue",
@@ -3145,24 +3099,6 @@ describe("a card's value against the message pressed", () => {
       { kind: "prompt", requestId: "toolu_1" },
       SLACK_INTERACTION_ACTIONS.permissionAllow,
       "toolu_2",
-    ],
-    [
-      "a push request, as a permission card",
-      { kind: "prompt", requestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      PUSH,
-    ],
-    [
-      "another push request",
-      { kind: "push", pushRequestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      OTHER_PUSH,
-    ],
-    [
-      "a push request that is no id",
-      { kind: "push", pushRequestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushReject,
-      "push-1",
     ],
     [
       "another turn",
@@ -3816,6 +3752,32 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       result: "app_mismatch",
     });
     expect(chosen).toEqual([]);
+  });
+
+  test("on its copy in their direct messages is taken as in the thread, once, and only from them", async () => {
+    const value = { a: askId, c: "review" };
+    const inDm = (user = LINKED) =>
+      sendAlone(
+        press(SLACK_INTERACTION_ACTIONS.mcpAskReview, value, user, {
+          channel: "D0PERSON",
+          thread: undefined as never,
+        }),
+      );
+    expect(await inDm(STRANGER)).toMatchObject({
+      result: "mcp_ask:not_requester",
+    });
+    expect(chosen).toEqual([]);
+    expect(await inDm()).toMatchObject({ result: "mcp_ask:chosen" });
+    // Its post is drawn again from its row, not at the press's address.
+    expect(after).toEqual([["carryOut", askId]]);
+    // What is still shown in the thread answers a press too.
+    expect(
+      await sendAlone(alone(SLACK_INTERACTION_ACTIONS.mcpAskReview, value)),
+    ).toMatchObject({ result: "mcp_ask:already" });
+    expect(JSON.stringify(called("ephemeral").at(-1)?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.mcpAskAlreadyChosen,
+    );
+    expect(chosen).toHaveLength(1);
   });
 
   test("a press on a message the channel sees goes where it went before, whatever its id", async () => {

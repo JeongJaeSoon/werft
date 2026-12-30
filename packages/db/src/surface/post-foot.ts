@@ -1,6 +1,7 @@
 import type { SurfacePostFoot } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { talkWordsAnswered } from "../conversations/index.ts";
+import { askLapsed } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
@@ -96,7 +97,7 @@ const askState = sql`CASE
         AND b.slack_channel_id = a.slack_channel_id
         AND b.slack_thread_ts = a.slack_thread_ts
         AND b.state <> 'dropped' AND b.opened_at > a.opened_at) THEN 'done'
-    WHEN a.expires_at <= clock_timestamp() THEN 'stopped'
+    WHEN ${askLapsed} THEN 'stopped'
     ELSE 'waiting' END
   WHEN a.carried_out_at IS NULL THEN 'waiting'
   ELSE coalesce(${ownWork}, 'stopped') END`;

@@ -136,9 +136,14 @@ describe("the pass that reads GitHub for waits", () => {
     expect(reads).toEqual([false, true]);
   });
 
-  test("a wait that hangs on its session's push is recorded with what the push says, and GitHub is not read", async () => {
-    const reading: WaitReading = { kind: "unread", againInMs: 15_000 };
-    const pushed: DueWait = { ...due(null), look: { at: "push", reading } };
+  test("a wait an earlier version left on a push is recorded with what became of the push, and GitHub is not read", async () => {
+    const wait = due(null);
+    const reading = {
+      kind: "push_failed" as const,
+      waitId: wait.id,
+      facts: { push_failure: "server_updated" },
+    };
+    const pushed: DueWait = { ...wait, look: { at: "push", reading } };
     const { pass, seen } = world([[pushed]], {
       read: async () => {
         throw new Error("read");
@@ -226,16 +231,18 @@ describe("a woken turn's input", () => {
     expect(asked).not.toContain("in_reply_to");
   });
 
-  test("a push that did not go through is told as that, with its code, and not as finished checks", () => {
+  test("a push an update ended is told as one not known to have gone through, and not as finished checks", () => {
     const input = waitTurnInput(
       { repositoryId: "acme/api", note: "fix it", createdAt: new Date() },
       {
         kind: "pr_checks",
-        facts: { branch: "agent/x", push_failure: "head_moved" },
+        facts: { branch: "agent/x", push_failure: "server_updated" },
       },
     );
-    expect(input).toStartWith("The push you waited on did not go through");
-    expect(input).toContain('"push_failure":"head_moved"');
+    expect(input).toStartWith(
+      "Whether the push you waited on went through is not known",
+    );
+    expect(input).toContain('"push_failure":"server_updated"');
     expect(input).not.toContain("checks finished");
   });
 });
