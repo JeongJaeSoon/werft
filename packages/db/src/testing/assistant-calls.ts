@@ -78,7 +78,8 @@ export async function workingOnNotes(
     connectedAt: new Date(),
   });
   const dm = await world.person({ linked: false });
-  const { sessionId } = await dmWork(db, world).askedFor(dm, "look into it");
+  const { askedFor, effects } = dmWork(db, world);
+  const { sessionId } = await askedFor(dm, "look into it");
   await db
     .update(sessions)
     .set({
@@ -113,7 +114,9 @@ export async function workingOnNotes(
     servers,
     worker,
     turnId: next.input.turn_id,
-    caller: dmWork(db, world).effects(dm).caller,
+    dm,
+    askedFor,
+    caller: effects(dm).caller,
     world,
   };
 }

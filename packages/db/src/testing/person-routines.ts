@@ -1,7 +1,7 @@
 // Test fixtures only: the routines a person of a DM world sets, signed in on
 // the web, over the real store.
 import { randomUUID } from "node:crypto";
-import { parseUserId } from "@werft-ai/contracts";
+import { parseUserId, webSessionIdSchema } from "@werft-ai/contracts";
 import type { PersonRoutineWords, RoutineAudit } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -34,7 +34,9 @@ export function personRoutines(db: Database, world: World) {
         ...caller,
         actor: {
           ...caller.actor,
-          ...(signedIn ? { webSessionId: randomUUID() } : {}),
+          webSessionId: signedIn
+            ? webSessionIdSchema.parse(randomUUID())
+            : undefined,
         },
       } as RoutineAudit["principal"],
       receiptId: randomUUID(),

@@ -10,6 +10,7 @@ import {
 import {
   type AgentWorkFinder,
   aloneThere,
+  assistantThere,
   outsidersRead,
   type PrivateChannelReader,
   personViewer,
@@ -129,6 +130,7 @@ export function conversationStatusTool(
             (person) => person?.userId ?? [],
           ),
         ),
+        ...assistantThere(audiences),
         outsiders: false,
         opens:
           task === null ||

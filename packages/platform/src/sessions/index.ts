@@ -51,5 +51,5 @@ export {
 } from "./session-signals.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
-export { aloneThere } from "./status-part.ts";
+export { aloneThere, assistantThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";

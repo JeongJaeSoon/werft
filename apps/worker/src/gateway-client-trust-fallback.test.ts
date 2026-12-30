@@ -616,8 +616,8 @@ describe("claim against a control-host older than a key the worker announces", (
     "contents_on_demand",
   ] as const;
 
-  test("the table of keys refused alone has twenty-five rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(25);
+  test("the table of keys refused alone has twenty-six rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(26);
   });
 
   test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {

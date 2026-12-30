@@ -957,7 +957,7 @@ describe("claudeContractRun", () => {
       await asks({ page: { text: `password: ${randomUUID()}` } }),
     ).toMatchObject({
       behavior: "deny",
-      message: expect.stringContaining("part of this text is hidden"),
+      message: expect.stringContaining("part of this text is masked"),
     });
 
     const seen: unknown[] = [];

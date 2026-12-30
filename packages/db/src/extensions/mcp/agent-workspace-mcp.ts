@@ -374,7 +374,8 @@ export async function accountsUsedIn(
       [
         ...(own.includes(row.id) ? (["own"] as const) : []),
         ...shared.filter(
-          (account) => row.connectionLayers?.includes(account) ?? true,
+          (account) =>
+            !ownOnly(row) && (row.connectionLayers?.includes(account) ?? true),
         ),
       ],
     ]),

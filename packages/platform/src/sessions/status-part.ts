@@ -1,10 +1,11 @@
 import {
+  type StatusAsk,
   type StatusToolDeps,
   statusTool,
   type WerftMcpCall,
   type WerftMcpPart,
 } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
+import { type MemoryAudience, soleReaderOf } from "../memory/index.ts";
 import { outsidersRead, personViewer } from "./find-work-part.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { WorkReadStore } from "./ports/work-store.ts";
@@ -19,11 +20,21 @@ export function aloneThere(
     others.length === 0 &&
     audiences.length > 0 &&
     audiences.every(
-      (audience) =>
-        audience.kind === "person" && audience.userId.toLowerCase() === asker,
+      (audience) => soleReaderOf(audience)?.toLowerCase() === asker,
     )
     ? asker
     : null;
+}
+
+/** For an ask of the assistant, the person it works for there. */
+export function assistantThere(
+  audiences: readonly MemoryAudience[],
+): Pick<StatusAsk, "assistantOf"> {
+  const [first] = audiences;
+  return first?.kind === "assistant" &&
+    audiences.every(({ kind }) => kind === "assistant")
+    ? { assistantOf: first.userId }
+    : {};
 }
 
 /** `get_status` in a session, of the session itself. */
@@ -47,9 +58,7 @@ export function sessionStatusPart(
     const people = new Set(
       [
         ...askers,
-        ...elsewhere.flatMap((audience) =>
-          audience.kind === "person" ? [audience.userId] : [],
-        ),
+        ...elsewhere.flatMap((audience) => soleReaderOf(audience) ?? []),
       ].map((id) => id.toLowerCase()),
     );
     const viewers = await Promise.all(
@@ -80,6 +89,7 @@ export function sessionStatusPart(
             topicId: null,
             // The agent that handed the work on reads its answers too.
             alone: handed ? null : aloneThere(audiences, askers),
+            ...assistantThere(audiences),
             outsiders,
             opens: !outsiders && (await opensTo(call.sessionId, turn)),
           };

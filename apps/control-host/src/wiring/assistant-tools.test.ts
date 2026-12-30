@@ -4,7 +4,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   createPostgresHandoffStore,
   createPostgresLookAroundProposals,
+  createPostgresSessionReader,
   type Database,
+  workspaceMcpConnections,
   workspaceMcpServers,
 } from "@werft-ai/db";
 import {
@@ -12,10 +14,13 @@ import {
   type NotesWorker,
   workingOnNotes,
 } from "@werft-ai/db/testing/assistant-calls";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { createWerftMcpServer, handoffPart } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../api/routes/extensions/builtin/werft-mcp.ts";
+import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { wireWebReads } from "./web-read.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 
@@ -44,6 +49,12 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
     installationHosts: new Set(),
     logger: { warn() {}, info() {}, error() {} },
   } as unknown as Parameters<typeof wireWebReads>[0]);
+  const asked = {
+    db,
+    consoleOrigin: "https://werft.example",
+    authorization: databasePolicy(db),
+    readers: { settle: async () => {} },
+  };
   const parts = werftMcpParts({ version: "test" }, {
     ...wireWerftMcpStores(db),
     authorization: { authorize: async () => ({ outcome: "deny" }) },
@@ -65,6 +76,13 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
       place: { observe: async () => {} },
       agents: { listUsableAgents: async () => ({ items: [] }) },
     } as unknown as Parameters<typeof handoffPart>[0]),
+    wireWorkFinding({ ...asked, events: createPostgresSessionReader(db) }).part,
+    ...wireAgentStatus({
+      ...asked,
+      version: "test",
+      objectStoreUrl: null,
+      minReleaseAgeDays: async () => 7,
+    }).parts,
   );
   const answer = await createWerftMcpServer({ parts, version: "test" })(
     { sessionId: of.sessionId, attemptId: of.worker.scope.attempt_id },
@@ -92,6 +110,7 @@ async function toolsOf(of: NotesWorker) {
 test("[보안] what the assistant writes with Werft's own tools stays with its person", async () => {
   expect(await toolsOf(assistant)).toEqual({
     reads: [
+      "find_work",
       "get_status",
       "list_handoff_agents",
       "list_routines",
@@ -108,6 +127,8 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       // The person's own, as the two below that end the same.
       "draft_routine",
       "hand_off_work",
+      // A card in the person's own thread; what it asks is sent by their press.
+      "offer_address_request",
       // Into the session's own folder.
       "open_thread_file",
       "pause_routine",
@@ -120,39 +141,109 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
   });
 });
 
-test("the assistant is told which accounts its person has not connected", async () => {
-  for (const { world } of [assistant, agent]) {
-    await db.insert(workspaceMcpServers).values({
-      id: randomUUID(),
-      workspaceId: world.workspaceId,
-      name: "mail",
-      url: "https://mail.example.com/mcp",
-      authKind: "bearer",
-      network: "public",
-      tools: [{ name: "send", description: null }],
-      toolDefault: "allow_all",
+/** The turn a session's worker runs, as the engine's calls find it. */
+const running = ({ sessionId, worker }: NotesWorker) =>
+  client.query(
+    "UPDATE turns SET status = 'running', attempt_id = $2, started_at = now() WHERE session_id = $1",
+    [sessionId, worker.scope.attempt_id],
+  );
+
+const structured = async (
+  of: NotesWorker,
+  name: string,
+  args: Record<string, unknown>,
+) =>
+  (
+    (await ask(of, "tools/call", { name, arguments: args })) as {
+      structuredContent: Record<string, unknown>;
+    }
+  ).structuredContent;
+
+test("[보안] of the assistant, its person is told the servers it uses and their own sign-ins, and an owner the rest", async () => {
+  await running(assistant);
+  const { workspaceId } = assistant.world;
+  const serverId = randomUUID();
+  await db.insert(workspaceMcpServers).values({
+    id: serverId,
+    workspaceId,
+    name: "mail",
+    url: "https://mail.example.com/mcp",
+    authKind: "bearer",
+    network: "public",
+    tools: [{ name: "send", description: null }],
+    toolDefault: "allow_all",
+  });
+  const mail = async () => {
+    const told = await structured(assistant, "get_status", {
+      about: "connections",
     });
-  }
-  const missing = async (of: NotesWorker) => {
-    const result = (await ask(of, "tools/call", {
-      name: "get_status",
-      arguments: {},
-    })) as {
-      structuredContent: { accounts_to_connect?: { servers: string[] } };
+    const { servers } = told.mcp_servers as {
+      servers: { name: string; state: string }[];
     };
-    return result.structuredContent.accounts_to_connect?.servers;
+    expect(servers).toContainEqual({ name: "notes", state: "connected" });
+    return servers.find(({ name }) => name === "mail")?.state;
   };
-  expect(await missing(assistant)).toEqual(["mail"]);
-  expect(await missing(agent)).toBeUndefined();
+  const connect = (subject: string) =>
+    db.insert(workspaceMcpConnections).values({
+      serverId,
+      subject,
+      authKind: subject === "workspace" ? null : "bearer",
+      state: "active",
+      connectedAt: new Date(),
+    });
+  expect(await mail()).toBe("sign_in_needed");
+  // The company's account is not one the assistant uses.
+  await connect("workspace");
+  expect(await mail()).toBe("sign_in_needed");
+  const { userId } = assistant.dm;
+  await connect(`user:${userId}`);
+  // The session began before it.
+  expect(await mail()).toBe("left_out");
+
+  // One that takes no person's account is none it can use.
+  await db
+    .update(workspaceMcpServers)
+    .set({ connectionLayers: ["workspace"] })
+    .where(eq(workspaceMcpServers.id, serverId));
+  expect(await mail()).toBeUndefined();
+
+  const kept = async () => {
+    const [network, secrets, budget] = await Promise.all(
+      ["network", "secrets", "budget"].map((about) =>
+        structured(assistant, "get_status", { about }),
+      ),
+    );
+    return [network?.allowed, secrets, budget].map(
+      (part) => (part as { state: string }).state === "not_told_here",
+    );
+  };
+  expect(await kept()).toEqual([true, true, true]);
+  await client.query(
+    "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
+    [workspaceId, userId],
+  );
+  expect(await kept()).toEqual([false, false, false]);
+});
+
+test("[보안] the assistant finds the work its person asked of it, and no one else's", async () => {
+  await running(assistant);
+  const { world, askedFor } = assistant;
+  const word = `find${randomUUID().slice(0, 8)}`;
+  const theirs = async (dm: Awaited<ReturnType<typeof world.person>>) => {
+    return (await askedFor(dm, word)).sessionId;
+  };
+  await theirs(await world.person({ linked: false }));
+  const found = async () => {
+    const told = await structured(assistant, "find_work", { words: [word] });
+    return (told.works as { id: string }[]).map(({ id }) => id);
+  };
+  expect(await found()).toEqual([]);
+  const own = await theirs(assistant.dm);
+  expect(await found()).toEqual([own]);
 });
 
 test("[보안] the assistant hands no work on with them", async () => {
-  for (const { sessionId, worker } of [assistant, agent]) {
-    await client.query(
-      "UPDATE turns SET status = 'running', attempt_id = $2, started_at = now() WHERE session_id = $1",
-      [sessionId, worker.scope.attempt_id],
-    );
-  }
+  for (const each of [assistant, agent]) await running(each);
   const handed = (of: NotesWorker) =>
     ask(of, "tools/call", {
       name: "hand_off_work",

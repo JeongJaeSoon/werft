@@ -10,6 +10,7 @@ const READERS: Record<string, string> = {
   "routines/person-routine-store.ts": "by the person's own id, or to run them",
   "routines/person-routine-names.ts": "by the person's own id",
   "routines/deleted-agent-routines.ts": "ends them; reads no words",
+  "access-control/person-columns.ts": "names the column; reads none",
 };
 
 test("[보안] a person's routines are read in these places alone", async () => {

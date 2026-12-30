@@ -12,6 +12,7 @@ const READERS: Record<string, string> = {
   "sessions/cleanup-purge.ts": "deletes them with the session",
   "sessions/cleanup-tables.ts": "names the table",
   "sessions/session-state.ts": "names the table",
+  "access-control/person-columns.ts": "names the column; reads none",
 };
 
 test("[보안] what an assistant's session met on the web is read in these places alone", async () => {

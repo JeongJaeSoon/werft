@@ -41,6 +41,12 @@ export type MemoryAudience =
   /** Not known for certain. */
   | { kind: "unknown" };
 
+/** The one member who reads what is said there; null where others may too. */
+export const soleReaderOf = (audience: MemoryAudience): string | null =>
+  audience.kind === "person" || audience.kind === "assistant"
+    ? audience.userId
+    : null;
+
 /**
  * The folders of each audience: which it reads, and which its new memories go
  * to. An audience with no row does not compile, and reads nothing.

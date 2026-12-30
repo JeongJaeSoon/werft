@@ -71,6 +71,11 @@ function setupOf(agentId: string) {
       path: agent("mcp"),
       docs: docsOf("agents/permissions"),
     },
+    ownMcp: {
+      menu: "My account > Linked accounts > MCP servers",
+      path: "/account#linked-accounts",
+      docs: docsOf("agents/assistant"),
+    },
     skills: {
       menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
       path: agent("skills"),
@@ -154,6 +159,8 @@ const NOT_TOLD = notTold(
   "this agent's managers, the team it is assigned to and workspace owners",
 );
 const MANAGERS_ALONE = notTold("this agent's managers and workspace owners");
+/** The assistant has no team and no managers of its own. */
+const OWNERS_ALONE = notTold("workspace owners");
 /** What one of the session's parts says where not all may open the session. */
 const ONLY_HOW_IT_IS = {
   reason:
@@ -262,6 +269,9 @@ function connectionsTold(
   const signIns = facts.mcpServers.filter(
     ({ state }) => state === "sign_in_needed",
   );
+  const ofAssistant = ask.assistantOf !== undefined;
+  const mcpNames = seen.names || ofAssistant;
+  const mcpSetup = ofAssistant ? setup.ownMcp : setup.mcp;
   return {
     line: `GitHub ${spoken(githubState)}, Slack ${spoken(slackState)}, ${count(
       facts.mcpServers.length,
@@ -305,17 +315,19 @@ function connectionsTold(
         setup: setup.slack,
       },
       mcp_servers: {
-        ...named("servers", facts.mcpServers),
-        setup: setup.mcp,
+        ...(mcpNames
+          ? listed("servers", facts.mcpServers)
+          : { servers: facts.mcpServers.length }),
+        setup: mcpSetup,
       },
       skills: { ...named("skills", facts.skills), setup: setup.skills },
       tools: { ...named("tools", facts.tools), setup: setup.tools },
     },
-    attention: seen.names
+    attention: mcpNames
       ? signIns.map(({ name, state }) => ({
           mcp_server: name,
           state,
-          setup: setup.mcp,
+          setup: mcpSetup,
         }))
       : signIns.length === 0
         ? []
@@ -453,7 +465,9 @@ export function statusTool<Call extends { requestId: string }>(
             : ONLY_HOW_IT_IS),
           allowed:
             addresses === null
-              ? NOT_TOLD
+              ? ask.assistantOf === undefined
+                ? NOT_TOLD
+                : OWNERS_ALONE
               : {
                   state: "told",
                   public_web_read: addresses.publicWebRead,
@@ -490,7 +504,11 @@ export function statusTool<Call extends { requestId: string }>(
 
     async secrets(ask, judge) {
       if (!(await judge.holds("agent.manage"))) {
-        return { line: "Not told here.", section: MANAGERS_ALONE };
+        return {
+          line: "Not told here.",
+          section:
+            ask.assistantOf === undefined ? MANAGERS_ALONE : OWNERS_ALONE,
+        };
       }
       const secrets = await store.secrets(ask);
       return {
@@ -509,6 +527,9 @@ export function statusTool<Call extends { requestId: string }>(
         judge.holds("agent.budget_read"),
         store.budget(ask),
       ]);
+      if (!told && ask.assistantOf !== undefined) {
+        return { line: "Not told here.", section: OWNERS_ALONE };
+      }
       const { limit, usage } = read ?? { limit: { costUsd: 0 }, usage: null };
       const spent = usage?.costUsd.spent ?? 0;
       const state =

@@ -161,6 +161,12 @@ describe("an agent finds its own work", () => {
     ],
   });
 
+  /** The same person's, in their conversation with the assistant. */
+  const withAssistant = (): WorkPlace => ({
+    ...inDm(),
+    audiences: [{ kind: "assistant", userId: asker }],
+  });
+
   const search = async (
     query: Partial<WorkQuery>,
     place: WorkPlace = inPublic(),
@@ -319,7 +325,9 @@ describe("an agent finds its own work", () => {
     expect(await search({ words: [mark] })).toEqual([]);
     const listed = (await search({})).find((one) => one.id === id);
     expect(listed).toMatchObject({ title: null, request: null, answer: null });
-    expect(titles(await search({ words: [mark] }, inDm()))).toEqual([mark]);
+    for (const alone of [inDm(), withAssistant()]) {
+      expect(titles(await search({ words: [mark] }, alone))).toEqual([mark]);
+    }
   });
 
   test("[보안] a work stays its person's as its session does, or where the memory a private one was handed is not known", async () => {
@@ -717,7 +725,9 @@ describe("an agent finds its own work", () => {
       expect(await search({ words: [mine] }, elsewhere)).toHaveLength(1);
       expect(await search({ words: [others] }, elsewhere)).toEqual([]);
       expect(await search({ words: [others] })).toHaveLength(1);
-      expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+      for (const alone of [inDm(), withAssistant()]) {
+        expect(await search({ words: [others] }, alone)).toHaveLength(1);
+      }
     });
 
     test("[보안] of a thread an owner hid, or made from one, is told nowhere", async () => {

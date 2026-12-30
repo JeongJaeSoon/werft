@@ -50,6 +50,7 @@ export {
   memoryPlanOf,
   memorySavingOf,
   sameMemoryFolder,
+  soleReaderOf,
 } from "./memory-folders.ts";
 export type {
   MemoryAccessStore,

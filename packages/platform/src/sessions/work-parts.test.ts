@@ -3,7 +3,11 @@ import { readAgentError } from "@werft-ai/contracts/agent-error";
 import type { MemoryAudience } from "../memory/index.ts";
 import { findWorkPart } from "./find-work-part.ts";
 import type { WorkPlace } from "./ports/work-store.ts";
-import { aloneThere, sessionStatusPart } from "./status-part.ts";
+import {
+  aloneThere,
+  assistantThere,
+  sessionStatusPart,
+} from "./status-part.ts";
 
 // What the two tools of a session take its running turn for: who asks, and
 // who reads the answer.
@@ -207,5 +211,15 @@ describe("get_status in a session", () => {
     expect(aloneThere([person(asker)], [asker, other])).toBeNull();
     expect(aloneThere([person(asker)], [])).toBeNull();
     expect(aloneThere([], [asker])).toBeNull();
+  });
+
+  test("[보안] with the assistant, its person alone reads, and no other asker is them", () => {
+    const own: MemoryAudience = { kind: "assistant", userId: asker };
+    expect(aloneThere([own], [asker])).toBe(asker);
+    expect(aloneThere([own], [other])).toBeNull();
+    expect(assistantThere([own])).toEqual({ assistantOf: asker });
+    for (const audiences of [[], [person(asker)], [own, person(asker)]]) {
+      expect(assistantThere(audiences)).toEqual({});
+    }
   });
 });

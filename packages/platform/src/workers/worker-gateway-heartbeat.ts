@@ -111,33 +111,43 @@ export function unanswerable(
 type EgressRefusal = Exclude<EgressAuthorization["outcome"], "ok">;
 
 type RefusalRow = {
+  status: WorkerGatewayStatus;
+  code: ApiErrorCode;
   message: string;
   reasonCode?: string;
-  told: PlainAgentErrorCode;
+  told?: PlainAgentErrorCode;
 };
 
+const FORBIDDEN = { status: 403, code: "FORBIDDEN" } as const;
+
 const NOT_ITS_SESSION: RefusalRow = {
+  ...FORBIDDEN,
   message: "The attempt this token belongs to no longer owns its session",
   told: "STALE_EPOCH",
 };
 
-const EGRESS_REFUSALS: Record<
-  Exclude<EgressRefusal, "invalid_token">,
-  RefusalRow
-> = {
+const EGRESS_REFUSALS: Record<EgressRefusal, RefusalRow> = {
+  invalid_token: {
+    status: 401,
+    code: "UNAUTHORIZED",
+    message: "Egress token is missing, expired, revoked or for another route",
+  },
   stale_epoch: NOT_ITS_SESSION,
   lease_expired: NOT_ITS_SESSION,
   turn_stopped: {
+    ...FORBIDDEN,
     message: "The turn this token's attempt was running was stopped",
     reasonCode: EGRESS_TURN_STOPPED_REASON,
     told: "SESSION_STOPPED",
   },
   workspace_stopped: {
+    ...FORBIDDEN,
     message: WORKSPACE_STOPPED_MESSAGE,
     reasonCode: WORKSPACE_STOPPED_REASON,
     told: "WORKSPACE_STOPPED",
   },
   closed_to_assistant: {
+    ...FORBIDDEN,
     message:
       "The assistant's sessions reach no repository and no package registry",
     told: "ASSISTANT_REACHES_NEITHER",
@@ -146,21 +156,15 @@ const EGRESS_REFUSALS: Record<
 
 /** What an egress token that stands for nothing now is told. */
 export function egressRefusal(outcome: EgressRefusal): WorkerGatewayError {
-  if (outcome === "invalid_token") {
-    return new WorkerGatewayError(
-      401,
-      "UNAUTHORIZED",
-      "Egress token is missing, expired, revoked or for another route",
-    );
-  }
-  const { message, reasonCode, told } = EGRESS_REFUSALS[outcome];
-  return new WorkerGatewayError(
-    403,
-    "FORBIDDEN",
+  const { status, code, message, reasonCode, told } = EGRESS_REFUSALS[outcome];
+  const refusal = new WorkerGatewayError(
+    status,
+    code,
     message,
     undefined,
     reasonCode,
-  ).tells(agentError(told));
+  );
+  return told === undefined ? refusal : refusal.tells(agentError(told));
 }
 
 /** A refused MCP exchange as the egress proxy is told it. */

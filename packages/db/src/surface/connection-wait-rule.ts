@@ -103,7 +103,8 @@ const inChannel = (holds: SQL) => sql`EXISTS (
  * Whether an account of `account` mends what `w` waits for, and is one the work
  * would use where it is: the one that had ended, or, where there was none, any
  * the server and its thread take. How a call is judged further, as by who sees
- * the session, is asked as it goes on (`accountsOfWork`).
+ * the session, is asked as it goes on (`accountsOfWork`). The assistant uses
+ * its person's own alone.
  */
 export const waitMendedBy = (db: Database, account: McpAccountOwner) => {
   const named = sqlLiterals([account]);
@@ -122,6 +123,7 @@ export const waitMendedBy = (db: Database, account: McpAccountOwner) => {
       OR NOT ${inChannel(sql`surface_bindings.external_shared`)})`,
   }[account];
   return sql`(coalesce(w.account, ${named}) = ${named}
+    ${account === "own" ? sql`` : sql`AND ag.kind <> 'assistant'`}
     AND (sv.connection_layers IS NULL OR ${layer} = ANY(sv.connection_layers))
     AND ${used})`;
 };

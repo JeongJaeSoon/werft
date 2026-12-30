@@ -14,6 +14,11 @@ export type StatusAsk = {
    * a run no person asked for and for work another agent handed on.
    */
   alone: string | null;
+  /**
+   * For the workspace's assistant, the person it works for, who alone reads
+   * the answer: its servers are signed in to as them.
+   */
+  assistantOf?: string;
   /** Someone from outside the company may read it, or nobody can tell. */
   outsiders: boolean;
   /**

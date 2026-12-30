@@ -382,6 +382,10 @@ describe("conversationStatusTool", () => {
     expect((await askedIn(inDm(), { audiences: alone })).ask?.alone).toBe(
       userId,
     );
+    const assistant: MemoryAudience[] = [{ kind: "assistant", userId }];
+    expect((await askedIn(inDm(), { audiences: assistant })).ask).toMatchObject(
+      { alone: userId, assistantOf: userId },
+    );
   });
 
   test("[보안] its task is held up to all who read there and whom it answers, and with no task there is none to", async () => {
