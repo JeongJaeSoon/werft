@@ -1888,7 +1888,7 @@ describe("the access log", () => {
     expect(await hosts({ q: "%" })).toEqual([]);
   });
 
-  test("a repository or registry some request of which was not counted has no count, while an allowed address's turn that sent nothing takes nothing from it", async () => {
+  test("a repository or registry some request of which was not counted has what was as the least there were, while an allowed address's turn that sent nothing takes nothing from it", async () => {
     const uncounted = { connections: 0, sent: 0, received: 0 };
     const npm = {
       route: "packages" as const,
@@ -1898,7 +1898,12 @@ describe("the access log", () => {
     const countOf = async (host: string) => {
       const [line] = (await ofAgent(admin(), { q: host })).items;
       return line?.result === "reached"
-        ? [line.requests, line.bytes_sent, line.bytes_received]
+        ? [
+            line.requests,
+            line.bytes_sent,
+            line.bytes_received,
+            ...(line.at_least ? [line.at_least] : []),
+          ]
         : null;
     };
     expect(await countOf("registry.npmjs.org")).toEqual([1, 10, 100]);
@@ -1913,7 +1918,12 @@ describe("the access log", () => {
       { turn: 1, host: "api.example.com", first: 10, last: 10, ...uncounted },
       { turn: 1, host: "none.example.com", first: 10, last: 10, ...uncounted },
     ]);
-    expect(await countOf("registry.npmjs.org")).toEqual([null, null, null]);
+    expect(await countOf("registry.npmjs.org")).toEqual([
+      null,
+      null,
+      null,
+      { requests: 2, bytes_sent: 20, bytes_received: 200 },
+    ]);
     expect(await countOf("api.example.com")).toEqual([6, 16, 152]);
     expect(await countOf("none.example.com")).toEqual([null, null, null]);
     // Its counts may still be on their way.

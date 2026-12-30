@@ -69,16 +69,25 @@ type LineRow = {
   | { result: "denied"; detail: FoldedRefusals }
 );
 
-/** A count that is not all of it is no count: `uncounted`, or none came yet. */
+/**
+ * A count that is not all of it is told apart from one that is: `uncounted`,
+ * or none came yet.
+ */
 const countsOf = ({
   uncounted,
   requests,
   bytes_sent,
   bytes_received,
-}: Extract<LineRow, { result: "reached" }>["detail"]) =>
-  uncounted || requests === 0
-    ? { requests: null, bytes_sent: null, bytes_received: null }
-    : { requests, bytes_sent, bytes_received };
+}: Extract<LineRow, { result: "reached" }>["detail"]) => {
+  const counted = { requests, bytes_sent, bytes_received };
+  if (!uncounted && requests > 0) return counted;
+  return {
+    requests: null,
+    bytes_sent: null,
+    bytes_received: null,
+    ...(requests > 0 ? { at_least: counted } : {}),
+  };
+};
 
 export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
   return {

@@ -76,6 +76,17 @@ export const egressLogReachedSchema = lineSchema.extend({
   requests: z.number().int().min(1).nullable(),
   bytes_sent: z.number().int().nonnegative().nullable(),
   bytes_received: z.number().int().nonnegative().nullable(),
+  /**
+   * What was counted, where some of it was not: the three above are null then.
+   * Left out when all of it was counted, and when none was.
+   */
+  at_least: z
+    .object({
+      requests: z.number().int().min(1),
+      bytes_sent: z.number().int().nonnegative(),
+      bytes_received: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 export const egressLogDeniedSchema = lineSchema.extend({
