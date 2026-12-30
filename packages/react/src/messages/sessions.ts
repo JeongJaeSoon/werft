@@ -412,7 +412,7 @@ export const sessionsKo = {
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "에이전트 관리자나 팀 멤버, 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
+    "에이전트 관리자나 팀 멤버, 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 긴급 정지가 풀린 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
@@ -496,6 +496,12 @@ export const sessionsKo = {
     "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  "session.event.unattendedRefusal":
+    "루틴 회차에는 답할 사람이 없어, 에이전트의 질문을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.tool":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.toolWhy":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다. 자동 검사가 적은 까닭: {reason}",
   ...turnOutputKo,
 } as const;
 
@@ -881,7 +887,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An agent manager, a team member or an owner emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
+    "An agent manager, a team member or an owner emergency-stopped the agent, so this turn stopped. Once the stop is lifted, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.unknown": "It is unclear how far the last work got",
@@ -968,6 +974,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This came in while the work was stopped, so it did not run on its own.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
+  "session.event.unattendedRefusal":
+    "No one is there to answer in a routine's run, so the agent's question was refused without asking.",
+  "session.event.unattendedRefusal.tool":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking.",
+  "session.event.unattendedRefusal.toolWhy":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking. The automatic check's reason: {reason}",
   ...turnOutputEn,
 };
 
@@ -1342,7 +1354,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "エージェント管理者、チームメンバー、オーナーのいずれかがエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
+    "エージェント管理者、チームメンバー、オーナーのいずれかがエージェントを緊急停止したため、このターンは止まりました。緊急停止が解除された後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
@@ -1429,6 +1441,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業が止まっている間に届いたため、単独では実行しませんでした。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+  "session.event.unattendedRefusal":
+    "ルーティンの実行中は答える人がいないため、エージェントの質問は確認せずに拒否しました。",
+  "session.event.unattendedRefusal.tool":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。",
+  "session.event.unattendedRefusal.toolWhy":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。自動チェックの理由: {reason}",
   ...turnOutputJa,
   "session.events.more": "もっと見る",
   "session.events.less": "閉じる",

@@ -150,7 +150,9 @@ export const createPostgresHandoffReader = (
           .select({
             handoff: agentHandoffs,
             giverName: nameOf("giver_agent_id"),
-            giverTitle: sql<string | null>`${servedTitle("sessions")}`,
+            giverTitle: sql<
+              string | null
+            >`${servedTitle("sessions", { db: tx, viewer })}`,
             receiverName: nameOf("receiver_agent_id"),
           })
           .from(agentHandoffs)

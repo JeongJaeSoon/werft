@@ -75,6 +75,9 @@ let edits: string[];
 
 beforeEach(async () => {
   client = await migratedPGlite();
+  // Planning the outbox's statements is most of a pass. No join order is worth
+  // the search over these few rows.
+  await client.exec("SET join_collapse_limit = 1; SET from_collapse_limit = 1");
   db = drizzle(client, { schema }) as unknown as Database;
   slack = {
     in: { [HERE]: ["U0PERSON", "U0MATE"], C0PRIV: ["U0PERSON"] },

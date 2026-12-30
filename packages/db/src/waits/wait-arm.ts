@@ -10,14 +10,23 @@ import {
   attemptRequesterRefusal,
   expiresAtOnArm,
   type FollowedPullRequest,
+  timeChainOver,
+  WAIT_CHAIN_SAME_ANSWERS,
+  WAIT_TIME_GRACE_MS,
   type WaitArmOutcome,
   type WaitArmRefusal,
   type WaitArmRequest,
   type WaitArmStore,
   type WaitCall,
   waitExpired,
+  waitTimeAt,
 } from "@werft-ai/platform";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import {
+  cancelFollowUpOfSession,
+  followUpSetForTurn,
+  lockFollowUpsOfSession,
+} from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -35,7 +44,9 @@ import {
   carryingOnNeedsPerson,
   givenUpContext,
   insertAgentActReceipt,
+  personWaitsOnTurn,
   requesterRootOf,
+  resultTextOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { agentWaits } from "./schema.ts";
@@ -45,6 +56,8 @@ import {
   dropOpenEvent,
   getWait,
   isSessionWait,
+  listOpenWaitsOfPlace,
+  moveWait,
   type WaitAsker,
   type WaitNotices,
 } from "./wait-store.ts";
@@ -173,10 +186,131 @@ async function hadReviewWait(
   return had !== undefined;
 }
 
+/**
+ * Whether the turns waits woke have gone on by themselves for long enough
+ * that a person has to ask for the next time (`timeChainOver`).
+ */
+async function chainOver(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<boolean> {
+  const [person] = await tx
+    .select({ sequence: turns.sequence, at: turns.createdAt })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), personWaitsOnTurn))
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  const woken = await tx
+    .select({ resultJson: turns.resultJson })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        gt(turns.sequence, person?.sequence ?? 0),
+        eq(turns.status, "completed"),
+        sql`${turns.requesterAuth} ->> 'method' = 'wait'`,
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(WAIT_CHAIN_SAME_ANSWERS);
+  return timeChainOver({
+    now,
+    lastPersonAt: person?.at ?? null,
+    answers: woken.reverse().map((turn) => resultTextOf(turn.resultJson)),
+  });
+}
+
+async function openTimeOf(
+  tx: Database,
+  workspaceId: WorkspaceId,
+  sessionId: string,
+) {
+  const open = await listOpenWaitsOfPlace(tx, workspaceId, {
+    sessionId: sessionId as SessionId,
+  });
+  for (const { id, state, target } of open) {
+    if (target.kind === "time") return { id, state, dueAt: target.dueAt };
+  }
+  return null;
+}
+
+const refused = (reason: WaitArmRefusal) => ({
+  outcome: "refused" as const,
+  reason,
+});
+
 export function createPostgresWaitArmStore(
   db: Database,
   parts: WaitArmParts,
 ): WaitArmStore {
+  /**
+   * The turn the call runs and who a wait it arms is for, under the session's
+   * lock, or why it may arm none. `unasked`: the server arms it by itself.
+   */
+  const armingTurn = async (
+    tx: Database,
+    call: WaitCall,
+    { unasked }: { unasked: boolean },
+  ) => {
+    const { sessionId } = call;
+    const agent = await lockedAgentOf(tx, sessionId);
+    const [turn] = await tx
+      .select()
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          eq(turns.attemptId, call.attemptId),
+          eq(turns.status, "running"),
+        ),
+      );
+    if (agent === undefined || turn === undefined) {
+      return refused("no_turn");
+    }
+    if (givenUpContext(agent, turn.sequence)) return refused("restarted");
+    const outsider = await requestersRefused(tx, call);
+    if (outsider !== null) return refused(outsider);
+    const { workspaceId, agentId } = agent;
+    if (
+      unasked &&
+      (await carryingOnNeedsPerson(tx, {
+        sessionId,
+        root: requesterRootOf(turn),
+      }))
+    ) {
+      return refused("outsider");
+    }
+    const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
+    // Null where no wait woke the turn.
+    const wokenBy =
+      auth?.method === "wait"
+        ? await getWait(tx, workspaceId, auth.wait_id)
+        : null;
+    if (wokenBy?.endReason === "cancelled_by_person") {
+      return refused("turned_off");
+    }
+    const askedBy = wokenBy?.askedBy ?? (await askerOf(tx, turn));
+    if (askedBy === null) return refused("no_person");
+    const budget = await parts.budgetOf(tx, workspaceId, agentId);
+    if (
+      budget === null ||
+      agentWorkBudget(budget) === "none" ||
+      budget.limit.costUsd === 0 ||
+      budget.limit.tokens === 0
+    ) {
+      return refused("no_budget");
+    }
+    return {
+      outcome: "may" as const,
+      workspaceId,
+      agentId,
+      turn,
+      wokenBy,
+      askedBy,
+    };
+  };
+
   /**
    * Arms what the running turn asks for or, with a note of null, what the
    * server follows by itself: that one only where a turn it wakes could go on.
@@ -192,58 +326,9 @@ export function createPostgresWaitArmStore(
     }: Omit<WaitArmRequest, "note"> & { note: string | null },
   ): Promise<WaitArmOutcome> =>
     db.transaction(async (tx) => {
-      const refused = (reason: WaitArmRefusal) => ({
-        outcome: "refused" as const,
-        reason,
-      });
-      const agent = await lockedAgentOf(tx, call.sessionId);
-      const [turn] = await tx
-        .select()
-        .from(turns)
-        .where(
-          and(
-            eq(turns.sessionId, call.sessionId),
-            eq(turns.attemptId, call.attemptId),
-            eq(turns.status, "running"),
-          ),
-        );
-      if (agent === undefined || turn === undefined) {
-        return refused("no_turn");
-      }
-      if (givenUpContext(agent, turn.sequence)) return refused("restarted");
-      const outsider = await requestersRefused(tx, call);
-      if (outsider !== null) return refused(outsider);
-      const { workspaceId, agentId } = agent;
-      const { sessionId } = call;
-      if (
-        note === null &&
-        (await carryingOnNeedsPerson(tx, {
-          sessionId,
-          root: requesterRootOf(turn),
-        }))
-      ) {
-        return refused("outsider");
-      }
-      const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
-      // Null where no wait woke the turn.
-      const wokenBy =
-        auth?.method === "wait"
-          ? await getWait(tx, workspaceId, auth.wait_id)
-          : null;
-      if (wokenBy?.endReason === "cancelled_by_person") {
-        return refused("turned_off");
-      }
-      const askedBy = wokenBy?.askedBy ?? (await askerOf(tx, turn));
-      if (askedBy === null) return refused("no_person");
-      const budget = await parts.budgetOf(tx, workspaceId, agentId);
-      if (
-        budget === null ||
-        agentWorkBudget(budget) === "none" ||
-        budget.limit.costUsd === 0 ||
-        budget.limit.tokens === 0
-      ) {
-        return refused("no_budget");
-      }
+      const arming = await armingTurn(tx, call, { unasked: note === null });
+      if (arming.outcome === "refused") return arming;
+      const { workspaceId, agentId, turn, wokenBy, askedBy } = arming;
       const now = await dbNow(tx);
       // The agent's own turn never moves an end date a person's set.
       const byWokenTurn = turn.requesterKind === "agent";
@@ -289,7 +374,7 @@ export function createPostgresWaitArmStore(
           workspaceId,
           agentId,
           askedBy,
-          at: { sessionId, turnSequence: turn.sequence },
+          at: { sessionId: call.sessionId, turnSequence: turn.sequence },
           result: { wait_id: armed.id, waits_for: kind },
         });
       }
@@ -303,6 +388,115 @@ export function createPostgresWaitArmStore(
   return {
     readRefused: (call) => requestersRefused(db, call),
     arm,
+
+    async armTime(call, { id, at, note }, timeZoneOf) {
+      const judge = (tx: Database) => armingTurn(tx, call, { unasked: false });
+      const asking = await db.transaction(judge);
+      if (asking.outcome === "refused") return asking;
+      const { workspaceId, agentId, askedBy } = asking;
+      const timeZone = await timeZoneOf({ workspaceId, agentId, askedBy });
+      return db.transaction(async (tx) => {
+        await lockFollowUpsOfSession(tx, call.sessionId);
+        const arming = await judge(tx);
+        if (arming.outcome === "refused") return arming;
+        const { turn, wokenBy } = arming;
+        // The zone read is of the person the first turn was for.
+        if (turn.id !== asking.turn.id) return refused("no_turn");
+        if (await followUpSetForTurn(tx, turn)) {
+          return { outcome: "refused", reason: "set_in_thread" };
+        }
+        const now = await dbNow(tx);
+        if (wokenBy !== null && (await chainOver(tx, call.sessionId, now))) {
+          return { outcome: "refused", reason: "chain_over" };
+        }
+        const dueAt = waitTimeAt(now, at, timeZone);
+        if (typeof dueAt === "string") {
+          return { outcome: "refused", reason: dueAt };
+        }
+        // A row of its own, so the line that told of the one before is over.
+        const before = await openTimeOf(tx, workspaceId, call.sessionId);
+        if (before !== null) {
+          await moveWait(tx, workspaceId, before.id, {
+            to: "ended",
+            reason: before.state === "waking" ? "done" : "cancelled_by_agent",
+            now,
+          });
+          await dropOpenEvent(tx, workspaceId, before.id, "superseded", now);
+        }
+        const inThread =
+          askedBy.kind === "user"
+            ? await cancelFollowUpOfSession(tx, {
+                workspaceId,
+                sessionId: call.sessionId,
+                userId: askedBy.id,
+              })
+            : null;
+        const armed = await armWait(tx, {
+          id,
+          workspaceId,
+          agentId,
+          place: {
+            sessionId: call.sessionId as SessionId,
+            armedTurnSequence: turn.sequence,
+          },
+          target: { kind: "time", dueAt },
+          baseline: {},
+          note,
+          askedBy,
+          expiresAt: new Date(dueAt.getTime() + WAIT_TIME_GRACE_MS),
+          byWokenTurn: false,
+          failureShapes: wokenBy?.failureShapes ?? [],
+          nextCheckAt: dueAt,
+          now,
+        });
+        if (armed === null || !isSessionWait(armed)) {
+          throw new Error("the wait is another workspace's");
+        }
+        await parts.tell(tx, armed, { is: "armed" }, now);
+        return {
+          outcome: "armed",
+          dueAt,
+          timeZone,
+          replaced:
+            before === null || before.state === "waking"
+              ? inThread
+              : before.dueAt,
+        };
+      });
+    },
+
+    takeBackTime: (call) =>
+      db.transaction(async (tx) => {
+        await lockFollowUpsOfSession(tx, call.sessionId);
+        const agent = await lockedAgentOf(tx, call.sessionId);
+        if (agent === undefined) return null;
+        const { workspaceId } = agent;
+        const [turn] = await tx
+          .select({ sessionId: turns.sessionId, sequence: turns.sequence })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, call.sessionId),
+              eq(turns.attemptId, call.attemptId),
+              eq(turns.status, "running"),
+            ),
+          );
+        const asker = turn === undefined ? null : await askerOf(tx, turn);
+        const inThread =
+          asker?.kind === "user"
+            ? await cancelFollowUpOfSession(tx, {
+                workspaceId,
+                sessionId: call.sessionId,
+                userId: asker.id,
+              })
+            : null;
+        const open = await openTimeOf(tx, workspaceId, call.sessionId);
+        if (open === null) return inThread;
+        const now = await dbNow(tx);
+        await cancelWait(tx, workspaceId, open.id, "agent", now);
+        await dropOpenEvent(tx, workspaceId, open.id, "target_ended", now);
+        return open.dueAt;
+      }),
 
     async followReviews(call, { id, againInMs, ...pullRequest }) {
       if (await hadReviewWait(db, call.sessionId, pullRequest)) return;

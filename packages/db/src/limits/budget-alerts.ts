@@ -77,6 +77,16 @@ export function standingAgentBudgetAlerts(): SQL {
     ORDER BY al.account_id, al.line DESC)`;
 }
 
+/**
+ * The line the account `accountId` stands short of, null for none: a call was
+ * refused for costing more than is left below it.
+ */
+export const standingShortLine = (
+  accountId: SQL,
+): SQL<AgentBudgetAlertRead["line"] | null> =>
+  sql`(SELECT standing.line FROM ${standingAgentBudgetAlerts()} standing
+    WHERE standing.account_id = ${accountId} AND standing.short)`;
+
 export function createPostgresAgentBudgetAlertStore(
   db: Database,
 ): AgentBudgetAlertStore {

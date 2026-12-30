@@ -25,7 +25,6 @@ export const localeNames: Record<Locale, string> = {
 interface Messages {
   siteTitle: string;
   siteDescription: string;
-  homeLead: string;
   untranslated: string;
   moved: string;
   notFoundTitle: string;
@@ -36,9 +35,7 @@ interface Messages {
 export const messages: Record<Locale, Messages> = {
   ko: {
     siteTitle: "Werft 문서",
-    siteDescription: "Werft 개발자 문서",
-    homeLead:
-      "Werft는 회사가 스스로 일하는 AI 에이전트를 쉽게 만들고 관리하고 운영하는 셀프 호스팅 플랫폼입니다. 세션의 시작·이벤트·승인·제어를 HTTP API로 다룹니다.",
+    siteDescription: "Werft 사용·설치·개발 안내",
     untranslated: "",
     moved: "이 페이지는 옮겼습니다. 새 위치로 이동합니다.",
     notFoundTitle: "페이지를 찾을 수 없습니다",
@@ -48,9 +45,7 @@ export const messages: Record<Locale, Messages> = {
   },
   ja: {
     siteTitle: "Werft ドキュメント",
-    siteDescription: "Werft 開発者ドキュメント",
-    homeLead:
-      "Werftは、企業が自ら働くAIエージェントを簡単に作成・管理・運用できるセルフホスト型プラットフォームです。セッションの開始・イベント・承認・制御を HTTP API で扱います。",
+    siteDescription: "Werft の利用・設置・開発ガイド",
     untranslated:
       "このページはまだ日本語に翻訳されていません。韓国語の原文を表示しています。",
     moved: "このページは移動しました。新しい場所へ移ります。",
@@ -61,9 +56,7 @@ export const messages: Record<Locale, Messages> = {
   },
   en: {
     siteTitle: "Werft Docs",
-    siteDescription: "Werft developer documentation",
-    homeLead:
-      "Werft is a self-hosted platform that makes it easy for companies to build, manage and run AI agents that work on their own. You start sessions, read their events, answer approvals and control them with the HTTP API.",
+    siteDescription: "Guides for using, installing and building with Werft",
     untranslated:
       "This page has not been translated into English yet. It is shown in the original Korean.",
     moved: "This page has moved. Taking you to its new place.",

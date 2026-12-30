@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   adminClosePullRequestsRequestSchema,
-  adminSessionExecutionRequestSchema,
   adminTerminateSessionRequestSchema,
   agentEmergencyStopRequestSchema,
   auditReadRequestSchema,
@@ -104,15 +103,6 @@ const CASES: readonly Case[] = [
     field: "reason",
     schema: patchSlackBindingRequestSchema,
     body: { channel_id: "C0OPS", mode: "on" },
-  },
-  {
-    routes: [
-      "POST /v1/workspace/sessions/{id}/execution-revocation",
-      "POST /v1/workspace/sessions/{id}/execution-restore",
-    ],
-    field: "reason",
-    schema: adminSessionExecutionRequestSchema,
-    body: {},
   },
   {
     routes: ["POST /v1/workspace/sessions/{id}/terminate"],

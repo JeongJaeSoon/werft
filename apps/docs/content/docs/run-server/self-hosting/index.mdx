@@ -15,7 +15,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 **단일 서버**는 Linux 한 대에서 Docker Compose로 돌리고 `scripts/test-ops.sh`로 운영한다. 세션마다 worker 컨테이너가 하나 뜬다. Docker 28+, Compose 2.24.6+, `prjquota`로 mount한 XFS 디스크, 영속 AWS S3가 필요하다. 다른 S3 호환 endpoint와 고가용성(HA)은 지원하지 않는다. [단일 서버 설치](/run-server/self-hosting/single-server)를 따른다.
 
-**Kubernetes**는 게시 Helm chart로 설치하고, 세션마다 worker Pod가 하나 뜬다. 이미 클러스터와 PostgreSQL, object store가 있거나 고가용성, 사용자 정의 S3 endpoint가 필요할 때 고른다. `helm` 3, NetworkPolicy를 강제하는 CNI, PostgreSQL 16, S3 호환 저장소가 필요하다. [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다. 설치에는 저장소 checkout이 필요 없고, 운영 명령 `bun run grants:k8s`만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([실행 권한 회수와 복원](/run-server/self-hosting/incident-response#execution-restore)).
+**Kubernetes**는 게시 Helm chart로 설치하고, 세션마다 worker Pod가 하나 뜬다. 이미 클러스터와 PostgreSQL, object store가 있거나 고가용성, 사용자 정의 S3 endpoint가 필요할 때 고른다. `helm` 3, NetworkPolicy를 강제하는 CNI, PostgreSQL 16, S3 호환 저장소가 필요하다. [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다. 설치에는 저장소 checkout이 필요 없다.
 
 운영 설치 전에 kind나 LocalStack으로 써 보려면 [로컬 시험 설치](/run-server/self-hosting/try-locally)를 본다. XFS 디스크와 저장 지점 버킷은 [저장소 준비](/run-server/self-hosting/prepare-storage)에서 준비하고, 설치부터 Slack 첫 답까지의 순서는 [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install)에서 따라간다.
 

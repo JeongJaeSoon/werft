@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put Docker's data-root on an XFS loop image mounted with prjquota, the disk
-# the single-server installation needs (docs: run-server/self-hosting/prepare-xfs).
+# the single-server installation needs (docs: run-server/self-hosting/prepare-storage).
 #
 #   sudo bash scripts/prepare-xfs.sh [--dry-run] [--size <N>G]
 #

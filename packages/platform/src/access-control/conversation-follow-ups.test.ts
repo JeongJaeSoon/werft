@@ -230,6 +230,39 @@ describe("who reads an agent's follow-ups", () => {
     }
   });
 
+  test("one that ended as its stopped work closed is read with its note, by whoever may view its conversation alone; any other ended one has none", async () => {
+    const over = (
+      conversationId: ConversationId,
+      endReason: FollowUpListed["endReason"],
+    ) =>
+      listed(conversationId, {
+        state: "dropped",
+        endReason,
+        endedAt: Date.UTC(2026, 11, 15, 2),
+      });
+    const kept = over(PUBLIC, "work_closed");
+    const unseen = over(PRIVATE, "work_closed");
+    const others = (["restarted", "thread_left"] as const).map((reason) =>
+      over(PUBLIC, reason),
+    );
+    const { followUps } = service([kept, unseen, ...others]);
+    const page = await followUps.list(person(MEMBER), AGENT, { limit: 50 });
+    expect(page.items.map((item) => [item.id, item.note])).toEqual([
+      [kept.id, "check whether the pull request merged"],
+      ...others.map((row) => [row.id, null]),
+    ]);
+    const cards = await followUps.rows(
+      person(MEMBER),
+      { agentId: AGENT },
+      { state: null, cursor: undefined, limit: 50 },
+    );
+    expect(cards.rows.map(({ row }) => row.follow_up.note)).toEqual([
+      "check whether the pull request merged",
+      null,
+      null,
+    ]);
+  });
+
   test("an answer that leaves some out is the one there would be without them", async () => {
     const answer = async (having: readonly FollowUpListed[]) =>
       await service(having).followUps.list(person(ADMIN), AGENT, { limit: 50 });

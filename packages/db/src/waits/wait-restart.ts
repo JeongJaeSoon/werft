@@ -34,9 +34,10 @@ import {
 const waitBlock = sql<RearmBlock | null>`CASE
   WHEN EXISTS (SELECT 1 FROM agent_waits again
     WHERE again.rearmed_from = w.id) THEN 'rearmed'
-  WHEN w.expires_at <= now() THEN 'past'
+  WHEN coalesce(w.due_at, w.expires_at) <= now() THEN 'past'
   -- An earlier version's, on a push that nothing sends any more.
-  WHEN w.repository_id IS NOT NULL AND w.pull_request_number IS NULL THEN 'past'
+  WHEN w.due_at IS NULL AND w.repository_id IS NOT NULL
+    AND w.pull_request_number IS NULL THEN 'past'
   WHEN w.topic_id IS NOT NULL AND w.note IS NULL THEN 'note_deleted'
   WHEN EXISTS (SELECT 1 FROM session_outcomes o
     WHERE o.session_id = w.session_id AND o.type = 'github_pull_request'

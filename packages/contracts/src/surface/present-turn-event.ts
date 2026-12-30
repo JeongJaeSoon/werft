@@ -150,6 +150,9 @@ export type TurnEventMessageKey =
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
+  | "session.event.unattendedRefusal"
+  | "session.event.unattendedRefusal.tool"
+  | "session.event.unattendedRefusal.toolWhy"
   | `session.event.githubFailed.${GitHubActionFailure}`
   | `session.githubFailure.${GitHubFailureWhy}`
   | "session.githubFailure.files"
@@ -589,6 +592,15 @@ export function isNoApproverNotice(data: Record<string, unknown>): boolean {
   );
 }
 
+/** A routine's work was refused it with nobody asked. */
+export function isUnattendedRefusal(data: Record<string, unknown>): boolean {
+  return (
+    data.subtype === "unattended_refusal" &&
+    eventEngineEvent(data) === null &&
+    typeof data.request_id === "string"
+  );
+}
+
 const GITHUB_ACTION_FAILURES: Record<GitHubActionFailure, true> = {
   push_failed: true,
   push_cancelled: true,
@@ -983,6 +995,24 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           ),
         ],
         error: true,
+      };
+    }
+    if (isUnattendedRefusal(data)) {
+      const { tool, reason } = data;
+      return {
+        label,
+        summary: [
+          typeof tool !== "string"
+            ? message("session.event.unattendedRefusal")
+            : typeof reason !== "string"
+              ? message("session.event.unattendedRefusal.tool", {
+                  tool: clip(tool),
+                })
+              : message("session.event.unattendedRefusal.toolWhy", {
+                  tool: clip(tool),
+                  reason: clip(reason),
+                }),
+        ],
       };
     }
     return { label, summary: text(String(data.subtype ?? "")) };

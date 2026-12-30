@@ -13,6 +13,7 @@ const WAITS_ON = {
   pr_review: "session.restart.on.pr_review",
   pr_merged: "session.restart.on.pr_merged",
   slack_reply: "session.restart.on.slack_reply",
+  time: "session.restart.on.time",
 } as const;
 
 const BLOCKS = {
@@ -31,15 +32,19 @@ function titleOf(t: BlockText, item: RestartedItem): string {
   if (item.type === "follow_up") return t("session.restart.followUp");
   const { kind, pull_request_number: number, commit_sha: sha } = item.target;
   const what = t(known(WAITS_ON, kind) ?? "session.restart.wait.unknown");
-  if (kind === "slack_reply") return what;
+  if (kind === "slack_reply" || kind === "time") return what;
   if (number !== null) return t("session.restart.wait", { number, what });
   return sha
     ? t("session.restart.wait.commit", { commit: sha.slice(0, 7), what })
     : t("session.restart.wait.opening", { what });
 }
 
+/** Whether it was set for a time, not to wait until one. */
+const forTime = (item: RestartedItem) =>
+  item.type === "follow_up" || item.target.kind === "time";
+
 function blockText(t: BlockText, item: RestartedItem, block: string): string {
-  return block === "past" && item.type === "follow_up"
+  return block === "past" && forTime(item)
     ? t("session.restart.block.pastLook")
     : t(known(BLOCKS, block) ?? "session.restart.block.unknown");
 }
@@ -73,7 +78,7 @@ function EndedWait({
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         {title}{" "}
         <Text as="span" variant="meta">
-          {item.type === "wait" ? t("session.restart.until", { date }) : date}
+          {forTime(item) ? date : t("session.restart.until", { date })}
         </Text>
       </span>
       {block !== null ? (

@@ -435,7 +435,7 @@ function endWithin(message: { text: string }, room: number): string | null {
  */
 export async function carryLinksOf(
   tx: Database,
-  sources: Pick<SessionSourceParticipation, "titleDeletedAt">,
+  sources: Pick<SessionSourceParticipation, "servedTitle">,
   session: SessionRow,
   viewer: SessionViewer | undefined,
 ): Promise<{
@@ -456,7 +456,7 @@ export async function carryLinksOf(
             id: sessions.id,
             title: sql<
               string | null
-            >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL THEN ${sessions.title} END)`,
+            >`${sources.servedTitle("sessions", { db: tx, viewer })}`,
           })
           .from(sessions)
           .where(

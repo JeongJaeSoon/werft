@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { SessionId, WaitId } from "@werft-ai/contracts";
+import {
+  type SessionId,
+  TASK_INTERPRETATION_TEXT_MAX,
+  type WaitId,
+} from "@werft-ai/contracts";
 import {
   type AgentError,
   type AgentPlace,
@@ -18,7 +22,10 @@ import type {
   WaitArmRefusal,
   WaitArmRequest,
   WaitArmStore,
+  WaitAskerTimeZone,
   WaitEndText,
+  WaitTimeOutcome,
+  WaitTimeText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
   errorResult,
@@ -64,7 +71,7 @@ const input = z
 
 const DESCRIPTION = [
   WAIT_TOOL_WORDS,
-  "When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open, reading again or sleeping. After it answers that the wait is on, finish the turn: say what you did and what you are waiting for.",
+  "When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open, reading again or sleeping. After it answers that the wait is on, finish the turn: say what you did and what you are waiting for. For a time, use `set_follow_up`.",
   "`pr_checks` goes by `commit_sha`, the other two by `pull_request_number`. It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. After a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository.",
   "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review, or asks again after it was turned off.",
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
@@ -95,18 +102,177 @@ const armError = (reason: WaitArmRefusal, place: AgentPlace): AgentError => {
   }
 };
 
+const timeInput = z
+  .strictObject({
+    after_minutes: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        "How long from now, for a time counted from now: 180 for three hours.",
+      ),
+    in_days: z
+      .number()
+      .int()
+      .min(0)
+      .max(366)
+      .optional()
+      .describe(
+        "The day, counted from today where the person who asked is: 0 is today, 1 is tomorrow. Goes with `time`.",
+      ),
+    time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional()
+      .describe(
+        "The time of that day on the clock of the person who asked, HH:MM. Werft knows their time zone; do not convert it. Where they named only a part of the day, pick a usual hour, such as 09:00 for the morning.",
+      ),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(TASK_INTERPRETATION_TEXT_MAX)
+      .optional()
+      .describe(
+        "What to look at then and what to do about it, in your own words. You read it again then. Required unless `cancel` is true.",
+      ),
+    cancel: z
+      .boolean()
+      .default(false)
+      .describe("True to cancel the one that is set instead of setting one."),
+  })
+  .refine((args) => args.cancel || args.note !== undefined, {
+    path: ["note"],
+    message: "Say what to look at then",
+  })
+  .refine(
+    (args) =>
+      args.cancel ||
+      (args.after_minutes === undefined
+        ? args.in_days !== undefined && args.time !== undefined
+        : args.in_days === undefined && args.time === undefined),
+    {
+      path: ["after_minutes"],
+      message: "Give after_minutes, or both in_days and time",
+    },
+  );
+
+const TIME_DESCRIPTION = [
+  "Has this session look at something again once, at a later time a person asked for. Werft keeps the time and starts a new turn here then, though this session's workspace has shut down meanwhile. A `sleep` or a background command does not last until then: never promise a later time on one.",
+  "Use it whenever the person asks you to come back later: in some hours, this evening, tomorrow, next week. For something that ends within this turn, such as a build or a test run of some minutes, wait in the turn as usual. For CI, a review or a merge use `wait_for`. For work that repeats, such as every morning, do not set this, not even for the first time: say that a routine in Werft does that. You cannot draft one in this session; asked in a new message in a Slack channel you are in, you draft it there and a person starts it. A person can also make one in the console, on the agent's Routines tab.",
+  "After it answers that it is set, give the person the time it answered, in their time zone, exactly as it says, and finish the turn.",
+  "A session has one at a time: setting another takes the place of the one before, and the answer names the time that was dropped. Tell the person so. When a person asks for two times at once, set the first and tell them that only one can be set here.",
+  "With `cancel` it cancels the one that is set: do that when the person says you need not look any more.",
+  'For example: "look at this again in three hours", "remind me tomorrow morning", "you can stop watching that".',
+].join(" ");
+
+const timeError = (
+  reason: Extract<WaitTimeOutcome, { outcome: "refused" }>["reason"],
+  place: AgentPlace,
+): AgentError => {
+  const notTaken = (problem: string) =>
+    agentError("TIME_NOT_TAKEN", { fill: { problem } });
+  switch (reason) {
+    case "turned_off":
+      return agentError("PERSON_TURNED_OFF", { fill: { what: "reminder" } });
+    case "set_in_thread":
+      return agentError("REMINDER_SET_BEFORE");
+    case "chain_over":
+      return agentError("NEEDS_A_PERSON_FIRST", {
+        fill: {
+          why: "this session has looked again by itself often enough without a person in between",
+        },
+      });
+    case "past_end":
+      return notTaken("that time has passed.");
+    case "too_far":
+      return notTaken("that is more than a year ahead.");
+    case "no_time_zone":
+      return notTaken(
+        "the time zone of the person who asked is not known, so a time on their clock cannot be told. `after_minutes` needs none.",
+      );
+    default:
+      return armError(reason, place);
+  }
+};
+
 const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
 });
 
+function timeTool(deps: {
+  store: Pick<WaitArmStore, "armTime" | "takeBackTime">;
+  timeZoneOf: WaitAskerTimeZone;
+  timeTextOf: WaitTimeText;
+  consoleOrigin: string | null;
+}) {
+  return werftTool({
+    // The name the same tool has in a conversation's turn.
+    name: "set_follow_up",
+    description: TIME_DESCRIPTION,
+    input: timeInput,
+    async call(args, call) {
+      if (args.cancel) {
+        const ended = await deps.store.takeBackTime(call);
+        return said(
+          ended === null
+            ? "Nothing was set here."
+            : "Cancelled. You will not look again by yourself.",
+        );
+      }
+      // The input holds one of the two.
+      const [hour, minute] = (args.time ?? "0:0").split(":").map(Number);
+      const outcome = await deps.store.armTime(
+        call,
+        {
+          id: randomUUID() as WaitId,
+          at:
+            args.after_minutes === undefined
+              ? {
+                  inDays: args.in_days as number,
+                  hour: hour as number,
+                  minute: minute as number,
+                }
+              : { afterMinutes: args.after_minutes },
+          note: args.note ?? "",
+        },
+        deps.timeZoneOf,
+      );
+      if (outcome.outcome === "refused") {
+        const { consoleOrigin } = deps;
+        return errorResult(timeError(outcome.reason, { consoleOrigin }));
+      }
+      const { dueAt, timeZone, replaced } = outcome;
+      return said(
+        [
+          `Set for ${deps.timeTextOf(dueAt, timeZone)}.`,
+          ...(timeZone === null
+            ? [
+                "The person's time zone is not known, so that is in UTC: say so.",
+              ]
+            : []),
+          ...(replaced === null
+            ? []
+            : [
+                `It took the place of the one set for ${deps.timeTextOf(replaced, timeZone)}, which will not come: tell the person.`,
+              ]),
+          "Tell them the time and finish this turn: a new one starts here then.",
+        ].join(" "),
+      );
+    },
+  });
+}
+
 /**
- * The tool a session's agent waits with. It writes only the wait, which the
+ * The tools a session's agent waits with. They write only the wait, which the
  * server judges from the call's grant and the turn that is running.
  */
 export function waitPart(deps: {
   store: WaitArmStore;
   reader: Pick<WaitGitHubReader, "readToArm">;
   endTextOf: WaitEndText;
+  timeZoneOf: WaitAskerTimeZone;
+  timeTextOf: WaitTimeText;
   /** What a failed read is told as; null for a fault of the server's own. */
   readErrorOf: (error: unknown) => AgentError | null;
   consoleOrigin: string | null;
@@ -201,6 +367,7 @@ export function waitPart(deps: {
         }),
         writes: true,
       },
+      { ...timeTool(deps), writes: true },
     ],
   };
 }

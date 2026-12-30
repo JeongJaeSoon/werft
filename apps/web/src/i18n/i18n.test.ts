@@ -223,6 +223,11 @@ import {
   sessionCleanupsJa,
   sessionCleanupsKo,
 } from "./session-cleanups.ts";
+import {
+  sessionEmergencyStopEn,
+  sessionEmergencyStopJa,
+  sessionEmergencyStopKo,
+} from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -582,6 +587,7 @@ describe("i18n", () => {
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
     "waits.next.connection",
+    "waits.next.time.connection",
     "agent.followUps.reason.provider_refused",
     "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
@@ -970,6 +976,7 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionEmergencyStopKo,
         sessionCarryKo,
         sessionListKo,
         flowKo,
@@ -1066,6 +1073,7 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionEmergencyStopJa,
         sessionCarryJa,
         sessionListJa,
         flowJa,
@@ -1162,6 +1170,7 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionEmergencyStopEn,
         sessionCarryEn,
         sessionListEn,
         flowEn,

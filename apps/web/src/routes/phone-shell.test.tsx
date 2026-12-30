@@ -272,13 +272,16 @@ describe("the phone's header line", () => {
 
   test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
     const summary = workSession("캐시만 읽는 세션", "idle");
-    const { services } = renderAt(`/sessions/${summary.id}`, {
+    const { api, services } = renderAt(`/sessions/${summary.id}`, {
       ...signedIn,
       [`GET /v1/sessions/${summary.id}`]: () =>
         json(200, workSessionDetail(summary)),
     });
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("캐시만 읽는 세션"));
+    expect(
+      api.calls.filter(({ path }) => path === `/v1/sessions/${summary.id}`),
+    ).toHaveLength(1);
     const detail = services.queryClient
       .getQueryCache()
       .getAll()

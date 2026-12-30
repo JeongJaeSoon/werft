@@ -24,11 +24,13 @@ import { confirmExecutionGone } from "@werft-ai/db/testing/launches";
 import { idOf } from "@werft-ai/db/testing/people";
 import { claimLaunch, sessionRow } from "@werft-ai/db/testing/sessions";
 import { armedWait } from "@werft-ai/db/testing/waits";
+import { READ_HANDOFFS_TOOL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import {
+  callTool,
   endLastTurn,
   handIn,
   handoffRow,
@@ -36,6 +38,7 @@ import {
   lookAgain,
   passOf,
   receiverSessionOf,
+  silentFor,
   storeOf,
 } from "../testing/handoffs.ts";
 
@@ -390,6 +393,29 @@ describe("work whose turn ended as unknown is left as it is until its worker is 
     await h.pass();
     expect(await stands(h.id)).toStartWith("ended");
   });
+});
+
+test("an agent that asks after work whose worker is silent hears that nobody can say, and the work goes by the rules once it is seen gone", async () => {
+  const h = await handed();
+  const asks = async () =>
+    (await callTool(db, h.world, h.world.giverSessionId, READ_HANDOFFS_TOOL))
+      .text;
+  await silentFor(db, h.sessionId, 14);
+  expect(await asks()).toContain("The agent is at it.");
+  await silentFor(db, h.sessionId, 15);
+  const before = await allOf(h);
+  await h.pass();
+  const text = await asks();
+  expect(text).toContain("whether the work finished is not confirmed yet");
+  expect(text).toContain(
+    "do not hand the work on again unless the person asks",
+  );
+  expect(await allOf(h)).toEqual(before);
+  await h.cut();
+  await h.settle("unknown");
+  await h.pass();
+  await endedForGood(h);
+  expect(await asks()).not.toContain("not confirmed yet");
 });
 
 describe("an answer that comes while it is being confirmed", () => {

@@ -90,13 +90,10 @@ import {
   storedRuntimeRuns,
 } from "../catalog/index.ts";
 import {
-  type CheckpointRequestDecision,
   checkpointPendingReason,
   own,
-  type RestorePlanResult,
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
-import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
   absentMcpServers,
@@ -165,6 +162,7 @@ import {
   withdrawAllow,
 } from "./answer-recheck.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
+import type { CheckpointProtocol } from "./checkpoint-protocol.ts";
 import {
   type CheckpointSettingOptions,
   checkpointSettingsOf,
@@ -226,6 +224,7 @@ import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpEgressDeps,
 } from "./mcp-egress/workspace-mcp-egress.ts";
+import { readAgainIn, tellsToGo } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -268,11 +267,7 @@ import {
   noApproverRefusal,
   type RequestJudges,
 } from "./request-judges.ts";
-import {
-  type RestorePlanInput,
-  restorableOnWire,
-  restorablePlan,
-} from "./restorable-runtimes.ts";
+import { restorableOnWire, restorablePlan } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import {
@@ -312,6 +307,7 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export type { CheckpointProtocol } from "./checkpoint-protocol.ts";
 export { launchNonceFingerprint } from "./launch-nonce-fingerprint.ts";
 export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
@@ -323,31 +319,6 @@ export {
 
 // The caller as the route layer established it from the bearer token.
 export type WorkerPrincipal = Exclude<ResolvedCredential, null>;
-
-/**
- * The server side of the checkpoint protocol, which `CheckpointService`
- * satisfies. Separate from the verifier so a composition without an object
- * store can still bind the gateway: it then answers every checkpoint request
- * and restore plan with CHECKPOINT_UNAVAILABLE instead of guessing.
- */
-export type CheckpointProtocol = {
-  /**
-   * The workspace commits of the session's recent confirmed checkpoints.
-   * Optional so a protocol that cannot answer says so: the route then
-   * answers CHECKPOINT_UNAVAILABLE, never an empty (nothing protected) list.
-   */
-  protectedCommits?(input: {
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<string[]>;
-  requestCheckpoint(input: {
-    attemptId: string;
-    preparation: CheckpointRequest["preparation"];
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<CheckpointRequestDecision>;
-  getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
-};
 
 export type WorkerGatewayOptions = TurnSettingOptions &
   CheckpointSettingOptions &
@@ -2442,7 +2413,7 @@ export function createWorkerGateway(
       const due = () => stop.aborted || now().getTime() >= deadline;
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
-      let unread = false; // the last fenced read's `handoverUnread`
+      let again: number | undefined; // `readAgainIn` of the last fenced read
       // The first read is fenced, as is every read a poll answers on. A
       // waiting poll asks in between, unlocked, whether it would say anything
       // new: the session row was otherwise locked 4×/s per idle worker.
@@ -2453,7 +2424,8 @@ export function createWorkerGateway(
         const notified = deps.wakeup?.wait(fence.sessionId, woken);
         try {
           const budget = await budgetNow();
-          const pending = first || unread || due() || (await ask(budget));
+          const pending =
+            first || again !== undefined || due() || (await ask(budget));
           if (pending) {
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
@@ -2475,14 +2447,12 @@ export function createWorkerGateway(
                 : { skillCalling: deps.skillCalling }),
             });
             if (result.outcome !== "ok") rejected(result);
-            unread = result.handoverUnread === true;
+            again = readAgainIn(result, first, shortPollIntervalMs);
             // No new input comes to a draining attempt or a session over
             // budget, and a worker that is to go is told at once: it ends now.
             if (
               result.input ||
-              (result.draining ??
-                result.stopBackground ??
-                result.leaveUnsaved) === true ||
+              (again === undefined && tellsToGo(result)) ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -2528,11 +2498,11 @@ export function createWorkerGateway(
           // checkpoint owed), or a seat handover's launch row was held: that
           // can lift without a word to this session, so it is read as often as
           // before. A poll waits long only while the queue's head is nothing.
-          const held = unread || (first ? await ask(budget) : pending);
+          const held = first && !again ? await ask(budget) : pending;
           // Not past the caller's deadline: a 1 ms wait costs no poll interval.
           const nap = sleep(
             Math.min(
-              held ? shortPollIntervalMs : pollIntervalMs(),
+              again ?? (held ? shortPollIntervalMs : pollIntervalMs()),
               deadline - now().getTime(),
             ),
             woken,
@@ -2663,7 +2633,8 @@ export function createWorkerGateway(
         ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "switched_off") throw refusedAsOff();
-      if (result.outcome === "no_approver") throw noApproverRefusal();
+      if (result.outcome === "no_approver")
+        throw noApproverRefusal(judged.noApprover);
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,

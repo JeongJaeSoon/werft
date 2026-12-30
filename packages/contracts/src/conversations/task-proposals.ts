@@ -40,7 +40,8 @@ export type LookAroundImportance =
  * Why a look-around proposal never went up in Slack: Slack did not take the
  * message. The rest are of a run that watched other channels, whose proposals
  * go in the agent's home channel alone: it has none, or is turned off there;
- * a guest or another organization is in it, or nobody could say.
+ * a guest or another organization is in it, or nobody could say; or it was
+ * archived in Slack.
  */
 export const LOOK_AROUND_UNPOSTED_REASON_VALUES = [
   "unposted",
@@ -48,6 +49,7 @@ export const LOOK_AROUND_UNPOSTED_REASON_VALUES = [
   "home_off",
   "home_outsiders",
   "home_unconfirmed",
+  "home_archived",
 ] as const satisfies readonly TaskProposalWithdrawnReason[];
 export type LookAroundUnpostedReason =
   (typeof LOOK_AROUND_UNPOSTED_REASON_VALUES)[number];
@@ -68,6 +70,7 @@ export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
   "home_off",
   "home_outsiders",
   "home_unconfirmed",
+  "home_archived",
 ] as const;
 export type TaskProposalWithdrawnReason =
   (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];

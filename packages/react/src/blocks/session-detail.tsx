@@ -103,7 +103,6 @@ import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import {
   CheckpointHeld,
   FromSaveNote,
-  RestartLosesNote,
   restartLoses,
   savesGoneOnFrom,
   WaitsForSaveNote,
@@ -117,6 +116,7 @@ import {
   handedCost,
   wentOnFrom,
 } from "./session-handoffs.tsx";
+import type { SessionHostMenu } from "./session-host-menu.ts";
 import {
   type RoutineScheduleText,
   SessionHeadLine,
@@ -190,8 +190,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
-  /** The host's menu at the end of the head. */
-  readonly menu?: ReactNode;
+  /** The host's items in the ⋯ menu at the end of the head. */
+  readonly menu?: SessionHostMenu | undefined;
   /**
    * The host's whole screen for a session an owner hid, which the API says
    * only to one who could see it. It is given the words for one not found.
@@ -219,14 +219,10 @@ export interface SessionDetailProps extends SessionActionProps {
     share: SessionShareView,
   ) => ReactNode;
   /**
-   * The host's way to go on in a new session: at the `foot`, in the message
-   * box's place for one who may only view this one; at the `tab`, among the
-   * commands of the details tab.
+   * The host's way to go on in a new session, in the message box's place for
+   * one who may only view this one.
    */
-  readonly carryOn?: (
-    session: SessionDetailData,
-    at: "foot" | "tab",
-  ) => ReactNode;
+  readonly carryOn?: (session: SessionDetailData) => ReactNode;
   /** The host's link to its guide, after the line that a session runs Docker. */
   readonly dockerGuide?: ReactNode;
   /**
@@ -579,8 +575,8 @@ export function SessionDetail({
     detail.view_only === true &&
     !detail.termination &&
     draft === "" &&
-    // Whoever started it still stops a turn, from the message box.
-    (onlyViews || !working)
+    // Whoever started it still stops its work, from the message box.
+    (onlyViews || !(working || detail.background_work))
       ? carryOn
       : undefined;
   const foot = handedOver
@@ -768,15 +764,23 @@ export function SessionDetail({
       under={under && !phone}
       actions={
         <>
-          {stopped || onlyViews ? null : (
-            <SessionControls
-              at="head"
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-            />
-          )}
-          {menu}
+          <SessionControls
+            head={{ menu, hostOnly: onlyViews }}
+            loses={restartLoses(detail) ? t("session.restartLoses") : undefined}
+            session={detail}
+            unavailable={unavailable}
+            refusal={refusal}
+            endsToo={
+              goesOn(given)
+                ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
+                : undefined
+            }
+            onRestarted={() => {
+              void restarts
+                .refetch()
+                .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
+            }}
+          />
           <DetailPanelTrigger
             asChild={true}
             className={phoneHeaderSlot ? "max-md:hidden" : undefined}
@@ -1031,7 +1035,7 @@ export function SessionDetail({
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
           ) : foot === "viewer" ? (
-            viewer?.(detail, "foot")
+            viewer?.(detail)
           ) : foot === "closed" ? (
             (thread?.foot ?? <ClosedComposer session={detail} />)
           ) : (
@@ -1246,40 +1250,17 @@ export function SessionDetail({
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
+          more={(open) => (
+            <>
+              <SessionBriefs turns={turns.data?.items} />
+              {/* Read only when looked at: a record list nobody opened is not. */}
+              {detail.launch_records_readable && open && current === "info" ? (
+                <LaunchRecords sessionId={id} renderError={renderError} />
+              ) : null}
+            </>
+          )}
         />
-        <SessionBriefs turns={turns.data?.items} />
         {info?.(detail)}
-        {/* Read only when looked at: a record list nobody opened is not. */}
-        {detail.launch_records_readable && current === "info" ? (
-          <LaunchRecords sessionId={id} renderError={renderError} />
-        ) : null}
-        {/* Start over and end stand apart at the tab's foot, pause in the
-            head; a session stopped before its first answer has its two in the
-            chat. */}
-        {stopped || onlyViews ? null : (
-          <div className="border-t pt-3">
-            <RestartLosesNote session={detail} />
-            <SessionControls
-              at="tab"
-              discards={restartLoses(detail)}
-              beforeEnd={carryOn?.(detail, "tab")}
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-              endsToo={
-                goesOn(given)
-                  ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
-                  : undefined
-              }
-              onRestarted={() => {
-                setSheetOpen(false);
-                void restarts
-                  .refetch()
-                  .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
-              }}
-            />
-          </div>
-        )}
       </TabsContent>
     </Tabs>
   );

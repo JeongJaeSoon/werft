@@ -33,9 +33,16 @@ const isChange = (value: unknown): value is ConsoleSessionChange => {
 // may say more than it reads.
 function readConsoleFrame(raw: RawFrame): ConsoleEvent | null {
   if (raw.event === "resync") return { event: "resync", data: {} };
-  if (raw.event !== "sessions") return null;
+  if (raw.event !== "sessions" && raw.event !== "talk") return null;
   try {
-    const data = JSON.parse(raw.data) as { items?: unknown };
+    const data = JSON.parse(raw.data) as {
+      items?: unknown;
+      agent_id?: unknown;
+    };
+    if (raw.event === "talk")
+      return typeof data?.agent_id === "string"
+        ? { event: "talk", data: { agent_id: data.agent_id } }
+        : null;
     const items = Array.isArray(data?.items) ? data.items : [];
     return items.length > 0 && items.every(isChange)
       ? { event: "sessions", data: { items } }

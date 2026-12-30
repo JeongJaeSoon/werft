@@ -15,7 +15,6 @@ import { notFound } from "next/navigation";
 import type { ComponentType } from "react";
 import { AccessPicker } from "@/components/access-picker";
 import { OpenAPIPage } from "@/components/api-page";
-import { HomeHero } from "@/components/home-hero";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
 import { AnchorRedirect, MovedRedirect } from "@/components/moved-redirect";
@@ -116,7 +115,6 @@ export default async function Page(props: Props) {
             components={getMDXComponents({
               a: createRelativeLink(source, page, localized(Link, lang)),
               Card: localized(Card, lang),
-              HomeHero: inLanguage(HomeHero, lang),
               AccessPicker: inLanguage(AccessPicker, lang),
             })}
           />

@@ -22,6 +22,7 @@ import type {
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
+  AgentRoutineDigestService,
   AgentService,
   AgentUsageService,
   AgentWebSearchService,
@@ -203,6 +204,7 @@ import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
 import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
@@ -350,6 +352,7 @@ function apiApp() {
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerAgentRoutineDigestRoutes(router, {} as AgentRoutineDigestService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
       });
