@@ -226,6 +226,10 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 <NextRelease />
 
+### When you roll back to `v0.8.0` [#v080로-되돌릴-때]
+
+If you only upgrade, you have nothing to do. Before you roll back, commit every change that sessions must keep and push it to the repository. If a session of an agent with GitHub on was saved on this release, do not expect it to go on in `v0.8.0`. A session that only attached a repository did not go on either. For why, and for what else is different, see [this section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때).
+
 ### Release that drops the default image for docker sessions [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
 
 Only installs with `worker.vm.docker.enabled: true` and no `worker.vm.docker.image` have something to do. Until docker sessions can be launched, the chart brings no default image for them. If you upgrade as you are, `helm upgrade` says why and what to do, and stops before it changes the cluster.
