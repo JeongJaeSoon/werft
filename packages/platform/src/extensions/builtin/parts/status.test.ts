@@ -855,10 +855,15 @@ describe("what the status tool answers", () => {
       approve_reviews: { state: "on" },
       run_workflows: {
         state: "off",
-        who: "a manager of this agent or a workspace owner",
+        who: expect.stringMatching(
+          /^a manager of this agent .* or a workspace owner /,
+        ),
         where: expect.stringContaining(AGENT),
       },
-      merge_pull_requests: { state: "off", who: "a workspace owner" },
+      merge_pull_requests: {
+        state: "off",
+        who: expect.stringMatching(/^a workspace owner /),
+      },
     });
   });
 
@@ -874,7 +879,7 @@ describe("what the status tool answers", () => {
       expect(tools_off).toEqual({
         count: manages ? 3 : 1,
         reason: expect.stringContaining("You cannot turn them on"),
-        who: "a workspace owner",
+        who: expect.stringMatching(/^a workspace owner /),
         where: expect.stringContaining("https://werft.example/"),
       });
       const off = (...names: string[]) =>

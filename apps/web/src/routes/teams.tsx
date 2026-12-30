@@ -39,10 +39,9 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import {
   agentSummariesQuery,
   agentsQuery,

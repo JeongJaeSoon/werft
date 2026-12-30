@@ -415,6 +415,7 @@ interface PhoneHead {
   readonly own: boolean;
   readonly back?:
     | NavItem["to"]
+    | "/dm"
     | "/more"
     | "/more/settings"
     | "/my-sessions"
