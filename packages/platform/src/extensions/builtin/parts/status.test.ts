@@ -105,6 +105,7 @@ const refused = (
   },
   at: AT,
   still,
+  names: { addresses: [`${host}:443`, `${host}:80`], text: host },
 });
 const STOPPED = [
   refused("api.stripe.com", "e_00000001", true),
@@ -142,6 +143,12 @@ function storeOf(over: Partial<WerftStatusStore> = {}) {
     stopped: async () => STOPPED,
     stoppedOf: async (_ask, id) =>
       STOPPED.find(({ error }) => error.id === id) ?? null,
+    addressesTold: async (_ask, reader) =>
+      new Map(
+        reader?.manages
+          ? STOPPED.map(({ names }) => [names?.addresses[0] ?? "", null])
+          : [],
+      ),
     packages: async () => ({ enabled: true, minReleaseAgeDays: 7 }),
     addresses: async () => ({
       entries: [
@@ -417,7 +424,8 @@ const WORDS: Record<string, readonly Reader[]> = {
   "stays off until a person": INSIDE,
   "review-skill": TEAMS,
   AskUserQuestion: TEAMS,
-  "api.stripe.com": OPENS,
+  "api.stripe.com": MANAGERS,
+  "opened.example": MANAGERS,
   "left-pad-refused": OPENS,
   e_00000001: OPENS,
   "Bash-waits": OPENS,
@@ -519,6 +527,71 @@ describe("[보안] who is told what of an agent's standing", () => {
       }
     });
   }
+
+  test("an address that may be told there is named, each other is told of by how its request stands, and the turn keeps the sources of the one told", async () => {
+    const waiting = (host: string) => ({
+      ...refused(host, `e_${host.length.toString().padStart(8, "0")}`, true),
+      request: {
+        address: `${host}:443`,
+        state: "waiting" as const,
+        decidedAt: null,
+      },
+    });
+    const [told, hidden] = [waiting("told.example"), waiting("hidden.example")];
+    const readers: unknown[] = [];
+    const sources = { direct: [], inherited: [] };
+    let over = false;
+    const kept: unknown[] = [];
+    const tool = (alone: string | null) =>
+      statusTool<{ requestId: string }>({
+        store: storeOf({
+          stopped: async () => [told, hidden],
+          stoppedOf: async (_ask, id) => (id === told.error.id ? told : hidden),
+          addressesTold: async (_ask, reader) => {
+            readers.push(reader);
+            return new Map([["told.example:443", sources]]);
+          },
+        }).store,
+        authorization: policy(),
+        askOf: async () => ({ ...place, alone }),
+        keepRead: async (_call, read) => {
+          kept.push(...read);
+          return !over;
+        },
+        version: "v9.9.9",
+        consoleOrigin: null,
+      });
+    const ask = async (
+      args: Record<string, unknown>,
+      alone: string | null = null,
+    ) => tool(alone).call(args, { requestId: "request-1" });
+    for (const args of [
+      { about: "network" },
+      { about: "session" },
+      { error: hidden.error.id },
+      {},
+    ]) {
+      const { structuredContent: said } = await ask(args);
+      const [all, one] = [JSON.stringify(said), args.error === undefined];
+      expect(all.includes("told.example")).toBe(one);
+      expect(all).not.toContain("hidden.example");
+      expect(all).toContain("connect to an address not named here: the");
+      expect(all).toContain('"address_request_now":{"state":"waiting"}');
+      expect(all.includes('{"address":"told.example:443"')).toBe(one);
+    }
+    expect(kept).toEqual([sources, sources, sources]);
+    await ask({ about: "network" }, MEMBER);
+    await ask({ about: "network" }, MANAGER);
+    expect(readers).toEqual([
+      ...[null, null, null, null],
+      { userId: MEMBER, manages: false },
+      { userId: MANAGER, manages: true },
+    ]);
+    over = true;
+    const late = await ask({ about: "network" });
+    expect(late.isError).toBe(true);
+    expect(JSON.stringify(late)).not.toContain("told.example");
+  });
 
   test("a field nobody decided the readers of is found, in a part or in a list of one", () => {
     expect(

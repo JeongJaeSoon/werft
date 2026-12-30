@@ -1,5 +1,9 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import type { FoundWork, WorkQuery } from "../../extensions/index.ts";
+import type {
+  AddressReader,
+  FoundWork,
+  WorkQuery,
+} from "../../extensions/index.ts";
 import type { MemoryAudience } from "../../memory/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 
@@ -18,6 +22,8 @@ export type WorkPlace = {
    * own, and in a DM also to its person's; null where none can be.
    */
   handsOnFrom: { conversationId: string; personUserId: string | null } | null;
+  /** Who may be told the addresses it was refused; null for nobody there. */
+  addressReader: AddressReader | null;
 };
 
 /** The most characters of a request or answer that are shown and looked in. */
@@ -56,13 +62,15 @@ export interface WorkStore {
     events: number,
   ): Promise<StoredWorkDetail | null>;
   /**
-   * Those of the session's turns whose answer, or word that it failed, Slack
-   * deleted from a thread.
+   * The stored source sets of those of the session's turns whose words may be
+   * told: Slack deleted none of their sources, nor their answer or word that
+   * they failed.
    */
-  deletedReplyTurns(input: {
+  turnSources(input: {
+    workspaceId: string;
     sessionId: string;
     turnIds: readonly string[];
-  }): Promise<string[]>;
+  }): Promise<ReadonlyMap<string, unknown>>;
 }
 
 /** A work as it is kept that someone was told of it. */

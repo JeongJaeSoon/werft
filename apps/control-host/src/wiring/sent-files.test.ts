@@ -796,24 +796,25 @@ describe("what Slack answers of the post", () => {
     expect(shown()).toHaveLength(2);
   });
 
-  test("bytes it did not take are sent again, then given up on", async () => {
+  test("bytes it did not take are sent again", async () => {
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
     slack.answers.bytes = [() => new Response("", { status: 500 })];
-    await settle();
+    await settle(3);
     expect(shown()).toHaveLength(1);
-    await turn(at, 2);
-    await answered(at, { "out/a.csv": "clear" }, { sequence: 2 });
+  });
+
+  test("bytes it never takes are given up on, and the thread told", async () => {
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
     slack.answers.bytes = Array.from(
       { length: 20 },
       () => () => new Response("", { status: 500 }),
     );
-    await settle(8);
-    expect(shown()).toHaveLength(1);
-    expect(await kept(at, 2)).toEqual([
-      { path: "out/a.csv", reason: "refused" },
-    ]);
-    expect(posts()).toHaveLength(3);
+    await settle(6);
+    expect(shown()).toEqual([]);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "refused" }]);
+    expect(posts()).toHaveLength(2);
   });
 
   test("a permission it lacks keeps every file, and the answer stands", async () => {
@@ -861,23 +862,26 @@ describe("[보안] files go only where their answer may", () => {
     expect(rows).toEqual([{ path: "out/b.csv" }]);
   });
 
+  // A pass of both roles is most of what these take, so each makes as many as
+  // its post needs and no more.
   test("where an owner turned them on, once Slack says who shares the channel", async () => {
     await sharedBefore(true);
     const at = await work();
     await answered(at, { "out/a.csv": "clear" });
-    await settle();
+    await settle(2);
     expect(shown()).toHaveLength(1);
     expect(await kept(at)).toEqual([]);
+  });
 
-    const unasked = await work();
-    await answered(unasked, { "out/a.csv": "clear" });
+  test("not where an owner turned them on while Slack does not say who shares it", async () => {
+    await sharedBefore(true);
+    const at = await work();
+    await answered(at, { "out/a.csv": "clear" });
     slack.shared = null;
-    await settle(8);
-    expect(shown()).toHaveLength(1);
+    await settle(7);
+    expect(shown()).toEqual([]);
     expect(posts().at(-1)).toContain("Werft에서 파일 받기");
-    expect(await kept(unasked)).toEqual([
-      { path: "out/a.csv", reason: "shared" },
-    ]);
+    expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
   });
 
   test("a direct message takes them, whose sharing Slack does not tell of", async () => {
