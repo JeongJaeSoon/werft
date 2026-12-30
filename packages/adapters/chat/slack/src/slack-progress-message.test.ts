@@ -323,6 +323,37 @@ describe("a thread's progress message", () => {
     }
   });
 
+  test.each([
+    ["ko", "2단계 중 1번째 · Fix", "끝난 단계 1개", "2단계를 모두 끝냄"],
+    [
+      "ja",
+      "手順 2件中 1件目 · Fix",
+      "終わった手順 1件",
+      "手順 2件をすべて終えました",
+    ],
+    ["en", "Step 1 of 2 · Fix", "Steps done: 1", "All 2 steps done"],
+  ] as const)(
+    "%s counts the steps in its own words",
+    (locale, at, past, all) => {
+      const titles = (state: string, ...states: ProgressStep["state"][]) => {
+        const steps = states.map((state) => ({ title: "Fix", state }));
+        const { blocks } = slackOutboxPresentation({
+          kind: "progress",
+          body: slackProgressBody({
+            row: row({ note: { ...EMPTY, steps }, state }),
+            locale,
+            nowSeconds: NOW,
+          }),
+        }) as { blocks: { type: string; title?: string }[] };
+        return blocks.flatMap(({ title }) => title ?? []);
+      };
+      // All left: the first is the one it is at.
+      expect(titles("running:1", "left", "left")).toEqual([at]);
+      expect(titles("needs_input:1:question", "done", "now")).toEqual([past]);
+      expect(titles("idle:1", "done", "done")).toEqual([all]);
+    },
+  );
+
   test("blocked: what keeps it from going on, marked so", async () => {
     const note = { ...WORKING, blockedOn: "스테이징 연결" };
     const { blocks } = await only(row({ note }));
