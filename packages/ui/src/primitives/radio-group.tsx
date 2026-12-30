@@ -22,8 +22,8 @@ export function RadioGroup({
   return (
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
-      // 20px on a phone: a 24px line and the gap make a thumb's 44px.
-      className={cn("grid gap-3 max-md:gap-5", className)}
+      // A line of words and the gap make a finger's 44px, on a phone and a tablet.
+      className={cn("grid gap-3 max-lg:gap-6 max-md:gap-5", className)}
       {...props}
     />
   );
@@ -56,7 +56,7 @@ export function RadioGroupItem({
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
       className={cn(
-        "aspect-square size-4 shrink-0 rounded-full border border-muted-foreground bg-card text-primary transition-[background-color,border-color] enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none",
+        "aspect-square size-(--werft-check-size) shrink-0 rounded-full border border-muted-foreground bg-card text-primary transition-[background-color,border-color] enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none",
         TOUCH_CLASS,
         className,
       )}

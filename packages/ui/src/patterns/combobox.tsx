@@ -376,7 +376,7 @@ export function Combobox({
         data-slot="combobox-content"
         role={undefined}
         tabIndex={undefined}
-        className="flex max-h-80 w-[var(--radix-popover-trigger-width)] max-w-none flex-col p-1 text-control"
+        className="flex max-h-80 w-[var(--radix-popover-trigger-width)] max-w-none flex-col rounded-menu p-1 text-control"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => {

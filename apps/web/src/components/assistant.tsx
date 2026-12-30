@@ -150,7 +150,9 @@ export function AssistantTableRow({
       <TableCell variant="nowrap">
         <Dash />
       </TableCell>
-      <TableCell variant="numeric">{cost}</TableCell>
+      <TableCell variant="numeric" keepOnTablet>
+        {cost}
+      </TableCell>
     </TableRow>
   );
 }

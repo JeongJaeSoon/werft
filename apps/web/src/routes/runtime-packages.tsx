@@ -8,6 +8,7 @@ import {
   EmptyState,
   Field,
   FieldLabel,
+  FilterBar,
   formatTimestamp,
   IconTile,
   NativeSelect,
@@ -179,10 +180,9 @@ function RuntimePackages() {
   return (
     <>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <FilterBar className="justify-between">
           <SearchInput
             type="search"
-            wrapperClassName="max-w-none basis-full sm:max-w-sm sm:basis-80"
             aria-label={t("runtimePackages.search")}
             placeholder={t("runtimePackages.search")}
             value={search}
@@ -210,7 +210,7 @@ function RuntimePackages() {
               }
             />
           </Button>
-        </div>
+        </FilterBar>
         {all ? (
           <div className="flex flex-col gap-2">
             <Field className="w-auto">

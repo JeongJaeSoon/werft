@@ -155,7 +155,7 @@ export function ApprovalCard({
         <RefusalNote>{error}</RefusalNote>
       )}
       {expired ? null : (
-        <div className="mt-1 flex flex-wrap items-center gap-2 max-md:gap-y-4">
+        <div className="mt-1 flex flex-wrap items-center gap-2 max-lg:gap-y-3">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button

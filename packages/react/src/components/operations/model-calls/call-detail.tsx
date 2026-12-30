@@ -9,6 +9,7 @@ import {
   DialogTitle,
   Fold,
   Skeleton,
+  TOUCH_GAP,
 } from "@werft-ai/ui";
 import { ChevronDown, ChevronUp, TriangleAlert, X } from "lucide-react";
 import { type JSX, type ReactNode, useEffect, useRef } from "react";
@@ -127,7 +128,7 @@ export function CallDetail({
           >
             {m.detail}
           </DialogTitle>
-          <div className="-mr-1.5 flex items-center gap-1 max-md:gap-4">
+          <div className={cn("-mr-1.5 flex items-center gap-1", TOUCH_GAP)}>
             <span className="mr-1 whitespace-nowrap text-caption text-subtle-foreground">
               {place === null
                 ? m.offList
@@ -539,7 +540,7 @@ function NearCall({
       onClick={onOpen}
       className={cn(
         LINE_BUTTON,
-        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-picked aria-[current]:font-medium max-md:min-h-11",
+        "grid min-h-9 w-full grid-cols-[--spacing(18)_minmax(0,1fr)_auto_--spacing(14)] items-center gap-3 text-caption hover:bg-hover aria-[current]:bg-picked aria-[current]:font-medium max-lg:min-h-11",
       )}
     >
       <span className="whitespace-nowrap text-subtle-foreground">

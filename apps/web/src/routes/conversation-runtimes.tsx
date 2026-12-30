@@ -310,7 +310,7 @@ function Seats() {
         );
         return folded ? (
           <details key="quiet" className="group">
-            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-control max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-2 rounded-control max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
               <ChevronRight
                 aria-hidden="true"
                 className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"

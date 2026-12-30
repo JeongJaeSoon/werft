@@ -1,4 +1,5 @@
 import {
+  partialMatchKey,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -12,10 +13,17 @@ import type {
   MoveDmMessageResponse,
   ReadDmTalkResponse,
 } from "@werft-ai/contracts";
+import { consoleFramesKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import type { MoveTo } from "@werft-ai/react/blocks";
+import { useEffect } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { mirrorPending, refetchWhileOpen } from "./dm-state.ts";
+import {
+  DM_REFETCH_MS,
+  mirrorPending,
+  refetchWhileOpen,
+  sendFailure,
+} from "./dm-state.ts";
 
 // A person's own DM with an agent as one talk, and the threads its work is in.
 
@@ -30,6 +38,14 @@ type ThreadPage = ListDmThreadsResponse;
 const inWork = (pages: readonly ThreadPage[]) =>
   pages.some((page) =>
     page.items.some(({ group, open }) => open || group !== "resting"),
+  );
+
+// A read that may yet succeed is tried again: with no work going on, nothing
+// else would ask for what it missed.
+const paceOf = (open: boolean, error: unknown) =>
+  refetchWhileOpen(
+    open || (error !== null && sendFailure(error) === "retry"),
+    error,
   );
 
 /** The talk, the newest page first; each page is oldest first. */
@@ -50,7 +66,7 @@ export function useDmTalk(agentId: string) {
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];
-      return refetchWhileOpen(
+      return paceOf(
         (pages[0]?.open ?? false) ||
           pages.some(
             (page) =>
@@ -93,11 +109,67 @@ export function useDmThreads(agentId: string, enabled = true) {
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) =>
-      refetchWhileOpen(
-        inWork(query.state.data?.pages ?? []),
-        query.state.error,
-      ),
+      paceOf(inWork(query.state.data?.pages ?? []), query.state.error),
   });
+}
+
+/**
+ * A thread's work answers and asks after the talk's own turn has ended. So
+ * the talk is read again when the threads change, and the threads when
+ * something is said or a turn of the talk ends: either read may have been
+ * answered before what the other one shows. A resting thread's session may
+ * go on by itself, so the console stream's word of any session reads the
+ * threads again too, at most once a pace.
+ */
+export function useTalkInStep(agentId: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const newest = useDmTalk(agentId).data?.pages[0];
+  const said = newest && `${newest.open} ${newest.items.at(-1)?.id}`;
+  const read = newest !== undefined;
+  const threads = useDmThreads(agentId).data;
+  useEffect(() => {
+    const frames = consoleFramesKey(client);
+    let pace: ReturnType<typeof setTimeout> | undefined;
+    let more = false;
+    const reread = () => {
+      more = false;
+      pace = setTimeout(() => {
+        pace = undefined;
+        if (more) reread();
+      }, DM_REFETCH_MS);
+      void queryClient.invalidateQueries({
+        queryKey: scopedKey(client, "dm-topics", agentId),
+      });
+    };
+    const stop = queryClient.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "updated" ||
+        event.action.type !== "success" ||
+        !partialMatchKey(event.query.queryKey, frames)
+      )
+        return;
+      if (pace === undefined) reread();
+      else more = true;
+    });
+    return () => {
+      stop();
+      clearTimeout(pace);
+    };
+  }, [client, queryClient, agentId]);
+  // Again once the talk's first read is in: it cannot be cut short before.
+  useEffect(() => {
+    if (threads === undefined || !read) return;
+    void queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "dm-messages", agentId),
+    });
+  }, [threads, read, client, queryClient, agentId]);
+  useEffect(() => {
+    if (said === undefined) return;
+    void queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "dm-topics", agentId),
+    });
+  }, [said, client, queryClient, agentId]);
 }
 
 /** One thread of the talk by itself, or by the session its work is in; null for none. */

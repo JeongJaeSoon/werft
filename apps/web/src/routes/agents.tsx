@@ -19,6 +19,7 @@ import {
   buttonVariants,
   cn,
   EmptyState,
+  FilterBar,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -370,14 +371,8 @@ function AgentList({
           </AlertDescription>
         </Alert>
       ) : null}
-      {/* The search and the pickers lead from the left; on a phone the search
-          takes the first row and the tabs come last. */}
-      <div
-        data-slot="agents-toolbar"
-        className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:min-w-32 max-sm:*:data-[slot=native-select-wrapper]:flex-1"
-      >
+      <FilterBar>
         <SearchInput
-          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
           ref={search}
           type="search"
           aria-label={t("agents.search")}
@@ -392,7 +387,6 @@ function AgentList({
         {teams.data && teams.data.items.length > 0 ? (
           <NativeSelect
             aria-label={t("agents.team.label")}
-            className="px-2.5 pr-7"
             value={teamId}
             onChange={(event) => {
               setTeamId(event.target.value);
@@ -413,7 +407,6 @@ function AgentList({
         {counts.awaiting_budget === undefined ? null : (
           <NativeSelect
             aria-label={t("budgetZero.filter")}
-            className="px-2.5 pr-7"
             value={noBudget ? "0" : ""}
             onChange={(event) => {
               setNoBudget(event.target.value === "0");
@@ -455,7 +448,7 @@ function AgentList({
             ) : null}
           </SegmentedControl>
         ) : null}
-      </div>
+      </FilterBar>
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
@@ -766,13 +759,15 @@ function AgentTable({
                 <TableCell variant="nowrap" className="text-subtle-foreground">
                   <AgentLastChange agent={agent} />
                 </TableCell>
-                <TableCell variant="numeric">{costOf(agent.id)}</TableCell>
+                <TableCell variant="numeric" keepOnTablet>
+                  {costOf(agent.id)}
+                </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
-        {/* A phone's rows have no cost, so it has no sum either. */}
-        <TableFooter className="max-md:hidden!">
+        {/* Rows leave the sum out: a phone's have no cost. */}
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />

@@ -132,7 +132,6 @@ export function AgentDangerZone({
         title={t("workspace.danger")}
       >
         <DangerZoneRow
-          stackOnPhone
           title={t("agent.delete")}
           description={t("agent.deleteHint")}
           actionLabel={t("workspace.delete")}

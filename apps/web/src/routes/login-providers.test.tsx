@@ -148,8 +148,8 @@ describe("로그인 공급자 목록", () => {
     expect(code.tagName).toBe("CODE");
     expect(code.getAttribute("title")).toBe(issuer);
     // The issuer is the line under the name, and only it is cut.
-    expect(code.classList).toContain("md:truncate");
-    expect(code.classList).toContain("max-md:wrap-anywhere");
+    for (const name of ["truncate", "as-rows:wrap-anywhere"])
+      expect(code.classList.contains(name)).toBe(true);
     const lines = code.parentElement as HTMLElement;
     expect(lines.closest("td")).toBeTruthy();
     expect(lines.firstElementChild?.textContent).toBe("Acme SSO");

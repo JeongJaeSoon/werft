@@ -121,7 +121,7 @@ describe("SideNavSections", () => {
       "[data-slot=side-nav-layout]",
     ) as HTMLElement;
     expect(root.className.split(" ")).toContain(
-      "max-md:[&_[id][tabindex='-1']]:scroll-mt-15",
+      "max-lg:[&_[id][tabindex='-1']]:scroll-mt-15",
     );
   });
 

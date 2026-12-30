@@ -525,14 +525,14 @@ describe("에이전트 목록", () => {
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
     // As designed: a plus on the new-agent button, a search that says
-    // "이름으로 찾기", a phone toolbar with the search on top and no sum row on a
-    // phone, whose rows show no cost.
+    // "이름으로 찾기", a phone toolbar with the search on top and no sum where
+    // the table is drawn as rows.
     const add = screen.getByRole("button", { name: "새 에이전트" });
     expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
       "이름으로 찾기",
     );
-    expect(table.querySelector("tfoot")?.className).toContain("max-md:hidden!");
+    expect(table.querySelector("tfoot")?.className).toContain("as-rows:hidden");
     // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.
@@ -707,29 +707,14 @@ describe("에이전트 목록", () => {
     search.focus();
     await user.tab();
     expect(document.activeElement === team).toBe(true);
-    // One row from the left: search, team, then the tabs, which wrap under the
-    // search on a phone, where it takes the whole first row.
-    const classes = (node: Element | null | undefined) =>
-      node?.className.split(" ") ?? [];
-    const bar = document.querySelector("[data-slot=agents-toolbar]");
-    expect(classes(bar)).toEqual([
-      "flex",
-      "flex-wrap",
-      "gap-2",
-      "max-sm:*:data-[slot=native-select-wrapper]:min-w-32",
-      "max-sm:*:data-[slot=native-select-wrapper]:flex-1",
-    ]);
-    const wrapper = search.parentElement;
-    const parts = [...(bar?.children ?? [])];
-    expect(parts[0] === wrapper).toBe(true);
+    // From the left: search, team, then the tabs. The shared bar sizes them.
+    const parts = [
+      ...(document.querySelector("[data-slot=filter-bar]")?.children ?? []),
+    ];
+    expect(parts[0] === search.parentElement).toBe(true);
     expect(
       parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
     ).toBe(true);
-    expect(classes(wrapper)).toEqual(
-      expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
-    );
-    // The picker keeps the design's 10px start and 28px end padding.
-    expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
@@ -5262,7 +5247,7 @@ describe("편집 중 다른 곳의 저장", () => {
         : screen.findByText(/^모델 목록을 불러오지 못해/));
       expect(judge.value).toBe(judgment_model);
       expect(
-        screen.queryAllByText(/^이 판단 모델은 연결의 모델 목록에 없어/),
+        screen.queryAllByText(/^이 판단 모델은 이 연결에서 쓸 수 없어/),
       ).toHaveLength(warned);
     });
   }
@@ -5311,7 +5296,42 @@ describe("편집 중 다른 곳의 저장", () => {
     ]);
   });
 
-  test("카탈로그에 없는 카드 모델은 '카탈로그에 없음'으로 남고, 손대지 않으면 그대로 저장한다", async () => {
+  test.each([
+    [
+      "ko",
+      "claude-legacy-4 · 쓸 수 없음",
+      "이 모델은 이 연결에서 쓸 수 없어 새 세션을 시작하지 못합니다. 다른 모델을 고르세요.",
+      "이 판단 모델은 이 연결에서 쓸 수 없어 판단하지 못합니다. 다른 모델을 고르거나 위의 모델과 같게 하세요.",
+    ],
+    [
+      "en",
+      "claude-legacy-4 · not available",
+      "This connection doesn't offer this model, so new sessions can't start. Choose another model.",
+      "This connection doesn't offer this judgment model, so no judgment runs. Choose another model, or use the same one as above.",
+    ],
+    [
+      "ja",
+      "claude-legacy-4 · 利用不可",
+      "この接続ではこのモデルを使えないため、新しいセッションを開始できません。別のモデルを選んでください。",
+      "この接続ではこの判断モデルを使えないため、判断は実行されません。別のモデルを選ぶか、上のモデルと同じにしてください。",
+    ],
+  ] as const)(
+    "연결에 없는 모델 둘은 무엇이 안 되고 무엇을 할지 말한다: %s",
+    async (locale, option, model, judgment) => {
+      const legacy = "claude-legacy-4";
+      const server = agentServer({
+        card: { ...CARD, model: legacy, judgment_model: legacy },
+      });
+      await saveSettings(server);
+      renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
+      for (const sentence of [model, judgment]) {
+        const row = (await screen.findByText(sentence)).closest("li");
+        expect(row?.textContent).toContain(option);
+      }
+    },
+  );
+
+  test("연결에 없는 카드 모델은 그대로 남고, 손대지 않으면 그대로 저장한다", async () => {
     const server = agentServer();
     const legacy = (body: ReturnType<typeof server.detail>) => ({
       ...body,
@@ -5339,10 +5359,9 @@ describe("편집 중 다른 곳의 저장", () => {
     const model = (await screen.findByLabelText("모델")) as HTMLSelectElement;
     await waitFor(() =>
       expect(model.selectedOptions[0]?.textContent).toBe(
-        "claude-legacy-4 · 카탈로그에 없음",
+        "claude-legacy-4 · 쓸 수 없음",
       ),
     );
-    expect(model.closest("li")?.textContent).toContain("카탈로그에 없어");
     await pickLanguage(user, "en");
     await screen.findByText(/저장했습니다/);
     const patch = api.calls.find((c) => c.method === "PATCH");

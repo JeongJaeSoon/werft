@@ -113,7 +113,7 @@ import {
 
 const SKILLS = "/settings/workspace/skills";
 
-const TOP = `${PHONE_LINE} whitespace-normal py-2 align-top max-md:text-left`;
+const TOP = `${PHONE_LINE} whitespace-normal py-2 align-top as-rows:text-left`;
 
 /**
  * How long the page keeps reading again, and for what. A first check shows
