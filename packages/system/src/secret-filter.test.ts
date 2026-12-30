@@ -3,6 +3,7 @@ import { Filter } from "@94soon/secret-filter";
 import {
   fakeBytes,
   fakeOfEveryRule,
+  fakeRandom,
   fakeSecret,
   fakeWerftToken,
   whileChecksFail,
@@ -22,7 +23,8 @@ import {
 } from "./secret-filter.ts";
 import { WERFT_RULES } from "./secret-rules.ts";
 
-const word = (label: string) => fakeBytes(label, 24).toString("base64url");
+const word = (label: string) => fakeRandom(label, 32);
+const hexWord = (label: string) => fakeRandom(label, 32, "hex");
 const covers = (found: readonly Found[], start: number, end: number) =>
   found.some((item) => item.start <= start && item.end >= end);
 
@@ -251,8 +253,8 @@ describe("a setting in what a person or an agent writes", () => {
         "authorization",
       ]) {
         for (const value of [
-          fakeBytes(`${what} ${name}`, 16).toString("hex"),
-          fakeBytes(`${what} ${name}`, 30).toString("base64url"),
+          hexWord(`${what} ${name}`),
+          fakeRandom(`${what} ${name}`, 40),
         ]) {
           const text = form(name, value);
           const start = text.indexOf(value);
@@ -326,7 +328,7 @@ describe("the values that follow a secret name", () => {
   test.each(Object.entries(forms))("are each hidden: %s", (what, form) => {
     for (const name of ["API key", "Secret access key", "token", "password"]) {
       const values = ["one", "two", "three"].map((nth) =>
-        fakeBytes(`${what} ${name} ${nth}`, 16).toString("hex"),
+        hexWord(`${what} ${name} ${nth}`),
       );
       const text = form(name, values);
       for (const use of ["answer", "log"] as const) {
@@ -352,7 +354,7 @@ describe("the values that follow a secret name", () => {
     (what) => {
       for (const name of ["API key", "token", "password"]) {
         for (const [kind, first] of Object.entries(short)) {
-          const second = fakeBytes(`${what} ${name}`, 16).toString("hex");
+          const second = hexWord(`${what} ${name}`);
           const text = forms[what]?.(name, [first, second]) ?? "";
           for (const use of ["answer", "log", "file"] as const) {
             const start = text.indexOf(first);
@@ -431,7 +433,7 @@ describe("the values that follow a secret name", () => {
     (what, lead) => {
       for (const name of NAMES) {
         for (const [kind, value] of Object.entries({
-          hex: fakeBytes(`${name}${lead}`, 16).toString("hex"),
+          hex: hexWord(`${name}${lead}`),
           "a short password": fakeSecret("password"),
           UUID: uuid(`${name}${lead}`),
           "a UUID of few digits": plainUuid(`${name}${lead}`),
@@ -516,7 +518,7 @@ describe("the values that follow a secret name", () => {
   });
 
   test("a value beside a placeholder is refused as it is beside a word", () => {
-    const value = fakeBytes("beside", 16).toString("hex");
+    const value = hexWord("beside");
     for (const [what, form] of Object.entries({
       "a comment": (first: string) =>
         `api_key = "${first}" // real one: ${value}`,
