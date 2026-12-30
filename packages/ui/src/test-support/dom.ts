@@ -133,6 +133,9 @@ export async function setupDom({
   setViewport({ width, height });
 
   const testingLibrary = await import("@testing-library/react");
+  // Loaded here, or the first setupUser() of a file loads it after the test
+  // rendered, and what the screen does meanwhile happens outside act().
+  await import("@testing-library/user-event");
 
   afterEach(() => {
     testingLibrary.cleanup();
@@ -160,6 +163,18 @@ export async function liveTesting(): Promise<TestingLibrary> {
       Reflect.get(testingLibrary.within(document.body), key),
   });
   return { ...testingLibrary, screen };
+}
+
+/**
+ * Lets `ms` pass while the screen goes on, as Testing Library's `waitFor` does
+ * between two looks. For a test that nothing more happens: a bare timer has
+ * React warn of every update meanwhile, and act() would hold them all back.
+ */
+export async function letPass(ms: number): Promise<void> {
+  const { getConfig } = await import("@testing-library/react");
+  await getConfig().asyncWrapper(
+    () => new Promise((resolve) => setTimeout(resolve, ms)),
+  );
 }
 
 /** The reason beside the button just pressed, once it shows; other alerts may stand on the screen. */
