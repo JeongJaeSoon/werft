@@ -71,7 +71,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 | 実行権限の取り消し | 指定セッションの実行権限と資格情報を取り消し、実行の終了を要求します |
 | 実行権限の復元 | execution が存在しないことの確認後に実行権限を戻します。廃止した API key は復活させません |
 
-以前にサーバーの `grants revoke` で取り消したセッションと、誰が取り消したかの記録がないセッションは、運用者だけが `grants restore` で復元できます。オーナーが復元を呼ぶと 409 `REQUEST_STALE`（`details.reason_code` は `operator_revoked`）で拒否され、何も変わりません。`reason` はセッションのイベントに残り、そのセッションを見られる人（member を含む）が読めます。
+以前にサーバーの `grants revoke` で取り消したセッションと、誰が取り消したかの記録がないセッションは、運用者だけが `grants restore` で復元できます。オーナーが復元を呼ぶと 409 `REQUEST_STALE`（`details.reason_code` は `operator_revoked`）で拒否され、何も変わりません。`reason` はセッションのイベントに残り、そのセッションを見られる人（メンバーを含む）が読めます。
 
 grants 出力の receipt と execution 状態を確認し、受理と実際の終了を区別します。 grants restore は以前の実行が消えた後だけ行います。
 

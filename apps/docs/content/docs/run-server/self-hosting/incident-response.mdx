@@ -71,7 +71,7 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | 실행 권한 회수 | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | 실행 권한 복원 | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
-예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션은 운영자만 `grants restore`로 복원한다. 오너가 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+예전에 서버의 `grants revoke`로 회수한 세션과 누가 회수했는지 기록되지 않은 세션은 운영자만 `grants restore`로 복원한다. 오너가 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(멤버 포함)이 읽는다.
 
 grants 출력의 receipt와 execution 상태를 확인하여 수락과 실제 종료를 구분한다. grants restore는 옛 실행이 사라진 뒤에만 한다.
 
