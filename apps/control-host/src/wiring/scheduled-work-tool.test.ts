@@ -560,12 +560,15 @@ describe("[보안] what each person may ask of a routine in words", () => {
     );
     const [card] = rows;
     if (card === undefined) throw new Error("no card");
-    const pressAs = (who: Who) =>
+    const pressAs = (who: Who, agentId = stage.agentId) =>
       wired().cardPresser.press({
         ...at(people[who]),
+        agentId,
         cardId: card.id,
         version: card.version,
       });
+    // Another agent's app never put it up.
+    expect(await pressAs("manager", randomUUID())).toBe("unavailable");
     for (const [who, outcome] of [
       ["team", "no_right"],
       ["other", "no_right"],
