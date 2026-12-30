@@ -175,7 +175,7 @@ API key がなければ、ログインセッションで閉じます。そのセ
 
 セッションは要求と同時に閉じ、再び開くことはできません。待っている入力はキャンセルされ、開いていた質問と承認依頼は閉じ、実行は強制的に停止します。停止の途中で切れたターンは、結果が不明な状態（`outcome_unknown`）で残ることがあります。個人 API key はそのまま使えます。
 
-receipt が `succeeded` であることを確認します。`accepted` のままなら、実行が消えたことがまだ確認できていないので、[実行権限を回収](#execution-revocation)します。作業を続けるには新しいセッションを開きます（[セッションを閉じる](/sessions/close#terminate)）。
+receipt が `succeeded` であることを確認します。`accepted` のままなら、実行が消えたことがまだ確認できていないので、[実行権限を回収](#execution-revocation)します。作業を続けるには新しいセッションを開きます（[セッションを閉じる](/sessions/lifecycle#terminate)）。
 
 ### エージェントの緊急停止 [#emergency-stop]
 
@@ -253,4 +253,4 @@ GitHub の App インストール設定でインストールを **Suspend** す�
 
 ## 次に読む [#다음에-읽을-곳]
 
-[障害復旧](/run-server/self-hosting/recover)、[監査記録と監査閲覧](/audit)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/close)。
+[障害復旧](/run-server/self-hosting/recover)、[監査記録と監査閲覧](/audit)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/lifecycle#close)。

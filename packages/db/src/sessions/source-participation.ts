@@ -10,6 +10,9 @@ export type SourceMessage = { teamId: string; channelId: string; ts: string };
 /** A message an answer was written in, with who wrote it and its files. */
 export type AnswerPost = NonNullable<AnswerRequestInput["posts"]>[number];
 
+/** A reminder that was stopped with the session's work, as a turn is told it. */
+export type ToldReminder = { at: Date; text: string; sources: TurnSources };
+
 /**
  * The part a surface has in what the session runtime keeps and serves of
  * where a turn's input came from: when a source was deleted, the title a
@@ -74,6 +77,15 @@ export type SessionSourceParticipation = {
   ): TurnSources;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;
+  /**
+   * The reminders of the session's thread that came due while a person had
+   * stopped its work, told with the queued turn that ends that, which has them
+   * from here on. A redelivery reads the same.
+   */
+  remindersToldWith(
+    tx: Database,
+    turn: { id: number; sessionId: string },
+  ): Promise<ToldReminder[]>;
 };
 
 /**

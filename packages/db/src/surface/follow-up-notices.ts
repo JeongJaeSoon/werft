@@ -4,7 +4,7 @@ import {
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { FollowUpHoldReason } from "@werft-ai/contracts/follow-ups";
+import type { FollowUpChainHold } from "@werft-ai/contracts/follow-ups";
 import {
   asWerftNotice,
   type FollowUpLine,
@@ -43,7 +43,7 @@ export const followUpHeldKey = (armedTurnId: string) =>
 const HELD_LINES = {
   thread_quiet: "followUpHeldQuiet",
   waits_for_person: "followUpHeldSame",
-} as const satisfies Record<FollowUpHoldReason, string>;
+} as const satisfies Record<FollowUpChainHold, string>;
 
 type Followed = Pick<
   FollowUpRecord,
@@ -171,7 +171,7 @@ const held = async (
   tx: Database,
   followUp: Followed & Pick<FollowUpRecord, "askedBy">,
   line: FollowUpLine,
-  reason: FollowUpHoldReason,
+  reason: FollowUpChainHold,
 ) =>
   tell(tx, followUp, line, {
     message: HELD_LINES[reason],

@@ -53,16 +53,40 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "thread_quiet",
   // A person started its thread's session over. They may set it again.
   "restarted",
+  // Its time came while the work of its thread was stopped.
+  "work_stopped",
+  // The stopped work it waited with closed before a person spoke again. What
+  // it was to look at stays, for whoever asks the agent anew.
+  "work_closed",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
+
+/** The ends that leave a follow-up its note, for whoever sets it again. */
+export const FOLLOW_UP_NOTE_KEPT = ["restarted", "work_closed"] as const;
 
 /**
  * Why a chain of woken turns stops to wait for a person: it is held, not
  * ended. The same shape three times with no person between, or no person's
- * post in the thread for a week. A follow-up a person set is never held.
+ * post in the thread for a week. A follow-up a person set is never held so.
+ */
+export const FOLLOW_UP_CHAIN_HOLD_VALUES = [
+  "waits_for_person",
+  "thread_quiet",
+] as const;
+export type FollowUpChainHold = (typeof FOLLOW_UP_CHAIN_HOLD_VALUES)[number];
+
+/**
+ * Why a follow-up is held. One of `work_stopped` came due while a person had
+ * stopped the work of its thread, whoever set it, and is told to the agent
+ * with the words that take the work on. Written out: a bundler keeps a list
+ * that spreads another where nothing reads either.
  */
 export const FOLLOW_UP_HOLD_REASON_VALUES = [
   "waits_for_person",
   "thread_quiet",
-] as const;
+  "work_stopped",
+] as const satisfies readonly [
+  ...typeof FOLLOW_UP_CHAIN_HOLD_VALUES,
+  "work_stopped",
+];
 export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];

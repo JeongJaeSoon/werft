@@ -160,6 +160,7 @@ export async function retryCutTurn(
       sessionId: session.id,
       sequence,
       message: cut.message,
+      ownMessageLength: cut.ownMessageLength,
       status: "queued",
       createdAt: sql`clock_timestamp()`,
       actorId: cut.actorId,

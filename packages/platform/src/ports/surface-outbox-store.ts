@@ -789,6 +789,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      */
     wentOnFrom?: Date;
     /**
+     * Of the first answer after an emergency stop cut the session off before
+     * its work was saved: the save it went on from, or null for a new start.
+     */
+    stoppedUnsaved?: { savedAt: Date | null };
+    /**
      * Of a turn whose worker went away: `again`, its input runs again by
      * itself, so its notice says that in place of [Continue]; `gave_up`, the
      * turn was the last such run, so its notice says the runs did not get it

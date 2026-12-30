@@ -91,6 +91,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     continuedSources: async () => null,
     notices: {} as never,
     stoppedOutside: async () => {},
+    workClosed: async () => {},
     queuedInputCancelled: async (_tx: Database, sessionId: string) => {
       cancelledIn.push(sessionId);
     },

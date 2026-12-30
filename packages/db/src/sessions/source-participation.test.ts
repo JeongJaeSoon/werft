@@ -38,6 +38,7 @@ describe("a session factory without the surface's part in sources", () => {
     const { withheldTurns: _w, ...withoutWithheld } = {
       ...conversationSessionSourceParticipation,
       handingSessionStopped: () => {},
+      remindersStopped: () => {},
       withheldTurns: null,
     };
     expect(() =>

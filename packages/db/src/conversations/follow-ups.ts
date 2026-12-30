@@ -35,6 +35,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { followUpWorkStopped } from "./follow-up-rest.ts";
 import {
   followUpSources,
   followUpWakes,
@@ -234,6 +235,7 @@ export async function heldNow(
 
 type ListedRow = FollowUpRow & {
   session_id: SessionId | null;
+  work_stopped: boolean;
   at: string;
   cursor_at: string;
   team_id: string | null;
@@ -264,8 +266,9 @@ function seenRows(input: FollowUpsSeen): SQL[] {
 }
 
 // The note as another turn may have it: a list tells it outside its thread.
-const listedRows = (where: SQL, tail: SQL = sql``) => sql`
+const listedRows = (db: Database, where: SQL, tail: SQL = sql``) => sql`
   SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note,
+    ${followUpWorkStopped(db)} AS work_stopped,
     ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
     extract(epoch FROM f.created_at)::text AS at,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
@@ -281,6 +284,7 @@ function listedOf(row: ListedRow): FollowUpListed {
   return {
     ...recordOf(row),
     sessionId: row.session_id,
+    workStopped: row.work_stopped,
     thread:
       row.team_id === null || row.channel_id === null || row.thread_ts === null
         ? null
@@ -292,6 +296,7 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
   const [row] = rowsOf<ListedRow>(
     await tx.execute(
       listedRows(
+        tx,
         sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid
           AND NOT ${topicHidden("tp")}`,
       ),
@@ -532,6 +537,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         await db
           .execute(
             listedRows(
+              db,
               sql.join(where, sql` AND `),
               sql`ORDER BY f.created_at DESC, f.id DESC LIMIT ${input.limit}`,
             ),

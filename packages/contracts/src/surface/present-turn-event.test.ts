@@ -1129,6 +1129,7 @@ describe("presentTurnEvent", () => {
       ["model_removed", `${key}.modelRemoved`],
       ["worker_replaced", `${key}.workerReplaced`],
       ["server_stopped", `${key}.serverStopped`],
+      ["emergency_stopped", `${key}.emergencyStopped`],
     ]) {
       const said = (saved_at: string | null, repository?: boolean) =>
         presentTurnEvent({

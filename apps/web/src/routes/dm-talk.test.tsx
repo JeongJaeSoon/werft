@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import {
   type DmTalkItem,
   type DmThread,
@@ -8,6 +9,7 @@ import {
   type ReadDmTalkResponse,
   readDmTalkResponseSchema,
 } from "@werft-ai/contracts";
+import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
@@ -16,10 +18,6 @@ import { workAgent } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
-// After the DOM: loaded before it, the query library takes this for a server
-// and reads nothing again on its own.
-const { focusManager, onlineManager } = await import("@tanstack/react-query");
-const { READ_ONCE_MORE_MS } = await import("@werft-ai/core");
 const { CONSOLE_COVER_MS } = await import("@werft-ai/react");
 const { DM_FAILED_REFETCH_MS, DM_REFETCH_MS } = await import("./dm-state.ts");
 

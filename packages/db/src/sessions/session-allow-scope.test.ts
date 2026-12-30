@@ -354,6 +354,8 @@ describe("a session started over", () => {
       contextRestarted: async () => {},
       handingSessionStopped: async () => false,
       accountWaitsStopped: async () => 0,
+      remindersStopped: async () => {},
+      workClosed: async () => {},
       waitsTakenBack: async () => 0,
       waitsOpen: async () => 0,
     });

@@ -40,6 +40,7 @@ import {
   type TimeRuleFacts,
   timeRuleVerdict,
 } from "./dormant.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
@@ -245,6 +246,7 @@ async function closeTask(
       | ((tx: Database, sessionId: string) => Promise<TaskClosedReason>);
     by?: typeof PULL_REQUEST_EVENT | typeof IDLE_RULE;
   },
+  work: ClosedWorkParticipation,
 ): Promise<TaskCloseOutcome> {
   const sessionId = input.sessionId.toLowerCase();
   for (let attempt = 1; ; attempt++) {
@@ -274,6 +276,7 @@ async function closeTask(
         reason: null,
         now: new Date(),
         ...(input.by === undefined ? {} : { by: input.by }),
+        work,
         taskClosedReason: input.reason,
       });
     } catch (error) {
@@ -409,7 +412,7 @@ export function createPostgresTaskCloses(
       sessionId: string;
       reason: RequesterCloseReason;
     }) {
-      return closeTask(db, input);
+      return closeTask(db, input, close);
     },
 
     async closeOnPullRequests(limit) {
@@ -442,12 +445,16 @@ export function createPostgresTaskCloses(
       // One session failing leaves the others to close; the pass reports it.
       for (const row of due) {
         try {
-          const outcome = await closeTask(db, {
-            principal: null,
-            sessionId: row.id,
-            reason: (tx, id) => pullRequestReason(tx, id, close),
-            by: PULL_REQUEST_EVENT,
-          });
+          const outcome = await closeTask(
+            db,
+            {
+              principal: null,
+              sessionId: row.id,
+              reason: (tx, id) => pullRequestReason(tx, id, close),
+              by: PULL_REQUEST_EVENT,
+            },
+            close,
+          );
           if (outcome === "closing" || outcome === "closed") closed += 1;
         } catch (error) {
           failure ??= error;
@@ -482,12 +489,16 @@ export function createPostgresTaskCloses(
           if (verdict === "set_aside") applied.dormant += 1;
           if (verdict === "unrestorable") applied.held += 1;
           if (verdict !== "close") continue;
-          const outcome = await closeTask(db, {
-            principal: null,
-            sessionId: row.id,
-            reason: (tx, id) => timeRuleReason(tx, id, close),
-            by: IDLE_RULE,
-          });
+          const outcome = await closeTask(
+            db,
+            {
+              principal: null,
+              sessionId: row.id,
+              reason: (tx, id) => timeRuleReason(tx, id, close),
+              by: IDLE_RULE,
+            },
+            close,
+          );
           if (outcome === "closing" || outcome === "closed")
             applied.closed += 1;
         } catch (error) {

@@ -165,8 +165,10 @@ export async function sessionLifecycle(client: PGlite) {
     contextRestarted: async () => {},
     handingSessionStopped: async () => false,
     accountWaitsStopped: async () => 0,
+    remindersStopped: async () => {},
     waitsTakenBack: async () => 0,
     waitsOpen: async () => 0,
+    workClosed: async () => {},
     stoppedOutside: async (_tx: Database, stop: OutsideStop) => {
       told.push(stop.kind);
     },
@@ -478,6 +480,7 @@ export async function sessionLifecycle(client: PGlite) {
         askedLanguage: async () => null,
         notices: slackSessionThreadNotices,
         stoppedOutside: surface.stoppedOutside,
+        workClosed: surface.workClosed,
         routineRunTokensDue: async () => () => false,
         tellWaitEnded: async () => {},
       }).confirmExecutionGoneAtomic({

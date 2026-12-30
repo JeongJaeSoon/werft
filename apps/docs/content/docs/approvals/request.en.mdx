@@ -5,7 +5,7 @@ description: "Read what a session pushed to GitHub and track asynchronous comman
 
 This guide shows HTTP API developers how to read which branches a session pushed and how to track push and control command outcomes to completion with receipts.
 
-The agent pushes with `git push` inside its session. The API has no call that makes it push; ask the agent with a [message](/messages/send) when you need one. [Connect GitHub](/integrations/github#git-push) says what the server checks and when it refuses a push.
+The agent pushes with `git push` inside its session. The API has no call that makes it push; ask the agent with a [message](/reference/api-guide#messages) when you need one. [Connect GitHub](/integrations/github#git-push) says what the server checks and when it refuses a push.
 
 ## 1. Read the pushes
 
@@ -57,4 +57,4 @@ Reference: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/get
 ## Next steps
 
 - [GitHub integration](/integrations/github): open and comment on pull requests from a pushed branch
-- [Closing a session](/sessions/close): close sessions and download `out/` artifacts
+- [Closing a session](/sessions/lifecycle#close): close sessions and download `out/` artifacts

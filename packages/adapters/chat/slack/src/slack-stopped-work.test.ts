@@ -520,6 +520,24 @@ describe("a turn's text with the replies a stop left unheard (94S-2520)", () => 
     });
   });
 
+  test.each([
+    ["a stop's", undefined],
+    ["a bot talk's", { more: false }],
+    ["a bot talk's cut short", { more: true }],
+  ])("%s replies go under the whole of what the person wrote", (_, botTalk) => {
+    const quoted = withHeldReplies("carry on", held, botTalk).text;
+    const tooLong = [
+      { ts: "2.0", body: "가".repeat(MESSAGE_MAX_BYTES), slackUserId: "U1" },
+    ];
+    for (const written of ["carry on", "two\n\nparagraphs\n", quoted]) {
+      const { text, kept } = withHeldReplies(written, held, botTalk);
+      expect(kept).toBe(2);
+      expect(text.slice(0, written.length)).toBe(written);
+      const none = withHeldReplies(written, tooLong, botTalk).text;
+      expect(none.slice(0, written.length)).toBe(written);
+    }
+  });
+
   test("none held, or none that fits: the post alone", () => {
     expect(withHeldReplies("carry on", [])).toEqual({
       text: "carry on",

@@ -15,7 +15,10 @@ import {
   leavesNoRest,
   waitsOut,
 } from "./session-rest.ts";
-import type { SessionSourceParticipation } from "./source-participation.ts";
+import type {
+  SessionSourceParticipation,
+  ToldReminder,
+} from "./source-participation.ts";
 import { cancelledFor } from "./turn-stops.ts";
 
 /** What the receipt of an input set aside says. */
@@ -141,12 +144,13 @@ export async function handedAlong(
 
 /**
  * Has a turn handed out name what it takes along among what it inherited:
- * what came behind it, as it was queued with what came before.
+ * what came behind it, as it was queued with what came before, and `reminders`.
  */
 export async function nameTakenAlong(
   tx: Database,
   turn: { id: number; sessionId: string; sequence: number },
   sources: Pick<SessionSourceParticipation, "alsoInheriting">,
+  reminders: readonly ToldReminder[],
 ): Promise<void> {
   const behind = await tx
     .select({ sources: turns.sources })
@@ -159,7 +163,7 @@ export async function nameTakenAlong(
       ),
     )
     .orderBy(asc(turns.sequence));
-  if (behind.length === 0) return;
+  if (behind.length + reminders.length === 0) return;
   const [its] = await tx
     .select({ sources: turns.sources })
     .from(turns)
@@ -169,21 +173,22 @@ export async function nameTakenAlong(
     .set({
       sources: sources.alsoInheriting(
         its?.sources ?? null,
-        behind.map((one) => one.sources),
+        [...behind, ...reminders].map((one) => one.sources),
       ),
     })
     .where(eq(turns.id, turn.id));
 }
 
 /**
- * What goes ahead of a turn's input for what it takes along; null for a turn
- * that takes nothing. A redelivery reads the same.
+ * What goes ahead of a turn's input for what it takes along, `reminders` among
+ * it; null for a turn that takes nothing. A redelivery reads the same.
  */
 export async function takenAlongLine(
   tx: Database,
   turn: { sessionId: string; sequence: number },
   workspaceId: string | null,
   sources: InputSources,
+  reminders: readonly ToldReminder[],
 ): Promise<string | null> {
   const along = await tx
     .select({
@@ -211,5 +216,7 @@ export async function takenAlongLine(
     const read = await readCutOff(tx, input, workspaceId, sources);
     inputs.push({ at, text: "text" in read ? read.text : null });
   }
-  return takenAlongText(inputs);
+  return takenAlongText(
+    [...inputs, ...reminders].sort((a, b) => a.at.getTime() - b.at.getTime()),
+  );
 }
