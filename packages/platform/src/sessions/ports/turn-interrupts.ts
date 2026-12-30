@@ -11,6 +11,8 @@ export type InterruptTurnInput = {
   fromThread?: true;
   /** The second half of a restart, which holds nothing. */
   ofRestart?: true;
+  /** The second half of taking one message out: the other work goes on. */
+  ofMessage?: true;
 };
 
 export type InterruptTurnResult =

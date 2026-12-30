@@ -56,14 +56,6 @@ export type SessionPurgeParticipation = {
   ): Promise<number>;
 };
 
-/** For an installation no surface takes part in: nothing of its to delete. */
-export const purgeWithoutSurface: SessionPurgeParticipation = {
-  async begin() {},
-  async clear() {
-    return 0;
-  },
-};
-
 type Purged = {
   [Table in keyof typeof SESSION_TABLES_ON_PURGE]: (typeof SESSION_TABLES_ON_PURGE)[Table] extends "purge"
     ? Table
@@ -99,13 +91,17 @@ export const PURGED_BY = {
   session_progress_notes: "session_id",
   session_unread_files: "session_id",
   session_opened_files: "session_id",
+  session_package_notices: "session_id",
   session_package_versions: "session_id",
+  package_update_sessions: "session_id",
   session_sent_files: "session_id",
+  told_errors: "session_id",
   session_file_origins: "session_id",
   message_files: "session_id",
   unassigned_sessions: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
+  mcp_connection_waits: "session_id",
   retired_catalog_mcp_notices: "session_id",
   session_shares: "session_id",
   session_share_targets: "cascade",

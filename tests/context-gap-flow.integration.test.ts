@@ -1346,7 +1346,7 @@ integration(
         { turnId: "3", status: "completed", reason: null },
       ]);
       const [asked] = third.runtime.inputs.map((input) => input.message);
-      expect(asked).toStartWith(WENT_ON_LINE);
+      expect(asked).toContain(WENT_ON_LINE);
       expect(asked).toEndWith("third");
     }, 60_000);
   },

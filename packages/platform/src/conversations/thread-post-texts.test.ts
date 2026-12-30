@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import type {
   ConversationThreadRead,
   ConversationThreadReader,
@@ -516,6 +517,22 @@ describe("createThreadPostTexts", () => {
         "1765083600.000100": { state } as never,
       });
     }
+  });
+
+  test("a whole channel's pages come from the newest: a post they did not reach is not taken for deleted", async () => {
+    const newest = talk(1_000).reverse();
+    const { ask } = setup(paged(newest));
+    const first = at(0, "100");
+    const last = at(999, "100");
+    expect(
+      await ask([{ ts: first }, { ts: last }], {
+        ...THREAD,
+        ts: SLACK_CHANNEL_THREAD_TS,
+      }),
+    ).toEqual({
+      [first]: { state: "not_loaded" },
+      [last]: { state: "read", text: "mine 999" },
+    });
   });
 
   test("past its number of threads the one read longest ago is read again", async () => {

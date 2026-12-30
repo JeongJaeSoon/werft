@@ -82,6 +82,12 @@ export type MemoryHarvestFileResult =
        * changed too. Both sessions' lines are in the file; absent for none.
        */
       unmerged?: string[];
+      /**
+       * Another file had this name first. That one keeps the name and is what
+       * `revision` and `body` are of; the one handed in is kept whole as this
+       * file beside it.
+       */
+      beside?: { path: string; revision: number };
     }
   | { path: string; outcome: "quarantined"; revision: number }
   | { path: string; outcome: "deleted" }
@@ -109,7 +115,12 @@ export type MemoryHarvestFileResult =
  * line of the file, which are read again from the request and the revisions.
  */
 export type StoredMemoryHarvestAnswer =
-  | { outcome: "accepted"; documentId: string; revision: number }
+  | {
+      outcome: "accepted";
+      documentId: string;
+      revision: number;
+      beside?: { documentId: string; revision: number };
+    }
   | { outcome: "quarantined"; revision: number }
   | { outcome: "deleted" | "unchanged" }
   | {

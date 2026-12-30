@@ -1,6 +1,6 @@
 import type { SessionStatus } from "@werft-ai/contracts";
 import type {
-  MentionTurnDue,
+  MentionThreadDue,
   SurfaceThreadStatusFacts,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
@@ -87,7 +87,7 @@ export async function setMentionThreadStatus(
       slackAppId: string,
     ) => Promise<string | null>;
   },
-  turn: Pick<MentionTurnDue, "workspaceId" | "appId" | "thread">,
+  turn: Pick<MentionThreadDue, "workspaceId" | "appId" | "thread">,
   status: Extract<SlackThreadStatus, "active" | "processing">,
 ): Promise<boolean> {
   if (turn.appId === null) return false;

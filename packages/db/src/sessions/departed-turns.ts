@@ -41,27 +41,11 @@ export type DepartedTurnsSurface = ContinuationSources &
     queuedInputCancelled(tx: Database, sessionId: string): Promise<void>;
   };
 
-/**
- * Stops the turns `userId` asked for, in any session: queued ones are
- * cancelled, running ones interrupted and parked ones given up. An attempt
- * that ran one of their turns is retired. `workspaceId` null means every workspace
- * the account is in. Returns how many turns it stopped.
- */
-export async function stopRequesterTurns(
-  tx: Database,
-  input: {
-    userId: string;
-    workspaceId: string | null;
-    sessionId?: string;
-    principal: { requestId?: string | null };
-    // null: no person is acting.
-    actor: ReturnType<typeof receiptActorOf> | null;
-  },
-  surface: DepartedTurnsSurface,
-): Promise<number> {
+/** What `userId` asked for that is still going, as the reads below ask it. */
+function askedWork(tx: Database, userId: string) {
   const theirs = and(
     eq(turns.requesterKind, "user"),
-    eq(turns.requesterId, input.userId),
+    eq(turns.requesterId, userId),
   );
   const parked = exists(
     tx
@@ -88,6 +72,85 @@ export async function stopRequesterTurns(
           notInArray(attempts.state, ENDED_ATTEMPT_STATES),
         ),
       );
+  const sessionHasSome = or(
+    inArray(
+      sessions.id,
+      tx
+        .select({ sessionId: turns.sessionId })
+        .from(turns)
+        .where(and(theirs, or(eq(turns.status, "queued"), running, parked))),
+    ),
+    exists(liveAttempt(sessions.executionId)),
+  );
+  return { theirs, parked, running, liveAttempt, sessionHasSome };
+}
+
+/**
+ * Locks every session that ending `userId`'s access touches, once and in id
+ * order: those `stopRequesterTurns` and `markAwaitingTakeover` take, and those
+ * a wait of theirs is in. Ahead of all else that ends with it.
+ */
+export async function holdDepartedSessions(
+  tx: Database,
+  userId: string,
+  workspaceId: string | null,
+): Promise<void> {
+  await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        workspaceId === null
+          ? undefined
+          : eq(sessions.workspaceId, workspaceId),
+        ne(sessions.admissionState, "closed"),
+        or(
+          askedWork(tx, userId).sessionHasSome,
+          and(
+            eq(sessions.createdByUserId, userId),
+            sql`${shareScopeOf("sessions")} = 'private'`,
+          ),
+          sql`${sessions.id} IN (
+            SELECT w.session_id FROM agent_waits w
+            WHERE w.state <> 'ended' AND (
+              (w.asked_by_kind = 'user' AND w.asked_by_id = ${userId})
+              OR (w.asked_by_kind = 'slack_user' AND w.asked_by_id IN (
+                SELECT la.external_user_id FROM linked_accounts la
+                WHERE la.user_id = ${userId}::uuid AND la.provider = 'slack'
+                  AND la.status = 'active')))
+            UNION ALL
+            SELECT cw.session_id FROM mcp_connection_waits cw
+            WHERE cw.requester_user_id = ${userId}::uuid
+              AND cw.state IN ('waiting', 'going_on'))`,
+        ),
+      ),
+    )
+    .orderBy(asc(sessions.id))
+    .for("update");
+}
+
+/**
+ * Stops the turns `userId` asked for, in any session: queued ones are
+ * cancelled, running ones interrupted and parked ones given up. An attempt
+ * that ran one of their turns is retired. `workspaceId` null means every workspace
+ * the account is in. Returns how many turns it stopped.
+ */
+export async function stopRequesterTurns(
+  tx: Database,
+  input: {
+    userId: string;
+    workspaceId: string | null;
+    sessionId?: string;
+    principal: { requestId?: string | null };
+    // null: no person is acting.
+    actor: ReturnType<typeof receiptActorOf> | null;
+  },
+  surface: DepartedTurnsSurface,
+): Promise<number> {
+  const { theirs, parked, running, liveAttempt, sessionHasSome } = askedWork(
+    tx,
+    input.userId,
+  );
   // Locked in id order, like every transaction that holds several sessions.
   const held = await tx
     .select()
@@ -101,18 +164,7 @@ export async function stopRequesterTurns(
           ? undefined
           : eq(sessions.id, input.sessionId),
         ne(sessions.admissionState, "closed"),
-        or(
-          inArray(
-            sessions.id,
-            tx
-              .select({ sessionId: turns.sessionId })
-              .from(turns)
-              .where(
-                and(theirs, or(eq(turns.status, "queued"), running, parked)),
-              ),
-          ),
-          exists(liveAttempt(sessions.executionId)),
-        ),
+        sessionHasSome,
       ),
     )
     .orderBy(asc(sessions.id))

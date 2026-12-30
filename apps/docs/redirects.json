@@ -1503,6 +1503,7 @@
       "/agents/web-reading#webfetch": ["webfetch"],
       "/agents/web-reading#public-web-read": ["public-web-read"],
       "/agents/web-reading#package-registries": ["package-registries"],
+      "/agents/web-reading#package-security": ["package-security"],
       "/agents/web-reading#web-search": ["web-search"],
       "/agents/web-reading#web-search-domains": ["web-search-domains"],
       "/agents/secrets#api-connections": ["api-connections"],
@@ -1574,6 +1575,8 @@
         "workspace-mcp-personal-account"
       ],
       "/agents/mcp-servers#slack-account-card": ["slack-account-card"],
+      "/agents/mcp-servers#mcp-connection-wait": ["mcp-connection-wait"],
+      "/agents/mcp-servers#mcp-notice-places": ["mcp-notice-places"],
       "/agents/mcp-servers#mcp-refusal-notice": ["mcp-refusal-notice"],
       "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
         "workspace-mcp-accepted-auth-kinds"

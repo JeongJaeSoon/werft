@@ -27,6 +27,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { takeUp } from "./handoff-looks.ts";
 import {
   askerOf,
+  endReasonOf,
   endTold,
   type HandoffMessageRow,
   type HandoffRow,
@@ -245,7 +246,7 @@ function backOf({
     title: handoff.title,
     receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
-    endReason: handoff.endReason,
+    endReason: endReasonOf(handoff),
     cutOff,
     denied,
     text: word?.body ?? null,
@@ -283,7 +284,7 @@ export async function returnsOfTurns(
         ofTurn.map((one) => ({
           id: one.handoff.id,
           state: one.handoff.state,
-          endReason: one.handoff.endReason,
+          endReason: endReasonOf(one.handoff),
           told: isTold(one),
         })),
       ),

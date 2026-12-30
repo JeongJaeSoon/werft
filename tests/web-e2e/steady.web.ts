@@ -110,6 +110,10 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       .click();
     return page.getByRole("dialog").locator("button[type=submit]");
   };
+  const inPackageWindow = async (page: Page, row: RegExp, name: string) => {
+    await page.getByRole("button", { name: row }).first().click();
+    return page.getByRole("dialog").getByRole("button", { name });
+  };
   const newRole = async (page: Page) => {
     await page.getByRole("tab", { name: "역할", exact: true }).click();
     await page.getByRole("button", { name: "새 역할" }).click();
@@ -228,6 +232,44 @@ describe("a write held, then refused, moves nothing and says why beside its butt
         const window = page.getByRole("dialog");
         await window.getByLabel("팀 이름").fill("결제팀");
         return window.getByRole("button", { name: "팀 만들기" });
+      },
+    },
+    "an update handed to an agent": {
+      path: "/package-security",
+      button: (page) =>
+        inPackageWindow(page, /hanbit\/payments/, "업데이트 맡기기"),
+    },
+    "automatic updates turned off": {
+      path: "/package-security",
+      button: async (page) => {
+        await (
+          await inPackageWindow(page, /hanbit\/payments/, "자동 업데이트: 변경")
+        ).click();
+        return page
+          .getByRole("dialog")
+          .getByRole("button", { name: "자동 업데이트 끄기" });
+      },
+    },
+    "a refused version allowed": {
+      path: "/package-security/blocked",
+      button: async (page) => {
+        await (await inPackageWindow(page, /foo-utils/, "7일간 허용")).click();
+        const window = page.getByRole("dialog");
+        await window.getByText("7일간 허용할까요?").waitFor();
+        return window.getByRole("button", { name: "7일간 허용" });
+      },
+    },
+    "an allowance ended": {
+      path: "/package-security/blocked",
+      button: (page) => inPackageWindow(page, /bar-helper/, "허용 취소"),
+    },
+    "a malicious package dealt with": {
+      path: "/package-security",
+      button: async (page) => {
+        await page.getByRole("button", { name: "조치 완료" }).click();
+        return page
+          .getByRole("dialog")
+          .getByRole("button", { name: "조치 완료" });
       },
     },
   };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentGitHub } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { GitHubMcpSessionState } from "../../github/ports/github-mcp.ts";
 import type {
   McpCallRefusalRecord,
@@ -44,6 +45,7 @@ const githubState: GitHubMcpSessionState = {
     agent_id: "agent-1",
   },
   readsOnly: false,
+  neverMerges: false,
   requesterRefusal: null,
   turnId: "7",
 };
@@ -230,6 +232,7 @@ describe("a built-in MCP server's refusal receipt", () => {
         status: 403,
         code: "FORBIDDEN",
         message: "This session has no GitHub settings",
+        agent: agentError("GITHUB_DISABLED"),
       });
     }
     expect(reads()).toBe(0);
@@ -252,6 +255,7 @@ describe("a built-in MCP server's refusal receipt", () => {
         status: 403,
         code: "FORBIDDEN",
         message: "GitHub is turned off for this agent",
+        agent: agentError("GITHUB_DISABLED"),
       });
       expect(recorded).toEqual([]);
       expect(errors.length).toBe(options.subject === null ? 0 : 1);

@@ -33,6 +33,7 @@ describe("countsTowardStop", () => {
       writer_unconfirmed: false,
       channel_shared: true,
       sharing_unconfirmed: false,
+      channel_guests: false,
       unchanged: false,
       source_unreadable: true,
       awaited_input: true,

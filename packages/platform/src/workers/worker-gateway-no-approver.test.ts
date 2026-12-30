@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_CEILING_NONE } from "@werft-ai/contracts";
+import { agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { turnNoApprover } from "../access-control/approvers.ts";
-import { switchedOff, switchOffDetails } from "../action/tools/dispatch.ts";
+import { switchedOff } from "../action/tools/dispatch.ts";
+import { switchOffError } from "../action/tools/tool-error.ts";
 import type { GitHubMcpSessionState } from "../github/ports/github-mcp.ts";
 import type {
   RegisterPendingInput,
@@ -20,6 +22,7 @@ import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
 
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
+const AGENT = crypto.randomUUID();
 const principal = {
   kind: "session",
   sessionId: SESSION,
@@ -122,6 +125,7 @@ describe("a request for a tool whose switch is off", () => {
       review: value,
     });
     const state = {
+      agentId: AGENT,
       source: "agent",
       github: {
         repositories: ["app"],
@@ -147,7 +151,7 @@ describe("a request for a tool whose switch is off", () => {
         },
       } as unknown as WorkerPendingStore,
       switchedOff: (call) =>
-        switchedOff({ sessionState: async () => state }, call),
+        switchedOff({ sessionState: async () => state }, call, null),
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 30_000,
@@ -179,7 +183,12 @@ describe("a request for a tool whose switch is off", () => {
         expect(refused).toMatchObject({
           status: 409,
           code: "GITHUB_REFUSED",
-          message: switchOffDetails(feature, offIn).hint,
+          message: agentErrorJson(
+            switchOffError(feature, offIn, {
+              consoleOrigin: null,
+              agentId: AGENT,
+            }),
+          ),
         });
         expect(registered.map((input) => input.switchedOff)).toEqual([true]);
       }

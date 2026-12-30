@@ -26,11 +26,13 @@ export const routineIdParamsSchema = z.object({ id: z.uuid() });
 export const ROUTINE_KIND_VALUES = ["task", "look_around"] as const;
 
 /** A repository by its catalog id, as the agent's GitHub settings name it. */
+const repositoryIdSchema = z.string().min(1).max(128);
+
 const repositorySource = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
       kind: z.literal(kind),
-      repository_id: z.string().min(1).max(128),
+      repository_id: repositoryIdSchema,
     })
     .strict();
 
@@ -42,7 +44,7 @@ const pastTasksSource = z
   .strict()
   .meta({
     description:
-      "The record of the agent's past tasks. No run can read it yet: it is taken and kept, and each run records it as not read.",
+      "The agent's own past tasks. Each run may read those everyone in the routine's channel may see.",
   });
 
 /**
@@ -136,6 +138,10 @@ export const createRoutineRequestSchema = z
       .min(1)
       .nullable()
       .default(null),
+    updates_repository_id: repositoryIdSchema.optional().meta({
+      description:
+        "The repository whose packages a `task` routine keeps updated. Only for a workspace owner.",
+    }),
   })
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
@@ -219,6 +225,10 @@ export const routineSchema = z
     kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
     /** Null for a `task` routine, and for a caller `instructions` is null for. */
     sources: z.array(lookAroundSourceSchema).nullable().default(null),
+    updates_repository_id: z.string().nullable().optional().meta({
+      description:
+        "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
+    }),
     state: z.enum(["on", "paused", "ended"]).meta({
       description:
         "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
@@ -307,6 +317,7 @@ export const routineRunSchema = z
         "writer_unconfirmed",
         "channel_shared",
         "sharing_unconfirmed",
+        "channel_guests",
         "unchanged",
         "source_unreadable",
         "awaited_input",
@@ -315,7 +326,7 @@ export const routineRunSchema = z
       .nullable()
       .meta({
         description:
-          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
+          "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({
@@ -374,7 +385,7 @@ export const routineRunSchema = z
       .optional()
       .meta({
         description:
-          "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
+          "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, on a run of an earlier release, which could not read them yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
       }),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       deprecated: true,

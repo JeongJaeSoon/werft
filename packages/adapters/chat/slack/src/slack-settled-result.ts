@@ -8,8 +8,6 @@ const UNDECIDED = [
   "closed",
   "stopped",
   "workspaceStopped",
-  // A push request an update ended unsent.
-  "notPushed",
 ] as const;
 
 /** How a request ended, as its card says once it is settled. */
@@ -18,8 +16,6 @@ export type SlackPromptResult =
   | "allowedSession"
   | "denied"
   | "answered"
-  | "approved"
-  | "rejected"
   | (typeof UNDECIDED)[number];
 
 /** What the line of a settled request is, by how it was settled. */
@@ -27,16 +23,13 @@ export const SLACK_SETTLED_TELLS = {
   allowed: "request.granted",
   allowedSession: "request.granted",
   answered: "request.granted",
-  approved: "request.granted",
   denied: "request.refused",
-  rejected: "request.refused",
   expired: "request.over",
   waitEnded: "request.over",
   besideDenied: "request.over",
   closed: "request.over",
   stopped: "request.over",
   workspaceStopped: "request.over",
-  notPushed: "request.over",
 } as const satisfies Record<SlackPromptResult, SlackNoticeName>;
 
 /** A result a person chose, as opposed to one the request ran out to. */
@@ -55,11 +48,6 @@ export function isDecidedResult(
 export function slackSettledResult(
   display: SurfacePromptCard["display"],
 ): SlackPromptResult | null {
-  if (display.kind === "push") {
-    if (display.state === "requested") return null;
-    if (display.endedUnsent) return "notPushed";
-    return display.state === "rejected" ? "rejected" : "approved";
-  }
   if (display.state === "open") return null;
   if (display.closedReason === "agent_emergency_stopped") return "stopped";
   if (display.closedReason === "workspace_emergency_stopped") {

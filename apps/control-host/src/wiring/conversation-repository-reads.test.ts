@@ -84,6 +84,13 @@ const ROW: AgentGitHubSettingsRow = {
   updatedBy: crypto.randomUUID(),
 };
 
+/** What the API wires with only these of its parts there. */
+const readsWith = (deps: object, moved = createTopicSessionsMoved()) =>
+  wireConversationReads(moved, {
+    status: { version: "test" },
+    ...deps,
+  } as unknown as Parameters<typeof wireConversationReads>[1]);
+
 /** The reads as the API assembles them, over a GitHub and a Slack double. */
 function wired() {
   const commit = sha();
@@ -367,12 +374,15 @@ describe("wireConversationReads", () => {
     const api = (
       topicSessionsMoved: ReturnType<typeof createTopicSessionsMoved>,
     ) =>
-      wireConversationReads(topicSessionsMoved, {
-        db,
-        catalog: PRESS_CATALOG,
-        store: { previousTurn: () => Promise.resolve(last) },
-        logger: { warn() {} },
-      } as unknown as Parameters<typeof wireConversationReads>[1]);
+      readsWith(
+        {
+          db,
+          catalog: PRESS_CATALOG,
+          store: { previousTurn: () => Promise.resolve(last) },
+          logger: { warn() {} },
+        },
+        topicSessionsMoved,
+      );
     const conversations = schema.createPostgresConversationStore(db);
     const place = { teamId: "T1", channelId: "C1" };
     const conversation = await conversations.findOrCreateConversation({
@@ -414,6 +424,8 @@ describe("wireConversationReads", () => {
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
+        toldWork: false,
       };
       return {
         started: out.fresh_input.text,
@@ -468,7 +480,7 @@ describe("wireConversationReads", () => {
     ).toBeNull();
   });
 
-  test("a turn's open tasks are judged by who is in its channel, and linked to this console", async () => {
+  test("a message goes on to a task guests do not see by who is in the turn's channel", async () => {
     const stage = await proposalPressStage(db);
     // Its channel is one the agent is bound to, on an install verified now.
     await client.query(
@@ -491,16 +503,12 @@ describe("wireConversationReads", () => {
         [stage.turnId],
       )
     ).rows as object[];
-    const task = {
-      title: null,
-      titleSources: [],
-      status: "running",
-      createdAt: new Date(0),
-      threadTs: null,
-      pullRequest: null,
-    };
-    const listed = async (outsiders: "absent" | "present") => {
-      const { readTools } = wireConversationReads(createTopicSessionsMoved(), {
+    const sessionId = crypto.randomUUID();
+    const routed = async (
+      outsiders: "absent" | "present",
+      closedToGuests: boolean,
+    ) => {
+      const { readTools } = readsWith({
         db,
         catalog: PRESS_CATALOG,
         store: {
@@ -513,31 +521,27 @@ describe("wireConversationReads", () => {
               thread: null,
             },
           }),
-          askersOf: async () => ({ kind: "none" }),
           openTasks: async () => [
-            { ...task, sessionId: "open", closedToGuests: false },
-            { ...task, sessionId: "closed", closedToGuests: true },
+            { sessionId, threadTs: null, closedToGuests },
           ],
-          markInternalRead: async () => true,
-          readTooMuch: async () => false,
+          recordDecision: async () => ({ outcome: "recorded" }),
         },
         sharing: { sharingOf: async () => "internal" },
-        channels: { outsidersIn: async () => outsiders },
-        consoleOrigin: "https://console.example",
+        channels: {
+          outsidersIn: async () => outsiders,
+          recheck: async () => null,
+          localeOf: async () => "en",
+        },
         logger: { warn() {} },
-      } as unknown as Parameters<typeof wireConversationReads>[1]);
-      const read = await readTools.call({ tool: "list_open_tasks" } as never);
-      if (read.outcome !== "read") throw new Error(read.outcome);
-      return (JSON.parse(read.text).tasks as { link: string }[]).map(
-        ({ link }) => link,
-      );
+      });
+      const { outcome } = await readTools.decide({
+        decision: { tool: "route_to_task", task_id: sessionId, reason: "it" },
+      } as never);
+      return outcome;
     };
-    const open = "https://console.example/sessions/open";
-    expect(await listed("present")).toEqual([open]);
-    expect(await listed("absent")).toEqual([
-      open,
-      "https://console.example/sessions/closed",
-    ]);
+    expect(await routed("present", false)).toBe("accepted");
+    expect(await routed("present", true)).toBe("refused");
+    expect(await routed("absent", true)).toBe("accepted");
   });
 
   test("a turn is told what holds of every task, and never which servers or repositories its agent has, wherever its channel is", async () => {
@@ -559,16 +563,13 @@ describe("wireConversationReads", () => {
       [stage.turnId],
     );
     const told = async () => {
-      const { topicSessionChecks } = wireConversationReads(
-        createTopicSessionsMoved(),
-        {
-          db,
-          catalog: PRESS_CATALOG,
-          store: { previousTurn: () => Promise.resolve(null) },
-          sharing: { sharingOf: async () => null },
-          logger: { warn() {} },
-        } as unknown as Parameters<typeof wireConversationReads>[1],
-      );
+      const { topicSessionChecks } = readsWith({
+        db,
+        catalog: PRESS_CATALOG,
+        store: { previousTurn: () => Promise.resolve(null) },
+        sharing: { sharingOf: async () => null },
+        logger: { warn() {} },
+      });
       const out = await topicSessionChecks.handOut(
         {
           turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
@@ -632,15 +633,12 @@ describe("wireConversationReads", () => {
       card: { capabilities: CAPABILITIES, agents_md: '지침\n"' },
     });
     const { agentId } = await releaseAgent(db, release);
-    const { topicSessionChecks } = wireConversationReads(
-      createTopicSessionsMoved(),
-      {
-        db,
-        catalog: PRESS_CATALOG,
-        store: { previousTurn: () => Promise.resolve(null) },
-        logger: { warn() {} },
-      } as unknown as Parameters<typeof wireConversationReads>[1],
-    );
+    const { topicSessionChecks } = readsWith({
+      db,
+      catalog: PRESS_CATALOG,
+      store: { previousTurn: () => Promise.resolve(null) },
+      logger: { warn() {} },
+    });
     const topicId = conversationTopicIdSchema.parse(crypto.randomUUID());
     await topicSessionChecks.handOut(
       {
@@ -685,7 +683,7 @@ describe("wireConversationReads", () => {
       requester: { kind: "slack_user", id: "U0ASKER" },
       place: { kind: "channel" },
     } as unknown as ConversationToolTurn;
-    const { followUpTool } = wireConversationReads(createTopicSessionsMoved(), {
+    const { followUpTool } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -703,7 +701,7 @@ describe("wireConversationReads", () => {
         },
       },
       waking: "on",
-    } as unknown as Parameters<typeof wireConversationReads>[1]);
+    });
     const set = () =>
       followUpTool.call({
         args: { action: "set", after_minutes: 60, note: "look again" },
@@ -743,11 +741,11 @@ describe("wireConversationReads", () => {
       requester: { kind: "slack_user", id: "U0ASKER" },
       place: { kind: "channel" },
     } as unknown as ConversationToolTurn;
-    const { followUpTool } = wireConversationReads(createTopicSessionsMoved(), {
+    const { followUpTool } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: { admit: async () => ({ outcome: "admitted", turn }) },
-    } as unknown as Parameters<typeof wireConversationReads>[1]);
+    });
     expect(
       await followUpTool.call({
         args: { action: "cancel" },
@@ -772,7 +770,7 @@ describe("wireConversationReads", () => {
       place: { kind: "channel" },
       thread: null,
     } as unknown as ConversationToolTurn;
-    const { readTools } = wireConversationReads(createTopicSessionsMoved(), {
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -782,7 +780,7 @@ describe("wireConversationReads", () => {
           return { outcome: "recorded" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[1]);
+    });
     const propose = (repository: string) =>
       readTools.decide({
         decision: {
@@ -819,7 +817,7 @@ describe("wireConversationReads", () => {
   test("a read of another channel goes to the channel reads it was given", async () => {
     const turn = { place: { kind: "channel" } } as ConversationToolTurn;
     const calls: unknown[] = [];
-    const { readTools } = wireConversationReads(createTopicSessionsMoved(), {
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -832,7 +830,7 @@ describe("wireConversationReads", () => {
           return { outcome: "read", text: "posts" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[1]);
+    });
     const read = { tool: "read_channel", args: { channel: "support" } };
     expect(
       await readTools.call(
@@ -866,7 +864,7 @@ describe("wireConversationReads", () => {
       place: { kind: "channel" },
       thread: null,
     } as unknown as ConversationToolTurn;
-    const { readTools } = wireConversationReads(createTopicSessionsMoved(), {
+    const { readTools } = readsWith({
       db,
       catalog: PRESS_CATALOG,
       store: {
@@ -880,7 +878,7 @@ describe("wireConversationReads", () => {
           return { outcome: "recorded" };
         },
       },
-    } as unknown as Parameters<typeof wireConversationReads>[1]);
+    });
     const watch = (server: string) =>
       readTools.decide({
         decision: {

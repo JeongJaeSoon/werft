@@ -53,6 +53,7 @@ describe("a Slack input's origin", () => {
         },
         { ...WRITTEN, writer: { kind: "unknown" as const } },
       ],
+      talkBefore: { text: "the talk before", direct: SOURCES.direct },
     };
     const read = readMessageOrigin(messageOrigin(MESSAGE, intake));
     expect(read?.message).toBe(MESSAGE);
@@ -79,6 +80,12 @@ describe("a Slack input's origin", () => {
       {
         ...origin,
         intake: { sources: { direct: [null], inherited: [] }, standings: [] },
+      },
+      { ...origin, intake: { talkBefore: { text: "the talk before" } } },
+      { ...origin, intake: { talkBefore: { text: "", direct: [] } } },
+      {
+        ...origin,
+        intake: { talkBefore: { text: "the talk before", direct: [null] } },
       },
       // What the posts' authors are goes with the posts.
       { ...origin, intake: { sources: SOURCES } },

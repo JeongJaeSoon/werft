@@ -339,12 +339,15 @@ const webDraftTask = (
   author: Author,
 ) => {
   const inputId = conversationInputIdSchema.parse(randomUUID());
-  const { origin: _, ...start } = slackStart(s, {
-    task: slackTask({ inputId }),
-  });
+  const { origin: _, ...start } = slackStart(s, { task: slackTask() });
   return started({
     ...start,
-    readBefore: { sources, standings: standingsOf(author), restsOn: sources },
+    readBefore: {
+      sources,
+      standings: standingsOf(author),
+      restsOn: sources,
+      asked: { inputId, topicId: s.topicId },
+    },
   });
 };
 

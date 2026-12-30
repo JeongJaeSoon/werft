@@ -41,14 +41,6 @@ export const turnRequesterSchema = z.discriminatedUnion("kind", [
 ]);
 export type TurnRequester = z.infer<typeof turnRequesterSchema>;
 
-export const CARRIED_REASON_VALUES = [
-  "continuation",
-  // Not a carry of the requester: the turn whose push request this follows.
-  "push_follow_up",
-  // Nor is this: the turn that armed the wait this turn was woken by.
-  "wait",
-] as const;
-
 /**
  * The turn that handed its requester down, and why. Only the one just
  * before: each carry writes it anew.
@@ -85,6 +77,12 @@ const carried = {
    * copied on a carry.
    */
   recovered_by: receiptActorSchema.nullable().optional(),
+  /**
+   * The turn asks to undo what was done for a message its person took out, by
+   * the sequence of the turn that message was: no word that has work which was
+   * stopped go on. Copied on a carry.
+   */
+  undoes: z.number().int().positive().optional(),
 };
 export const requesterAuthSchema = z.discriminatedUnion("method", [
   z.object({

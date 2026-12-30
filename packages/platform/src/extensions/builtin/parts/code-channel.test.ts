@@ -28,9 +28,11 @@ describe(WERFT_CODE_CHANNEL_TOOL, () => {
 
   test("tells the agent why the work stays, for it to say", async () => {
     const tool = toolWith({ refused: "Not approved yet." });
-    expect(await tool.call({}, CALL)).toEqual({
-      isError: true,
-      content: [{ type: "text", text: "Refused: Not approved yet." }],
+    const { isError, content } = await tool.call({}, CALL);
+    expect(isError).toBe(true);
+    expect(JSON.parse(content[0]?.text ?? "").error).toMatchObject({
+      code: "code_channel_not_opened",
+      message: "The work stays in this thread: Not approved yet.",
     });
   });
 

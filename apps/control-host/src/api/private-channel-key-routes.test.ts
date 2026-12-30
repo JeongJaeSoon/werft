@@ -347,6 +347,7 @@ function app(reached: Record<string, unknown> = {}) {
           restarts: store("restarts"),
         }),
         unreached("endingNotices"),
+        unreached("accountNotices"),
       );
       registerMemberRoutes(
         router,

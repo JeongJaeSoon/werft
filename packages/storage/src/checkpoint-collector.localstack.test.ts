@@ -127,7 +127,7 @@ function memoryStore(
         fencedAttemptIds: new Set(),
       };
     },
-    async readPushPinnedRevisions() {
+    async readForkPinnedRevisions() {
       return [];
     },
     async readRetiredRevisions() {

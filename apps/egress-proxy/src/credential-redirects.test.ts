@@ -80,8 +80,7 @@ const redirectTo = (location: string) =>
 
 const signal = new AbortController().signal;
 const who = { session_id: "sess-redirects" };
-const REFUSED =
-  "upstream redirected to a host the packages route does not follow\n";
+const REFUSED = /"code":"package_not_checked".*does not follow/;
 
 describe("followRedirects", () => {
   test("follows to a host the grant names, at its public address, with nothing the grant added", async () => {
@@ -135,7 +134,7 @@ describe("followRedirects", () => {
       );
       if (!("refused" in followed)) throw new Error("followed");
       expect([named, followed.refused.status]).toEqual([named, 502]);
-      expect(await followed.refused.text()).toBe(REFUSED);
+      expect(await followed.refused.text()).toMatch(REFUSED);
       expect([named, reasons()]).toEqual([
         named,
         ["destination is not allowlisted"],
@@ -159,7 +158,7 @@ describe("followRedirects", () => {
     );
     if (!("refused" in followed)) throw new Error("followed");
     expect(followed.refused.status).toBe(502);
-    expect(await followed.refused.text()).toBe(REFUSED);
+    expect(await followed.refused.text()).toMatch(REFUSED);
     expect(reasons()).toEqual(["10.0.0.5 is private, not public"]);
     expect(sent).toHaveLength(0);
   });
@@ -179,7 +178,7 @@ describe("followRedirects", () => {
     );
     if (!("refused" in followed)) throw new Error("followed");
     expect(followed.refused.status).toBe(502);
-    expect(await followed.refused.text()).toBe("upstream redirected\n");
+    expect(await followed.refused.text()).toMatch(REFUSED);
     expect(sent).toHaveLength(5);
   });
 });

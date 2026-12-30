@@ -64,6 +64,7 @@ export function createPostgresConversationRoutineProposals(
           channel_id: string | null;
           thread_ts: string | null;
           asked_ts: string | null;
+          floor: boolean;
           requester_name: string | null;
           fixed_locale: UserLocale | null;
           person_locale: UserLocale | null;
@@ -81,7 +82,7 @@ export function createPostgresConversationRoutineProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              ${turnAskedTs(sql`t`)} AS asked_ts,
+              ${turnAskedTs(sql`t`)} AS asked_ts, tp.floor,
               u.display_name AS requester_name,
               ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
               u.locale AS person_locale,
@@ -108,7 +109,7 @@ export function createPostgresConversationRoutineProposals(
           turn.installation_id === null ||
           turn.slack_app_id === null ||
           turn.channel_id === null ||
-          !turn.thread_ts ||
+          (!turn.thread_ts && !turn.floor) ||
           turn.asked_ts === null
         ) {
           return settle("no_thread");
@@ -136,15 +137,14 @@ export function createPostgresConversationRoutineProposals(
         });
         if (card === null) return settle("no_run_left");
         // The topic's thread is the mention's own when it was asked at the
-        // top of the channel.
+        // top of the channel, as every message of a DM's talk is.
+        const askedIn = turn.thread_ts || turn.asked_ts;
         const { sources } = turn.routine_draft;
         const runThreadTs =
-          routineResultsIn(
-            turn.routine_draft,
-            turn.asked_ts === turn.thread_ts,
-          ) === "channel"
+          routineResultsIn(turn.routine_draft, turn.asked_ts === askedIn) ===
+          "channel"
             ? null
-            : turn.thread_ts;
+            : askedIn;
         // The zone by the name it is known by here.
         const draft: ConversationRoutineDraft = {
           ...turn.routine_draft,
@@ -178,7 +178,7 @@ export function createPostgresConversationRoutineProposals(
           installationId: turn.installation_id,
           kind: "routine_proposal",
           channelId: turn.channel_id,
-          threadTs: turn.thread_ts,
+          threadTs: turn.thread_ts ?? "",
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
@@ -208,6 +208,7 @@ export function createPostgresConversationRoutineProposals(
             },
             ...(locale === null ? {} : { locale }),
             ...(name ? { requested_by: name } : {}),
+            ...(turn.floor && { in_talk: true as const }),
           },
           dedupeKey: routineProposalDedupeKey(turnId),
           sources: turn.sources,

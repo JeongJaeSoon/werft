@@ -711,32 +711,29 @@ describe("files an agent picked for its answer", () => {
 describe("more files than an answer takes", () => {
   const paths = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, at) => `out/${from + at}.csv`);
-  const leftOut = /say in your answer how many .* in the session/;
 
-  test("in one call: none is taken, and the agent is to say what it leaves out", async () => {
+  test("in one call: none is taken, and the agent is told how many more it takes", async () => {
     const at = await work();
     const { refused, text } = await send(at, paths(1, 11));
     expect(refused).toBe(true);
-    expect(text).toMatch(leftOut);
-    expect(text).toContain("It takes 10 more: put these in one archive");
+    expect(text).toContain("it takes 10 more");
+    expect(text).toContain("in one archive");
     expect(await picked()).toBe(0);
     expect((await send(at, ["out/all.zip"])).refused).toBeUndefined();
     expect(await picked()).toBe(1);
   });
 
-  test("over two calls: the first stand, and the agent is to say what it leaves out", async () => {
+  test("over two calls: the first stand, and the agent is told how many more it takes", async () => {
     const at = await work();
     expect((await send(at, paths(1, 8))).refused).toBeUndefined();
     const over = await send(at, paths(9, 11));
     expect(over.refused).toBe(true);
-    expect(over.text).toMatch(leftOut);
-    expect(over.text).toContain("It takes 2 more");
+    expect(over.text).toContain("it takes 2 more");
     expect(await picked()).toBe(8);
     expect((await send(at, paths(9, 10))).refused).toBeUndefined();
     const full = await send(at, paths(11, 11));
     expect(full.refused).toBe(true);
-    expect(full.text).toMatch(leftOut);
-    expect(full.text).toContain("takes no more");
+    expect(full.text).toContain("it takes no more");
     expect(await picked()).toBe(10);
   });
 });

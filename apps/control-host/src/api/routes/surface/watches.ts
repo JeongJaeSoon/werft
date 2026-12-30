@@ -1,4 +1,6 @@
 import {
+  accountAskParamsSchema,
+  answerAccountAskRequestSchema,
   endingNoticeParamsSchema,
   type SessionId,
   sessionIdParamsSchema,
@@ -13,6 +15,7 @@ import {
   waitParamsSchema,
 } from "@werft-ai/contracts/watches-api";
 import type {
+  AccountNoticeService,
   EndingNoticeService,
   SessionRestartService,
   StoppedWaitService,
@@ -32,6 +35,7 @@ export function registerWatchRoutes(
   stoppedWaits: Pick<StoppedWaitService, "markSeen">,
   restarts: SessionRestartService,
   endingNotices: Pick<EndingNoticeService, "markSeen">,
+  accountNotices: Pick<AccountNoticeService, "answer">,
 ) {
   apiRoute(router, "listWatches", async (context) => {
     const query = requireQuery(context, listWatchesQuerySchema);
@@ -77,6 +81,13 @@ export function registerWatchRoutes(
   apiRoute(router, "markSessionEndingSeen", async (context) => {
     const params = requireParams(context, endingNoticeParamsSchema);
     await endingNotices.markSeen(context.get("caller"), params.id);
+    return context.body(null, 204);
+  });
+
+  apiRoute(router, "answerAccountAsk", async (context) => {
+    const params = requireParams(context, accountAskParamsSchema);
+    const answer = await parseJsonBody(context, answerAccountAskRequestSchema);
+    await accountNotices.answer(context.get("caller"), params.id, answer);
     return context.body(null, 204);
   });
 }

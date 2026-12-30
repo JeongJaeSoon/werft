@@ -168,6 +168,13 @@ const HANDOFF_END_WORDS: Readonly<Record<HandoffEndReason, string>> = {
   agent_unavailable: "Not done: the person who asked cannot use that agent.",
   agent_paused: "Not done: that agent is paused.",
   no_budget: "Not done: that agent has no budget left to work with.",
+  budget_too_small:
+    "Not done: that agent has a little budget left, but too little for one model call.",
+  budget_held:
+    "Not done: other work that agent is doing held what is left of its budget. It can be handed on again once that work ends.",
+  session_limit: "Not done: its session reached a limit set for it.",
+  unknown_price:
+    "Not done: what a call of that agent's model costs cannot be counted, as its price is not known. A workspace owner has to look at it.",
   asker_gone: "Not done: the person who asked may not have work done any more.",
   could_not_start: "Not done: its session could not be started.",
   not_answered:

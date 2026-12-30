@@ -66,7 +66,6 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   raiseSettingsGeneration,
-  rebindCarriedPushes,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 import { providerConnectionColumns } from "./live-columns.ts";
@@ -518,7 +517,7 @@ function consoleWrites(
     if (workspaceId === null) {
       throw new Error("no workspace yet to keep a stored value under");
     }
-    const changed = await writeSecretInTx(
+    return writeSecretInTx(
       tx,
       keys,
       {
@@ -529,10 +528,6 @@ function consoleWrites(
       value,
       actor.userId,
     );
-    if (owner.kind === "repository") {
-      await rebindCarriedPushes(tx, owner.id);
-    }
-    return changed;
   };
 
   /** The locks, then the actor's role for `kind`, then `write`. */

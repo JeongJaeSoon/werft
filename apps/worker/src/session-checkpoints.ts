@@ -54,8 +54,6 @@ import {
   type AttachedKnown,
   attachedKnown,
   basesToFetch,
-  captureLeavingAttached,
-  leftToAttached,
   placeAttached,
 } from "./attached-commits.ts";
 import {
@@ -68,9 +66,9 @@ import {
   InstructionsPins,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
-import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
+import type { SessionHistory } from "./capture-history.ts";
 import type { Refusal } from "./capture-refusal.ts";
-import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
+import { RemoteWaits } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
   claimScope,
@@ -89,6 +87,7 @@ import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
   attachMoved,
+  captureGrounds,
   type LeftToRemote,
   type RemoteBaseOptions,
   type RemoteCommits,
@@ -137,6 +136,11 @@ import {
   transcriptsWith,
   versionsOf,
 } from "./restore-plan-parts.ts";
+import {
+  captureSession,
+  saveRefusal,
+  sessionCapture,
+} from "./session-capture.ts";
 import { StageTimer } from "./stage-timer.ts";
 import {
   besideTree,
@@ -151,13 +155,12 @@ import {
   workerScratch,
 } from "./workspace.ts";
 import {
-  captureWorkspace,
+  type captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
   type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
-  workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
   indexOutputs,
@@ -248,7 +251,7 @@ export type SessionCheckpointsOptions = {
   random?: () => number;
 };
 
-type Bound = {
+export type Bound = {
   claim: BootstrapClaimResponse;
   /** Carried into every bundle this run captures (`CHECKPOINT_INSTRUCTIONS_REF`). */
   instructions: InstructionsPins;
@@ -1221,16 +1224,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   async workspaceRefused(): Promise<string | undefined> {
-    return workspaceRefusal({
-      root: this.#options.workspaceRoot,
-      signal: new AbortController().signal,
-      limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-      instructions: this.#bound?.instructions.pin,
-      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits, true),
-      // The capture marks a repository-less session's new files tracked
-      // first, so no limit on untracked files applies to them.
-      untracked: this.#bound?.claim.workspace.repository !== null,
-    });
+    return saveRefusal(this.#options, this.#bound, this.#remoteWaits);
   }
 
   async workspaceSeal() {
@@ -1493,7 +1487,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       this.#checkpointBefore(bound, request.revision, light),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-    const maxBundleBytes = limits.maxBundleBytes;
     const workspaceLimit =
       request.checkpoint_workspace_limit_bytes ??
       bound.claim.checkpoint_workspace_limit_bytes ??
@@ -1510,41 +1503,20 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // Whether the workspace still reads as this capture took it.
     let stillReads: () => Promise<boolean>;
     try {
-      const workspaceCapture =
-        this.#options.captureWorkspace ?? captureWorkspace;
-      const waits = this.#remoteWaits;
-      const grounds = submoduleGrounds(this.#options, bound, waits);
-      const capture = (
-        extra: Partial<Parameters<typeof captureWorkspace>[0]>,
-      ) =>
-        workspaceCapture({
-          root: this.#options.workspaceRoot,
-          bundlePath: join(spool, "workspace.bundle"),
-          signal: new AbortController().signal,
-          limits: {
-            ...limits,
-            maxUntrackedBytes: Math.min(
-              limits.maxUntrackedBytes,
-              workspaceLimit,
-            ),
-          },
-          instructions: bound.instructions.pin,
-          ...grounds,
-          markNewFiles: bound.claim.workspace.repository === null,
-          keepBranches: true,
-          instructionFiles: this.#options.instructionFiles,
-          // The server asks for all of the light checkpoint or none of it.
-          ...(light && { writeIndex: true, writeStash: true }),
-          ...extra,
-        });
-      const left = await leftToAttached(this.#options.workspaceRoot, bound);
+      const capture = sessionCapture(this.#options, bound, {
+        grounds: captureGrounds(this.#options, bound, this.#remoteWaits),
+        bundlePath: join(spool, "workspace.bundle"),
+        light,
+        limits: {
+          ...limits,
+          maxUntrackedBytes: Math.min(limits.maxUntrackedBytes, workspaceLimit),
+        },
+      });
       captured = await timer.time("git", () =>
-        captureLeavingAttached(capture, {
-          remote: light ? bound.remote : undefined,
-          ...(light ? left : { doubted: [] }),
-          history: { ...bound.history, authors: sessionAuthors(bound.claim) },
+        captureSession(capture, this.#options.workspaceRoot, bound, {
+          light,
           previous,
-          maxBundleBytes,
+          maxBundleBytes: limits.maxBundleBytes,
           fits: (capture) => pinnedBy(capture) <= workspaceLimit,
         }),
       );

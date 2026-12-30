@@ -22,6 +22,7 @@ import {
   conversationTopics,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { floorTopicOf, placeFloor } from "./floor-topics.ts";
 import { dropUnlistenedBuffer, lockAgentsForTally } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -229,6 +230,20 @@ export function createPostgresConversationStore(
     };
   }
 
+  async function findOrCreateFloorTopic(
+    conversationId: ConversationId,
+    place: Omit<ThreadAlias, "threadTs"> | null,
+  ): Promise<ConversationTopicId> {
+    const topicId = await floorTopicOf(db, conversationId);
+    if (place !== null) {
+      await placeFloor(db, topicId, {
+        teamId: slackScopeSegmentSchema.parse(place.teamId),
+        channelId: slackScopeSegmentSchema.parse(place.channelId),
+      });
+    }
+    return topicId;
+  }
+
   const channelRow = (key: ChannelConversationKey) =>
     and(
       eq(conversations.workspaceId, key.workspaceId.toLowerCase()),
@@ -311,6 +326,7 @@ export function createPostgresConversationStore(
   return {
     findOrCreateConversation,
     findOrCreateThreadTopic,
+    findOrCreateFloorTopic,
     recordChannelState,
     recordChannelName,
   };

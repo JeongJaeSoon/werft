@@ -101,7 +101,7 @@ test("an upstream on credential lists left set is refused by its route without a
     proxy: `http://127.0.0.1:${forwardPort}`,
   });
   expect(forwarded.status).toBe(403);
-  expect(await forwarded.text()).toContain("not allowlisted");
+  expect(await forwarded.text()).toContain('"code":"address_not_allowed"');
 
   const routed = await fetch(
     `http://127.0.0.1:${credentialPort}/provider/v1/messages`,

@@ -92,7 +92,11 @@ function reader() {
   const digests = new Map<object, string>();
   const words = new Set<string>();
   const read = (value: unknown): unknown => {
-    if (typeof value === "function") return `function ${value}`;
+    // A bundler numbers a name two modules share (`utf8`, `utf82`), and which
+    // one gets the number depends on what it dropped.
+    if (typeof value === "function") {
+      return `function ${value}`.replace(/\b([A-Za-z_$][\w$]*?)\d+\b/g, "$1");
+    }
     if (typeof value === "bigint") return `${value}n`;
     if (typeof value !== "object" || value === null) return value ?? null;
     if (value instanceof RegExp) return `${value}`;
@@ -155,6 +159,31 @@ test("every schema of the contracts checks the same without its descriptions", a
   expect(before.words.length).toBeGreaterThan(200);
   expect(after.words).toEqual([]);
   expect(after.schemas).toEqual(before.schemas);
+}, 60_000);
+
+// Loading every entry module keeps every export, so it shows nothing of what a
+// bundle drops. The console's client reaches the schemas through this one.
+test("every response check keeps all its parts in a bundle that drops the unread", async () => {
+  const responses = async (name: string, plugins: Bun.BunPlugin[]) => {
+    const { outputs } = await Bun.build({
+      entrypoints: [
+        join(root, "packages", "core", "src", "schemas", "responses.gen.ts"),
+      ],
+      outdir: join(scratch, name),
+      target: "bun",
+      plugins,
+    });
+    const { responseSchemas } = await import(outputs[0]?.path ?? "");
+    const { read } = reader();
+    return Object.fromEntries(
+      Object.entries(responseSchemas).map(([key, value]) => [key, read(value)]),
+    );
+  };
+  const before = await responses("responses-written", []);
+  expect(Object.keys(before).length).toBeGreaterThan(300);
+  expect(await responses("responses-built", [bunSchemaDescriptions])).toEqual(
+    before,
+  );
 }, 60_000);
 
 test("the console's own build carries no description", async () => {

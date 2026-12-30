@@ -362,15 +362,14 @@ describe("session event archiving", () => {
     ).toEqual([NO_ACTIVITY, NO_ACTIVITY]);
   });
 
-  test("leaves sessions alone that are recent, running, waiting, pushing or past the projections", async () => {
+  test("leaves sessions alone that are recent, running, waiting or past the projections", async () => {
     await projectionsCaughtUp();
     const recent = await session(100);
     const running = await session();
     const waiting = await session();
-    const pushing = await session();
     const undecided = await session();
     const beyond = await session();
-    for (const id of [recent, running, waiting, pushing, undecided, beyond]) {
+    for (const id of [recent, running, waiting, undecided, beyond]) {
       await seedEvents(id, 20);
     }
     await client.query(
@@ -393,11 +392,6 @@ describe("session event archiving", () => {
        SELECT 'req-1', $1, id, 'att', 'permission', '{}', 'h', now() + interval '1 day'
        FROM turns WHERE session_id = $1 LIMIT 1`,
       [waiting],
-    );
-    await client.query(
-      `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id)
-       VALUES ($1, $2, $3::uuid, 'repo', 1, repeat('a', 40), 'agent/' || $3::text, 'requested', '{}', $1)`,
-      [crypto.randomUUID(), OWNER, pushing],
     );
     await client.query(`SET session_replication_role = origin`);
     // The projections have read up to the beyond session's tenth event.
@@ -431,7 +425,7 @@ describe("session event archiving", () => {
       events: 20,
     });
     expect(await eventRows(beyond)).toHaveLength(0);
-    for (const id of [recent, running, waiting, pushing, undecided]) {
+    for (const id of [recent, running, waiting, undecided]) {
       expect(
         await rows(
           `SELECT 1 FROM session_event_archives WHERE session_id = $1`,

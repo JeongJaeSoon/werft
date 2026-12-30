@@ -67,7 +67,7 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
-import { pauseBlocker } from "./sessions/pause-control.ts";
+import { openSystemPark, pauseBlocker } from "./sessions/pause-control.ts";
 import { readInputWaits } from "./sessions/pending-requests.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
@@ -2647,40 +2647,6 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toEqual([]);
   });
 
-  test("request_park pauses the session for input once, and only for a turn a person must end", async () => {
-    const { sessionId, worker } = await runningSession();
-    const parkOf = (who: Worker, turnId = who.scope.turn_id) =>
-      gateway.requestPark(who.principal, { ...who.scope, turn_id: turnId });
-    const status = (work: Promise<unknown>) =>
-      work.then(
-        () => null,
-        (error) =>
-          error instanceof WorkerGatewayError ? error.status : Number.NaN,
-      );
-
-    // Nothing open to wait on.
-    expect(await status(parkOf(worker))).toBe(409);
-    expect(await status(parkOf(worker, "99"))).toBe(404);
-
-    await register(worker);
-    const opened = await parkOf(worker);
-    expect(await sessionRow(sessionId)).toMatchObject({
-      admissionState: "pausing",
-      pauseReason: "awaiting_input",
-    });
-    expect(await receipt(opened.pause_control_id)).toMatchObject({
-      operation: "pause",
-      status: "accepted",
-      actor: null,
-    });
-    // A resent request is the same park.
-    expect(await parkOf(worker)).toEqual(opened);
-    expect((await poll(worker)).control).toMatchObject({
-      control_id: opened.pause_control_id,
-      kind: "park",
-    });
-  });
-
   test("retry_restore of a parked session reports it waiting for input", async () => {
     const { owner, sessionId, requestId } = await parked();
     // Its restores kept failing.
@@ -2819,9 +2785,11 @@ integration("parked pending requests on PostgreSQL", () => {
     const { worker } = await claim(sessionId);
     const requestId = await register(worker);
 
-    const opened = await gateway.requestPark(worker.principal, worker.scope);
+    const pauseId = await store.transaction(async (tx) =>
+      openSystemPark(tx, await sessionRow(sessionId), new Date()),
+    );
     expect((await poll(worker)).control).toMatchObject({
-      control_id: opened.pause_control_id,
+      control_id: pauseId,
       kind: "park",
     });
     await finalizeParked(worker, "input_wait_parked");

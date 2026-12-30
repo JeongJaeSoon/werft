@@ -1,17 +1,19 @@
 ---
 title: "One-to-one conversations"
-description: Chat one-to-one with an agent in the web console, and carry on in a task session or a Slack DM.
+description: Keep one continuing conversation with an agent in the web console and Slack DMs, and follow the work it takes on in threads.
 ---
 
-Chat one-to-one with an agent in the web console. Ask and get answers here, and hand work that needs tools to a task session. With a linked Slack account, the conversation also continues in your Slack DM.
+Your one-to-one conversation with an agent is one that continues. Come back days later and pick up where you left off. When the agent takes on work, a **thread** for it appears beside the conversation. With a linked Slack account, your Slack DM and the web are the same conversation.
 
-Click an agent's name in the sidebar to open your **Conversations** screen with it. If the name is not there, click **All N ›** in the **Agents** heading to find it. The conversation shows your messages as one stream, with a line where the topic changes. Selecting a topic under **Topics** in the panel on the right leaves only its messages; **Show the whole conversation** brings the rest back. The panel's **Sessions** tab lists the sessions you started with the agent, and its **Memory** tab the files the agent wrote about you. Only you read, edit and delete those files ([Memory](/agents/memory#memory-files)). To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
+Click an agent's name in the sidebar to open your **Conversations** screen with it. If the name is not there, click **All N ›** in the **Agents** heading to find it. The thread list stands beside the conversation. On a narrower screen, click **Threads** to open it.
+
+**Sessions and memory** at the top shows the sessions you started with the agent and the memory files the agent wrote about you. Only you read, edit and delete those files ([Memory](/agents/memory#memory-files)). To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
 
 On a narrow screen such as a phone, go in through **Agents** in the tab line at the bottom, and start a new session with **New conversation** (the pen) at the top right. A dimmed pen means you do not have the `sessions:write` permission.
 
 ## Visibility and access
 
-Topics and messages are visible only to you. Workspace owners cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/audit#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
+Messages, summaries and thread titles are visible only to you. Workspace owners cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/audit#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
 
 The agents list shows the switched-on agents that you manage or that your team is in charge of. An agent marked "Chat off" does not take one-to-one conversations. You cannot send messages to an agent you do not have permission to use.
 
@@ -24,26 +26,42 @@ The tabs at the top narrow the list to one state: **Waiting for an answer**, **I
 ## Start a conversation and send messages
 
 1. Choose an agent in the sidebar or on the **Agents** screen.
-2. Your message goes on with the latest topic. To start another, click **New topic** in the **Topics** tab; to go on with an earlier one, select it there.
-3. Write a message (1 to 16,000 characters) and press `Enter` to send. `Shift+Enter` starts a new line.
+2. Write a message (1 to 16,000 characters) and press `Enter` to send. `Shift+Enter` starts a new line.
 
 Werft keeps a copy of each message you send, and the cost comes out of that agent's monthly budget. A message waits its turn behind earlier ones. After 10 seconds of waiting you see "Working through earlier requests. It will answer shortly.", and while the agent tries again, "Trying again."
 
-**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer."; if it opened a task session, "Handed this to a task." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Task reports](/integrations/slack#task-reports).
+**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Task reports](/integrations/slack#task-reports).
 
-### Handing off to a task session
+When the conversation grows long, the agent's judgment model sums up its older part. The cost of those calls also comes out of that agent's budget. The messages themselves stay, and you can scroll up to read them. A summary is used only in your own conversation.
 
-The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a task session, for example "Start this as a new task" ([Workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers)). A card appears in the conversation when the session opens. Click **Open session** and carry on there.
+### Work in threads [#threads]
 
-When it is not clear what to do, the agent checks with you before it starts. It shows in the conversation what it understood: click **Start** if that is right, or **Edit** to change it first. The text you see becomes the session's first message as it is. When it has nothing to show, it asks you to write what you want done in one sentence.
+The agent does work that changes files, runs commands or takes minutes in a thread. Each piece of work opens one task session, and the conversation goes on meanwhile. A line with the thread's name stands under the message that asked for the work and beside answers that came from the thread. Click that line, or the thread in the list, to open its steps and messages and reply right there.
+
+- **The list** is grouped into **Waiting for your answer**, **In progress** and **Idle**.
+- **Results and questions**: the result of the work, permission requests and questions that need your answer also show once in the conversation. You can allow a request in the conversation or in the thread. When several requests wait, one card over the message box takes you through them with **Previous request** and **Next request**.
+- **Unfinished work**: when work fails, stops partway, is cancelled, or its end cannot be confirmed, the line of that answer says so. Files made until then show with it.
+- **Messages in a thread**: answers to what you ask in a thread stay in that thread.
+- **Unclear work**: when it is not clear what to do, the agent asks in that thread.
+- **Delayed work**: when more than 24 hours have passed since the agent decided to start some work, for example because the server was off, it is not started, and the message that asked for it says so. In Slack the conversation is told once, with everything that was held up in one message that gives each request's time and link. When you are shown what will be done before it starts, the time counts from when you click **Start**. Ask again if you still need it.
+
+**Session details** in a thread shows the tools used and the cost. The short turns of a one-to-one conversation carry no MCP servers and no skills. When work needs them, ask the agent to open a thread, for example "Start this as a new task" ([Workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers)).
+
+Work started from a one-to-one conversation on the web also uses the accounts you linked under [Your own account](/agents/mcp-servers#workspace-mcp-personal-account).
+
+### Move a message to another thread [#move]
+
+If a message went to the wrong thread, click **⌄** on the line under it. Send it to another thread or a new one, or take it out of the thread. You can move only your own messages, and the first message that opened a thread cannot be taken out.
+
+The message stays in the earlier thread, marked **Moved**. The agent undoes what it did for that message and says what remains if something could not be undone. Work it handed to other agents for that message ends, and work handed on for other messages goes on. If it worked on several messages together and cannot tell which one the work was for, that work does not end, and the agent says what is still being done. If the thread is at rest because you denied a request or stopped the work, the agent undoes only that, and the rest of the work stays stopped until you write in the thread again. The same goes for a message that had set the resting work going again. If the earlier thread takes no more messages, so the agent could not be asked to undo anything, a notice says so after the move. Slack has no menu for moving, so move a message written in Slack on the web too.
 
 ### Attach files [#files]
 
 Click **+** (Attach files) in the message box, drag files in, or paste them. You can send files with no text. The number and size limits are the same as in [Send a message](/messages/send#attachments).
 
-A short turn reads only the files' names. When the work needs the files read, the agent opens a task session that only you can see, and the files go to that session. A session card appears in the conversation. It shows whether the work is done and how many files were made, and clicking it takes you to the session with the answer and the files.
+A short turn reads only the files' names. When the work needs the files read, the agent opens a thread, and the files go to it. The answer and the files it made show in both the thread and the conversation, and you can download them from either.
 
-If the session cannot open because of permission, budget, or an emergency stop, you see why. Your message and files stay in the conversation. Files you attached earlier that have not gone to any session go along with the next session opened from the same topic.
+If the thread cannot open because of permission, budget, or an emergency stop, you see why. Your message and files stay in the conversation. Files you attached earlier that have not gone to any thread go along with the next one opened, if they are in your latest 12 messages.
 
 ### Today and tomorrow
 
@@ -59,11 +77,15 @@ On an installation with no response server, an agent may not take conversations 
 
 ## Use alongside Slack DMs
 
-If you have linked a Slack account, messages you send from the web are posted to your Slack DM with the agent app as `name (Web console)`, and the agent's replies go to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Task reports](/integrations/slack#task-reports).
+With a linked Slack account, your Slack DM with the agent app and the web are the same conversation. Messages you send from the web are posted to the DM as `name (Web console)`, and answers to what you write in the DM are posted right there in the DM. Work is done in the Slack thread of the message that asked for it, and its results and questions also show once in the DM. What you write in a thread stays in that thread.
+
+**Open in Slack** on the web and **Open on the web** in Slack lead to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Task reports](/integrations/slack#task-reports).
+
+An answer that could not be posted to the Slack DM within 24 hours of being finished stays in the conversation on the web only, with "Not posted to Slack, as a day had passed." under it. The time counts from when the answer was finished, not from when you wrote.
 
 A message whose Slack delivery cannot be confirmed is never sent again automatically. If you see "Could not confirm it reached Slack", click **Send to Slack again**.
 
-Conversations started in a Slack DM appear here too, as **Topic started in Slack**. Werft does not store the text of messages written in Slack; it reads them from Slack when you open the topic. If it cannot, it shows the reason and an **Open in Slack** link.
+Werft does not store the text of messages written in Slack; it reads them from Slack when you open the conversation. If it cannot, it shows the reason and an **Open in Slack** link. A message deleted in Slack can no longer be read in the conversation, and it is left out of the summary and of what the next answer is made from.
 
 ## API
 
@@ -71,10 +93,11 @@ Call these with a signed-in user's web session. API keys are refused.
 
 | Action | API |
 | --- | --- |
-| List topics | `GET /v1/agents/{id}/dm/topics` |
-| Read a topic's messages and turns | `GET /v1/agents/{id}/dm/topics/{topic_id}` |
-| Read messages and turns across topics, newest first | `GET /v1/agents/{id}/dm/messages` |
+| Read the conversation's messages and answers, newest first | `GET /v1/agents/{id}/dm/talk` |
+| List threads | `GET /v1/agents/{id}/dm/threads` |
+| Read a thread's messages and turns | `GET /v1/agents/{id}/dm/topics/{topic_id}` |
 | Send a message | `POST /v1/agents/{id}/dm/messages` |
+| Move your message to another thread | `POST /v1/agents/{id}/dm/messages/{message_id}/move` |
 | Send to Slack again | `POST /v1/agents/{id}/dm/messages/{message_id}/mirror` |
 
 ## Read next

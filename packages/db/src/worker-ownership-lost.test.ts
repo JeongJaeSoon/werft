@@ -44,6 +44,7 @@ import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { withoutLastTurn } from "./testing/last-turn.ts";
 import { launchSession } from "./testing/launches.ts";
 import { CATALOG } from "./testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
@@ -1236,7 +1237,7 @@ describe("the session after a lost turn", () => {
     expect(delivered.input?.turn_id).toBe("2");
     // Turn 2, with the lost turn's input put first: it came after the
     // checkpoint turn 2 starts from (cut-off-input.test.ts).
-    expect(delivered.input?.message).toBe(
+    expect(withoutLastTurn(delivered.input?.message ?? "")).toBe(
       `${NEW_WORKER_LINE}\n\n${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
     expect((await stateOf(worker.sessionId)).session.admission).toBe("active");

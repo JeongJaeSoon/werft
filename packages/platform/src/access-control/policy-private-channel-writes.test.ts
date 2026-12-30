@@ -732,7 +732,7 @@ describe("approving after the requester left the private channel", () => {
         auth_revision: 0,
       };
       const check = () =>
-        gateway.sessionAllow(
+        gateway.allowCheck(
           {
             kind: "session",
             sessionId: PRIVATE_SESSION,
@@ -744,7 +744,8 @@ describe("approving after the requester left the private channel", () => {
           {
             ...scope,
             turn_id: "1",
-            grant_request_id: PENDING,
+            allow: "session",
+            request_id: PENDING,
             tool_call_id: "toolu_later",
             input_hash: "a".repeat(64),
           },

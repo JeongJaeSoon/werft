@@ -35,6 +35,10 @@ const GIT_METADATA = /(^|\/)\.git(attributes|modules)$/;
  * has, which the bundle carries a tag over. Undefined when a prerequisite is
  * neither a tip of `chain` nor in the remote's history, which no server could
  * check the bundle against.
+ *
+ * An object the repository lacks is listed like any other. A workspace cloned
+ * without old contents has some of those, which are to be downloaded before
+ * the pack is written, and writing one fails while any is missing.
  */
 export async function lightObjects(
   git: LightGit,
@@ -52,8 +56,12 @@ export async function lightObjects(
   const negatives = ["--not", ...remote, ...chain];
   const objects = new Set(
     lines(
-      await git(["rev-list", "--objects", ...input.names, ...negatives]),
-    ).map((line) => line.slice(0, 40)),
+      await git([
+        ...["rev-list", "--objects", "--missing=print"],
+        ...[...input.names, ...negatives],
+      ]),
+      // Git marks one it lacks with a leading `?`.
+    ).map((line) => line.replace(/^\?/, "").slice(0, 40)),
   );
   const boundary = lines(
     await git(["rev-list", "--boundary", ...input.names, ...negatives]),

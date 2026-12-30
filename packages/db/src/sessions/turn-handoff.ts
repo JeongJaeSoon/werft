@@ -35,10 +35,11 @@ import {
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { saveBlockOfRow } from "./save-block-row.ts";
-import { carriedInput } from "./session-carries.ts";
+import { carriedInput, hearsFromTheStart } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
+import { talkToldFirst } from "./talk-told.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -204,9 +205,13 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
-  const carried = await carriedInput(tx, sources, session, turn, attempt.id);
-  if (carried !== null) {
-    delivered.message = `${carried}\n\n${delivered.message}`;
+  if (await hearsFromTheStart(tx, session, turn, attempt.id)) {
+    const carried = await carriedInput(tx, sources, session);
+    if (carried !== null) {
+      delivered.message = `${carried}\n\n${delivered.message}`;
+    }
+    const talk = await talkToldFirst(tx, sources, session);
+    if (talk !== null) delivered.message += `\n\n${talk}`;
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);

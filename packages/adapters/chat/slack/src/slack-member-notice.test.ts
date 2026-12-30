@@ -86,6 +86,11 @@ const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
   facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
+const FOUND: MemberNotice = {
+  kind: "malicious_package_found",
+  facts: { name: "foo-utils", version: "1.0.6" },
+};
+const TAKEN: MemberNotice = { ...FOUND, kind: "malicious_package_taken" };
 
 const message = (
   notice: MemberNotice,
@@ -413,12 +418,62 @@ describe("what a notice says", () => {
       "ja",
       "オーナーになりました\nサーバーの運用者があなたをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
+    [
+      FOUND,
+      "ko",
+      "설치한 패키지가 악성으로 확인됐습니다\n이 워크스페이스의 세션이 설치한 패키지(foo-utils 1.0.6)가 악성으로 확인됐습니다. 이 패키지를 설치한 세션에서 쓴 비밀 값을 교체하세요.",
+    ],
+    [
+      TAKEN,
+      "en",
+      "An installed package was found to be malicious\nfoo-utils 1.0.6, which a session you started installed, was found to be malicious. Replace the secrets used in that session. If you can't, tell a workspace owner.",
+    ],
+    [
+      TAKEN,
+      "ja",
+      "インストール済みのパッケージが悪意のあるものと確認されました\nあなたが開始したセッションがインストールした foo-utils 1.0.6 が、悪意のあるパッケージと確認されました。そのセッションで使ったシークレットを交換してください。交換する権限がない場合は、ワークスペースオーナーに知らせてください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("the owners are told who Slack turned off, what ended or was left, and where to undo it", () => {
+    const of = (
+      how: "disabled" | "blocked" | "still_in",
+      locale: "ko" | "en" | "ja",
+    ) =>
+      message(
+        {
+          kind: "member_access_ended",
+          facts:
+            how === "disabled"
+              ? { how, member_name: "Kim", invites: 2, agents: ["Docs", "Ops"] }
+              : { how, member_name: "Kim" },
+        },
+        locale,
+      ).text;
+    const [ko, en, ja] = (["ko", "en", "ja"] as const).map((locale) =>
+      of("disabled", locale),
+    );
+    expect(ko).toContain("Slack에서 Kim 님의 계정이 비활성화되었습니다.");
+    expect(ko).toContain("관리자가 없어진 에이전트: Docs, Ops.");
+    expect(ko).toContain("이 사람이 보낸 초대 2개가 취소되었습니다.");
+    expect(ko).toContain("멤버 화면에서 다시 활성화할 수 있습니다.");
+    expect(en).toContain("Agents left without a manager: Docs, Ops.");
+    expect(en).toContain("2 invites they sent were canceled.");
+    expect(ja).toContain(
+      "管理者がいなくなったエージェント: Docs、Ops。この人が送った招待 2 件が取り消されました。",
+    );
+    expect(of("blocked", "ko")).toContain("비활성화하지 않고");
+    // What the one told can do: only the operator moves that role for them.
+    expect(of("blocked", "ko")).toContain("서버 운영자에게 다른 오너를");
+    expect(of("blocked", "en")).toContain("ask the server operator");
+    expect(of("blocked", "ja")).toContain("サーバーの運用者に");
+    expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
+  });
 
   test("one queued before the roles were renamed still says whom to ask", () => {
     const queued = (restored_by: string) =>
@@ -448,6 +503,8 @@ describe("what a notice says", () => {
       HIDDEN,
       ADDED,
       approve,
+      FOUND,
+      TAKEN,
     ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
@@ -462,6 +519,8 @@ describe("what a notice says", () => {
       `${CONSOLE}/sessions/hidden/h1`,
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
+      `${CONSOLE}/package-security`,
+      `${CONSOLE}/sessions`,
     ]);
   });
 

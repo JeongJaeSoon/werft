@@ -36,7 +36,7 @@ import { parseRunState } from "./run-state.mjs";
 const STOP_GRACE_SEC = 120;
 // The worker's empty-input poll; the margin on top of one idle time.
 const INPUT_POLL_SEC = 20;
-const CUT_OFF_LINE = "The request before this one was cut off midway. It was:";
+const CUT_OFF_LINE = "The request that was not finished:";
 const STOPPED_LINE =
   "The background work this session had left running was stopped after the last turn";
 const TERMINAL = [

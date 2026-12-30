@@ -543,11 +543,6 @@ describe("tool policy", () => {
     expect(DEFAULT_TOOL_POLICY).toEqual({ builtin: "allow", mcp: "ask" });
   });
 
-  test("a card without a tool policy keeps the hash it had before one existed", () => {
-    const parsed = agentCardSchema.parse(card);
-    expect("tool_policy" in parsed.capabilities).toBe(false);
-  });
-
   test("a card names allow, ask or deny per MCP tool and nothing else", () => {
     const parsed = agentCardSchema.parse({
       ...card,

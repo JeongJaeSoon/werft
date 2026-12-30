@@ -211,12 +211,12 @@ const fulfil = (route: Route, body: unknown) =>
 
 const TOPIC = "00000000-0000-4000-8000-00d000000001";
 /** A conversation several windows long. */
-const LONG_DM = {
-  messages: Array.from({ length: 20 }, (_, at) => {
+const LONG_TALK = {
+  items: Array.from({ length: 20 }, (_, at) => {
     const minute = String(at).padStart(2, "0");
-    const id = `00000000-0000-4000-8000-00d1000000${minute}`;
     return {
-      id,
+      kind: "message",
+      id: `00000000-0000-4000-8000-00d1000000${minute}`,
       source: "web",
       sent_at: `2026-12-15T01:${minute}:00.000Z`,
       body: `Question ${at + 1}`,
@@ -241,26 +241,36 @@ const LONG_DM = {
       ],
       topic_id: TOPIC,
       session_ids: [],
+      threads: [],
     };
   }),
   next_cursor: null,
+  topic_id: TOPIC,
+  in_slack: null,
+  hidden_topics: [],
   open: false,
   dm_enabled: true,
+  rollout_on: true,
 };
 
-/** More of the reader's sessions than the panel beside the conversation holds. */
-const sessionList = (
-  fixtures.responses["/v1/sessions?limit=15"] as {
-    json: { items: { id: string }[] };
-  }
-).json;
-const LONG_SESSIONS = {
-  ...sessionList,
+/** More threads than the list beside the conversation holds. */
+const LONG_THREADS = {
   items: Array.from({ length: 40 }, (_, at) => ({
-    ...sessionList.items[0],
     id: `00000000-0000-4000-8000-00d3000000${String(at).padStart(2, "0")}`,
-    title: `Session ${at + 1}`,
+    started_at: "2026-12-15T01:00:00.000Z",
+    last_activity_at: "2026-12-15T01:00:00.000Z",
+    first_message: {
+      source: "web",
+      preview: `Thread ${at + 1}`,
+      body_state: null,
+    },
+    open: false,
+    slack_thread: null,
+    group: "resting",
+    session: null,
+    from_talk: [],
   })),
+  next_cursor: null,
 };
 
 for (const { width, height } of [
@@ -270,24 +280,24 @@ for (const { width, height } of [
   { width: 390, height: 900 },
 ]) {
   scene(
-    `a long one-to-one conversation and its long panel scroll in their own boxes at ${width}×${height}`,
+    `a long one-to-one conversation and its many threads scroll in their own boxes at ${width}×${height}`,
     async (open) => {
       const page = await open({ width, height });
-      await page.route(`**/v1/agents/${reviewer.id}/dm/messages?*`, (route) =>
-        fulfil(route, LONG_DM),
+      await page.route(
+        (url) => url.pathname === `/v1/agents/${reviewer.id}/dm/talk`,
+        (route) => fulfil(route, LONG_TALK),
       );
-      await page.route("**/v1/sessions?*", (route) =>
-        fulfil(route, LONG_SESSIONS),
+      await page.route(
+        (url) => url.pathname === `/v1/agents/${reviewer.id}/dm/threads`,
+        (route) => fulfil(route, LONG_THREADS),
       );
       await page.goto(`${site.url}/dm/${reviewer.id}`);
       await page.getByText("Answer 20", { exact: true }).waitFor();
-      // A phone keeps the panel in a sheet.
-      if (width >= 1024) await page.getByText("Session 40").waitFor();
+      // Where there is no room beside the talk, the threads open over it.
+      if (width >= 1200) await page.getByText("Thread 40").waitFor();
       const size = await page.evaluate(() => {
         const page = document.documentElement;
-        const box = document.querySelector(
-          "[data-slot=dm-conversation] > section",
-        );
+        const box = document.querySelector("[data-slot=dm-scroll] > section");
         return {
           pastWindow: page.scrollHeight - page.clientHeight,
           boxScrolls: box !== null && box.scrollHeight > box.clientHeight,

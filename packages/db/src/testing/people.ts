@@ -12,9 +12,10 @@ import {
   callerFor,
   type TeamActor,
 } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
 import { createPostgresTeamStore } from "../access-control/member-teams.ts";
 import type { Database } from "../queries.ts";
-import { memberships, users, workspaces } from "../schema.ts";
+import { users, workspaces } from "../schema.ts";
 import { joinFixtureTeam } from "./fixture-team.ts";
 import { fixtureRelease } from "./spec-pins.ts";
 
@@ -31,7 +32,12 @@ export async function person(
     passwordHash: "argon2id$placeholder",
     displayName: role,
   });
-  await db.insert(memberships).values({ workspaceId, userId, role });
+  // Named columns, as in fixtureTeam: a database migrated only part way has
+  // not got the newest ones.
+  await db.execute(
+    sql`INSERT INTO memberships (workspace_id, user_id, role)
+        VALUES (${workspaceId}, ${userId}, ${role})`,
+  );
   return callerFor(
     {
       kind: "user",

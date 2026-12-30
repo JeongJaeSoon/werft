@@ -171,7 +171,8 @@ describe("migration-order.sh", () => {
 
 /**
  * A `gh` that answers from `answers` by method and path, a later call of the
- * same one from `<key> #2` when there is such a key, and fails on the rest.
+ * same one from `<key> #2` when there is such a key, and fails on the rest. An
+ * answer that is a string is GitHub's refusal.
  */
 function withGh(answers: Record<string, unknown>) {
   const bin = directory();
@@ -196,6 +197,7 @@ done
 echo "$key$fields" >>"${log}"
 again="$key #$(grep -cF "$key" "${log}")"
 answer=$(jq -ce --arg key "$key" --arg again "$again" '.[$again] // .[$key]' "${bin}/answers.json") || exit 1
+[[ $answer != \\"* ]] || { echo "gh: $answer (HTTP 403)" >&2; exit 1; }
 jq -r "$filter" <<<"$answer"
 `,
     { mode: 0o755 },
@@ -327,6 +329,7 @@ describe("migration-recheck.sh", () => {
       state: "open",
       base: { ref: "main" },
       head: { sha: `head${n}` },
+      mergeable: true,
       ...over,
     },
   });
@@ -488,6 +491,49 @@ describe("migration-recheck.sh", () => {
     });
     expect(exitCode).toBe(0);
     expect(writes).toEqual([rerun(2), rerun(1)]);
+  });
+
+  test("runs nothing on one that conflicts with main, and leaves its head pending, its run going or not", () => {
+    const { exitCode, writes } = recheck({
+      ...open(1, 2, 3),
+      ...ready(1),
+      ...pull(1, { mergeable: false }),
+      ...ready(2),
+      ...pull(2, { mergeable: false }),
+      [runKey(2)]: run(2, "in_progress"),
+      ...ready(3),
+    });
+    expect(exitCode).toBe(0);
+    expect(writes).toEqual([
+      expect.stringContaining(pending(1)),
+      expect.stringContaining(pending(2)),
+      rerun(3),
+    ]);
+  });
+
+  test("waits until GitHub knows whether one conflicts", () => {
+    // The calls about 1: the pull request, its files, the pull request again.
+    const known = (mergeable: boolean) => ({
+      ...open(1),
+      ...ready(1),
+      ...pull(1, { mergeable: null }),
+      ["GET repos/o/r/pulls/1 #6"]: { mergeable },
+    });
+    expect(recheck(known(true)).writes).toEqual([rerun(1)]);
+    expect(recheck(known(false)).writes).toEqual([
+      expect.stringContaining(pending(1)),
+    ]);
+  });
+
+  test("comes back to one that another run of it had started, and leaves its head as it is", () => {
+    const { exitCode, writes } = recheck({
+      ...open(1),
+      ...ready(1),
+      [rerun(1)]: "The workflow run containing this job is already running",
+      [`${rerun(1)} #2`]: {},
+    });
+    expect(exitCode).toBe(0);
+    expect(writes).toEqual([rerun(1), rerun(1)]);
   });
 
   test("leaves a head pending when its job cannot be run again, and never writes a success", () => {

@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import {
-  listSessionOutcomesResponseSchema,
-  type ReceiptActor,
-  type SessionId,
-} from "@werft-ai/contracts";
+import { listSessionOutcomesResponseSchema } from "@werft-ai/contracts";
 import {
   createOutcomeRefresher,
   ForgeCredentialError,
@@ -24,26 +20,14 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresGitHubGateStore } from "./github/github-settings.ts";
 import * as schema from "./schema.ts";
-import {
-  outcomeRefreshQuotas,
-  pullRequests,
-  sessionOutcomes,
-  sessions,
-} from "./schema.ts";
+import { outcomeRefreshQuotas, sessionOutcomes, sessions } from "./schema.ts";
 import { createPostgresSessionOutcomes } from "./sessions/session-outcomes.ts";
-import { requestedPush } from "./testing/waits.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const OWNER = "owner-outcomes";
-const HUMAN: ReceiptActor = {
-  principal: { kind: "api_key", id: "key-outcomes" },
-  actor_user_id: null,
-  agent_id: null,
-};
 const NO_LIMIT: GitHubRateLimit = {
   limit: null,
   remaining: null,
@@ -280,80 +264,6 @@ integration("postgres session outcomes and the outcome refresher", () => {
     };
     return { read, askedOnce, release: () => release() };
   }
-
-  test("a pull_requests row without an outcome gets one from its own receipt; an older row without a push request does not", async () => {
-    const pulls = createPostgresPullRequests(db);
-    const repo = repository();
-    const sessionId = await session(repo);
-    const url = `https://github.com/acme/${repo}/pull/5`;
-    const saved = await pulls.savePullRequest({
-      ownerId: OWNER,
-      sessionId,
-      actor: HUMAN,
-      repositoryId: repo,
-      number: 5,
-      url,
-      title: "Retry failed payments",
-      head: `agent/${sessionId}`,
-      base: "main",
-      created: true,
-    });
-    // As an earlier image left it: the pull request, no outcome.
-    await db
-      .delete(sessionOutcomes)
-      .where(eq(sessionOutcomes.sessionId, sessionId));
-    const pushRequestId = await requestedPush(
-      db,
-      {
-        sessionId: sessionId as SessionId,
-        intentId: randomUUID(),
-        branch: `agent/${sessionId}`,
-      },
-      { state: "pushed", repositoryId: repo },
-    );
-    await db
-      .update(pullRequests)
-      .set({ pushRequestId, createdAt: sql`now() - interval '3 days'` })
-      .where(eq(pullRequests.url, url));
-    const older = await session(repo);
-    await db.insert(pullRequests).values({
-      sessionId: older,
-      url: `https://github.com/acme/${repo}/pull/4`,
-    });
-
-    const unit = `app:test:${randomUUID()}`;
-    const { refresher, calls } = replica({
-      repositories: [repo],
-      unitOf: async () => unit,
-      read: states(new Map()),
-    });
-    await refresher.runOnce();
-
-    const filled = await db
-      .select()
-      .from(sessionOutcomes)
-      .where(eq(sessionOutcomes.repositoryId, repo));
-    expect(filled).toHaveLength(1);
-    const [pull] = await db
-      .select()
-      .from(pullRequests)
-      .where(eq(pullRequests.url, url));
-    expect(filled[0]).toMatchObject({
-      sessionId,
-      url,
-      externalId: "5",
-      state: "open",
-      receiptId: saved.receiptId,
-      createdAt: pull?.createdAt,
-      metadata: expect.objectContaining({
-        adopted: null,
-        head: `agent/${sessionId}`,
-      }),
-    });
-    // Its state_checked_at was null, so the same pass read it.
-    expect(calls).toEqual([5]);
-    expect(filled[0]?.stateCheckedAt).not.toBeNull();
-  });
 
   test("two replicas never take one row, and neither holds a database lock while GitHub answers", async () => {
     const repo = repository();

@@ -47,6 +47,9 @@ export const sessionStops = pgTable(
     // person's, or the key that stopped it. Null where the stop holds nothing,
     // and in rows from before it did.
     heldBy: jsonb("held_by"),
+    // The turn, by its sequence, of the one message the stop took back: its
+    // person took it out, so it is no word of theirs since. Null for others.
+    takenOut: integer("taken_out"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

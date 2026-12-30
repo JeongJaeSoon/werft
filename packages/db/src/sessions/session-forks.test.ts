@@ -434,16 +434,16 @@ describe("checkpoint collection and a fork", () => {
     if (made.outcome !== "requested") throw new Error(made.outcome);
     const collection = createPostgresCheckpointStore(db);
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
     await forks.recordCopy(made.fork.id, { status: "pending" });
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
 
     await forks.recordCopy(made.fork.id, {
       status: "copied",
       checkpoint: copiedCheckpoint(made.fork.id),
     });
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([]);
   });
 
   test("a failed fork is listed for cleaning until it is marked cleaned", async () => {
@@ -496,6 +496,19 @@ describe("opening a fork's session", () => {
     expect(
       await db.select().from(sessions).where(eq(sessions.id, made.fork.id)),
     ).toEqual([]);
+  });
+
+  test("[보안] a fork of one that stays its person's does not open for others", async () => {
+    const fork = await copiedFork();
+    await db
+      .update(sessions)
+      .set({ staysPrivate: true })
+      .where(eq(sessions.id, source));
+    expect(
+      await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+        await openInput(fork.id),
+      ),
+    ).toEqual({ outcome: "fork_not_copied", status: null });
   });
 
   test("a copied fork opens the session under the fork's id, with the copied checkpoint as its pointer and its first input queued", async () => {
@@ -645,7 +658,8 @@ describe("opening a fork's session", () => {
       db,
       source,
       SESSION_COLUMNS.filter(
-        (name) => ![...read, "legacyRuntimeConfigs"].includes(name),
+        (name) =>
+          ![...read, "legacyRuntimeConfigs", "staysPrivate"].includes(name),
       ),
     );
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(

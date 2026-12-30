@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
 import {
   createSlackBotApi,
   createSlackConfigApi,
@@ -143,6 +144,24 @@ describe("what a read of channels takes from Slack's answer", () => {
         files: [{ id: "F1", name: "n" }],
       },
     ]);
+  });
+
+  test("a whole channel's posts are paged only when asked from a time", async () => {
+    const api = answering({
+      messages: [{ ts: "100.1", user: "U1", text: "hi" }],
+      response_metadata: { next_cursor: "older" },
+    });
+    const ask = {
+      channelId: "D0DM",
+      threadTs: SLACK_CHANNEL_THREAD_TS,
+      limit: 1,
+    };
+    const last = await api.threadReplies("xoxb-fixture", ask);
+    const since = await api.threadReplies("xoxb-fixture", {
+      ...ask,
+      oldest: "90.1",
+    });
+    expect([last.nextCursor, since.nextCursor]).toEqual([null, "older"]);
   });
 
   test("a found post names its channel, author and thread where Slack did", async () => {

@@ -14,6 +14,7 @@ export {
   type LookAroundTargetChange,
   lookAroundTargetKey,
 } from "./look-around-targets.ts";
+export { RUN_REASON_WORDS } from "./routine-reasons.ts";
 export {
   nextRunAt,
   readRoutineSchedule,
