@@ -372,7 +372,7 @@ test("work is stopped by a call its person denied, and finished by a post of its
   expect(await found(answered)).toMatchObject({ answer: null });
 });
 
-test("work whose worker left stands the same once its request was denied, and is under way only while one can be answered", async () => {
+test("work waits for a person only while one can answer it, and once its request was denied stands the same with its worker gone", async () => {
   const [call, post, cut] = [await running(), await running(), await running()];
   const asked = new Map([
     [call, await asks(call)],
@@ -380,11 +380,20 @@ test("work whose worker left stands the same once its request was denied, and is
     [cut, await asks(cut)],
   ]);
   for (const [worker, requestId] of asked) {
-    await park(worker, [requestId]);
-    expect(await found(worker)).toMatchObject({
-      state: "in_progress",
+    const waiting = {
+      state: "waits_for_a_person",
       reason: null,
-    });
+      waitsFor: [
+        {
+          what: worker === post ? THREAD_POST_REQUEST_TOOL : "Bash",
+          kind: "permission",
+        },
+      ],
+    };
+    // While its worker is there, and once that one left.
+    expect(await workOf(worker)).toMatchObject(waiting);
+    await park(worker, [requestId]);
+    expect(await workOf(worker)).toMatchObject(waiting);
     if (worker !== cut) await answers(worker, requestId, "deny");
   }
   expect(await found(call)).toEqual({

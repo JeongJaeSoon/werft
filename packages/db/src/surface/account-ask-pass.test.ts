@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -48,6 +49,7 @@ import {
   createPostgresAccountAskPassStore,
 } from "./account-ask-pass.ts";
 import {
+  absentConnectionsLine,
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
@@ -773,6 +775,22 @@ describe("a tool call an MCP server did not take", () => {
 });
 
 describe("work that stopped for want of an account", () => {
+  /** MINJI and U0OTHER are all who are in the channel. */
+  beforeEach(async () => {
+    for (const text of [
+      "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, 'C0ROOM', ARRAY['U0MINJI','U0OTHER'], now())",
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', 'member', now()), ($1, 'U0OTHER', 'member', now())",
+      "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+    ]) {
+      await run(text, [INSTALL]);
+    }
+  });
+  afterEach(() =>
+    client.exec(
+      "DELETE FROM slack_channel_member_cache; DELETE FROM slack_people_kinds; DELETE FROM slack_people_reads",
+    ),
+  );
+
   const waits = () => createPostgresConnectionWaitStore(db);
   const states = async () =>
     (
@@ -1218,13 +1236,48 @@ describe("work that stopped for want of an account", () => {
       expect(more).toEqual([]);
       expect(line).toMatchObject({
         slack_user_id: "U0MINJI",
-        connects: can ? { account, again: true } : null,
+        connects: can ? { account, again: true, server: "linear" } : null,
       });
       const goesOn = "다시 연결하면 이 일을 이어서 해요.";
       if (can) expect(line?.text).toContain(goesOn);
       else expect(line?.text).not.toContain(goesOn);
       // Whoever connects it, the work goes on.
       expect(await states()).toEqual([{ state: "waiting", account }]);
+    },
+  );
+
+  test.each([
+    ["a manager named on the agent", true],
+    ["a member", false],
+  ])(
+    "an agent's account nobody ever connected is told to %s who asked, with the way to connect it only where they can",
+    async (_name, can) => {
+      await run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [WORKSPACE, MINJI],
+      );
+      if (can) {
+        await run(
+          "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, MINJI],
+        );
+      }
+      const of = await threadSession();
+      await agentAccountIn();
+      await takes("{agent}");
+      await needs().waitFor({ ...of, server: "linear" });
+      expect(await lines()).toEqual([
+        expect.objectContaining({
+          kind: "notice",
+          slack_user_id: "U0MINJI",
+          text: can
+            ? "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요."
+            : expect.stringContaining("관리자"),
+          connects: can
+            ? { account: "agent", again: false, server: "linear" }
+            : null,
+        }),
+      ]);
     },
   );
 
@@ -1247,6 +1300,186 @@ describe("work that stopped for want of an account", () => {
     ]);
     await connect();
     expect(await needs().unconnected(of)).toEqual(["calendar"]);
+  });
+
+  /** The turn as it is before an engine is handed it. */
+  const inLine = (of: Session) =>
+    run(
+      `WITH next AS (UPDATE turns SET status = 'queued', attempt_id = NULL
+         WHERE session_id = $1 RETURNING session_id, id)
+       INSERT INTO queue_messages (session_id, turn_id, kind, payload)
+       SELECT session_id, id, 'message', '{}' FROM next`,
+      [of.sessionId],
+    );
+  const toldAhead = (of: Session) =>
+    absentConnectionsLine(
+      db,
+      { sessionId: of.sessionId, sequence: 1 },
+      of.attemptId,
+    );
+  const THEIRS = "not connected to the account of the person asking";
+  const SHARED = "no account is connected for you";
+
+  test.each([
+    ["never connected", null],
+    ["that ended before it", "needs_reauth"],
+  ])(
+    "a turn in a direct message is handed the name of a server of their own %s, and the tool for it is there before it",
+    async (_name, state) => {
+      const of = await directSession();
+      await inLine(of);
+      await connect(CALENDAR);
+      if (state !== null) await connect(LINEAR, state);
+      expect(await needs().inSlack(of.sessionId)).toBe(true);
+      const line = await toldAhead(of);
+      expect(line).toContain(`- linear: ${THEIRS}`);
+      expect(line).toContain("mcp__werft__needs_connection");
+      expect(line).not.toContain("calendar");
+      expect(line).not.toContain(SHARED);
+      await run("DELETE FROM workspace_mcp_connections");
+      await connect(CALENDAR);
+      await connect(LINEAR);
+      expect(await toldAhead(of)).toBeNull();
+    },
+  );
+
+  test("a turn is handed the name of a server whose agent's account was never connected, in a direct message and in a channel", async () => {
+    const direct = await directSession();
+    await roleOf("owner");
+    await takes("{agent}");
+    await inLine(direct);
+    expect(await toldAhead(direct)).toContain(`- calendar, linear: ${SHARED}`);
+    await run("DELETE FROM session_links");
+    const inRoom = await threadSession();
+    await agentAccountIn();
+    await inLine(inRoom);
+    expect(await toldAhead(inRoom)).toContain(`- calendar, linear: ${SHARED}`);
+  });
+
+  test("what a turn in a channel is handed is the same whoever has connected", async () => {
+    const of = await threadSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    expect(before).toContain("- calendar, linear: used in this channel only");
+    expect(before).toContain("mcp__werft__needs_own_account");
+    await connect();
+    await connect(CALENDAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
+  test("in a direct message it is not told that another has connected", async () => {
+    const of = await directSession();
+    await inLine(of);
+    const before = await toldAhead(of);
+    await connect(LINEAR, "active", `user:${JUN}`);
+    expect(await toldAhead(of)).toBe(before);
+  });
+
+  const READ_BY: [string, string, boolean][] = [
+    ["only members", "SELECT 1", true],
+    [
+      "a guest too",
+      "UPDATE slack_people_kinds SET kind = 'guest' WHERE slack_user_id = 'U0OTHER'",
+      false,
+    ],
+    ["people nobody can tell", "DELETE FROM slack_channel_member_cache", false],
+    [
+      "another organization",
+      "UPDATE surface_bindings SET external_shared = true",
+      false,
+    ],
+    [
+      "nobody knows whether another organization",
+      "UPDATE surface_bindings SET external_shared_at = NULL",
+      false,
+    ],
+    [
+      "perhaps another organization since it was last heard",
+      "UPDATE surface_bindings SET external_shared_at = now() - interval '30 days'",
+      false,
+    ],
+  ];
+  test.each(
+    READ_BY.flatMap(([by, sql, named]) =>
+      ["{user}", "{agent}", "{workspace}"].map(
+        (layers) => [by, layers, sql, named] as const,
+      ),
+    ),
+  )(
+    "[보안] in a channel read by %s, a server that takes accounts of %s is named only where all are known to be members",
+    async (_by, layers, sql, named) => {
+      await agentAccountIn();
+      await takes(layers);
+      const of = await threadSession();
+      await run(sql);
+      const waitsFor = layers !== "{user}" && named;
+      expect(await needs().unconnected(of)).toEqual(
+        waitsFor ? ["calendar", "linear"] : [],
+      );
+      if (!waitsFor) {
+        expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+        expect(await lines()).toEqual([]);
+      }
+      await inLine(of);
+      const line = await toldAhead(of);
+      if (named) expect(line).toContain("calendar, linear");
+      else expect(line).toBeNull();
+    },
+  );
+
+  test("in a channel one that takes the asker's own is asked for as theirs, though the agent's would do", async () => {
+    await agentAccountIn();
+    await takes("{user,agent}");
+    const of = await threadSession();
+    expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
+    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
+  });
+
+  test("a session attached to the thread for its person alone waits for none", async () => {
+    await takes("{workspace}");
+    const of = await threadSession();
+    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    await run("DELETE FROM session_links WHERE id = $1", [of.linkId]);
+    expect(await needs().inSlack(of.sessionId)).toBe(false);
+    await run(
+      "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
+      [of.sessionId, WORKSPACE, AGENT, INSTALL, THREAD, MINJI],
+    );
+    expect(await needs().unconnected(of)).toEqual([]);
+  });
+
+  test("a session whose thread was closed is in Slack no more", async () => {
+    const of = await directSession();
+    expect(await needs().inSlack(of.sessionId)).toBe(true);
+    await run(
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned' WHERE id = $1",
+      [of.linkId],
+    );
+    expect(await needs().inSlack(of.sessionId)).toBe(false);
+  });
+
+  test("[보안] no server is named in work handed on from where a guest reads", async () => {
+    const of = await threadSession();
+    const giver = await threadSession({ thread: "1700000000.000900" });
+    await inLine(of);
+    await run("UPDATE sessions SET handed_from_session_id = $2 WHERE id = $1", [
+      of.sessionId,
+      giver.sessionId,
+    ]);
+    expect(await toldAhead(of)).toContain("linear");
+    // A channel whose members are not known, so a guest may be one.
+    const elsewhere = crypto.randomUUID();
+    await run(
+      "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, external_shared, external_shared_at) VALUES ($1, $2, $3, 'slack', $4, 'C0GUESTS', 'public_channel', 'on', '{}', 'summary', false, now())",
+      [elsewhere, WORKSPACE, AGENT, INSTALL],
+    );
+    await run(
+      "UPDATE session_links SET channel_id = 'C0GUESTS', surface_binding_id = $2 WHERE session_id = $1",
+      [giver.sessionId, elsewhere],
+    );
+    expect(await toldAhead(of)).toBeNull();
+    await run("DELETE FROM surface_bindings WHERE id = $1", [elsewhere]);
   });
 
   test("one whose agent's account only another session would use is not waited for", async () => {
@@ -2383,6 +2616,56 @@ describe("a question that waits for its person to connect the account", () => {
         )
       ).rows,
     ).toEqual([{ state: "open", offered: ["review", "decline"], a_day: true }]);
+  });
+
+  test("tells what the work was asked with, and whether the talk went on since", async () => {
+    const id = await waiting();
+    await connect();
+    const told = async () => {
+      const { asked, movedOn } = await dueOne();
+      return { asked, movedOn };
+    };
+    const ASKED = "what is on my calendar?";
+    expect(await told()).toEqual({ asked: ASKED, movedOn: false });
+    // The platform's own turn of the same work is no talk.
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, message, status, ended_at)
+       SELECT session_id, 2, 1, 'go on', 'completed', now() FROM mcp_account_asks WHERE id = $1`,
+      [id],
+    );
+    expect(await told()).toEqual({ asked: ASKED, movedOn: false });
+    await run("UPDATE turns SET asked_sequence = NULL WHERE sequence = 2");
+    expect(await told()).toEqual({ asked: ASKED, movedOn: true });
+    await run("DELETE FROM turns WHERE sequence = 2");
+    const topic = crypto.randomUUID();
+    for (const [seq, ts] of [
+      [1, "1700000000.000200"],
+      [2, "1700000000.000250"],
+    ]) {
+      expect((await told()).movedOn).toBe(false);
+      await run(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'T0ACME', 'C0ROOM', $5, 'user', $6, 1)`,
+        [WORKSPACE, AGENT, topic, seq, ts, JUN],
+      );
+    }
+    expect(await told()).toEqual({ asked: ASKED, movedOn: true });
+    await run("DELETE FROM conversation_inputs");
+  });
+
+  test("[보안] tells nothing of what the work was asked with once its post is deleted", async () => {
+    await waiting();
+    await connect();
+    await run(
+      `UPDATE turns SET sources = '{"direct":[{"team_id":"T0ACME","channel_id":"C0ROOM","ts":"1700000000.000200"}],"inherited":[]}'`,
+    );
+    expect((await dueOne()).asked).toBe("what is on my calendar?");
+    await run(
+      "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'C0ROOM', '1700000000.000200', now())",
+      [WORKSPACE],
+    );
+    expect((await dueOne()).asked).toBeNull();
+    await run("DELETE FROM deleted_sources");
   });
 
   test("is over a day after it was asked", async () => {

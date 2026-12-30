@@ -29,6 +29,8 @@ const need = (over: Partial<AccountAskDue> = {}): AccountAskDue => ({
   locale: "ko",
   waitedMs: 1_000,
   connectedSince: false,
+  asked: "이번 주 이슈를 정리해 줘",
+  movedOn: false,
   ...over,
 });
 
@@ -124,7 +126,16 @@ describe("asking a turn's requester about their own account", () => {
     expect(copies[0]?.body?.over).toContain("Linear");
     expect(copies[0]?.body?.over).not.toContain("여쭤볼게요");
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
-      "https://app.example/settings/linked-accounts",
+      "https://app.example/settings/linked-accounts?server=Linear",
+    );
+  });
+
+  test("the card says what using the account starts", async () => {
+    const { cards } = await pass({
+      due: [need({ connectedSince: true, movedOn: true })],
+    });
+    expect(cards[0]?.body.text).toContain(
+      "앞에 부탁한 일을 이어서 합니다.\n부탁한 일: 이번 주 이슈를 정리해 줘\n",
     );
   });
 

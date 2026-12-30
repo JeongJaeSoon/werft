@@ -132,9 +132,9 @@ test("one answered in Slack meanwhile says so", async () => {
 });
 
 test.each([
-  ["own", "/account#linked-accounts"],
-  ["agent", `/agents/${AGENT_ID}?tab=mcp`],
-  ["workspace", "/settings/workspace/mcp-servers"],
+  ["own", "/account?server=linear#linked-accounts"],
+  ["agent", `/agents/${AGENT_ID}?tab=mcp&server=linear`],
+  ["workspace", "/settings/workspace/mcp-servers?server=linear"],
 ] as const)(
   "an account of the kind %s is connected where it is kept",
   async (account, href) => {

@@ -92,6 +92,17 @@ export const mcpToolsUnreadText = (
   unread: McpToolsUnread | undefined,
 ): string | null => mcpToolsUnreadFacts(t, unread).join(" · ") || null;
 
+/** All of it as one number, for a phone's row; null as above. */
+export function mcpToolsUnreadSum(
+  t: Translate,
+  unread: McpToolsUnread | undefined,
+) {
+  const count = UNREAD.reduce((sum, [kind]) => sum + (unread?.[kind] ?? 0), 0);
+  return count === 0
+    ? null
+    : t("mcpToolChanges.unread.sum", { count: String(count) });
+}
+
 const changedCount = (changes: McpToolChanges) =>
   new Set([
     ...changes.added,

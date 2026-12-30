@@ -108,21 +108,21 @@ function open(
     [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
       json(200, {
         items: [
-          {
-            turn_id: "1",
-            session_id: SESSION_ID,
-            message: "문서를 읽어 줘",
-            status: "completed",
-            channel: "web",
-            created_by: null,
-            slack_permalink: null,
-            terminal_reason: null,
-            checkpoint_revision: null,
-            created_at: AT,
-            started_at: AT,
-            ended_at: AT,
-          },
-        ],
+          ...new Set(["1", ...items().map(({ turn_id }) => turn_id)]),
+        ].map((turn_id) => ({
+          turn_id,
+          session_id: SESSION_ID,
+          message: "문서를 읽어 줘",
+          status: "completed",
+          channel: "web",
+          created_by: null,
+          slack_permalink: null,
+          terminal_reason: null,
+          checkpoint_revision: null,
+          created_at: AT,
+          started_at: AT,
+          ended_at: AT,
+        })),
         next_cursor: null,
       }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
@@ -234,6 +234,29 @@ describe("세션 화면: 답 아래의 막힌 주소", () => {
     expect(within(under).queryAllByRole("button")).toHaveLength(buttons);
     if (text === "거절")
       expect(within(under).getByText(/사내 문서로 하세요/)).toBeTruthy();
+  });
+
+  test("여러 턴에서 막힌 주소의 단추는 단추가 있는 마지막 턴에만 있고, 상태는 모두에 있다", async () => {
+    const request = asked("returned");
+    open(() => [
+      line({ turn_id: "9", request }),
+      line({ turn_id: "10", request }),
+      line({ turn_id: "11", request, action: null }),
+      line({ turn_id: "9", host: "other.example.com" }),
+    ]);
+    const under = await screen.findAllByRole("region", { name: "막힌 주소" });
+    expect(
+      under.map((one) => [
+        within(one).queryAllByText("거절").length,
+        within(one)
+          .queryAllByRole("button")
+          .map((button) => button.getAttribute("aria-label")),
+      ]),
+    ).toEqual([
+      [1, ["other.example.com:443 허용 요청"]],
+      [1, ["docs.example.com:443 허용 요청"]],
+      [1, []],
+    ]);
   });
 
   test("[보안] 에이전트를 알리지 않은 줄에는 단추가 없다", async () => {

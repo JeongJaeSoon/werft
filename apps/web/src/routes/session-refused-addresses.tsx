@@ -6,7 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { Button, Text } from "@werft-ai/ui";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -48,31 +48,75 @@ export function useRefusedAddresses(sessionId: string | undefined) {
   });
 }
 
-/** What goes under each answer whose turn was refused an address, by turn id. */
+/** The agent's last offer to ask for each address, as its card hands it over. */
+export type AddressOffers = {
+  readonly offers: ReadonlyMap<string, { why: string; at: string }>;
+  readonly onOffer: (
+    address: string,
+    offer: { why: string; at: string },
+  ) => void;
+};
+
+/**
+ * What goes under each answer whose turn was refused an address, by turn id.
+ * An address is acted on in one place, the last turn that offers it; the
+ * others say only where it stands.
+ */
 export function useRefusedUnderAnswers(
   sessionId: string | undefined,
-): ReadonlyMap<string, ReactNode> {
+): AddressOffers & { readonly underAnswers: ReadonlyMap<string, ReactNode> } {
   const { data, refetch } = useRefusedAddresses(sessionId);
-  return useMemo(() => {
+  const [offers, setOffers] = useState<AddressOffers["offers"]>(new Map());
+  const onOffer = useCallback<AddressOffers["onOffer"]>(
+    (address, offer) =>
+      setOffers((now) =>
+        (now.get(address)?.at ?? "") >= offer.at
+          ? now
+          : new Map(now).set(address, offer),
+      ),
+    [],
+  );
+  const underAnswers = useMemo(() => {
     const lines = data?.items ?? [];
+    const place = new Map<string, SessionRefusedAddress>();
+    for (const line of lines) {
+      const address = addressOf(line.host, line.port);
+      const last = place.get(address);
+      if (
+        line.action !== null &&
+        (last === undefined || BigInt(line.turn_id) > BigInt(last.turn_id))
+      ) {
+        place.set(address, line);
+      }
+    }
     return new Map(
       lines.map(({ turn_id }) => [
         turn_id,
         <RefusedAddresses
           key={turn_id}
-          lines={lines.filter((line) => line.turn_id === turn_id)}
+          lines={lines
+            .filter((line) => line.turn_id === turn_id)
+            .map((line) =>
+              place.get(addressOf(line.host, line.port)) === line
+                ? line
+                : { ...line, action: null },
+            )}
+          offers={offers}
           onDecided={() => void refetch()}
         />,
       ]),
     );
-  }, [data, refetch]);
+  }, [data, refetch, offers]);
+  return { underAnswers, offers, onOffer };
 }
 
 function RefusedAddresses({
   lines,
+  offers,
   onDecided,
 }: {
   readonly lines: readonly SessionRefusedAddress[];
+  readonly offers: AddressOffers["offers"];
   /** Something was asked or allowed: where it stands is read again. */
   readonly onDecided: () => void;
 }) {
@@ -91,6 +135,7 @@ function RefusedAddresses({
         <RefusedAddress
           key={addressOf(line.host, line.port)}
           line={line}
+          note={offers.get(addressOf(line.host, line.port))?.why}
           onOutcome={(next) => {
             setOutcome(next);
             if (next) onDecided();
@@ -117,9 +162,12 @@ function RefusedAddresses({
 
 function RefusedAddress({
   line,
+  note,
   onOutcome,
 }: {
   readonly line: SessionRefusedAddress;
+  /** The reason the agent wrote, where it offered to ask. */
+  readonly note: string | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
@@ -144,6 +192,11 @@ function RefusedAddress({
                 .join(" · ")
             : (why ?? denialReasons(t, line.reasons))}
         </Text>
+        {note === undefined ? null : (
+          <Text variant="meta" className="wrap-anywhere">
+            {t("agentEgress.card.why", { why: note })}
+          </Text>
+        )}
         {todo === null ? null : <Text variant="sub">{t(todo)}</Text>}
         {line.notice === null ? <DenialHints line={line} /> : null}
       </div>
@@ -161,6 +214,7 @@ function RefusedAddress({
             agentId={agentId}
             host={host}
             port={port}
+            {...(note === undefined ? {} : { note })}
             joins={request?.state === "open"}
             onOutcome={onOutcome}
           />
