@@ -270,12 +270,18 @@ describe("the session that handed work on", () => {
     );
   });
 
-  test("says why one did not start, in place of an answer", async () => {
+  test.each([
+    ["no_budget", "남은 예산이 없어"],
+    ["budget_too_small", "한 번 부르기에는 모자라"],
+    ["budget_held", "다른 일이 남은 예산을 잡아 두고"],
+    ["session_limit", "정해진 한도에 닿아"],
+    ["unknown_price", "모델의 단가를 알 수 없어"],
+  ] as const)("says why one was not done: %s", async (end_reason, words) => {
     open({
       given: [
         handoff({
           state: "ended",
-          end_reason: "no_budget",
+          end_reason,
           ended_at: at(1),
           receiver: {
             agent_id: randomUUID(),
@@ -291,9 +297,7 @@ describe("the session that handed work on", () => {
       "리뷰 도우미에게 맡긴 일을 하지 못함",
     );
     if (summary) await (await setupUser()).click(summary);
-    await waitFor(() =>
-      expect(handed.textContent).toContain("남은 예산이 없어"),
-    );
+    await waitFor(() => expect(handed.textContent).toContain(words));
   });
 
   test("tells whoever may not see the other session only who and how often", async () => {

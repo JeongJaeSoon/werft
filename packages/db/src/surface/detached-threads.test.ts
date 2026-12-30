@@ -532,7 +532,6 @@ describe("the open tasks a conversation of the thread reads", () => {
       await createPostgresConversationReadToolStore(db).threadTask({
         turn: turnAt(at),
         viewer: as,
-        events: 30,
       })
     )?.sessionId ?? null;
   /** The sessions the conversation's context says the agent took part in. */
@@ -689,10 +688,19 @@ test("an approval wait's direct message goes only to those who still see the ses
     return people.filter((user) => told.includes(key(user, shown)));
   };
   expect(await goesTo("workspace")).toEqual([CREATOR, NAMED, ADMIN]);
+  // As the share of a private channel's session is kept.
+  const kept = () =>
+    client.query(
+      "UPDATE session_shares SET chosen_scope = scope, chosen_revision = revision, scope = 'private'",
+    );
   await share("people");
   expect(await goesTo("people")).toEqual([CREATOR, NAMED]);
+  await kept();
+  expect(await goesTo("kept_people")).toEqual([CREATOR, NAMED]);
   await share("team");
   expect(await goesTo("team")).toEqual([CREATOR, NAMED]);
+  await kept();
+  expect(await goesTo("kept_team")).toEqual([CREATOR, NAMED]);
   await share("private");
   expect(await goesTo("private")).toEqual([CREATOR]);
 });

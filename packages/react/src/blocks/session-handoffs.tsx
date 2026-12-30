@@ -33,7 +33,6 @@ import {
 import { useWerft } from "../provider.tsx";
 import { useStopHandoffs } from "../sessions.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { useRefusal } from "./refusal-words.ts";
 import type { SessionActionProps } from "./session-actions.tsx";
 import { HEAD_LINK } from "./session-forks.tsx";
 import {
@@ -43,6 +42,7 @@ import {
   lineStanding,
   standingOf,
 } from "./session-handoff-lines.ts";
+import { useRefusal } from "./session-refusal.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
 type AgentOf = { readonly name: string | null };

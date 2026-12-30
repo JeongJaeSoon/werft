@@ -43,7 +43,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { followUpAskerReaches } from "./follow-up-asker.ts";
+import { askedByPerson, followUpAskerReaches } from "./follow-up-asker.ts";
 import { followUpChain } from "./follow-up-chain.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
@@ -311,6 +311,17 @@ export async function dropFollowUpsOfAgent(
       AND f.agent_id = ${agent.agentId}::uuid`;
   await forgetKeptNotes(tx, theirs);
   return endOpen(tx, theirs, dropped(reason));
+}
+
+/** Drops the open follow-ups a person asked for, as they are disabled. */
+export async function dropFollowUpsOfPerson(
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+): Promise<void> {
+  const theirs = sql`f.workspace_id = ${person.workspaceId}::uuid
+      AND ${askedByPerson(sql`f.asked_by_kind`, sql`f.asked_by_id`, person)}`;
+  await forgetKeptNotes(tx, theirs);
+  await endOpen(tx, theirs, dropped("asker_gone"));
 }
 
 /** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */

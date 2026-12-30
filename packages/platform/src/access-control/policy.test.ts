@@ -1197,15 +1197,6 @@ describe("decision log", () => {
     expect(decision.outcome).toBe("deny");
     expect(entries).toEqual([]);
   });
-
-  test("records the decision it returns, id included", async () => {
-    const { entries, policy: using } = logged();
-    const decision = await decide(
-      request(web, { action: "session.recover" }),
-      using,
-    );
-    expect(entries[0]?.decision.decision_id).toBe(decision.decision_id);
-  });
 });
 
 describe("authorize when its store cannot be read", () => {

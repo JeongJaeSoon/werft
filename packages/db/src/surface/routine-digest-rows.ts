@@ -1,10 +1,7 @@
 import type { RoutineDigestPlace } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import {
-  channelKindOf,
-  codeChannelOpenTo,
-  readScope,
-} from "../access-control/index.ts";
+import { channelKindOf, openToChannel } from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
 import { sessionCleanedUp, sessionHiddenByAdmin } from "../sessions/index.ts";
 
 // The outbox rows that hold a routine run's words and name no session: the
@@ -52,22 +49,30 @@ const kindOfChannel = (routine: SQL): SQL => sql`(
     WHERE ri.id = ${routine}.installation_id) made_in)`;
 
 /**
- * Whether not everyone in `channelId` may open `session`, the `sessions` row
- * of a run of `routine`, all null for a run without one: any narrower scope
- * than the channel's own, a run told outside a channel that is not known to be
- * public (as `behindPrivateChannel`), one that moved to a private code channel,
- * or a hidden one.
+ * Whether a run of `routine` is not for everyone in the channel of `place`, a
+ * row as `openToChannel` takes: that is asked of `session`, the run's
+ * `sessions` row, which may not be cleaned up either. All of it is null for a
+ * run without one, told outside its routine's channel only while that is known
+ * to be public.
  */
 export const keptFromChannel = (
+  db: Database,
   session: SQL,
   routine: SQL,
-  channelId: SQL,
-): SQL => sql`(${readScope(session)} NOT IN ('workspace', 'private_channel')
-  OR (${channelId} <> ${routine}.channel_id
-    AND (${readScope(session)} = 'private_channel'
-      OR ${kindOfChannel(routine)} IS DISTINCT FROM 'public_channel'))
-  OR NOT ${codeChannelOpenTo(sql`${session}.id`, [])}
-  OR ${sessionCleanedUp(sql`${session}.id`)})`;
+  place: SQL,
+): SQL => sql`(CASE WHEN ${session}.id IS NULL
+  THEN ${place}.channel_id <> ${routine}.channel_id
+    AND ${kindOfChannel(routine)} IS DISTINCT FROM 'public_channel'
+  ELSE ${sessionCleanedUp(sql`${session}.id`)} OR NOT EXISTS (
+    SELECT 1 FROM sessions WHERE sessions.id = ${session}.id
+      AND ${openToChannel(db, place, { ownOfAnyAgent: true })}) END)`;
+
+/**
+ * Whether a message `session` rests on was deleted since the words of `row`
+ * were read, which is a moment before the row was written.
+ */
+const sourceDeletedSince = (row: SQL, session: SQL): SQL =>
+  sql`coalesce(${session}.source_deleted_at > ${row}.created_at - interval '1 minute', false)`;
 
 /** Whether `row` tells of a run of routine `r`, of session `s` if any, that is `so`. */
 const tellsOfRun = (row: SQL, so: SQL): SQL => sql`EXISTS (
@@ -78,11 +83,15 @@ const tellsOfRun = (row: SQL, so: SQL): SQL => sql`EXISTS (
       UNION ALL SELECT (${row}.body ->> 'continue_run_id')::uuid))
     AND ${so})`;
 
-/** Whether `row` tells of a run that is kept from its channel by now. */
-export const tellsKeptRun = (row: SQL): SQL =>
+/**
+ * Whether `row` tells of a run that is kept from its channel by now, or holds
+ * words that may rest on a message deleted since.
+ */
+export const tellsKeptRun = (db: Database, row: SQL): SQL =>
   tellsOfRun(
     row,
-    keptFromChannel(sql.raw("s"), sql.raw("r"), sql`${row}.channel_id`),
+    sql`(${keptFromChannel(db, sql.raw("s"), sql.raw("r"), row)}
+      OR ${sourceDeletedSince(row, sql.raw("s"))})`,
   );
 
 /** Whether `row` tells of a run an owner hid. */

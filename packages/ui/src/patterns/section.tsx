@@ -55,7 +55,7 @@ export function Section({
         <div className="flex min-w-0 flex-col gap-1">
           <div
             className={cn(
-              "flex items-center gap-2",
+              "flex flex-wrap items-center gap-x-2",
               said && !badge && "sr-only",
             )}
           >

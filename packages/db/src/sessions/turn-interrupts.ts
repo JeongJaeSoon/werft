@@ -23,10 +23,12 @@ import {
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { controlIntents, receipts, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
+import { stopNames } from "./session-rest.ts";
 
 const INTERRUPT = "interrupt";
 
@@ -280,22 +282,19 @@ export async function openTurnInterruptAsked(
   return row !== undefined;
 }
 
-/** Whether a person asked the turn to stop at all, settled or not. */
+/** Whether a stop of the turn was asked for at all, settled or not. */
 export async function turnStopAccepted(
   tx: Database,
   turnRowId: number,
 ): Promise<boolean> {
-  const [row] = await tx
-    .select({ one: sql<number>`1` })
-    .from(controlIntents)
-    .where(
-      and(
-        eq(controlIntents.targetTurnId, turnRowId),
-        eq(controlIntents.kind, INTERRUPT),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
+  const [row] = rowsOf<{ stopped: boolean }>(
+    await tx.execute(sql`
+      SELECT (EXISTS (SELECT 1 FROM control_intents ci
+          WHERE ci.target_turn_id = t.id AND ci.kind = ${INTERRUPT})
+        OR ${stopNames(sql`t.session_id`, sql`t.sequence`)}) AS stopped
+      FROM turns t WHERE t.id = ${turnRowId}`),
+  );
+  return row?.stopped === true;
 }
 
 /**

@@ -226,6 +226,181 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 <NextRelease />
 
+### Before you upgrade to `v0.8.0` [#v080으로-올리기-전에-할-일]
+
+**To roll back from this release, do not run `helm rollback` alone: [run the SQL first](#v080에서-되돌리는-순서).** Where a section below says you can roll back to `v0.7.0`, it means by this order too.
+
+Do the ones that apply to you. Everyone takes the backup.
+
+1. **An installation that skips `v0.7.0`**: also do what the `v0.7.0` section says to do [before](#v070으로-올리기-전에-할-일) and [after](#v070으로-올린-뒤에-할-일) upgrading. Follow the order in this section.
+2. **An installation with the `Unassigned agents` team**: [check its members and decide who will run it](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스). If another team should run an agent of this team, change its managing team.
+3. **Automation that runs on an API key**: [check whose key it uses](/run-server/self-hosting/upgrade-compose#agent-account-sessions).
+4. **Programs that call the API directly, and scripts that run server commands or read the output of `login-recovery.ts`**: fix them using the breaking changes of `v0.8.0` in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and the [table of removed names](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스).
+5. **Copied sessions**: [download the files you need](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스).
+6. **An installation that set "What the move job does" to "Move"**: [decide whether to count the old model calls first](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스). If you upgrade from a release older than `v0.7.0` and may roll back to it, keep "Count only".
+7. **Alerts or screens that match the whole `application_name` of a DB connection**: it now ends in `+moved-calls`, so match the beginning only.
+8. **An installation with an ingress or proxy in front of the console**: [let it accept a 64MB body](#웹-콘솔에서-파일을-주고받는-릴리스).
+9. **An installation that narrowed outbound addresses and will use Google Drive**: [open the Google addresses](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+10. **[Take a backup](/run-server/self-hosting/backup-and-restore#kubernetes-설치).**
+
+### The order to upgrade to `v0.8.0` in [#v080으로-올리는-순서]
+
+**Stop all of `api`, `slack` and `scheduler` before migrate.**
+
+1. Do [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체) up to the egress proxy replacement.
+2. Right before the control plane `helm upgrade`, [scale the three to 0](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) and upgrade at once. With `api.autoscaling` on, start api yourself after the `helm upgrade`.
+3. Replace the workers with [step 2](#2-최종-worker-교체).
+
+- While they are down, the web and Slack do not answer and nobody can sign in. If api is gone for more than a minute, running turns are cut off, and a conversation's answer can be cut off sooner. Upgrade when few or no turns are running.
+- With `api.autoscaling` on, you start api after `helm upgrade` has finished, so there is no api for about 5 minutes. On the installation we tested it was 264 seconds, and 268 seconds when upgrading again after a rollback.
+- If migrate fails, fix the cause and run the same `helm upgrade` again. Do not roll back while it is stopped partway ([when migrate fails](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
+- **An installation that serves the console (web) separately**: upgrade `api` and the egress proxy first, and the console afterwards. A new console cannot save the shared channel, web search and channel reading settings against an earlier `api`.
+
+### After you upgrade to `v0.8.0` [#v080으로-올린-뒤에-할-일]
+
+1. Refresh any console that is open.
+2. Check the log of the `werft-cut-turn-retry-since` Job, and if it did not write the retry time, [write it by hand](#확인).
+3. In each team, keep as managers only the people who should be, and [change the rest to team members](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+4. In a workspace with no primary owner, [set a team manager](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다) for the `Unassigned agents` team.
+
+### The order to roll back from `v0.8.0` in [#v080에서-되돌리는-순서]
+
+First, while the new release is still up, do the ones that apply.
+
+1. [Check the scheduled deletions](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스) in the console.
+2. Send a message to [conversations stopped by a refusal](#거절하면-작업이-멈추는-릴리스).
+3. Let [waiting work that has files attached](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스) finish.
+4. Disconnect [Google Drive accounts connected with a service account](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+5. [Commit and push](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스) the changes in sessions that you want to keep.
+6. [Choose the revision](#되돌리기) to go back to and run [`upgrade-check.ts`](#3-검사-결과와-예외) with its values. It needs an api Pod.
+
+Then go in this order. **If you run `helm rollback` without the SQL, nobody can manage the workspace.**
+
+1. [Stop all the servers](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스).
+2. [Take a backup](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+3. Run the [rollback SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) as the DB owner role.
+4. [Run `helm rollback`](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). With `api.autoscaling` on, roll back without `--wait` and start api yourself right away. If you do not, the web and Slack stay unanswered.
+
+### Release that keeps workspace and agent MCP connections when a member leaves [#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스]
+
+From this release, disabling a member deletes only their personal MCP connections. Connections made for the workspace or an agent stay. Nothing has to be done when you upgrade. For how to end a connection that stayed and what changes after a rollback, see [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스).
+
+### Release that removes unused names and settings from the API [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
+
+If a program of yours calls the Werft API, fix it before you upgrade. The changed names, the removed fields and addresses, and what differs after a rollback are in [the same release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스).
+
+Reload any console left open after the upgrade. Until it is reloaded, saving GitHub settings fails, and the Slack tab of some agents may show an error screen.
+
+The chart no longer has messages of its own for Codex images, `codexSandbox`, `slack.inputHoldSec` and `config.aws.secretsManagerEndpointUrl`. Delete them if your values still have them. A worker image that is not Claude's is still refused.
+
+### The release in which every team follows the same rules [#모든-팀이-같은-규칙을-따르는-릴리스]
+
+Before the `helm upgrade` of the control plane, read who is on the `Unassigned agents` team and [choose its team manager](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다). If it has no active lead, the upgrade makes the primary owner its team manager. How to find this team, what its members can newly do, who sees shared sessions and how to go back are in [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스).
+
+### Release that withholds the files of deleted requests [#지운-부탁의-파일을-가리는-릴리스]
+
+**Before upgrading, download the files you need from copied sessions.** If the original session was emptied, the files carried over by the copy cannot be opened after the upgrade. After the upgrade, no one can download the files of a request that was deleted in Slack, and older files of requests that were not deleted may be withheld too. What is withheld, the deletion owners can now do, and what to check before a rollback are the same as in [this section of the Compose page](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스).
+
+### The release where a denial stops the work [#거절하면-작업이-멈추는-릴리스]
+
+There is nothing to do for the upgrade. You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)). Before you roll back, send a message in each conversation stopped by a denial whose set-aside input should reach the agent. A message sent while you are rolled back does not carry that input, and it is not delivered after you upgrade again either ([in detail](/sessions/waiting-and-resume#denial)).
+
+### Release that moves old model calls [#오래된-모델-호출을-옮기는-릴리스]
+
+**Read this before upgrading only if "What the move job does" is set to "Move".** From this release, the `session-archive` CronJob also moves old model calls to the checkpoint bucket and deletes them from the database. How to count first or stop it, when it does not move, the new names of database connections, and what shows after a rollback to `v0.7.0` or `v0.6.21` are the same as in [this section of the Compose page](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스).
+
+- If the CronJob runs during the rollout, it moves no model calls while any Pod of an earlier release is connected to the database.
+- `helm rollback` does not recreate the bucket. For a rollback, what the Compose page says of AWS S3 applies.
+- `model-call-archive/` in the bucket is the only copy of the moved calls. If you back up the database and the bucket separately, include it.
+
+### The release where fields of refused addresses and allow requests change [#막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스]
+
+There is something to do only if a program of yours reads these APIs. You can roll back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)).
+
+- **There is a breaking API change.** In the lines of `GET /v1/workspace/egress-denials` and `GET /v1/agents/{id}/egress-denials`, and in `agents` of the allow requests (`…/egress-allow-requests`), `first_denied_at` becomes `first_denied_on` and `last_denied_at` becomes `last_denied_on`, and the values are UTC dates (`YYYY-MM-DD`). New `request_egress_destination` receipts change the same way. In `agents` of the allow requests, the two fields can be absent. Update programs that read them.
+- **Turn counts become optional fields.** `denied_turns` of the refused address lists, `turns` of the reached address lists (`GET /v1/workspace/egress-accesses`, `GET /v1/agents/{id}/egress-accesses`) and `recorded_denied_turns` of the allow requests can be absent from an answer. New `request_egress_destination` receipts have no `recorded_denied_turns`. Update programs that expect the value to be there always.
+- A `next_cursor` of the two lists of refused addresses taken before the upgrade is refused with `400`. Read again from the first page.
+- Requests and bytes of git and public package downloads are counted for connections made once both the api and the egress proxy run the new release. Earlier ones are `null` (unknown) in `GET /v1/workspace/egress-log`.
+
+### The release that renames the roles and changes what team members may do [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
+
+Take `api`, `slack` and `scheduler` down right before the `helm upgrade` of the control plane in [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체). Why, what changes and how to go back are in [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스). Leave slack out on an installation with `slack.enabled: false`.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler)'   # expect no pods
+```
+
+That `helm upgrade` brings the three back at the numbers in your values. With `api.autoscaling.enabled: true`, the HorizontalPodAutoscaler does not raise an api at 0 replicas, so start it yourself once `helm upgrade` is done: `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>`.
+
+- **Do not leave them down.** The web and Slack do not answer meanwhile. Have the values file of the control plane ready before you take them down, then upgrade at once. When no api is there for more than a minute, the workers of running sessions end and their turns are cut. A conversation's answer under way can be cut sooner, so choose a time when few people are using it.
+- **Do not upgrade with an old api left running.** While the new api replaces it, requests that reach the old api are refused, and the first try of a message sent from the web can fail.
+- **If Helm 4 stops on a conflict over `.spec.replicas`** (`conflict occurred while applying object`), run the same command again at once with `--force-conflicts`. It lets Helm take back the number you changed by hand. The same goes for the `helm rollback` below.
+
+To go back to the earlier release, first run `upgrade-check.ts` from the [check before the upgrade](#3-검사-결과와-예외), then take every server down, [back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치), save [the SQL for going back in the same section](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) as `way-back.sql`, run it as the role that owns the database, and then [roll back](#되돌리기). With `helm rollback` alone and no SQL, nobody can manage the workspace. On an installation with `slack.enabled: false`, leave slack out of the scale-down commands and of `rollout status` below.
+
+First take every server down.
+
+```bash
+kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler deploy/werft-reconciler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
+```
+
+[Back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치) here. Run the SQL only after the backup.
+
+```bash
+psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
+```
+
+Then roll back. On an installation without `api.autoscaling`:
+
+```bash
+helm -n werft rollback werft <revision> --wait --timeout 10m
+```
+
+With `api.autoscaling.enabled: true`, roll back without `--wait` and start api right away. If you do not start api, the web and Slack stay unanswered.
+
+```bash
+helm -n werft rollback werft <revision>
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
+
+**If you rolled back with `--wait` on an installation with `api.autoscaling` on and it failed after 10 minutes,** continue as follows. The SQL has already run, so do not repeat the backup or the SQL. With `slack.enabled: false`, leave slack out of `rollout status` here as well.
+
+- Run `helm rollback` once more. Starting api alone gets the earlier release running, but the history keeps the rollback as `failed` and the new release as `deployed`, so when you upgrade again `deployed_values` reads the values of the new release. After the second run the last line of the history is `deployed`, with the release you went back to.
+- Before the second `helm rollback`, do not wait for the runtime with `rollout status`. The 10 minutes have already passed, so it ends at once with `exceeded its progress deadline`. Look at the `READY` count.
+- We have not tried running the second `helm rollback` before the runtime is ready. Do not skip the line that waits.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
+kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
+for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
+  kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s
+done
+helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
+```
+
+### The release that exchanges files in the web console [#웹-콘솔에서-파일을-주고받는-릴리스]
+
+From this release you can attach files where you write in the console, and download the files an agent hands over right below its answer. Where uploads are kept, and what to look at before rolling back, is in [the section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스).
+
+- **Let the ingress in front of the console take a 64 MB body.** ingress-nginx takes 1 MB by default, so add `nginx.ingress.kubernetes.io/proxy-body-size: 65m` to `ingress.annotations`. Check the body limit of any other controller too.
+- During the upgrade two versions of the API run together for a moment. If a file could not be attached in that time, attach it again once the upgrade is done.
+- You can go back to `v0.7.0` ([in this order](#v080에서-되돌리는-순서)).
+
+### Release that connects Google Drive and carries Korean and Japanese fonts [#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스]
+
+From this release, you can pick [Google Drive](/integrations/google-drive) from the MCP server list and connect it. Nothing has to be done when you upgrade. For the order of the upgrade, the addresses to open, the larger worker image and what to do before a rollback, see [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스).
+
+### Release that leaves history the remote has out of checkpoints [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
+
+From the release after `v0.7.0`, a session opened on a repository does not put history that came from that repository's remote in its checkpoints. It is fetched from the repository again when the session is brought back. When the agent makes a branch in a repository attached along the way and works there, that repository's history is in the checkpoint. There is nothing to set. One database migration adds columns to the record of pushes (`session_pushes`) and builds an index. With a repository that has a large history, leave that much more room in `worker.workspace.quotaMb`. For what changes while you upgrade, after a rollback, and when a commit that was fetched is gone from the remote, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스).
+
 ### Before you upgrade to `v0.7.0` [#v070으로-올리기-전에-할-일]
 
 Do only what applies to you. Without the first item, the upgrade does not go through. The database owner password needs nothing on a Kubernetes installation.

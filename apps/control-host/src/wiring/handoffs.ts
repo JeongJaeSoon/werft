@@ -69,7 +69,10 @@ export function wireConversationHandoffs({
   slack,
   turns,
   ...deps
-}: Pick<ConversationDeps, "agents" | "channelReads" | "sharingOf"> & {
+}: Pick<
+  ConversationDeps,
+  "agents" | "channelReads" | "others" | "sharingOf"
+> & {
   turns: ReturnType<typeof createPostgresConversationReadToolStore>;
   slack: Parameters<typeof slackApiOptions>[0] & {
     db: Database;

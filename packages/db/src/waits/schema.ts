@@ -81,7 +81,8 @@ export const agentWaits = pgTable(
     // The commit whose checks it waits for; null for one armed before that.
     commitSha: text("commit_sha"),
     // The session's own push a wait of an earlier version waits on first, and
-    // the branch it goes to. Nothing writes them any more.
+    // the branch it goes to. Nothing writes them any more, and only the branch
+    // is read, to show such a wait by it.
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),

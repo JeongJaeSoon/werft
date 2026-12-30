@@ -1,5 +1,5 @@
 ---
-title: "SSO 공급자별 값과 이유 코드"
+title: "SSO 공급자별 값"
 description: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 pageId: "P36"
 docType: "레퍼런스"
@@ -9,7 +9,7 @@ outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 
 ## 계약
 
-이 페이지는 [SSO 로그인 구성](/run-server/self-hosting/sso)의 값을 공급자별로 찾는 곳이다. werft 쪽 값(화면 이름, 상태, 이유 코드)은 werft 코드가 정한 것이다. IdP 쪽 화면과 메뉴 이름은 각 공급자가 바꿀 수 있으므로 공급자의 문서를 함께 본다.
+이 페이지는 [SSO 로그인](/run-server/self-hosting/sso)의 값을 공급자별로 찾는 곳이다. werft 쪽 값(화면 이름, 상태, 이유 코드)은 werft 코드가 정한 것이다. IdP 쪽 화면과 메뉴 이름은 각 공급자가 바꿀 수 있으므로 공급자의 문서를 함께 본다.
 
 ### 확인 상태
 
@@ -50,15 +50,17 @@ outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 
 ### 다시 로그인으로 본인 확인 [#reauth]
 
-비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 [역할을 넘길 때](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) 다시 로그인해 본인임을 보인다. werft는 IdP에 다시 로그인을 요청하고(`max_age=0`, Google이 아니면 `prompt=login`도), 돌아온 id_token의 `auth_time`이 요청한 때 이후인지 본다. `auth_time`과 `iat`의 간격을 요청하고 돌아오기까지 걸린 시간과 견주므로, 서버와 IdP의 시계가 어긋나 있어도 된다. 두 값이 초 단위라 1초까지는 봐준다. `auth_time`이 없거나 요청하기 전이면 넘기지 않는다. 공급자의 이름이 아니라 이 값으로만 정한다. 한 번 다시 로그인한 것으로는 한 번만 넘길 수 있다.
+비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 [역할을 넘길 때](/members#primary-owner), 오너와 프라이머리 오너는 [숨긴 대화 삭제](/run-server/self-hosting/reference/storage#삭제하면)를 예약할 때 다시 로그인해 본인임을 보인다. werft는 IdP에 다시 로그인을 요청하고(`max_age=0`, Google이 아니면 `prompt=login`도), 돌아온 id_token의 `auth_time`이 요청한 때 이후인지 본다. `auth_time`과 `iat`의 간격을 요청하고 돌아오기까지 걸린 시간과 견주므로, 서버와 IdP의 시계가 어긋나 있어도 된다. 두 값이 초 단위라 1초까지는 봐준다. `auth_time`이 없거나 요청하기 전이면 넘기지도 예약하지도 않는다. 공급자의 이름이 아니라 이 값으로만 정한다. 한 번 다시 로그인한 것으로는 한 번만 넘기거나 예약할 수 있다.
+
+`auth_time`을 주지 않는 로그인 서비스(Google 등)로만 로그인하고 비밀번호가 없는 오너와 프라이머리 오너는 숨긴 대화 삭제를 예약할 수 없다. 예약하려면 비밀번호가 있어야 한다. 콘솔의 비밀번호 **만들기**도 같은 본인 확인을 요구하므로, 운영자가 [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`로 token을 발급해 만든다. 비밀번호 로그인을 닫은 동안에는 이 방법이 프라이머리 오너에게만 된다.
 
 비밀번호 없는 사람이 [로그인 수단을 연결할 때](/run-server/self-hosting/sso#8-계정-연결과-끊기)도 같은 방법으로 확인한다. 다른 점은 하나다. `auth_time`이 없어도 연결은 되지만, 그 수단은 **확인되지 않음**이라 여기의 본인 확인에는 쓸 수 없다. `auth_time`이 요청하기 전이면 연결하지 않는다. 이메일이 같아 [자동 연결된 수단](/run-server/self-hosting/sso#8-계정-연결과-끊기)과 이 기능 전에 이미 있는 계정에 연결한 수단도 **확인되지 않음**이다. 원래 수단으로 로그인할 수 없는 프라이머리 오너는 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)으로 역할을 넘긴다.
 
 | 공급자 | `auth_time` |
 | --- | --- |
-| Google Workspace | Google은 인증 요청의 `claims`로 `auth_time`을 청하고 설정에서 켠 앱에만 보낸다. werft는 `claims`로 청하지 않으므로 오지 않는다. [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)을 쓴다 |
+| Google Workspace | Google은 인증 요청의 `claims`로 `auth_time`을 청하고 설정에서 켠 앱에만 보낸다. werft는 `claims`로 청하지 않으므로 오지 않는다. 역할 넘기기는 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)을 쓴다 |
 | Microsoft Entra ID | 앱 등록의 선택적 클레임(ID 토큰)에 `auth_time`을 더해야 온다 |
-| 그 밖의 OIDC 공급자 | 표준은 `max_age`를 받은 공급자가 `auth_time`을 보내도록 정한다. 보내지 않는 공급자에서는 운영자 명령을 쓴다 |
+| 그 밖의 OIDC 공급자 | 표준은 `max_age`를 받은 공급자가 `auth_time`을 보내도록 정한다. 보내지 않는 공급자에서 역할을 넘길 때는 운영자 명령을 쓴다 |
 
 ### Google Workspace
 

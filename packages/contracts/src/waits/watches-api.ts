@@ -49,7 +49,10 @@ export const waitEventSchema = z.object({
     .nullable(),
   /** For `pr_merged`: false when it was closed unmerged. */
   merged: z.boolean().nullable(),
-  /** Why the push it waited on did not go through; null for any other. */
+  /**
+   * Why the push it waited on did not go through, or `server_updated` where
+   * that is not known; null for any other.
+   */
   push_failure: z.string().nullable(),
 });
 

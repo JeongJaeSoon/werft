@@ -119,6 +119,7 @@ function service(
       binding: "unchanged",
       moves: [],
       keptPrivate: [],
+      keptChosen: [],
       unchanged: [],
       skipped: [],
       told: false,

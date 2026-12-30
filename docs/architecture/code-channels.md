@@ -26,7 +26,7 @@
 | `reply` | 판정함 | 답. 끝난 뒤 원래 스레드에 한 번 올리는 결과도 이것이다. 옮겨 달라는 말의 답은 결과가 아니고, 결과가 없으면 옮기기 전에 못 올린 답을 올린다 |
 | `input_notice` | 판정함 | 질문과 승인 카드 |
 | `failure_notice` | 판정함 | 실패한 까닭과 기다림. Werft의 고정된 줄은 세션을 적지 않은 행이고 내용이 없다. 끝났다는 줄에 PR 링크가 들면 세션을 적어 판정한다 |
-| `action_notice` | 판정함 | push 요청과 그 결과 |
+| `action_notice` | 판정함 | 없앤 push 승인의 결과. 지금은 만들지 않고, 전에 보낸 줄만 남아 있다 |
 | `model_notice` | 판정함 | 모델이나 이미지가 바뀐 안내 |
 | `progress` | 판정함 | 진행 글과 그 글을 고친 것 |
 | `reaction` | 판정함 | 받은 글에 붙이는 이모지 |
@@ -63,11 +63,13 @@
 | `packages/adapters/chat/slack/src/outbox-delivery.ts` | outbox의 행을 보내는 곳 | 보내기 직전에 위의 판정 |
 | `packages/adapters/chat/slack/src/slack-sent-files.ts` | 답에 붙일 파일의 내용. 스레드에는 `file_post` 행이 올리며, 그 전에는 아무에게도 보이지 않는다 | 내용을 보내기 직전에 위의 판정 |
 | `packages/adapters/chat/slack/src/slack-card-settle.ts` | 끝난 카드와 안내를 다시 그리거나 없앰 | 그리기 직전에 위의 판정. 아니면 다음 차례에 다시 묻는다 |
+| `packages/adapters/chat/slack/src/slack-post-removals.ts` | 비운 세션의 안내를 지우거나, 어떻게 됐는지만 남게 고침 | 이미 올린 글만 다룬다. 넣는 말은 정해 둔 한 줄이고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-interactions.ts` | 누른 카드와 창 | 코드 채널에 관한 카드는 여기서 다시 그리지 않고 `slack-card-settle.ts`에 맡긴다. 창은 누른 사람에게만 보인다 |
 | `packages/adapters/chat/slack/src/slack-session-status.ts` | 스레드의 상태 값 | 값만 나가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-session-handler.ts` | 방금 받은 글의 상태 값 | 값만 나가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-sender-name.ts` | 한 사람에게만 보이는 글을 보내는 함수 | 쓰거나 누른 사람에게만 보인다 |
 | `packages/adapters/chat/slack/src/slack-owner-card.ts` | 자기 계정으로 하는 일의 카드에서 연 창 | 그 세션의 본인에게만 보인다. 누를 때 누구이고 어느 자리의 세션인지 다시 확인한다 |
+| `packages/adapters/chat/slack/src/slack-request-window.ts` | 승인 카드의 [전체 보기]로 연 창 | 누른 사람에게만 보인다. 그 요청에 답할 수 있는 사람인지 카드의 단추와 같이 판정한 뒤에 내용을 보이고, 아니면 까닭만 보인다 |
 | `packages/adapters/chat/slack/src/slack-app-home.ts` | 앱 홈 화면 | 여는 사람에게만 보인다. 옮긴 일은 콘솔에서 그 세션을 볼 수 있는 사람의 목록에만 나온다 |
 | `packages/adapters/chat/slack/src/slack-home-press.ts` | 앱 홈 화면에서 연 창 | 누른 사람에게만 보인다. 누를 때 누구인지 다시 확인하고, 그 사람이 볼 수 있는 일만 보인다 |
 | `packages/adapters/chat/slack/src/slack-handoff-line.ts` | 맡긴 일의 줄에서 연 창 | 누른 사람에게만 보인다. 위의 판정을 받는 줄은 그 일의 세션을 볼 수 있는 사람에게만 내용을 보인다 |

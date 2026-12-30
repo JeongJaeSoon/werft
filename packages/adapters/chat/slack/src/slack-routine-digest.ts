@@ -25,8 +25,9 @@ import {
   maskForReader,
   SecretFilterError,
 } from "@werft-ai/system";
-import { routineUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import { slackOutboxGuard } from "./slack-outbox-render.ts";
 import { escapeMrkdwn } from "./slack-prompts.ts";
+import { routineUrl } from "./slack-routine-notice.ts";
 
 /** What Slack takes in one message's data tables, and in each. */
 const TABLES_MAX = { characters: 20_000, rows: 100 };

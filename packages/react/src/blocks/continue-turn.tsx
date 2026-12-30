@@ -1,8 +1,8 @@
-import { Button, RequestAnswer, Text } from "@werft-ai/ui";
-import { useId, useRef } from "react";
+import { Button, RefusalNote, RequestAnswer } from "@werft-ai/ui";
+import { useRef } from "react";
 import { useContinueTurn } from "../sessions.ts";
-import { useRefusal } from "./refusal-words.ts";
 import type { SessionActionProps } from "./session-actions.tsx";
+import { useRefusal } from "./session-refusal.ts";
 import { useBlockText } from "./text.ts";
 
 /**
@@ -31,7 +31,6 @@ export function ContinueTurn({
   const resume = useContinueTurn(sessionId);
   const refused = useRefusal(refusal);
   const ref = useRef<HTMLButtonElement>(null);
-  const errorId = useId();
   // A credential that may not send has nothing to press.
   if (unavailable?.send !== undefined) return null;
   return (
@@ -41,7 +40,6 @@ export function ContinueTurn({
         type="button"
         size={answers ? undefined : "sm"}
         disabled={resume.isPending}
-        aria-describedby={resume.error ? errorId : undefined}
         onClick={() => {
           const page = ref.current?.ownerDocument;
           resume.mutate(
@@ -59,16 +57,7 @@ export function ContinueTurn({
       >
         {label ?? t("session.chat.continue")}
       </Press>
-      {resume.error ? (
-        <Text
-          id={errorId}
-          variant="meta"
-          role="alert"
-          className="text-destructive"
-        >
-          {refused(resume.error)}
-        </Text>
-      ) : null}
+      {resume.error ? <RefusalNote>{refused(resume.error)}</RefusalNote> : null}
     </div>
   );
 }

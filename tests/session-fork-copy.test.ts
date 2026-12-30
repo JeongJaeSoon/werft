@@ -717,7 +717,7 @@ describe("what a failed fork's copy left", () => {
         async readCollectionFences() {
           return null;
         },
-        async readPushPinnedRevisions() {
+        async readForkPinnedRevisions() {
           return [];
         },
         async readRetiredRevisions() {

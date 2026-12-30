@@ -16,13 +16,6 @@ export const workerCapabilitiesSchema = z
      * worker lets the named tools past the engine's permission stage.
      */
     platform_tool_trust: z.literal(true).optional(),
-    /**
-     * Retired user variables: the server ignores the key, and no
-     * `runtime_config` carries `env`. Workers from v0.6.15 do not announce
-     * it; the key stays for older workers that do, until the worker protocol
-     * baseline is a release that does not.
-     */
-    user_env: z.literal(true).optional(),
     /** Per-attempt values, separate from the runtime fingerprint. */
     session_environment: z.literal(true).optional(),
     /**
@@ -42,13 +35,6 @@ export const workerCapabilitiesSchema = z
      * is started with in every permission mode.
      */
     permission_rules: z.literal(true).optional(),
-    /**
-     * `runtime_config` may carry `engine_settings`, the merged permission and
-     * auto mode rules the engine's settings are extended with. Run rules no
-     * longer apply: the server sends neither field and ignores the key, which
-     * a worker in the support window may still announce.
-     */
-    engine_settings: z.literal(true).optional(),
     /**
      * `runtime_config` may carry `response_language`, the language the engine
      * is asked to answer in.
@@ -123,9 +109,8 @@ export const workerCapabilitiesSchema = z
     werft_mcp: z.literal(true).optional(),
     /**
      * The worker keeps a permission answer's `remember` itself, never in the
-     * engine, and asks before each call it would cover (`/allow-check`, or
-     * `/session-allow` from an older image). A worker without the key gets no
-     * `remember`, in answers or grants.
+     * engine, and asks before each call it would cover (`/allow-check`). A
+     * worker without the key gets no `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
     /**
@@ -218,6 +203,11 @@ export const workerCapabilitiesSchema = z
      * the bundles unusable.
      */
     remote_base_restore: z.literal(true).optional(),
+    /**
+     * The same, where some of that history is of repositories the session
+     * attached (`remoteBase.attached`), which the worker fetches from each.
+     */
+    attached_base_restore: z.literal(true).optional(),
     /**
      * A claim may carry `egress_trust`, the authorities the egress proxy
      * signs inspected HTTPS with: the worker hands them to the engine's

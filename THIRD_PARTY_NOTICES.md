@@ -132,7 +132,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @aws-sdk/xml-builder | 3.972.41 | Apache-2.0 | control-host, worker |
 | @aws/lambda-invoke-store | 0.3.0 | Apache-2.0 | control-host, worker |
 | @babel/runtime | 7.29.7 | MIT | worker |
-| @electric-sql/pglite | 0.3.10 | Apache-2.0 | control-host |
 | @floating-ui/core | 1.8.0 | MIT | control-host |
 | @floating-ui/dom | 1.8.0 | MIT | control-host |
 | @floating-ui/react-dom | 2.1.9 | MIT | control-host |
@@ -207,12 +206,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @smithy/types | 4.18.0 | Apache-2.0 | control-host, worker |
 | @smithy/types | 4.19.0 | Apache-2.0 | control-host, worker |
 | @stablelib/base64 | 1.0.1 | MIT | worker |
-| @types/debug | 4.1.13 | MIT | control-host |
-| @types/ms | 2.1.0 | MIT | control-host |
-| @types/node | 26.5.1 | MIT | control-host |
-| @types/pg | 8.15.5 | MIT | control-host |
-| @types/react | 19.3.0 | MIT | control-host |
-| @types/react-dom | 19.3.0 | MIT | control-host |
 | accepts | 2.0.0 | MIT | worker |
 | ajv | 8.20.0 | MIT | worker |
 | ajv-formats | 3.0.1 | MIT | worker |
@@ -221,7 +214,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | body-parser | 2.4.0 | MIT | worker |
 | bottleneck | 2.19.5 | MIT | control-host |
 | bowser | 2.14.1 | MIT | control-host, worker |
-| bun-types | 1.4.5 | MIT | control-host |
 | bytes | 3.1.2 | MIT | worker |
 | call-bind-apply-helpers | 1.0.2 | MIT | worker |
 | call-bound | 1.0.4 | MIT | worker |
@@ -380,7 +372,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | wrappy | 1.0.2 | ISC | worker |
 | xtend | 4.0.2 | MIT | control-host |
 | yaml | 2.9.1 | ISC | control-host, worker |
-| zod | 4.6.7 | MIT | control-host, worker |
+| zod | 4.6.7 | MIT | control-host, worker, egress-proxy |
 | zod-to-json-schema | 3.25.2 | ISC | worker |
 
 ## 라이선스 파일이 없는 npm 패키지
@@ -395,7 +387,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 - `@aws-sdk/nested-clients@3.997.46` (Apache-2.0): AWS SDK for JavaScript Team, https://github.com/aws/aws-sdk-js-v3.git
 - `@hono/zod-openapi@1.6.3` (MIT): 저작자 표기 없음, https://github.com/honojs/middleware.git
 - `@hono/zod-validator@0.9.1` (MIT): 저작자 표기 없음, https://github.com/honojs/middleware.git
-- `bun-types@1.4.5` (MIT): 저작자 표기 없음, https://github.com/oven-sh/bun
 - `drizzle-orm@0.45.2` (Apache-2.0): Drizzle Team, https://github.com/drizzle-team/drizzle-orm.git
 - `pg-types@2.2.0` (MIT): Brian M. Carlson, git://github.com/brianc/node-pg-types.git
 - `pgpass@1.0.5` (MIT): Hannes Hörl, https://github.com/hoegaarden/pgpass.git

@@ -5,7 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -80,6 +85,7 @@ import { ToastProvider } from "../components/toast.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
+import { SessionAddressAsk } from "./session-address-ask.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import {
   useAgentStopOnSession,
@@ -849,6 +855,11 @@ function OpenSession() {
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const longAway = useBackAfterLong(id);
+  // What a link to one of the session's requests carries after `#request=`.
+  const requestId = useLocation({
+    select: ({ hash }) =>
+      new URLSearchParams(hash.replace(/^#/, "")).get("request") ?? undefined,
+  });
   const info = useOpened("panel");
   const hiding = useSessionHideMenu(id);
   const stop = useSessionEmergencyStop(session);
@@ -863,6 +874,7 @@ function OpenSession() {
         setsBudget={budgetZero.sets}
         budgetZeroSaid={budgetZero.said}
         longAway={longAway}
+        requestId={requestId}
         phoneHeaderSlot={phoneHeaderSlot}
         viewerUserId={principal?.kind === "user" ? principal.id : undefined}
         tab={tab}
@@ -916,6 +928,15 @@ function OpenSession() {
         noApproverAction={(session) =>
           session.agent ? (
             <NoApproverAdminsLink agentId={session.agent.id} />
+          ) : null
+        }
+        addressAsk={(ask) =>
+          session?.agent ? (
+            <SessionAddressAsk
+              agentId={session.agent.id}
+              ask={ask}
+              over={session.admission_state === "closed"}
+            />
           ) : null
         }
         unavailable={{

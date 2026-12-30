@@ -36,6 +36,7 @@ import {
   createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresPostRemovalStore,
   createPostgresRoutineBudgetLines,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
@@ -158,6 +159,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -201,6 +203,7 @@ import {
   slackChannelKindCheckStep,
 } from "./channel-kind-check.ts";
 import { slackCodeChannelStep } from "./code-channels.ts";
+import { slackDeactivatedAccountStep } from "./deactivated-accounts.ts";
 import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
@@ -784,8 +787,8 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, controls, sessions, channelMembers, codeChannels } =
-    slackSessionServices(deps);
+  const services = slackSessionServices(deps);
+  const { authorization, controls, sessions, channelMembers } = services;
   const store = createPostgresRoutineStore(db);
   const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
@@ -817,10 +820,12 @@ export function slackRoutineRuns(deps: {
         secretKey: deps.secretKey,
         slack: botApi,
       }),
+      guestsIn: services.channelGuests.guestsIn,
     }),
+    packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     ...createPostgresRoutineRunLines(db, deps.outbox),
-    codeChannels: codeChannels.gate,
+    codeChannels: services.codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     budgetShort: createPostgresRoutineBudgetLines(db, deps.outbox),
@@ -1288,6 +1293,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
         bindings: createPostgresSurfaceBindingStore(db),
         members,
         handoffLines: createPostgresHandoffLineStore(db),
+        removals: createPostgresPostRemovalStore(db),
         sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
         ...wireOutboxReadChecks(reads, passOver.signal),
         readersUntold,
@@ -1406,6 +1412,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
       kinds: linkedKinds,
       logger,
     });
+    await slackDeactivatedAccountStep({ ...reads, slack: slackApi });
     // Before the outbox, so a line a changed channel writes goes out now.
     await slackChannelKindCheckStep(
       slackChannelKindCheck({

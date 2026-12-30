@@ -1,4 +1,4 @@
-import { MCP_SERVER_UNAUTHORIZED } from "./credential-constants.ts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { Reply } from "./credential-replies.ts";
 
 /**
@@ -11,10 +11,7 @@ export async function serverUnauthorized(
   reply: Reply,
 ): Promise<Response> {
   await response.body?.cancel();
-  return reply(
-    401,
-    `${MCP_SERVER_UNAUTHORIZED}: the MCP server did not accept the credential sent for it (HTTP 401)`,
-  );
+  return reply(401, agentError("MCP_ACCOUNT_REFUSED"), "mcp");
 }
 
 /**

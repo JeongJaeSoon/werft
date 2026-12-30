@@ -1,21 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
-  ciReadRepositorySchema,
-  type GitHubRefusal,
-  pullRequestNumberSchema,
   type SessionId,
   TASK_INTERPRETATION_TEXT_MAX,
   type WaitId,
 } from "@werft-ai/contracts";
-import { z } from "zod";
-import { SharedToolsError } from "../../../access-control/index.ts";
-import { ForgeCredentialError } from "../../../action/ports/forge.ts";
-import { dataBlock } from "../../../data-block.ts";
 import {
-  GitHubCallError,
-  GitHubGateError,
-  GitHubUnavailableError,
-} from "../../../github/ports/github-gate.ts";
+  type AgentError,
+  type AgentPlace,
+  agentError,
+} from "@werft-ai/contracts/agent-error";
+import {
+  NOTE_MISSING,
+  PULL_REQUEST_MISSING,
+  WAIT_TOOL_WORDS,
+  waitToolFields,
+} from "@werft-ai/contracts/conversation-waits";
+import { z } from "zod";
+import { dataBlock } from "../../../data-block.ts";
 import type { WaitGitHubReader, WaitSubject } from "../../../waits/index.ts";
 import type {
   WaitArmRefusal,
@@ -27,6 +28,7 @@ import type {
   WaitTimeText,
 } from "../../../waits/ports/wait-arm-store.ts";
 import {
+  errorResult,
   type WerftMcpPart,
   type WerftMcpToolResult,
   werftTool,
@@ -36,11 +38,7 @@ export const WERFT_WAIT_TOOL = "wait_for";
 
 const input = z
   .strictObject({
-    for: z
-      .enum(["pr_checks", "pr_review", "pr_merged"])
-      .describe(
-        "What to wait for: `pr_checks`, every check of the commit `commit_sha` names finishing, passed or failed; `pr_review`, a new review by a person who may write to the repository; or `pr_merged`, the pull request being merged or closed.",
-      ),
+    ...waitToolFields(["pr_checks", "pr_review", "pr_merged"]),
     commit_sha: z
       .string()
       .regex(/^[0-9a-f]{40}$/)
@@ -48,36 +46,8 @@ const input = z
       .describe(
         "For `pr_checks`: the full id of the commit, such as the one you just pushed (`git rev-parse HEAD`). It needs no pull request.",
       ),
-    pull_request_number: pullRequestNumberSchema
-      .optional()
-      .describe("For `pr_review` and `pr_merged`; `pr_checks` goes by commit."),
-    repository: ciReadRepositorySchema
-      .optional()
-      .describe("owner/name; leave out for the session's own repository."),
-    note: z
-      .string()
-      .trim()
-      .min(1)
-      .max(TASK_INTERPRETATION_TEXT_MAX)
-      .optional()
-      .describe(
-        "What to do once it happens, in your own words. You read it again then. Required unless `take_back` is true.",
-      ),
-    until: z.iso
-      .datetime({ offset: true })
-      .optional()
-      .describe(
-        "When to stop waiting. Give it only when the person named a time; left out, the wait ends after seven days.",
-      ),
-    take_back: z
-      .boolean()
-      .default(false)
-      .describe("True to stop a wait of this session instead of starting one."),
   })
-  .refine((args) => args.take_back || args.note !== undefined, {
-    path: ["note"],
-    message: "Say what to do once it happens",
-  })
+  .refine((args) => args.take_back || args.note !== undefined, NOTE_MISSING)
   .refine(
     (args) =>
       args.for !== "pr_checks" ||
@@ -92,10 +62,7 @@ const input = z
   .refine(
     (args) =>
       args.for === "pr_checks" || args.pull_request_number !== undefined,
-    {
-      path: ["pull_request_number"],
-      message: "Give the pull request's number",
-    },
+    PULL_REQUEST_MISSING,
   )
   .refine((args) => args.for === "pr_checks" || args.commit_sha === undefined, {
     path: ["commit_sha"],
@@ -103,65 +70,37 @@ const input = z
   });
 
 const DESCRIPTION = [
-  "Waits for a commit's CI to finish, or for something to happen on a pull request, so this session's work goes on after the turn ends. Werft watches GitHub and starts a new turn here once it happens; you do not need to keep reading or sleep. When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open.",
-  "After it answers that the wait is on, finish the turn: say what you did and what you are waiting for. When it answers that the thing has already happened, go on in this turn.",
-  "It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. Right after a push GitHub has often made no check yet; the wait is on then, and the answer says so. When the repository has no CI to be seen, it answers that instead and does not wait.",
-  "Only reviews by people who may write to the repository count, never a bot's. It waits for nothing but these three; for a time, use `set_follow_up`.",
+  WAIT_TOOL_WORDS,
+  "When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open, reading again or sleeping. After it answers that the wait is on, finish the turn: say what you did and what you are waiting for. For a time, use `set_follow_up`.",
+  "`pr_checks` goes by `commit_sha`, the other two by `pull_request_number`. It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. After a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository.",
   "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review, or asks again after it was turned off.",
-  "Calling it again for the same pull request replaces that wait, so after a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository. With `take_back`, it stops it.",
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
 ].join(" ");
 
-const REFUSED: Record<WaitArmRefusal, string> = {
-  no_turn: "no turn of this session is running.",
-  no_person:
-    "no person asked for this turn, so there would be no one to tell how it ended. A wait starts only in a turn a person or a routine asked for.",
-  no_budget:
-    "this agent has no monthly budget, or a budget of 0, and work it goes on with by itself is paid from that budget. Tell the person: an owner can set the agent's budget in the Werft console, and then they can ask again.",
-  turned_off:
-    "a person turned off the wait that started this turn. Finish what you can now, and do not wait again unless a person asks.",
-  restarted:
-    "a person started this session over while this turn ran, so its work is no longer wanted. End the turn.",
-  past_end:
-    "the time to stop waiting has passed. Say in your reply how far the work got.",
-  outsider:
-    "a guest, or someone who could not be confirmed, took part in this work, so GitHub is not watched for it. Say in your reply what is left, and that a member of the workspace can ask for it again later or as new work.",
+const armError = (reason: WaitArmRefusal, place: AgentPlace): AgentError => {
+  switch (reason) {
+    case "no_turn":
+      return agentError("NO_TURN_YET");
+    case "no_person":
+      return agentError("NO_PERSON_ASKED");
+    case "no_budget":
+      return agentError("BUDGET_FOR_OWN_WORK", {
+        place,
+        fill: { why: "it has none, or one of 0" },
+      });
+    case "turned_off":
+      return agentError("PERSON_TURNED_OFF", { fill: { what: "wait" } });
+    case "restarted":
+      return agentError("WORK_NOT_WANTED");
+    case "past_end":
+      return agentError("TIME_NOT_TAKEN", {
+        next: "stop",
+        fill: { problem: "the time to stop waiting has passed." },
+      });
+    case "outsider":
+      return agentError("GUEST_TOOK_PART");
+  }
 };
-
-const GITHUB_REFUSED: Partial<Record<GitHubRefusal, string>> = {
-  github_disabled: "GitHub is off for this agent.",
-  repository_not_allowed:
-    "this session may not work on that repository. Only the session's own repository, or another its agent's GitHub settings allow, can be waited on.",
-  repository_none:
-    "this session has no repository of its own. Name one in `repository`.",
-  feature_off:
-    'reading CI is off for this agent. A workspace owner turns on "Edit workflow files and see CI results" in the agent\'s GitHub settings.',
-  over_workspace_ceiling:
-    "the workspace's GitHub settings do not allow this read for any agent. Only a workspace owner can change them.",
-};
-
-/** What a failed read is told as, or null for a fault of ours. */
-function readFailure(error: unknown): string | null {
-  if (error instanceof GitHubGateError) {
-    return `Refused: ${GITHUB_REFUSED[error.reasonCode] ?? `GitHub settings do not allow it (${error.reasonCode}).`}`;
-  }
-  if (error instanceof SharedToolsError) return `Refused: ${error.message}`;
-  // GitHub answers the checks of a commit it does not hold with 422.
-  if (
-    error instanceof GitHubCallError &&
-    (error.status === 404 || error.status === 422)
-  ) {
-    return "Refused: GitHub has no such commit or pull request in that repository.";
-  }
-  if (
-    error instanceof GitHubCallError ||
-    error instanceof GitHubUnavailableError ||
-    error instanceof ForgeCredentialError
-  ) {
-    return "Not waiting: GitHub could not be read just now. Try again later in this turn.";
-  }
-  return null;
-}
 
 const timeInput = z
   .strictObject({
@@ -227,39 +166,45 @@ const TIME_DESCRIPTION = [
   'For example: "look at this again in three hours", "remind me tomorrow morning", "you can stop watching that".',
 ].join(" ");
 
-const TIME_REFUSED: Record<
-  Extract<WaitTimeOutcome, { outcome: "refused" }>["reason"],
-  string
-> = {
-  ...REFUSED,
-  no_person:
-    "no person asked for this turn, so there would be no one to tell. It is set only in a turn a person or a routine asked for.",
-  turned_off:
-    "a person turned off the one that started this turn. Finish what you can now, and set no other unless a person asks.",
-  set_in_thread:
-    "you already set this in the thread, for the same message, and it is answered there when its time comes. Do now only what is asked for now, and do not wait for that time in this turn or answer it a second time.",
-  past_end: "that time has passed. Ask for a later one.",
-  outsider:
-    "a guest, or someone who could not be confirmed, took part in this work, so it does not go on by itself. Say in your reply that a member of the workspace can ask again then.",
-  chain_over:
-    "you have looked again by yourself often enough without a person in between. Say in your reply how things stand, and that they can ask you to look again.",
-  too_far: "that is more than a year ahead. Ask for a nearer time.",
-  no_time_zone:
-    "the time zone of the person who asked is not known, so a time on their clock cannot be told. Give `after_minutes`, or ask them for their time zone.",
+const timeError = (
+  reason: Extract<WaitTimeOutcome, { outcome: "refused" }>["reason"],
+  place: AgentPlace,
+): AgentError => {
+  const notTaken = (problem: string) =>
+    agentError("TIME_NOT_TAKEN", { fill: { problem } });
+  switch (reason) {
+    case "turned_off":
+      return agentError("PERSON_TURNED_OFF", { fill: { what: "reminder" } });
+    case "set_in_thread":
+      return agentError("REMINDER_SET_BEFORE");
+    case "chain_over":
+      return agentError("NEEDS_A_PERSON_FIRST", {
+        fill: {
+          why: "this session has looked again by itself often enough without a person in between",
+        },
+      });
+    case "past_end":
+      return notTaken("that time has passed.");
+    case "too_far":
+      return notTaken("that is more than a year ahead.");
+    case "no_time_zone":
+      return notTaken(
+        "the time zone of the person who asked is not known, so a time on their clock cannot be told. `after_minutes` needs none.",
+      );
+    default:
+      return armError(reason, place);
+  }
 };
 
 const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
-});
-const refused = (text: string): WerftMcpToolResult => ({
-  isError: true,
-  ...said(text),
 });
 
 function timeTool(deps: {
   store: Pick<WaitArmStore, "armTime" | "takeBackTime">;
   timeZoneOf: WaitAskerTimeZone;
   timeTextOf: WaitTimeText;
+  consoleOrigin: string | null;
 }) {
   return werftTool({
     // The name the same tool has in a conversation's turn.
@@ -294,7 +239,8 @@ function timeTool(deps: {
         deps.timeZoneOf,
       );
       if (outcome.outcome === "refused") {
-        return refused(`Refused: ${TIME_REFUSED[outcome.reason]}`);
+        const { consoleOrigin } = deps;
+        return errorResult(timeError(outcome.reason, { consoleOrigin }));
       }
       const { dueAt, timeZone, replaced } = outcome;
       return said(
@@ -327,7 +273,11 @@ export function waitPart(deps: {
   endTextOf: WaitEndText;
   timeZoneOf: WaitAskerTimeZone;
   timeTextOf: WaitTimeText;
+  /** What a failed read is told as; null for a fault of the server's own. */
+  readErrorOf: (error: unknown) => AgentError | null;
+  consoleOrigin: string | null;
 }): WerftMcpPart {
+  const place = { consoleOrigin: deps.consoleOrigin };
   type Found = Pick<WaitArmRequest, "target" | "reading"> | WerftMcpToolResult;
 
   async function find(
@@ -378,7 +328,7 @@ export function waitPart(deps: {
             }
             const outsider = await deps.store.readRefused(call);
             if (outsider !== null) {
-              return refused(`Refused: ${REFUSED[outsider]}`);
+              return errorResult(armError(outsider, place));
             }
             let found: Found;
             try {
@@ -389,9 +339,9 @@ export function waitPart(deps: {
                 ...subject,
               });
             } catch (error) {
-              const why = readFailure(error);
+              const why = deps.readErrorOf(error);
               if (why === null) throw error;
-              return refused(why);
+              return errorResult(why);
             }
             if (!("target" in found)) return found;
             const outcome = await deps.store.arm(call, {
@@ -401,7 +351,7 @@ export function waitPart(deps: {
               until: args.until === undefined ? null : new Date(args.until),
             });
             if (outcome.outcome === "refused") {
-              return refused(`Refused: ${REFUSED[outcome.reason]}`);
+              return errorResult(armError(outcome.reason, place));
             }
             return said(
               [

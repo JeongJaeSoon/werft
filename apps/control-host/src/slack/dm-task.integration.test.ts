@@ -933,7 +933,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       turnId: turn.turn_id,
       leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
       runtimeId: RUNTIME,
-      tool: "list_open_tasks",
+      tool: "find_work",
       now: new Date(),
     });
     if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);

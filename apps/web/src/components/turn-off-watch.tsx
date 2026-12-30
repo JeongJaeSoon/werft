@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { ConfirmDialog, FieldError } from "@werft-ai/ui";
+import { ConfirmDialog, RefusalNote } from "@werft-ai/ui";
 import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
@@ -93,7 +93,7 @@ export function TurnOffWatchDialog({
       fallbackFocus={fallbackFocus}
     >
       {turnOff.error ? (
-        <FieldError>{agentRefusal(t, turnOff.error, role)}</FieldError>
+        <RefusalNote>{agentRefusal(t, turnOff.error, role)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

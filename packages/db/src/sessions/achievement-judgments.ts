@@ -145,8 +145,8 @@ export async function queueAchievementJudgment(
   cause: JudgmentCause = { trigger: "evidence" },
 ): Promise<string | null> {
   // The session row is locked before the pending index entry is taken, the
-  // order a checkpoint commit's fence (FOR UPDATE) takes them in; the other
-  // order deadlocks against it on the index and the foreign key.
+  // order a run's end (FOR UPDATE) takes them in; the other order deadlocks
+  // against it on the index and the foreign key.
   await tx.execute(
     sql`SELECT 1 FROM sessions WHERE id = ${sessionId} FOR KEY SHARE`,
   );

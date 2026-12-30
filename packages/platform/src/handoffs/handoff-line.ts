@@ -1,11 +1,12 @@
-import type {
-  HandoffEndReason,
-  HandoffFailure,
-  HandoffId,
-  HandoffLineStanding,
-  HandoffMessageKind,
-  HandoffState,
-  SessionId,
+import {
+  HANDOFF_BUDGET_ENDS,
+  type HandoffEndReason,
+  type HandoffFailure,
+  type HandoffId,
+  type HandoffLineStanding,
+  type HandoffMessageKind,
+  type HandoffState,
+  type SessionId,
 } from "@werft-ai/contracts";
 
 /** One handoff of those a turn made, as the thread's line tells of it. */
@@ -84,6 +85,18 @@ export const handoffFailure = (
   reason: HandoffEndReason | null,
 ): HandoffFailure | null =>
   reason === "done" || reason === "declined" ? null : reason;
+
+/** The line for a channel others than members read: no word of a budget. */
+export const handoffLineOutside = (line: HandoffLine): HandoffLine => ({
+  ...line,
+  works: line.works.map((work) => ({
+    ...work,
+    failure:
+      work.failure !== null && HANDOFF_BUDGET_ENDS.has(work.failure)
+        ? null
+        : work.failure,
+  })),
+});
 
 const KEPT: Partial<Record<HandoffLineStanding, HandoffLineStanding>> = {
   receiver: "handed",

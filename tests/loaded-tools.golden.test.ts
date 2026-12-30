@@ -22,7 +22,6 @@ import {
   turnChannelReadTools,
   turnDecisionTools,
   turnInstructions,
-  turnReadTools,
   turnRepositoryReadTools,
 } from "../apps/worker/src/conversation/turn-runner.ts";
 import { SESSION_TOOLS } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
@@ -65,7 +64,7 @@ function conversation(given: Partial<ConversationRuntimeTurn>): Row {
     turnChannelReadTools(turn),
     turnActingTools(turn),
     turn.handoff_tools ?? [],
-    turnReadTools(turn),
+    turn.draft_unclear_tasks === true,
   );
   return {
     whole: tools.map(({ name, description, inputSchema }) =>
@@ -120,6 +119,8 @@ const PLACES: Record<string, () => Row> = {
     conversation({
       decision_tools: [...WEB_INPUT_TURN_DECISIONS],
       channel_read_tools: ["read_channel"],
+      tasks_read_files: true,
+      draft_unclear_tasks: true,
     }),
 };
 

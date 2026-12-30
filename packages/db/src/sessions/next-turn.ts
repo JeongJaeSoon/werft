@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
-import { notBeforeInput } from "./cut-off-input.ts";
+import { workLeftUnsaved } from "./cut-off-input.ts";
+import { notBeforeInput } from "./status-sets.ts";
 import { settleRest } from "./taken-along.ts";
 
 /**
@@ -27,10 +28,14 @@ export async function queueHead(tx: Database, sessionId: string) {
   return head;
 }
 
+/** Work whose requests a turn is told: the turns after one, through another. */
+export type QuotedWork = { after: number; through: number };
+
 /**
  * The turn an attempt takes next, before it is handed out, with its session;
  * null when nothing waits. `prepended` is the failed turn before it, whose
- * input it may be delivered with (`cutOffInput`).
+ * input it may be delivered with (`cutOffRecord`), and `quoted` the work whose
+ * requests it may be told of (`workLeftUnsaved`).
  */
 export async function nextTurnOf(db: Database, sessionId: string) {
   const [next] = await db
@@ -61,5 +66,10 @@ export async function nextTurnOf(db: Database, sessionId: string) {
     .orderBy(desc(turns.sequence))
     .limit(1);
   const prepended = before?.status === "failed" ? before.sequence : null;
-  return { ...next, prepended };
+  const unsaved = await workLeftUnsaved(db, next.session);
+  const quoted: QuotedWork | null = unsaved && {
+    after: unsaved.after,
+    through: unsaved.turn,
+  };
+  return { ...next, prepended, quoted };
 }

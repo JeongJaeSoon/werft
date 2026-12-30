@@ -158,11 +158,13 @@ describe("routines, with the real stores and policy", () => {
       budgets: createPostgresAgentBudgetStore(db),
       channelNames: async () => new Set(),
       sharingOf: async () => "internal",
+      guestsIn: async () => "absent",
       watchChannel: async () => null,
       runs: {
         placeOf: async () =>
           block === null ? { block, place: {} as RoutineRunPlace } : { block },
         watched: async () => [],
+        packageUpdates: async () => ({ block: "unchanged" }),
       },
       members: {
         answerMembership: async ({ userId }) =>

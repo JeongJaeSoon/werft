@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
@@ -85,9 +85,9 @@ describe("세션 하나의 긴급 정지", () => {
         name: "이 세션 긴급 정지: 웹훅 고치기",
       }),
     );
-    await user.click(asked.getByRole("button", { name: "긴급 정지" }));
-    expect(asked.getByText("이유를 고르세요.")).toBeTruthy();
-    expect(document.activeElement?.getAttribute("role")).toBe("radio");
+    expect(
+      await whyNot(user, asked.getByRole("button", { name: "긴급 정지" })),
+    ).toBe("이유를 고르세요.");
     await user.click(
       asked.getByRole("radio", { name: "비밀 값이나 개인정보가 나옴" }),
     );

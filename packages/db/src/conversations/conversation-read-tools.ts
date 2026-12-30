@@ -7,7 +7,6 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   ENDED_ADMISSION_STATES,
-  type GitHubPullRequestOutcomeState,
   normalizeSessionTitle,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
@@ -17,6 +16,7 @@ import {
   type ConversationRoutineDraft,
   type ConversationTaskDraft,
   type ConversationToolTurn,
+  FIND_WORK_TOOL,
   holdsLease,
   placeSource,
   readSources,
@@ -36,7 +36,6 @@ import { recordChannelFindings } from "../routines/index.ts";
 import {
   firstTurnSources,
   fromSessions,
-  newestEventsCursor,
   routineTitleWithheld,
   sessionAlias,
   sessionCleanedUp,
@@ -63,8 +62,6 @@ import {
   ANSWER_DELETED,
   answersForLaterTurns,
   leftForLaterTurns,
-  POST_DELETED,
-  TAKEN_BY_SLACK,
 } from "./input-texts.ts";
 import { progressAskers } from "./progress-askers.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
@@ -193,12 +190,6 @@ const threadHere = (
     AND l.installation_id = ${installationId}::uuid
     AND l.channel_id = ${place.kind === "channel" ? place.channelId : (thread?.channelId ?? null)}::text)`;
 
-/** How the newest pull request the task opened stands. */
-const newestPullRequest = (s: SQL) =>
-  sql`(SELECT o.state FROM session_outcomes o
-  WHERE o.session_id = ${s}.id AND o.type = 'github_pull_request'
-  ORDER BY o.created_at DESC, o.id DESC LIMIT 1)`;
-
 /** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
 const allSources = (sources: string) =>
   sql.raw(
@@ -209,6 +200,7 @@ const allSources = (sources: string) =>
 const NAMED_READS: readonly string[] = [
   ...CONVERSATION_READ_TOOL_VALUES,
   SCHEDULED_WORK_TOOL,
+  FIND_WORK_TOOL,
 ];
 
 /**
@@ -661,7 +653,7 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async openTasks({ turn, viewer, askers, limit }) {
+    async openTasks({ turn, sessionId, viewer, askers, limit }) {
       // Qualified by the table's own name: sessionVisibleTo reads it so.
       const s = sessionAlias("sessions");
       const visible = seenByAll(db, s, viewer, askers);
@@ -688,24 +680,15 @@ export function createPostgresConversationReadToolStore(
             })})`;
       const rows = rowsOf<{
         id: string;
-        title: string | null;
-        title_sources: unknown;
-        status: string;
-        created_at: Date | string;
         thread_ts: string | null;
         closed_to_guests: boolean;
-        pull_request: GitHubPullRequestOutcomeState | null;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${taskTitle(db, s, viewer, askers)} AS title,
-            CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
-              ${firstTurnSources("sessions")}
-            ) END AS title_sources,
-            ${s}.status, ${s}.created_at, ${s}.closed_to_guests,
-            ${threadHere(s, turn)} AS thread_ts,
-            ${newestPullRequest(s)} AS pull_request
+          SELECT ${s}.id, ${s}.closed_to_guests,
+            ${threadHere(s, turn)} AS thread_ts
           ${fromSessions("sessions")}
           WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
+            ${sessionId === undefined ? sql`` : sql`AND ${s}.id = ${sessionId}::uuid`}
             AND ${mine}
             AND ${s}.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
             AND ${visible}
@@ -713,24 +696,14 @@ export function createPostgresConversationReadToolStore(
           ORDER BY ${s}.created_at DESC, ${s}.id DESC
           LIMIT ${limit}`),
       );
-      return rows.map((row) => {
-        const set = sourceSetOf(row.title_sources);
-        // Past its list, a deleted source of the title would not be seen.
-        const shown = row.title !== null && !set.overflow;
-        return {
-          sessionId: row.id,
-          title: shown ? row.title : null,
-          titleSources: shown ? [...set.direct, ...set.inherited] : [],
-          status: row.status,
-          createdAt: new Date(row.created_at),
-          threadTs: row.thread_ts,
-          closedToGuests: row.closed_to_guests,
-          pullRequest: row.pull_request,
-        };
-      });
+      return rows.map((row) => ({
+        sessionId: row.id,
+        threadTs: row.thread_ts,
+        closedToGuests: row.closed_to_guests,
+      }));
     },
 
-    async threadTask({ turn, viewer, askers, events }) {
+    async threadTask({ turn, viewer, askers }) {
       const sessionId = await threadSessionOf(db, turn);
       if (sessionId === null) return null;
       // Seen by the viewer as openTasks sees it, ended or not.
@@ -738,22 +711,18 @@ export function createPostgresConversationReadToolStore(
       const visible = seenByAll(db, s, viewer, askers);
       const [row] = rowsOf<{
         id: string;
-        owner_id: string;
         title: string | null;
         title_sources: unknown;
         status: string;
-        created_at: Date | string;
-        told: boolean;
         ended: boolean;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${s}.owner_id, ${taskTitle(db, s, viewer, askers)} AS title,
-            (${toldSession(s)}) AS told,
+          SELECT ${s}.id, ${taskTitle(db, s, viewer, askers)} AS title,
             ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
-            ${s}.status, ${s}.created_at
+            ${s}.status
           ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
@@ -763,17 +732,14 @@ export function createPostgresConversationReadToolStore(
       );
       if (row === undefined) return null;
       const set = sourceSetOf(row.title_sources);
+      // Past its list, a deleted source of the title would not be seen.
       const shown = row.title !== null && !set.overflow;
       return {
         sessionId: row.id,
-        ownerId: row.owner_id,
-        told: row.told,
         ended: row.ended,
         title: shown ? row.title : null,
         titleSources: shown ? [...set.direct, ...set.inherited] : [],
         status: row.status,
-        createdAt: new Date(row.created_at),
-        eventsAfter: await newestEventsCursor(db, row.id, events),
       };
     },
 
@@ -799,55 +765,21 @@ export function createPostgresConversationReadToolStore(
       }));
     },
 
-    async postedReplies({ turn, sessionId, turnIds }) {
-      if (turn.thread === null || turnIds.length === 0) return [];
-      // The outbox key of a turn's reply (adapters' slackTurnDedupeKey).
-      const keys = turnIds.map(
-        (id) => sql`'reply:' || l.id::text || ':' || ${id}::text`,
-      );
-      const rows = rowsOf<{ text: string }>(
-        await db.execute(sql`
-          SELECT o.body ->> 'text' AS text
-          FROM session_links l
-          JOIN slack_outbox o ON o.dedupe_key IN (${sql.join(keys, sql`, `)})
-          WHERE l.session_id = ${sessionId}::uuid
-            AND l.workspace_id = ${turn.workspaceId}::uuid
-            AND l.channel_id = ${turn.thread.channelId}
-            AND l.thread_id = ${turn.thread.ts}
-            AND ${TAKEN_BY_SLACK}`),
-      );
-      return rows.map((row) => row.text);
-    },
-
-    async deletedReplyTurns({ sessionId, turnIds }) {
-      if (turnIds.length === 0) return [];
-      const rows = rowsOf<{ turn_id: string }>(
-        await db.execute(sql`
-          SELECT DISTINCT o.sources_turn::text AS turn_id
-          FROM slack_outbox o
-          WHERE o.session_id = ${sessionId}::uuid
-            AND o.kind IN ('reply', 'failure_notice')
-            AND o.sources_turn::text IN (${sql.join(
-              turnIds.map((id) => sql`${id}`),
-              sql`, `,
-            )})
-            AND ${POST_DELETED}`),
-      );
-      return rows.map((row) => row.turn_id);
-    },
-
     async previousTurn({ workspaceId, topicId, turnId }) {
       const [row] = rowsOf<{
         id: ConversationTurnId;
         ended_at: Date | string | null;
         sources: unknown;
         read_internal: boolean;
+        told_work: boolean;
       }>(
         await db.execute(sql`
           SELECT id, ended_at, sources,
             EXISTS (SELECT 1 FROM conversation_turn_permits p
               WHERE p.turn_id = conversation_turns.id
-                AND p.read_internal) AS read_internal
+                AND p.read_internal) AS read_internal,
+            EXISTS (SELECT 1 FROM agent_work_reads w
+              WHERE w.turn_id = conversation_turns.id) AS told_work
           FROM conversation_turns
           WHERE topic_id = ${topicId}::uuid
             AND workspace_id = ${workspaceId}::uuid
@@ -864,6 +796,7 @@ export function createPostgresConversationReadToolStore(
         sources: [...set.direct, ...set.inherited],
         overflow: set.overflow,
         readInternal: row.read_internal,
+        toldWork: row.told_work,
       };
     },
 

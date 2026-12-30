@@ -86,7 +86,7 @@ export function createPostgresSessionRestartStore(
                         repository,
                         pullRequestNumber: wait.target.pullRequestNumber,
                         commitSha: wait.target.commitSha ?? null,
-                        branch: wait.target.push?.branch ?? null,
+                        branch: wait.target.branch ?? null,
                       },
               })),
             ...followUps

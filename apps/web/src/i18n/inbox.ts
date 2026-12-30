@@ -20,6 +20,24 @@ export const inboxKo = {
   "inbox.tab.question": "질문",
   "inbox.tab.setup": "설정 할 일",
   "inbox.tab.stopped": "멈춘 일",
+  "inbox.tab.account": "계정 연결",
+  "inbox.account.choose": "내 {server} 계정을 이 일에 쓸까요?",
+  "inbox.account.connect": "{server} 연결이 필요합니다",
+  "inbox.account.reconnect": "{server}에 다시 연결해야 합니다",
+  "inbox.account.unknown": "{server} 계정을 확인해야 합니다",
+  "inbox.account.choose.detail":
+    "{session} 작업이 내 {server} 계정을 써도 되는지 기다립니다. 쓰면 답을 스레드에 올리기 전에 먼저 보여 줍니다.",
+  "inbox.account.connect.detail":
+    "{session} 작업이 {server} 계정이 없어 멈췄습니다. 연결하면 이어서 할 수 있습니다.",
+  "inbox.account.reconnect.detail":
+    "{session} 작업이 {server} 연결이 풀려 멈췄습니다. 다시 연결하면 이어서 할 수 있습니다.",
+  "inbox.account.others":
+    "이 연결은 내가 바꿀 수 없습니다. 에이전트 관리자나 워크스페이스 오너에게 부탁하세요.",
+  "inbox.account.answer.use": "쓰기",
+  "inbox.account.answer.decline": "하지 않기",
+  "inbox.account.open.connect": "연결하러 가기",
+  "inbox.account.open.reconnect": "다시 연결하러 가기",
+  "inbox.account.closed": "이미 답했거나 더는 답할 수 없는 물음입니다.",
   "inbox.stopped.same_failure":
     "{what}에서 같은 실패가 세 번 이어져 멈췄습니다. 세션에 글을 쓰면 이어서 합니다.",
   "inbox.stopped.budget":
@@ -116,6 +134,25 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.tab.question": "Questions",
   "inbox.tab.setup": "Setup to do",
   "inbox.tab.stopped": "Stopped work",
+  "inbox.tab.account": "Account connections",
+  "inbox.account.choose": "Use your {server} account for this work?",
+  "inbox.account.connect": "{server} needs to be connected",
+  "inbox.account.reconnect": "{server} needs to be connected again",
+  "inbox.account.unknown": "Your {server} account needs a look",
+  "inbox.account.choose.detail":
+    "{session} is waiting to hear whether it can use your {server} account. If it does, you see each answer before it is posted to the thread.",
+  "inbox.account.connect.detail":
+    "{session} stopped because there is no {server} account to use. It can go on once one is connected.",
+  "inbox.account.reconnect.detail":
+    "{session} stopped because the connection to {server} ended. It can go on once it is connected again.",
+  "inbox.account.others":
+    "You can't change this connection. Ask an agent manager or a workspace owner.",
+  "inbox.account.answer.use": "Use it",
+  "inbox.account.answer.decline": "Don't use it",
+  "inbox.account.open.connect": "Go to connect",
+  "inbox.account.open.reconnect": "Go to connect again",
+  "inbox.account.closed":
+    "This question is already answered, or takes no answer any more.",
   "inbox.stopped.same_failure":
     "Work on {what} stopped after the same failure three times in a row. Write in the session and it carries on.",
   "inbox.stopped.budget":
@@ -212,6 +249,24 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.tab.question": "質問",
   "inbox.tab.setup": "設定のやること",
   "inbox.tab.stopped": "止まった作業",
+  "inbox.tab.account": "アカウント連携",
+  "inbox.account.choose": "この作業に自分の{server}アカウントを使いますか？",
+  "inbox.account.connect": "{server}への接続が必要です",
+  "inbox.account.reconnect": "{server}への再接続が必要です",
+  "inbox.account.unknown": "{server}アカウントの確認が必要です",
+  "inbox.account.choose.detail":
+    "{session}の作業が、あなたの{server}アカウントを使ってよいか回答を待っています。使う場合、回答はスレッドに投稿する前に表示します。",
+  "inbox.account.connect.detail":
+    "{session}の作業は、{server}のアカウントがないため止まりました。接続すると続けられます。",
+  "inbox.account.reconnect.detail":
+    "{session}の作業は、{server}の接続が切れたため止まりました。再接続すると続けられます。",
+  "inbox.account.others":
+    "この接続は自分では変更できません。エージェント管理者またはワークスペースオーナーに依頼してください。",
+  "inbox.account.answer.use": "使う",
+  "inbox.account.answer.decline": "使わない",
+  "inbox.account.open.connect": "接続画面を開く",
+  "inbox.account.open.reconnect": "再接続画面を開く",
+  "inbox.account.closed": "すでに回答済みか、もう回答できない質問です。",
   "inbox.stopped.same_failure":
     "{what} で同じ失敗が3回続いたため、対応を止めました。セッションに書き込むと続けます。",
   "inbox.stopped.budget":

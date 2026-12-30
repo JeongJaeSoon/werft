@@ -1,17 +1,22 @@
 import {
   DEFAULT_USER_LOCALE,
+  type RoutineRunReason,
   slackScheduledSaid,
+  type TurnStatus,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import {
   asWerftNotice,
   type FollowUpAskedBy,
+  routineRunOutcome,
   type ScheduledWork,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
 import { leftForLaterTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { type BudgetEnd, budgetEndTold, turnError } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -51,12 +56,42 @@ export function createPostgresScheduledWork(db: Database) {
         channel_id: string;
         channel_kind: string | null;
         made_by: string | null;
+        running: boolean;
+        last_at: Date | string | null;
+        last_state: "ended" | "failed" | "skipped" | null;
+        last_reason: RoutineRunReason | null;
+        turn_status: TurnStatus | null;
+        turn_reason: string | null;
+        turn_code: ErrorCode | null;
+        turn_budget_end: BudgetEnd | null;
       }>(
         await db.execute(sql`
           SELECT r.id, r.name, r.schedule, r.time_zone, r.next_run_at,
             r.state = 'paused' AS paused, r.channel_id,
-            b.surface_kind AS channel_kind, u.display_name AS made_by
+            b.surface_kind AS channel_kind, u.display_name AS made_by,
+            EXISTS (SELECT 1 FROM routine_runs o
+              WHERE o.routine_id = r.id AND o.state = 'open') AS running,
+            last.scheduled_at AS last_at, last.state AS last_state,
+            CASE WHEN last.state = 'failed' AND last.reason IS NULL
+              AND EXISTS (SELECT 1 FROM sessions s WHERE s.id = last.session_id
+                AND s.source_deleted_at <= last.ended_at)
+              THEN 'source_deleted' ELSE last.reason END AS last_reason,
+            turn.status AS turn_status, turn.terminal_reason AS turn_reason,
+            turn.error_code AS turn_code, turn.budget_end AS turn_budget_end
           FROM routines r
+          LEFT JOIN LATERAL (
+            SELECT x.* FROM routine_runs x
+            WHERE x.routine_id = r.id AND x.state <> 'open'
+            ORDER BY x.scheduled_at DESC LIMIT 1) last ON true
+          LEFT JOIN LATERAL (
+            SELECT t.status, t.terminal_reason, t.error_code,
+              ${budgetEndTold("t")} AS budget_end
+            FROM turns t
+            WHERE last.state = 'failed' AND t.session_id = last.session_id
+              AND t.sequence >= last.turn_sequence
+              AND t.requester_kind = 'routine'
+              AND t.requester_id = r.id::text
+            ORDER BY t.sequence DESC LIMIT 1) turn ON true
           LEFT JOIN users u ON u.id = r.created_by_user_id
           LEFT JOIN surface_bindings b ON b.installation_id = r.installation_id
             AND b.external_surface_id = r.channel_id
@@ -76,6 +111,26 @@ export function createPostgresScheduledWork(db: Database) {
             ? null
             : new Date(row.next_run_at),
         paused: row.paused,
+        running: row.running,
+        last:
+          row.last_at === null || row.last_state === null
+            ? null
+            : {
+                at: new Date(row.last_at),
+                outcome: routineRunOutcome(
+                  row.last_state,
+                  row.turn_status ?? undefined,
+                ),
+                reason: row.last_reason,
+                error:
+                  row.turn_status &&
+                  turnError({
+                    status: row.turn_status,
+                    terminalReason: row.turn_reason,
+                    errorCode: row.turn_code,
+                    budgetEnd: row.turn_budget_end,
+                  }),
+              },
         channelId: row.channel_id,
         public: row.channel_kind === "public_channel",
         madeBy: row.made_by,

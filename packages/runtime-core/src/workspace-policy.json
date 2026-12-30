@@ -299,7 +299,6 @@
     "busybox sh",
     "eval *"
   ],
-  "autoShellAllow": ["gh"],
   "autoEnvFiles": {
     "samples": [".env.example", ".env.sample", ".env.template", ".env.dist"],
     "starts": [".envrc", ".env-", ".env_", ".env~", ".env/"],

@@ -328,12 +328,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // restores stops before any launch with reason runtime_retired. After the
   // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
   // continues without it, close ends the session. A restore that succeeds
-  // clears it.
+  // clears it. When a repository attached to the session cannot be read, the
+  // reason is remote_base_refused and repository_id names it. An older API
+  // leaves it out.
   z.object({
     code: z.literal("RESTORE_FAILED"),
     reason: z.string().min(1),
     failures: z.number().int().positive(),
     retry_at: timestampSchema.nullable(),
+    repository_id: z.string().optional(),
   }),
   // The same for a session with no checkpoint to restore
   // workers kept ending before they were ready for input, while preparing

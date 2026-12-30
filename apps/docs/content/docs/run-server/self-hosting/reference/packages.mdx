@@ -1,5 +1,5 @@
 ---
-title: "배포 패키지 계약"
+title: "배포 패키지"
 description: "이미지와 chart와 manifest의 필드 의미를 확인한다"
 pageId: "P27"
 docType: "레퍼런스"
@@ -95,7 +95,7 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
 |---|---|---|
 | 필요한 것 | git, jq, curl, openssl, bun 1.4.5, 배포 commit의 checkout | docker, jq, curl, openssl, sha256sum, tar(gzip 지원) |
 | `init-config` `preflight` `deploy` `start` `stop` `status` `setup-link` `reset` `manifest` | 지원 | 지원 |
-| `upgrade` `backup` `reseed` `restore-drill` | 지원 | 거부. checkout에서 한다 |
+| `upgrade` `backup` `reseed` `repin-moved-calls` `restore-drill` | 지원 | 거부. checkout에서 한다 |
 
 ## 직접 빌드한 이미지의 runtime
 

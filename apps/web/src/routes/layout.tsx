@@ -28,6 +28,7 @@ import {
   PhoneHeaderButton,
   PhoneTab,
   PhoneTabBar,
+  RefusalNote,
   SkipLink,
   useMediaQuery,
 } from "@werft-ai/ui";
@@ -56,7 +57,6 @@ import {
   useNavGroups,
   useWorkspaceSettingsNavGroups,
 } from "../components/app-sidebar.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { NewConversation } from "../components/new-conversation.tsx";
@@ -64,6 +64,7 @@ import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useTabTitle } from "../components/tab-title.ts";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { WindowSteps } from "../components/window-steps.tsx";
 import {
   CARRY_PATH,
@@ -83,6 +84,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
 
@@ -109,7 +111,10 @@ export function RootLayout() {
         <div className="hidden grow basis-0 group-has-[>.auth-page]/root:block" />
       )}
       <WindowSteps>
-        <Outlet />
+        <ToastProvider dismissLabel={t("common.dismiss")}>
+          <LeftBehind />
+          <Outlet />
+        </ToastProvider>
       </WindowSteps>
       {authed ? null : (
         <footer className="mt-auto flex justify-end group-has-[>.auth-page]/root:grow group-has-[>.auth-page]/root:basis-0 group-has-[>.auth-page]/root:items-end">
@@ -120,6 +125,26 @@ export function RootLayout() {
       )}
     </div>
   );
+}
+
+/**
+ * A write refused after its screen was left: nothing there is left to say so.
+ * In general words, as the screen's own went with it.
+ */
+function LeftBehind() {
+  const { t } = useI18n();
+  const notify = useNotify();
+  const services = useAppServices();
+  useEffect(() => {
+    services.onLeftBehind = (error) =>
+      notify(t(errorKey(isApiError(error) ? error.code : "")), {
+        tone: "error",
+      });
+    return () => {
+      services.onLeftBehind = () => {};
+    };
+  }, [services, notify, t]);
+  return null;
 }
 
 /**
@@ -225,7 +250,7 @@ export function AuthedLayout() {
 
 function AuthedShell() {
   const { t } = useI18n();
-  useSavedLocale();
+  const localeRefused = useSavedLocale();
   // One stream per tab: the waiting badge, the inbox and the session lists
   // take what others change from it before their own next read. Here and
   // nowhere else: the shell mounts again on every sign-in, so a stream a
@@ -288,10 +313,11 @@ function AuthedShell() {
           logout={run}
         />
         <ShellMain pathname={pathname} titled={phone && head.own} tabs={tabs}>
+          <RefusalNote>{localeRefused && t(localeRefused)}</RefusalNote>
           {logout.error ? (
-            <FormError>
+            <RefusalNote>
               {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
-            </FormError>
+            </RefusalNote>
           ) : null}
           <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
             <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
@@ -323,7 +349,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
 // Their buttons stand at the screen's foot, where the tabs would be.

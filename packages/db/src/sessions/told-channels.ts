@@ -1,0 +1,54 @@
+import { and, eq } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { sessions, turns } from "../schema.ts";
+import { turnStopped } from "./turn-stopped.ts";
+
+/**
+ * Keeps that the attempt's running turn is told what was said in `channels`,
+ * null when which is not known: from then on its words go only where those
+ * could be read, as of a session started with such words. Its own channel's
+ * are nothing new there. The turn's row; null, and nothing kept, once it is
+ * over.
+ */
+export async function tellRunningSession(
+  tx: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+  channels: readonly string[] | null,
+  channelOf: (conversationId: string) => Promise<string | null>,
+): Promise<number | null> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .for("update");
+  const [turn] = await tx
+    .select()
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.attemptId, attemptId),
+        eq(turns.status, "running"),
+      ),
+    );
+  if (!session || !turn || (await turnStopped(tx, session, turn))) return null;
+  const own =
+    session.parentConversationId === null
+      ? null
+      : await channelOf(session.parentConversationId);
+  const elsewhere = channels?.filter((channel) => channel !== own) ?? null;
+  if (elsewhere?.length === 0) return turn.id;
+  const unknown =
+    elsewhere === null ||
+    (session.closedToGuests && session.toldChannelIds === null);
+  await tx
+    .update(sessions)
+    .set({
+      closedToGuests: true,
+      toldChannelIds: unknown
+        ? null
+        : [...new Set([...(session.toldChannelIds ?? []), ...elsewhere])],
+    })
+    .where(eq(sessions.id, sessionId));
+  return turn.id;
+}

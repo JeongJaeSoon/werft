@@ -14,12 +14,13 @@ import {
   surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
+import { addressAskActions } from "./slack-address-ask.ts";
 import {
   type SlackAiLabel,
   slackWerftCardLabel,
   withSlackAiLabel,
 } from "./slack-ai-label.ts";
-import { slackApprovalButton } from "./slack-approval-button.ts";
+import { slackLinkButton } from "./slack-approval-button.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { slackCutLine } from "./slack-cut-line.ts";
@@ -38,7 +39,7 @@ import {
 } from "./slack-progress-message.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
@@ -121,6 +122,7 @@ function outboxEscaper(
   return (value: string) =>
     escapeSlackControls(guard(value), {
       maskedLinks: "expand",
+      ...(body.own_links === undefined ? {} : { links: body.own_links }),
       ...(body.mention_user_ids === undefined
         ? {}
         : { userIds: body.mention_user_ids }),
@@ -224,21 +226,17 @@ export const slackAnswerBlocks = (
   slackReplyBlocks(body, guard) ??
   slackTextSections(slackOutboxText(body, guard), !body.unasked);
 
-export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
+/** The session on the web, at the request that waits there when one is named. */
+export function sessionUrl(
+  consoleOrigin: string | null,
+  sessionId: string,
+  requestId?: string,
+) {
+  const at =
+    requestId === undefined ? "" : `#request=${encodeURIComponent(requestId)}`;
   return consoleOrigin === null
     ? undefined
-    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
-}
-
-export function routineUrl(
-  consoleOrigin: string,
-  agentId: string,
-  routineId: string,
-) {
-  return new URL(
-    `/agents/${agentId}/routines/${routineId}`,
-    consoleOrigin,
-  ).toString();
+    : new URL(`/sessions/${sessionId}${at}`, consoleOrigin).toString();
 }
 
 /**
@@ -443,7 +441,7 @@ export function slackOutboxPresentation(
     guard,
   );
   if (slackNoticeLook(claim)) {
-    const button = slackApprovalButton(claim, locale ?? DEFAULT_USER_LOCALE);
+    const button = slackLinkButton(claim, locale ?? DEFAULT_USER_LOCALE);
     const { link_url: _, ...unlinked } = above;
     // A notice may be its facts alone.
     const said =
@@ -454,16 +452,19 @@ export function slackOutboxPresentation(
             slackOutboxText(button.length === 0 ? above : unlinked, guard),
             guard,
           );
-    return said === null
-      ? { kind: "text" }
-      : {
-          kind: "blocks",
-          blocks: [
-            ...withDockerActions([...said, ...lines], claim.body, locale),
-            ...button,
-          ],
-          fallback: true,
-        };
+    if (said === null) return { kind: "text" };
+    return {
+      kind: "blocks",
+      blocks: [
+        ...withDockerActions([...said, ...lines], claim.body, locale),
+        ...button,
+        ...addressAskActions(claim.body, locale),
+        ...(claim.body.by_dm && foot !== undefined
+          ? [slackContextLine(foot)]
+          : []),
+      ],
+      fallback: true,
+    };
   }
   const reply =
     claim.kind === "reply" ||

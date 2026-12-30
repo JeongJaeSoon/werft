@@ -5,7 +5,7 @@ import {
   type AgentDetail,
   agentBudgetLimitResponseSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   budgetZeroEn,
   budgetZeroJa,
@@ -158,11 +158,11 @@ const budgetCalls = (
   method: string,
 ) => api.calls.filter((c) => c.method === method && c.path === BUDGET);
 
-/** What the section's outcome line says: a notice, or an error as an alert. */
-async function said(box: HTMLElement, kind: "notice" | "error") {
-  const role = kind === "notice" ? "status" : "alert";
+/** What a save came to: over the page's foot, or beside the button refused. */
+async function said(kind: "notice" | "error") {
+  const place = kind === "notice" ? "[data-slot=toast]" : "[data-refusal-note]";
   return waitFor(() => {
-    const text = within(box).getByRole(role).textContent ?? "";
+    const text = document.querySelector(place)?.textContent ?? "";
     expect(text).not.toBe("");
     return text;
   });
@@ -434,7 +434,7 @@ describe("에이전트 월 예산", () => {
     expect(save.getAttribute("aria-disabled")).toBeNull();
     expect(box.textContent).not.toContain("저장하지 않은");
     await user.keyboard("{Enter}");
-    await said(box, "notice");
+    await said("notice");
     expect(budgetCalls(api, "PUT").map((call) => call.body)).toEqual([
       { cost_usd: 120, expected_revision: "1" },
     ]);
@@ -467,7 +467,7 @@ describe("에이전트 월 예산", () => {
     await user.clear(field);
     await user.type(field, "25.5");
     await user.click(within(box).getByRole("button", { name: "저장" }));
-    expect(await said(box, "notice")).toBe(
+    expect(await said("notice")).toBe(
       "월 예산을 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
     );
     const puts = budgetCalls(api, "PUT");
@@ -521,7 +521,7 @@ describe("에이전트 월 예산", () => {
     await user.click(
       within(again).getByRole("button", { name: "$0으로 바꾸기" }),
     );
-    await said(box, "notice");
+    await said("notice");
     expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
       { cost_usd: 0, expected_revision: "1" },
     ]);
@@ -550,7 +550,7 @@ describe("에이전트 월 예산", () => {
     await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(described()).toContain(reason);
-    expect(document.activeElement === field).toBe(true);
+    expect((await refusalNote()).textContent).toBe(reason);
     expect(budgetCalls(api, "PUT")).toEqual([]);
   });
 
@@ -577,7 +577,7 @@ describe("에이전트 월 예산", () => {
     await user.type(field, "{Enter}");
     await user.click(within(box).getByRole("button", { name: "저장하는 중…" }));
     release();
-    await said(box, "notice");
+    await said("notice");
     expect(budgetCalls(api, "PUT").length).toBe(1);
   });
 
@@ -591,7 +591,7 @@ describe("에이전트 월 예산", () => {
     await user.clear(field);
     await user.type(field, "70");
     await user.click(within(box).getByRole("button", { name: "저장" }));
-    expect(await said(box, "error")).toBe(
+    expect(await said("error")).toBe(
       "다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.",
     );
     expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
@@ -614,7 +614,7 @@ describe("에이전트 월 예산", () => {
     await waitFor(() => expect(box.textContent).toContain("/ $90.00"));
     expect(field.value).toBe("70");
     await user.click(within(box).getByRole("button", { name: "저장" }));
-    await said(box, "error");
+    await said("error");
     expect(budgetCalls(api, "PUT").map((c) => c.body)).toEqual([
       { cost_usd: 70, expected_revision: "1" },
     ]);

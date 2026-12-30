@@ -14,8 +14,9 @@ import type {
   SessionViewer,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { servedTitle } from "./conversations/index.ts";
 import {
   archiveSessionEvents,
   auditTargetNames,
@@ -34,6 +35,7 @@ import {
   createPostgresTimelineStore,
   createPostgresUsageReader,
 } from "./index.ts";
+import { readPackageSessions } from "./package-security/package-sessions.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -424,22 +426,18 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
       ).values(),
     ];
   },
-  "the tasks an agent looks up": (viewer) =>
-    Promise.all(
-      both().map(({ agentId }) =>
-        createPostgresConversationReadToolStore(db).openTasks({
-          turn: { ...toolTurn(), agentId },
-          viewer,
-          limit: 10,
-        }),
-      ),
+  "the sessions that took a package": (viewer) =>
+    readPackageSessions(
+      db,
+      { workspaceId: ws, viewer },
+      sql`SELECT id AS session_id, now() AS at FROM sessions`,
+      { servedTitle, updatesRoutine: () => sql`NULL` },
     ),
   "the task of a thread an agent looks up": (viewer) =>
     each(({ threadTs }) =>
       createPostgresConversationReadToolStore(db).threadTask({
         turn: toolTurn(threadTs),
         viewer,
-        events: 10,
       }),
     ),
 };
@@ -578,21 +576,13 @@ describe("a routine's name as its session's title", () => {
       turn: toolTurn(named.threadTs),
       viewer: viewerOf(insider),
     };
-    const titles = async (askers: SessionViewer[]) => [
-      (await tools.openTasks({ ...asked, askers, limit: 10 })).find(
-        ({ sessionId }) => sessionId === named.id,
-      )?.title,
-      (await tools.threadTask({ ...asked, askers, events: 10 }))?.title,
-    ];
+    const title = async (askers: SessionViewer[]) =>
+      (await tools.threadTask({ ...asked, askers }))?.title;
     expect({
-      alone: await titles([]),
-      beside: await titles([viewerOf(outsider)]),
-      among: await titles([viewerOf(insider), viewerOf(outsider)]),
-    }).toEqual({
-      alone: [TITLES.routine, TITLES.routine],
-      beside: [null, null],
-      among: [null, null],
-    });
+      alone: await title([]),
+      beside: await title([viewerOf(outsider)]),
+      among: await title([viewerOf(insider), viewerOf(outsider)]),
+    }).toEqual({ alone: TITLES.routine, beside: null, among: null });
   });
 
   // Last, for its sessions are in reads above.

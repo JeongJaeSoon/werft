@@ -1,9 +1,9 @@
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
-import { Button, formatTableDateTime, Text } from "@werft-ai/ui";
+import { Button, formatTableDateTime, RefusalNote, Text } from "@werft-ai/ui";
 import { useEffect, useId, useRef } from "react";
 import { useRearmSessionWait } from "../sessions.ts";
-import { useRefusal } from "./refusal-words.ts";
 import type { SessionActionProps } from "./session-actions.tsx";
+import { useRefusal } from "./session-refusal.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
 type RestartedItem = SessionRestartItem["items"][number];
@@ -109,11 +109,7 @@ function EndedWait({
           {t("session.restart.again")}
         </Button>
       ) : null}
-      {rearm.error ? (
-        <span role="alert" className="w-full text-caption text-destructive">
-          {refused(rearm.error)}
-        </span>
-      ) : null}
+      {rearm.error ? <RefusalNote>{refused(rearm.error)}</RefusalNote> : null}
     </li>
   );
 }

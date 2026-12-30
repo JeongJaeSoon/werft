@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   GITHUB_SETTINGS,
   githubConnection,
@@ -228,12 +228,9 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1),
     );
-    // Said on the page and to screen readers through the live region.
-    expect(
-      await screen.findAllByText(
-        /저장하지 못해 스위치를 저장된 값으로 되돌렸습니다/,
-      ),
-    ).toHaveLength(2);
+    await screen.findByText(
+      /저장하지 못해 스위치를 저장된 값으로 되돌렸습니다/,
+    );
     expect(checked(await featureSwitch("workflow 직접 실행"))).toBe(true);
   });
 
@@ -260,9 +257,9 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
     const user = await setupUser();
     const workflows = await featureSwitch("workflow 파일 수정과 CI 결과 보기");
     await user.click(workflows);
-    expect(
-      await screen.findAllByText(/다른 곳에서 먼저 바꿨습니다/),
-    ).toHaveLength(2);
+    expect((await refusalNote()).textContent).toMatch(
+      /다른 곳에서 먼저 바꿨습니다/,
+    );
     await waitFor(() => expect(reads).toBe(2));
     expect(
       checked(await featureSwitch("workflow 파일 수정과 CI 결과 보기")),

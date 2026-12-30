@@ -43,6 +43,7 @@ import {
   attemptRequestersOf,
   carryingOnNeedsPerson,
   givenUpContext,
+  insertAgentActReceipt,
   personWaitsOnTurn,
   requesterRootOf,
   resultTextOf,
@@ -366,6 +367,17 @@ export function createPostgresWaitArmStore(
       }
       await dropOpenEvent(tx, workspaceId, armed.id, "superseded", now);
       await parts.tell(tx, armed, { is: "armed" }, now);
+      // Not one the server follows by itself: nobody asked the agent for it.
+      if (note !== null) {
+        await insertAgentActReceipt(tx, {
+          operation: "arm_wait",
+          workspaceId,
+          agentId,
+          askedBy,
+          at: { sessionId: call.sessionId, turnSequence: turn.sequence },
+          result: { wait_id: armed.id, waits_for: kind },
+        });
+      }
       return {
         outcome: "armed",
         expiresAt: armed.expiresAt,

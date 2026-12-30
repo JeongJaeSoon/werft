@@ -95,6 +95,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { authorizerError } from "../testing/listener-refusal.ts";
+import { wireAgentStatus } from "../wiring/agent-status.ts";
 import { wireWerftMcpStores } from "../wiring/werft-mcp.ts";
 import {
   createEgressAuthorizer,
@@ -220,11 +221,23 @@ beforeEach(async () => {
       waitEndTextOf: async () => "",
       waitTimeZoneOf: async () => null,
       waitTimeTextOf: () => "",
+      waitReadErrorOf: () => null,
+      consoleOrigin: null,
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },
       },
     },
+  ).concat(
+    wireAgentStatus({
+      db,
+      consoleOrigin: null,
+      readers: { settle: async () => {} },
+      authorization,
+      version: WERFT_VERSION,
+      objectStoreUrl: null,
+      minReleaseAgeDays: async () => 7,
+    }).parts,
   );
   const store = createPostgresGitHubMcpStore(db);
   gateway = createWorkerGateway({
@@ -266,6 +279,7 @@ beforeEach(async () => {
       handle: createGitHubMcpServer({
         store,
         tools: openTools,
+        consoleOrigin: null,
         authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
@@ -289,6 +303,16 @@ beforeEach(async () => {
 afterEach(async () => {
   await client.close();
 });
+
+/** The session shown to its starter alone. */
+const readAlone = (sessionId: string, workspaceId: string) =>
+  db
+    .insert(schema.sessionShares)
+    .values({ sessionId, ownerId: workspaceId, workspaceId, scope: "private" })
+    .onConflictDoUpdate({
+      target: schema.sessionShares.sessionId,
+      set: { scope: "private" },
+    });
 
 async function seeded(
   options: {
@@ -523,7 +547,6 @@ describe("the built-in github MCP server on stored rows", () => {
       "mcp__github__merge_pull_request",
       "mcp__github__read_merge_status",
       "mcp__github__read_ci_log",
-      "mcp__github__check_github_switches",
       "mcp__github__list_repositories",
       "mcp__github__attach_repository",
     ]);
@@ -668,7 +691,6 @@ describe("the built-in github MCP server on stored rows", () => {
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",
-      "check_github_switches",
       "list_repositories",
       "attach_repository",
     ]);
@@ -731,10 +753,8 @@ describe("the built-in github MCP server on stored rows", () => {
       const text = (
         answer.body as { result: { content: Array<{ text: string }> } }
       ).result.content[0]?.text;
-      const body = JSON.parse(text ?? "{}") as {
-        refusal?: { code: string; details?: { reason_code?: string } };
-      };
-      return body.refusal?.details?.reason_code ?? body.refusal?.code;
+      const body = JSON.parse(text ?? "{}") as { error?: { code: string } };
+      return body.error?.code;
     };
     const asking = async () => {
       const seed = await seeded({ github: settings({ review: true }) });
@@ -957,7 +977,7 @@ describe("the built-in github MCP server on stored rows", () => {
         const { token, allow } = await asking();
         const { input, shown } = masked();
         await allow("", { input, shown });
-        expect(outcome(await run(token, input))).toBe("approval_unconfirmed");
+        expect(outcome(await run(token, input))).toBe("approval_field_hidden");
       });
 
       test("nothing runs on an allow kept under the digest of its card", async () => {
@@ -1493,8 +1513,9 @@ describe("the built-in werft MCP server on stored rows", () => {
           name !== WERFT_PROPOSE_TASK_TOOL &&
           name !== "report_repository_commands" &&
           // This session answers in no channel's thread, and has none to move
-          // from.
+          // from; and it lacks no connection.
           name !== "needs_own_account" &&
+          name !== "needs_connection" &&
           name !== WERFT_CODE_CHANNEL_TOOL,
       ),
     );
@@ -1630,7 +1651,7 @@ describe("the built-in werft MCP server on stored rows", () => {
   });
 
   test("its status tool reads the session's own rows, names them to the workspace's owner, and returns no secret", async () => {
-    const { agentId, token } = await seeded({
+    const { agentId, claim, token } = await seeded({
       github: settings(),
       werft: true,
     });
@@ -1640,6 +1661,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       .where(eq(schema.agents.id, agentId));
     if (agent === undefined) throw new Error("no agent");
     const { workspaceId } = agent;
+    await readAlone(claim.session_id, workspaceId);
     // Secret-shaped values in every column next to what the tool reads.
     const secret = (what: string) =>
       `werft-test-secret-${what}-${randomUUID()}`;
@@ -1850,7 +1872,7 @@ describe("the built-in werft MCP server on stored rows", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
-        params: { name: "get_status", arguments: {} },
+        params: { name: "get_status", arguments: { about: "connections" } },
       },
       "werft",
     );
@@ -1867,8 +1889,8 @@ describe("the built-in werft MCP server on stored rows", () => {
     // The session's starter owns the workspace: every name but the private
     // channel's, which only a member of it sees once a session came from it.
     expect(result.structuredContent).toMatchObject({
-      werft: { version: WERFT_VERSION },
-      details: "shown",
+      werft_version: WERFT_VERSION,
+      names: "shown",
       github: {
         state: "connected",
         app: "connected",
@@ -1878,7 +1900,6 @@ describe("the built-in werft MCP server on stored rows", () => {
       slack: {
         state: "connected",
         app: "connected",
-        identity: "connected",
         channels: [
           { id: "C0PUBLIC", name: "general", private: false, listen: "free" },
         ],
@@ -1905,6 +1926,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       .from(schema.agents)
       .where(eq(schema.agents.id, agentId));
     if (agent === undefined) throw new Error("no agent");
+    await readAlone(claim.session_id, agent.workspaceId);
     const outsider = randomUUID();
     await db.insert(schema.users).values({
       id: outsider,
@@ -1917,7 +1939,7 @@ describe("the built-in werft MCP server on stored rows", () => {
       userId: outsider,
       role: "member",
     });
-    const detailsFor = async (requester: {
+    const namesFor = async (requester: {
       kind: string;
       id: string;
       auth: unknown;
@@ -1936,13 +1958,13 @@ describe("the built-in werft MCP server on stored rows", () => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "get_status", arguments: {} },
+          params: { name: "get_status", arguments: { about: "connections" } },
         },
         "werft",
       );
       return (
-        called.body as { result: { structuredContent: { details: string } } }
-      ).result.structuredContent.details;
+        called.body as { result: { structuredContent: { names: string } } }
+      ).result.structuredContent.names;
     };
     const [turn] = await db
       .select({
@@ -1953,20 +1975,27 @@ describe("the built-in werft MCP server on stored rows", () => {
       .where(eq(schema.turns.sessionId, claim.session_id));
     if (turn?.id == null) throw new Error("no turn");
     const starter = turn.id;
+    expect(await namesFor({ kind: "user", id: starter, auth: turn.auth })).toBe(
+      "shown",
+    );
     expect(
-      await detailsFor({ kind: "user", id: starter, auth: turn.auth }),
-    ).toBe("shown");
-    expect(
-      await detailsFor({ kind: "user", id: outsider, auth: turn.auth }),
+      await namesFor({ kind: "user", id: outsider, auth: turn.auth }),
     ).toBe("hidden");
     // A push follow-up acts for its root's requester, not the approver.
     expect(
-      await detailsFor({
+      await namesFor({
         kind: "user",
         id: starter,
         auth: {
           method: "push_decision",
-          root: { requester_kind: "user", requester_id: outsider },
+          push_request_id: randomUUID(),
+          decision: "approve",
+          root: {
+            requester_kind: "user",
+            requester_id: outsider,
+            requester_auth: { method: "web_session" },
+            via: [],
+          },
         },
       }),
     ).toBe("hidden");
@@ -2196,7 +2225,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
       requesterKind: "routine",
       requesterId: routineId,
     });
-    expect(await openPullRequest(world)).toContain("attempt_outside_requester");
+    expect(await openPullRequest(world)).toContain("guest_took_part");
     const [record] = await receiptsOf("call_mcp");
     expect(record?.actor).toBeNull();
     expect(record?.result).toMatchObject({
@@ -2288,13 +2317,13 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const world = await asked("guest");
     const answer = await open(world.token);
     expect(opens).toEqual([]);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a merge in a guest's turn", async () => {
     const world = await asked("guest");
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("every tool is judged on who asked, but for the two that bring an allowed repository", async () => {
@@ -2331,7 +2360,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const refused: string[] = [];
     for (const tool of GITHUB_MCP_FIXED_TOOLS) {
       const answer = answerOf(await call(world.token, tool));
-      if (answer.includes("mcp_place_external")) refused.push(tool);
+      if (answer.includes("guest_took_part")) refused.push(tool);
     }
     expect(
       GITHUB_MCP_FIXED_TOOLS.filter((tool) => !refused.includes(tool)).sort(),
@@ -2349,14 +2378,14 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     const world = await asked("guest");
     await turnEnds(world);
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a merge in the next turn", async () => {
     const world = await asked("guest");
     await turnEnds(world, "member");
     const answer = await merge(world.token);
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("a pull request inthe next turn", async () => {
@@ -2366,7 +2395,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
     expect(opens.map(({ actor }) => actor.caller.actor?.userId)).not.toContain(
       member,
     );
-    expect(answerOf(answer)).toContain("forbidden");
+    expect(answerOf(answer)).toContain("guest_took_part");
   });
 
   test("the record of a refused call, one per tool and turn", async () => {
@@ -2561,18 +2590,14 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       return speaker;
     };
 
-    for (const [n, [asker, reason]] of (
-      [
-        ["guest", "mcp_place_external"],
-        ["external", "mcp_place_external"],
-        ["unconfirmed", "mcp_place_unconfirmed"],
-      ] as const
+    for (const [n, asker] of (
+      ["guest", "external", "unconfirmed"] as const
     ).entries()) {
       test(`a pull request and a merge by who asked, way of asking ${wayNo + 1} (${n + 1})`, async () => {
         const world = await seeded();
         await askedBy(world, asker);
         for (const ask of [open, merge]) {
-          expect(answerOf(await ask(world.token))).toContain(reason);
+          expect(answerOf(await ask(world.token))).toContain("guest_took_part");
         }
         expect(opens).toEqual([]);
       });
@@ -2603,7 +2628,7 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       .set({ status: "queued", attemptId: null })
       .where(eq(schema.turns.sessionId, world.claim.session_id));
     for (const ask of [open, merge]) {
-      expect(answerOf(await ask(world.token))).toContain("attempt_no_turn");
+      expect(answerOf(await ask(world.token))).toContain("no_turn_yet");
     }
     expect(opens).toEqual([]);
   });
@@ -3027,9 +3052,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
       });
       return { requestId, answered };
     };
-    const reasonOf = (body: {
-      refusal?: { details?: { reason_code?: string } };
-    }) => body.refusal?.details?.reason_code;
+    const reasonOf = (body: { error?: { code: string } }) => body.error?.code;
 
     test("where a person is asked, it takes an allow of this very pull request, for one call, and the records name who asked and who allowed", async () => {
       const w = await world();
@@ -3131,10 +3154,9 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           })
         ).body,
       ).toMatchObject({
-        ok: false,
-        refusal: {
+        error: {
           code: "pull_request_differs",
-          details: { title: "Try it", opened_by: "octocat" },
+          outside_text: "title: Try it; opened by: octocat",
         },
       });
       expect(pull.state).toBe("open");
@@ -3162,7 +3184,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
     const { name } = await w.branch("app");
     expect(
       (await w.call("open_pull_request", { head: name })).body,
-    ).toMatchObject({ ok: false, refusal: { code: "not_pushed" } });
+    ).toMatchObject({ error: { code: "push_not_pushed" } });
     expect(w.asked().api.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 
@@ -3177,10 +3199,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           repository_id: "site",
         })
       ).body,
-    ).toMatchObject({
-      ok: false,
-      refusal: { details: { reason_code: "repository_not_allowed" } },
-    });
+    ).toMatchObject({ error: { code: "repository_not_allowed" } });
     expect(w.asked()).toEqual({ api: [], tokens: [] });
   });
 
@@ -3198,7 +3217,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
           .update(schema.agents)
           .set({ githubEnabled: false })
           .where(eq(schema.agents.id, w.agentId)),
-      { body: { ok: false, refusal: { code: "github_disabled" } } },
+      { body: { error: { code: "github_disabled" } } },
     ],
     [
       "the agent is stopped",

@@ -35,6 +35,9 @@ const waitBlock = sql<RearmBlock | null>`CASE
   WHEN EXISTS (SELECT 1 FROM agent_waits again
     WHERE again.rearmed_from = w.id) THEN 'rearmed'
   WHEN coalesce(w.due_at, w.expires_at) <= now() THEN 'past'
+  -- An earlier version's, on a push that nothing sends any more.
+  WHEN w.due_at IS NULL AND w.repository_id IS NOT NULL
+    AND w.pull_request_number IS NULL THEN 'past'
   WHEN w.topic_id IS NOT NULL AND w.note IS NULL THEN 'note_deleted'
   WHEN EXISTS (SELECT 1 FROM session_outcomes o
     WHERE o.session_id = w.session_id AND o.type = 'github_pull_request'
@@ -49,8 +52,7 @@ const waitBlock = sql<RearmBlock | null>`CASE
       AND open.target_kind = w.target_kind
       AND (open.slack_thread_key = w.slack_thread_key
         OR (open.repository_id = w.repository_id
-          AND (open.pull_request_number = w.pull_request_number
-            OR open.push_branch = w.push_branch)))) THEN 'taken'
+          AND open.pull_request_number = w.pull_request_number))) THEN 'taken'
 END`;
 
 /** Whether wait `w` is one a restart of the session ended. */

@@ -81,6 +81,7 @@ export function wireChannelReads(
     ...reads,
     recheck: gate.recheck,
     standing: gate.standing,
+    outsidersRead: gate.outsidersRead,
     outsidersIn,
     codeChannels: wireCodeChannelGate(deps),
   };

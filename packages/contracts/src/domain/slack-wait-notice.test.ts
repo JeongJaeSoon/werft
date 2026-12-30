@@ -156,7 +156,7 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   [
     "pr_checks",
     { is: "needs_person", seen: "push_failed" },
-    "PR #412 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
+    "PR #412 일의 push가 됐는지 알 수 없어요. 여기에 글을 쓰면 이어서 해요.",
   ],
 ];
 

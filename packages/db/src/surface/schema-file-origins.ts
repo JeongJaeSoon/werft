@@ -30,6 +30,13 @@ export const FILE_ORIGIN_SCOPES = [
 ] as const;
 
 /**
+ * In place of the digest of a `given` file that could not be read when a turn
+ * was handed out: a copy of it cannot be told from any other file, until a row
+ * with its digest is here too.
+ */
+export const CONTENT_UNREAD = "unread";
+
+/**
  * Which messages a session's files came of where its turns do not say: through
  * another session, a copy's from what it was copied from and handed work's
  * from who gave it, and through a file attached to one. Of another session,
@@ -56,7 +63,7 @@ export const sessionFileOrigins = pgTable(
     // copy's first checkpoint. Null for every file it was copied with.
     outputs: integer().array(),
     // Of `given`: Slack's id of the file. Of `given` and `sent`: the digest
-    // of what was in it.
+    // of what was in it, or CONTENT_UNREAD.
     fileId: text("file_id"),
     fileSha256: text("file_sha256"),
   },

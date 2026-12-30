@@ -70,6 +70,9 @@ const outage = () =>
 function store(overrides: Partial<MemberStore> = {}): MemberStore {
   return {
     setAccess: async () => ({ outcome: "not_found" }),
+    departureOf: async () => null,
+    unblock: async () => ({ outcome: "not_found" }),
+    confirmTokenRevoked: async () => ({ outcome: "not_found" }),
     listFrozenSessions: async () => ({
       items: [
         {
@@ -137,6 +140,8 @@ const MEMBER_ROW: MemberRowRecord = {
   membershipDisabled: false,
   accountDisabled: false,
   primaryOwner: false,
+  blockedAt: null,
+  tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
@@ -211,6 +216,12 @@ function app(
             service.disableUser(asPerson(caller), id, reason),
           enableUser: (caller, id, reason) =>
             service.enableUser(asPerson(caller), id, reason),
+          getDeparture: (caller, id) =>
+            service.getDeparture(asPerson(caller), id),
+          unblockMember: (caller, id) =>
+            service.unblockMember(asPerson(caller), id),
+          confirmTokenRevoked: (caller, id, revocation) =>
+            service.confirmTokenRevoked(asPerson(caller), id, revocation),
         };
   return createApiApp({
     registerRoutes: (router) => registerMemberRoutes(router, routed, roles),
@@ -376,7 +387,10 @@ describe("GET /v1/members", () => {
             },
             disable: { allowed: true },
             enable: { allowed: false, reason: "unchanged" },
+            unblock: { allowed: false, reason: "unchanged" },
           },
+          blocked_at: null,
+          token_revocations: [],
           assigned_agents: [
             {
               id: "00000000-0000-4000-8000-0000000000a1",
@@ -655,6 +669,91 @@ describe("PATCH /v1/members/{user_id}", () => {
       app(store(), { roles: roleStore({ changeMemberRole: outage }) }),
     );
     expect(response.status).toBe(503);
+  });
+});
+
+describe("what an owner reads and settles of a member who leaves", () => {
+  const REVOCATION = "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d";
+  const at = {
+    departureOf: ["GET", "departure"],
+    unblock: ["POST", "unblock"],
+    confirmTokenRevoked: ["POST", `token-revocations/${REVOCATION}/confirm`],
+  } as const;
+  const names = Object.keys(at) as (keyof typeof at)[];
+  const ask = (
+    api: ReturnType<typeof app>,
+    name: keyof typeof at,
+    id = DEPARTED,
+    headers = owner,
+  ) =>
+    api.request(`/v1/members/${id}/${at[name][1]}`, {
+      method: at[name][0],
+      headers,
+    });
+
+  test("each answers what the store did, for the member asked about", async () => {
+    const asked: unknown[] = [];
+    const api = app(
+      store({
+        departureOf: async (_workspaceId, userId) => {
+          asked.push(userId);
+          return {
+            agentsWithoutManager: [{ id: AGENT, name: "Ops" }],
+            pendingInvites: 2,
+          };
+        },
+        unblock: async (input) => {
+          asked.push(input.userId, input.actor.userId);
+          return { outcome: "changed", member: MEMBER, receiptId: RECEIPT };
+        },
+        confirmTokenRevoked: async (input) => {
+          asked.push(input.userId, input.actor.userId, input.revocationId);
+          return { outcome: "confirmed" };
+        },
+      }),
+    );
+    expect(await (await ask(api, "departureOf")).json()).toEqual({
+      agents_without_manager: [{ id: AGENT, name: "Ops" }],
+      pending_invites: 2,
+    });
+    expect(await (await ask(api, "unblock")).json()).toMatchObject({
+      member: { user_id: DEPARTED },
+      receipt_id: RECEIPT,
+    });
+    expect((await ask(api, "confirmTokenRevoked")).status).toBe(200);
+    expect(asked).toEqual([
+      DEPARTED,
+      ...[DEPARTED, OWNER_USER],
+      ...[DEPARTED, OWNER_USER, REVOCATION],
+    ]);
+  });
+
+  test.each(names)(
+    "%s refuses an API key, nobody and a stranger's id",
+    async (name) => {
+      const judged = app(store(), {
+        authorization: createAuthorizationPolicy(),
+        person: false,
+      });
+      expect((await ask(judged, name, DEPARTED, key)).status).toBe(403);
+      expect(
+        (await ask(app(), name, DEPARTED, { Authorization: "" })).status,
+      ).toBe(401);
+      expect((await ask(app(), name)).status).toBe(404);
+      expect((await ask(app(), name, "nope")).status).toBe(404);
+      expect((await ask(app(store({ [name]: outage })), name)).status).toBe(
+        503,
+      );
+    },
+  );
+
+  test("your own block is not yours to lift", async () => {
+    const response = await ask(
+      app(store({ unblock: async () => ({ outcome: "self_protected" }) })),
+      "unblock",
+    );
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe("SELF_PROTECTED");
   });
 });
 

@@ -54,6 +54,7 @@ import type {
   SessionBudget,
 } from "../../limits/index.ts";
 import type { MemoryFolderDirectory } from "../../memory/index.ts";
+import type { PackageNotice } from "../../package-security/ports/package-records.ts";
 
 // The identity every post-claim write is fenced on. The storage adapter puts
 // these values in the WHERE clause of each write; a row that no longer
@@ -277,6 +278,9 @@ export type ClaimInput = {
   // names a remote base is not bound to one that did not: that worker could
   // not open the bundles, which leave out what the remote has.
   remoteBaseRestore?: true;
+  // The worker announced `attached_base_restore`: the same, for a remote base
+  // that is partly of repositories the session attached.
+  attachedBaseRestore?: true;
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
@@ -456,6 +460,8 @@ export type ClaimResult =
   // The session's checkpoint names a remote base and this worker did not
   // announce `remote_base_restore`. Nothing was bound, counted or marked.
   | { outcome: "remote_base_restore_unsupported" }
+  // As above, for `attached_base_restore`.
+  | { outcome: "attached_base_restore_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused
@@ -613,6 +619,8 @@ export type HeartbeatResult =
       // A hint read with the beat: something waits for the worker's
       // pendingControl poll, or its session is draining.
       controlPending: boolean;
+      /** The vulnerable versions its session added that its agent is told of. */
+      packageNotices?: PackageNotice[];
     }
   | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;
@@ -674,6 +682,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointChangedOutputs?: readonly ChangedOutput[];
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
@@ -721,6 +730,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointChangedOutputs?: readonly ChangedOutput[];
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;

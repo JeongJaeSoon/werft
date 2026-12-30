@@ -16,6 +16,7 @@ import {
   type ConversationTurnResult,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
@@ -60,14 +61,6 @@ export function turnDecisionTools(
   turn: ConversationRuntimeTurn,
 ): readonly ConversationTurnDecision[] {
   return turn.decision_tools ?? ["reply", "no_reply"];
-}
-
-/** The read tools a turn's engine is given: all but those it is given without. */
-export function turnReadTools(
-  turn: ConversationRuntimeTurn,
-): readonly ConversationReadTool[] {
-  const without = new Set(turn.left_out_tools ?? []);
-  return CONVERSATION_READ_TOOL_VALUES.filter((tool) => !without.has(tool));
 }
 
 /**
@@ -116,7 +109,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...[
-      ...turnReadTools(turn),
+      ...CONVERSATION_READ_TOOL_VALUES,
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...turnActingTools(turn),
@@ -161,7 +154,7 @@ export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. 
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
 
-const DECISION_TOOLS_ONLY = "Only a decision tool can be called now.";
+const DECISION_TOOLS_ONLY = agentErrorJson(agentError("DECISION_ONLY"));
 
 const utf8 = new TextEncoder();
 // As a request body carries it: quoted and escaped.
@@ -188,7 +181,6 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.tasks_read_files === true,
     turn.draft_unclear_tasks === true,
     turnHandoffTools(turn),
-    turnReadTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
   ]);
@@ -333,7 +325,7 @@ async function readAgain(input: {
   room: number;
   at: Date;
 }): Promise<AgentInputAttachment[]> {
-  const given: readonly string[] = turnReadTools(input.turn);
+  const given: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
   const names = [...new Set(input.turn.reads_first ?? [])].filter(
     (name): name is ConversationReadTool => given.includes(name),
   );
@@ -488,7 +480,6 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
-                  turnReadTools(turn),
                   turn.draft_unclear_tasks === true,
                 ),
               ],

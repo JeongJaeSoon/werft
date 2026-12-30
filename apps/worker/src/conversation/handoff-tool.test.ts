@@ -4,6 +4,7 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
+import { errorOf } from "../testing/agent-errors.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 
@@ -90,12 +91,11 @@ describe("the tools a conversation turn hands work on with", () => {
     let answer: Answer = { outcome: "refused", reason: "a_later_reason" };
     const { t, call } = handing(() => answer);
     t.hold("key-1", turn);
-    expect(await call(HAND.name, ASKED)).toEqual({
-      text: "Refused (a_later_reason); go on with what else this turn has.",
-      isError: true,
-    });
+    expect(errorOf(await call(HAND.name, ASKED)).code).toBe("forbidden");
+    answer = { outcome: "refused", reason: "tool_call_limit" };
+    expect(errorOf(await call(HAND.name, ASKED)).code).toBe("tool_calls_used");
     answer = { outcome: "turn_not_held" };
-    expect((await call(HAND.name, ASKED)).text).toContain("(turn_not_held)");
+    expect(errorOf(await call(HAND.name, ASKED)).code).toBe("turn_over");
   });
 
   test("[보안] words that copy a post a search found are sent back, as another agent would read them", async () => {
@@ -116,7 +116,10 @@ describe("the tools a conversation turn hands work on with", () => {
     });
     t.hold("key-1", turn);
     const lost = await call(HAND.name, ASKED);
-    expect(lost.isError).toBe(true);
-    expect(lost.text).toContain(`Call ${HAND.name} again with the same words`);
+    expect(errorOf(lost)).toMatchObject({
+      code: "call_unanswered",
+      next: "retry_later",
+      message: expect.stringContaining("not done twice"),
+    });
   });
 });

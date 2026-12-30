@@ -21,11 +21,13 @@ import {
   pendingRequests,
   users,
 } from "../schema.ts";
-import { cutOffWork } from "../sessions/index.ts";
+import { cutOffWork, heldWithTurn, takesSetAside } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { takeUp } from "./handoff-looks.ts";
 import {
   askerOf,
+  endReasonOf,
   endTold,
   type HandoffMessageRow,
   type HandoffRow,
@@ -58,15 +60,34 @@ export const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
     SELECT 1 FROM handoff_messages q WHERE q.handoff_id = u.id
       AND q.kind = 'question' AND q.delivered_at IS NULL)))`;
 
-/** Those of a session's turn that is over by now, with word of them to take. */
-const DUE = {
+/** How much came back to the session that it has not been told. */
+export async function untoldAnswers(
+  tx: Database,
+  sessionId: string,
+): Promise<number> {
+  const [row] = rowsOf<{ untold: number }>(
+    await tx.execute(sql`
+      SELECT count(*)::integer AS untold FROM agent_handoffs u
+      WHERE u.giver_session_id = ${sessionId}::uuid AND ${UNTOLD}`),
+  );
+  return row?.untold ?? 0;
+}
+
+/**
+ * Those of a session's turn that is over by now, with word of them to take, or
+ * whose session rests: its input is then kept for the word that ends that.
+ * Read when asked: this module may load before `sessions` does.
+ */
+const dueReturns = (db: Database) => ({
   joins: sql`JOIN sessions s ON s.id = u.giver_session_id
     JOIN turns t ON t.session_id = u.giver_session_id
       AND t.sequence = u.giver_turn_sequence`,
-  which: sql`${UNTOLD} AND s.admission_state = 'active'
-    AND s.source_deleted_at IS NULL
-    AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})`,
-};
+  which: sql`${UNTOLD} AND s.source_deleted_at IS NULL
+    AND ((s.admission_state = 'active'
+        AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+      OR ${takesSetAside("s")})
+    AND NOT ${heldWithTurn(db, sql`u.giver_session_id`, sql`u.giver_turn_sequence`)}`,
+});
 
 type Made = {
   handoff: HandoffRow;
@@ -225,7 +246,7 @@ function backOf({
     title: handoff.title,
     receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
-    endReason: handoff.endReason,
+    endReason: endReasonOf(handoff),
     cutOff,
     denied,
     text: word?.body ?? null,
@@ -266,7 +287,7 @@ export async function returnsOfTurns(
         ofTurn.map((one) => ({
           id: one.handoff.id,
           state: one.handoff.state,
-          endReason: one.handoff.endReason,
+          endReason: endReasonOf(one.handoff),
           told: isTold(one),
         })),
       ),
@@ -295,7 +316,7 @@ export async function returnsToTell(
   { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
 ): Promise<HandoffReturns[]> {
   while (true) {
-    const taken = await takeUp(db, DUE, limit);
+    const taken = await takeUp(db, dueReturns(db), limit);
     if (taken.length === 0) return [];
     const theirTurns = sql`(SELECT o.giver_session_id, o.giver_turn_sequence
       FROM agent_handoffs o WHERE ${uuidIn(sql`o.id`, taken)})`;

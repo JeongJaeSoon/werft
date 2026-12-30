@@ -1792,31 +1792,9 @@ async function verifyRestoreQuery(): Promise<string> {
 }
 
 /** What is left open on a session, as the cleanup reads it at its restore days' end. */
-type LeftOpen = "push request" | "recovery" | "task recovery" | "nothing";
+type LeftOpen = "recovery" | "task recovery" | "nothing";
 
 async function leftOpen(client: Pg, sessionId: string, open: LeftOpen) {
-  if (open === "push request") {
-    // A push request's receipts and repository are not the point here.
-    await client.exec("SET session_replication_role = replica");
-    try {
-      await client.query(
-        `INSERT INTO push_requests (id, owner_id, session_id, repository_id,
-           checkpoint_revision, git_commit, target_branch, requested_by,
-           request_receipt_id)
-         VALUES ($1, $2, $3, 'sample-app', 1, $4, $5, '{}'::jsonb, $6)`,
-        [
-          randomUUID(),
-          randomUUID(),
-          sessionId,
-          randomBytes(20).toString("hex"),
-          `agent/${sessionId}`,
-          randomUUID(),
-        ],
-      );
-    } finally {
-      await client.exec("SET session_replication_role = origin");
-    }
-  }
   if (open === "recovery" || open === "task recovery") {
     await client.query(
       `UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1`,
@@ -1948,7 +1926,6 @@ describe("the session pointers a restore check reads", () => {
     const client = await migratedPGlite();
     try {
       const opens: Record<LeftOpen, string> = {
-        "push request": randomUUID(),
         recovery: randomUUID(),
         "task recovery": randomUUID(),
         nothing: randomUUID(),
@@ -2241,49 +2218,43 @@ describe("a backup that overlaps the session purge, restored", () => {
     });
   });
 
-  test.each([
-    ["a push request undecided", "push request"],
-    ["a recovery decision, not a task", "recovery"],
-  ] as const)(
-    "S3 a session deleted past its restore days with %s, which the cleanup puts back, is re-pinned and checked like any other",
-    async (_, open) => {
-      await withDir(async (dir) => {
-        const w = await world();
-        const client = await dumped(w, "due");
-        try {
-          await leftOpen(client, w.due.row.sessionId, open);
-          await backUp(w, dir, false);
-          const { restored, repinned, result } = await restoreFrom(
-            w,
-            dir,
-            client,
-          );
-          expect(result).toEqual({
-            checkpoints: sessionsOf(w).sort(),
-            archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
-            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
-            objectCountMatches: true,
-          });
-          const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
-          if (row === undefined) throw new Error("not re-pinned");
-          const plan = await restorePlan(
-            restored,
-            pointerOf({ ...w.due.row, ...row }),
-            w.due,
-          );
-          expect(plan.status).toBe("ready");
-          const checked = await client.query<[string]>(
-            await verifyRestoreQuery(),
-            [],
-            { rowMode: "array" },
-          );
-          expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
-        } finally {
-          await client.close();
-        }
-      });
-    },
-  );
+  test("S3 a session deleted past its restore days with a recovery decision, not a task, which the cleanup puts back, is re-pinned and checked like any other", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      const client = await dumped(w, "due");
+      try {
+        await leftOpen(client, w.due.row.sessionId, "recovery");
+        await backUp(w, dir, false);
+        const { restored, repinned, result } = await restoreFrom(
+          w,
+          dir,
+          client,
+        );
+        expect(result).toEqual({
+          checkpoints: sessionsOf(w).sort(),
+          archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+          skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+          objectCountMatches: true,
+        });
+        const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
+        if (row === undefined) throw new Error("not re-pinned");
+        const plan = await restorePlan(
+          restored,
+          pointerOf({ ...w.due.row, ...row }),
+          w.due,
+        );
+        expect(plan.status).toBe("ready");
+        const checked = await client.query<[string]>(
+          await verifyRestoreQuery(),
+          [],
+          { rowMode: "array" },
+        );
+        expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
+      } finally {
+        await client.close();
+      }
+    });
+  });
 
   test("S2 objects gone, rows still there when backup.sh captures: the backup refuses", async () => {
     await withDir(async (dir) => {
@@ -2890,6 +2861,123 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       } finally {
         await w.pg.close();
       }
+    });
+  });
+
+  // After a rollback to a release that carries the bucket and leaves the rows
+  // of moved model calls: the same bytes under new versions, none held.
+  describe("repin-moved-calls", () => {
+    const FILES = 3;
+    async function rolledBack() {
+      const before = createMemoryCheckpointObjectStore({ versioned: true });
+      const objects = await restoredBucket();
+      const pg = await migratedPGlite();
+      const files = [];
+      for (let part = 1; part <= FILES; part += 1) {
+        const file = await heldObject(
+          before,
+          `model-call-archive/w/2026-01-02/calls-${part}.jsonl.gz`,
+        );
+        const bytes = await before.get(file.objectKey, file.versionId);
+        if (bytes === undefined) throw new Error("no file");
+        await pg.query(
+          `INSERT INTO model_call_archives (workspace_id, day, part, object_key, version_id,
+             sha256, call_count, bytes, first_ended_at, last_ended_at, named_ids)
+           VALUES (gen_random_uuid(), '2026-01-02', $1, $2, $3, $4, 1, $5, now(), now(), '{}')`,
+          [part, file.objectKey, file.versionId, file.sha256, file.bytes],
+        );
+        files.push({ ...file, content: bytes });
+      }
+      const put = async (key: string, bytes: Uint8Array) => {
+        await objects.overwrite(key, bytes);
+        return (await objects.head(key))?.version as string;
+      };
+      const named = async () =>
+        (
+          await pg.query<{ version_id: string }>(
+            "SELECT version_id FROM model_call_archives ORDER BY object_key",
+          )
+        ).rows.map((row) => row.version_id);
+      return { files, named, objects, pg, put };
+    }
+    type RolledBack = Awaited<ReturnType<typeof rolledBack>>;
+    const withRolledBack = async (run: (w: RolledBack) => Promise<void>) => {
+      const w = await rolledBack();
+      try {
+        await run(w);
+      } finally {
+        await w.pg.close();
+      }
+    };
+
+    test("names and holds the version every file has now, leaves one that is right, and does nothing when run again", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files)
+          versions.push(await w.put(file.objectKey, file.content));
+        // The first is right already, under a version that is not the newest.
+        const [right] = w.files;
+        if (right === undefined) throw new Error("no file");
+        await w.objects.hold?.(right.objectKey, versions[0] as string);
+        await w.pg.query(
+          "UPDATE model_call_archives SET version_id = $1 WHERE object_key = $2",
+          [versions[0], right.objectKey],
+        );
+        await w.put(right.objectKey, new TextEncoder().encode("later"));
+
+        const first = await runCli(["repin-moved-calls"], w);
+        expect(first.stderr).toEqual([]);
+        expect(first.stdout).toEqual([
+          "3 file(s) of moved model calls: 2 put right, 1 already right",
+        ]);
+        expect(first.exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+        for (const [index, file] of w.files.entries())
+          expect(
+            (await w.objects.head(file.objectKey, versions[index]))?.held,
+          ).toBe(true);
+
+        const again = await runCli(["repin-moved-calls"], w);
+        expect(again.stdout).toEqual([
+          "3 file(s) of moved model calls: 0 put right, 3 already right",
+        ]);
+        expect(await w.named()).toEqual(versions);
+      });
+    });
+
+    test.each(["altered", "missing"])(
+      "names a file that is %s and changes nothing of the others",
+      async (how) => {
+        await withRolledBack(async (w) => {
+          const [bad, ...good] = w.files;
+          if (bad === undefined) throw new Error("no file");
+          if (how === "altered")
+            await w.put(bad.objectKey, new TextEncoder().encode("other"));
+          for (const file of good) await w.put(file.objectKey, file.content);
+
+          const run = await runCli(["repin-moved-calls"], w);
+          expect(run.exitCode).toBe(1);
+          expect(run.stderr.join("\n")).toContain(bad.objectKey);
+          for (const file of good) {
+            expect(run.stderr.join("\n")).not.toContain(file.objectKey);
+            expect((await w.objects.head(file.objectKey))?.held).not.toBe(true);
+          }
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+        });
+      },
+    );
+
+    test("a run that stopped between the holds and the rows is finished by the next", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files) {
+          const version = await w.put(file.objectKey, file.content);
+          await w.objects.hold?.(file.objectKey, version);
+          versions.push(version);
+        }
+        expect((await runCli(["repin-moved-calls"], w)).exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+      });
     });
   });
 

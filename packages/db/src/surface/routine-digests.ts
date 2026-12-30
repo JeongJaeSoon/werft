@@ -79,6 +79,7 @@ const refused = sql`${unansweredInRun({
 })} > 0`;
 
 const place = sql`JOIN LATERAL (SELECT watched.others,
+    r.workspace_id, r.installation_id,
     CASE WHEN watched.others THEN ${liveHome} ELSE r.channel_id END
       AS channel_id
   FROM (SELECT ${watchedOtherChannels} AS others) watched) place
@@ -91,12 +92,6 @@ const writer = sql`JOIN agents a ON a.id = r.agent_id AND a.deleted_at IS NULL
 const locale = noticeLocale(
   sql`a.active_release_id`,
   sql`(SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)`,
-);
-
-const kept = keptFromChannel(
-  sql.raw("s"),
-  sql.raw("r"),
-  sql.raw("place.channel_id"),
 );
 
 type PlaceRow = {
@@ -131,6 +126,8 @@ type RunRow = PlaceRow &
     scheduled_at: Date | string;
     state: RoutineDigestRun["state"];
     reason: RoutineSkipReason | null;
+    /** Whether the routine keeps a repository's packages updated. */
+    updates: boolean;
     source_deleted: boolean;
     created_at: Date | string;
     ended_at: Date | string | null;
@@ -155,6 +152,19 @@ const PAUSED = {
   ignored: "paused.ignored",
 } as const satisfies Record<RoutinePausedReason, RoutineDigestReason | null>;
 
+/** An updates routine's skip is stored by the name every release knows. */
+function reasonOf(row: RunRow): RoutineDigestRun["reason"] {
+  if (row.state === "failed" && row.reason === null && row.source_deleted) {
+    return "source_deleted";
+  }
+  if (row.updates && row.reason === "sharing_unconfirmed") {
+    return "channel_guests";
+  }
+  return row.updates && row.reason === "source_unreadable"
+    ? "packages_unread"
+    : row.reason;
+}
+
 function runOf(row: RunRow): RoutineDigestRun {
   const paused = row.routine_state === "paused" ? pausedReasonOf(row) : null;
   return {
@@ -165,10 +175,7 @@ function runOf(row: RunRow): RoutineDigestRun {
     schedule: row.schedule,
     scheduledAt: new Date(row.scheduled_at),
     state: row.state,
-    reason:
-      row.state === "failed" && row.reason === null && row.source_deleted
-        ? "source_deleted"
-        : row.reason,
+    reason: reasonOf(row),
     pausedReason: paused === null ? null : PAUSED[paused],
     startedAt: new Date(row.created_at),
     endedAt: row.ended_at === null ? null : new Date(row.ended_at),
@@ -195,6 +202,12 @@ function runOf(row: RunRow): RoutineDigestRun {
 export function createPostgresRoutineDigestStore(
   db: Database,
 ): RoutineDigestStore {
+  const kept = keptFromChannel(
+    db,
+    sql.raw("s"),
+    sql.raw("r"),
+    sql.raw("place"),
+  );
   return {
     async on() {
       return rowsOf<{
@@ -229,6 +242,7 @@ export function createPostgresRoutineDigestStore(
             r.schedule, r.state AS routine_state, r.paused_reason,
             r.channel_shared_at, r.resumed_at, rr.scheduled_at, rr.state,
             rr.reason, rr.created_at, rr.ended_at, r.thread_ts,
+            r.updates_repository_id IS NOT NULL AS updates,
             EXISTS (SELECT 1 FROM sessions s WHERE s.id = rr.session_id
               AND s.source_deleted_at <= rr.ended_at) AS source_deleted,
             CASE WHEN place.channel_id = r.channel_id

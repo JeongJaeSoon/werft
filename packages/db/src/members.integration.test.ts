@@ -1,22 +1,33 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { SessionScope } from "@werft-ai/contracts";
-import type { IdentityReader, Principal } from "@werft-ai/platform";
+import {
+  type IdentityReader,
+  type Principal,
+  SecretKey,
+} from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { issuePasswordReset } from "./access-control/identity.ts";
+import {
+  consumePasswordReset,
+  issueOperatorPasswordReset,
+  issuePasswordReset,
+} from "./access-control/identity.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import {
+  createPostgresAccessEnds,
+  createPostgresInviteStore,
   createPostgresMemberStore,
   createPostgresSchedulerStore,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
+import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agents,
@@ -35,8 +46,10 @@ import {
   workspaces,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
+import { mcpServer, mcpSignIn, slackLink } from "./testing/departing-member.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
+import { FOLLOW_UP_TEAM } from "./testing/follow-ups.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
@@ -45,6 +58,7 @@ import {
   waitingIds,
 } from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
+import { acting, idOf, person } from "./testing/people.ts";
 import { listenForWakes } from "./testing/session-wakes.ts";
 import {
   claimLaunch,
@@ -1001,6 +1015,259 @@ integration("members, identity and takeover on PostgreSQL", () => {
       expect(await writing).toEqual({ outcome: "actor_inactive" });
       expect(await membershipDisabledAt(ws, target)).toBeNull();
       expect(other).toBeDefined();
+    });
+  });
+
+  describe("access that ends at almost the same time", () => {
+    /** Runs `write` and keeps it uncommitted until what it answers is called. */
+    async function uncommitted(write: (tx: Database) => Promise<unknown>) {
+      const written = Promise.withResolvers<void>();
+      const commit = Promise.withResolvers<void>();
+      const done = db.transaction(async (tx) => {
+        await write(tx as unknown as Database);
+        written.resolve();
+        await commit.promise;
+      });
+      await Promise.race([written.promise, done]);
+      return () => {
+        commit.resolve();
+        return done;
+      };
+    }
+    const store = () => db as unknown as Database;
+    /** An owner with a Slack account linked to them. */
+    async function linkedOwner(ws: string) {
+      const caller = await person(store(), ws, "owner");
+      return {
+        caller,
+        id: idOf(caller),
+        slackUserId: await slackLink(store(), caller),
+      };
+    }
+    type LinkedOwner = Awaited<ReturnType<typeof linkedOwner>>;
+    const slackSays = (
+      on: Database,
+      ws: string,
+      who: LinkedOwner,
+      deactivated: boolean,
+      at = new Date(),
+    ) =>
+      createPostgresAccessEnds(on).slackAccountsSeen({
+        workspaceId: ws,
+        teamId: FOLLOW_UP_TEAM,
+        at,
+        accounts: [{ slackUserId: who.slackUserId, deactivated }],
+      });
+    const goesOff = (on: Database, ws: string, who: LinkedOwner) =>
+      slackSays(on, ws, who, true);
+    const makePrimary = (ws: string, who: LinkedOwner) =>
+      db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: who.id })
+        .where(eq(workspaces.id, ws));
+    /** Suspends the account, and holds the memberships as that does. */
+    async function turnsOff(tx: Database, userId: string) {
+      await tx.execute(
+        sql`UPDATE users SET disabled_at = now() WHERE id = ${userId}::uuid`,
+      );
+      await tx.execute(
+        sql`SELECT 1 FROM memberships WHERE user_id = ${userId}::uuid FOR UPDATE`,
+      );
+    }
+    async function stands(ws: string, userId: string) {
+      const [row] = await db
+        .select({
+          disabledAt: memberships.disabledAt,
+          blockedAt: memberships.blockedAt,
+        })
+        .from(memberships)
+        .where(
+          and(eq(memberships.workspaceId, ws), eq(memberships.userId, userId)),
+        );
+      return row?.disabledAt ? "disabled" : row?.blockedAt ? "blocked" : "in";
+    }
+
+    test("of the last two owners Slack turns off, the second is only blocked", async () => {
+      const ws = await workspace();
+      const first = await linkedOwner(ws);
+      const second = await linkedOwner(ws);
+      const commit = await uncommitted((tx) => goesOff(tx, ws, first));
+      const waiting = goesOff(store(), ws, second);
+      await lockWaiter();
+      await commit();
+      await waiting;
+      expect(await stands(ws, first.id)).toBe("disabled");
+      expect(await stands(ws, second.id)).toBe("blocked");
+    });
+
+    test("an account said to be on while its going off is being kept lets the owner back in", async () => {
+      const ws = await workspace();
+      const owner = await linkedOwner(ws);
+      const began = Date.now() - 60_000;
+      const at = (second: number) => new Date(began + second * 1000);
+      await slackSays(store(), ws, owner, false, at(1));
+      const commit = await uncommitted((tx) =>
+        slackSays(tx, ws, owner, true, at(2)),
+      );
+      const waiting = slackSays(store(), ws, owner, false, at(3));
+      await lockWaiter();
+      await commit();
+      await waiting;
+      expect(await stands(ws, owner.id)).toBe("in");
+      // Last heard of as on: the older word is still older.
+      await slackSays(store(), ws, owner, true, at(2));
+      expect(await stands(ws, owner.id)).toBe("in");
+    });
+
+    test("an owner whose one colleague's account is being turned off is only blocked", async () => {
+      const ws = await workspace();
+      const colleague = await member(ws, "owner");
+      const owner = await linkedOwner(ws);
+      const commit = await uncommitted((tx) => turnsOff(tx, colleague));
+      const waiting = goesOff(store(), ws, owner);
+      await lockWaiter();
+      await commit();
+      await waiting;
+      expect(await stands(ws, owner.id)).toBe("blocked");
+    });
+
+    test("an owner being blocked no longer turns off or demotes the one other owner", async () => {
+      const ws = await workspace();
+      const primary = await linkedOwner(ws);
+      await makePrimary(ws, primary);
+      const other = await member(ws, "owner");
+      const commit = await uncommitted((tx) => goesOff(tx, ws, primary));
+      const disabling = setAccess(ws, primary.id, other);
+      await lockWaiter();
+      await commit();
+      expect(await disabling).toEqual({ outcome: "last_owner" });
+      expect(
+        await createPostgresInviteStore(store()).changeMemberRole({
+          decision: memberManageAllow({
+            workspaceId: ws,
+            actorUserId: primary.id,
+          }),
+          actor: acting(primary.caller),
+          userId: other,
+          role: "member",
+          receiptId: randomUUID(),
+        }),
+      ).toEqual({ outcome: "last_owner" });
+      expect(await stands(ws, other)).toBe("in");
+    });
+
+    test("an owner beside a blocked one and one whose account is being turned off is not demoted", async () => {
+      const ws = await workspace();
+      const primary = await linkedOwner(ws);
+      await makePrimary(ws, primary);
+      const colleague = await member(ws, "owner");
+      const other = await member(ws, "owner");
+      await goesOff(store(), ws, primary);
+      expect(await stands(ws, primary.id)).toBe("blocked");
+      const commit = await uncommitted((tx) => turnsOff(tx, colleague));
+      const demoting = createPostgresInviteStore(store()).changeMemberRole({
+        decision: memberManageAllow({
+          workspaceId: ws,
+          actorUserId: primary.id,
+        }),
+        actor: acting(primary.caller),
+        userId: other,
+        role: "member",
+        receiptId: randomUUID(),
+      });
+      await lockWaiter();
+      await commit();
+      expect(await demoting).toEqual({ outcome: "last_owner" });
+    });
+
+    test("of an operator's link and the block, a link made first is no way in, and one made second is", async () => {
+      const operatorLink = (on: Database, who: LinkedOwner) => {
+        const tokenHash = randomBytes(32);
+        return {
+          tokenHash,
+          made: () =>
+            issueOperatorPasswordReset(on, {
+              id: randomUUID(),
+              tokenHash,
+              ttlMs: 60_000,
+              receiptId: randomUUID(),
+              email: `${who.id}@example.invalid`,
+            }),
+        };
+      };
+      const useLink = (tokenHash: Uint8Array) =>
+        consumePasswordReset(store(), {
+          tokenHash,
+          passwordHash: "argon2id$placeholder",
+          receiptId: randomUUID(),
+          requestId: randomUUID(),
+        });
+
+      const ws = await workspace();
+      const owner = await linkedOwner(ws);
+      let early = randomBytes(32) as Uint8Array;
+      const commitLink = await uncommitted(async (tx) => {
+        const link = operatorLink(tx, owner);
+        early = link.tokenHash;
+        expect(await link.made()).toMatchObject({ outcome: "issued" });
+      });
+      const blocking = goesOff(store(), ws, owner);
+      await lockWaiter();
+      await commitLink();
+      await blocking;
+      expect(await stands(ws, owner.id)).toBe("blocked");
+      expect(await useLink(early)).toBeNull();
+      expect(await stands(ws, owner.id)).toBe("blocked");
+
+      const there = await workspace();
+      const second = await linkedOwner(there);
+      const commitBlock = await uncommitted((tx) => goesOff(tx, there, second));
+      const late = operatorLink(store(), second);
+      const making = late.made();
+      await lockWaiter();
+      await commitBlock();
+      expect(await making).toMatchObject({ outcome: "issued" });
+      expect(await stands(there, second.id)).toBe("blocked");
+      expect(await useLink(late.tokenHash)).toMatchObject({ outcome: "reset" });
+      expect(await stands(there, second.id)).toBe("in");
+    });
+
+    test("a member's MCP connection that is being refreshed as they are disabled ends once that is done", async () => {
+      const ws = await workspace();
+      const box = SecretKey.fromHex(
+        randomBytes(32).toString("hex"),
+        "TEST_KEY",
+      );
+      const admin = await person(store(), ws, "owner");
+      const leaver = await person(store(), ws, "member");
+      const serverId = await mcpServer(store(), box, admin);
+      await mcpSignIn(store(), box, serverId, leaver);
+      const theirs = `user:${idOf(leaver)}`;
+      // As a refresh takes them: the server, then the connection it writes.
+      const goOn = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const refreshing = db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT 1 FROM workspace_mcp_servers WHERE id = ${serverId}::uuid FOR UPDATE`,
+        );
+        held.resolve();
+        await goOn.promise;
+        const written = await tx.execute(
+          sql`UPDATE workspace_mcp_connections SET refresh_failed_at = now() WHERE server_id = ${serverId}::uuid AND subject = ${theirs}`,
+        );
+        expect(written.rowCount).toBe(1);
+      });
+      await Promise.race([held.promise, refreshing]);
+      const disabling = setAccess(ws, idOf(admin), idOf(leaver));
+      await lockWaiter();
+      goOn.resolve();
+      await refreshing;
+      expect(await disabling).toMatchObject({ outcome: "changed" });
+      const left = await db.execute(
+        sql`SELECT subject FROM workspace_mcp_connections WHERE server_id = ${serverId}::uuid`,
+      );
+      // The workspace's own row, made with the server, stays.
+      expect(left.rows).toEqual([{ subject: "workspace" }]);
     });
   });
 

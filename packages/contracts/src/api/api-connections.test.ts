@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { createApiConnectionRequestSchema } from "./api-connections.ts";
 
+test("a connection's host is a full name, as the console asks for it", () => {
+  const takes = (host: string) =>
+    createApiConnectionRequestSchema.shape.hosts.safeParse([{ host }]).success;
+  for (const host of ["api.example.invalid", "10.0.0.1", "a-b.example"])
+    expect([host, takes(host)]).toEqual([host, true]);
+  for (const host of ["example", "a..b", "a.-b.c", "a-.b", "A.example", "a.b."])
+    expect([host, takes(host)]).toEqual([host, false]);
+});
+
 test("a connection names no header the proxy writes or strips itself", () => {
   const takes = (param_name: string) =>
     createApiConnectionRequestSchema.safeParse({

@@ -19,6 +19,11 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
+  type AgentError,
+  agentError,
+  readAgentError,
+} from "@werft-ai/contracts/agent-error";
+import {
   type AnswerResult,
   type ApprovalDecisionPayload,
   type ApprovalRequested,
@@ -101,6 +106,20 @@ export type PendingDecided = {
   decision: string;
   answerSurface?: SurfaceKind;
 };
+
+/** What the refusal tells the agent itself, where the server wrote one. */
+function noApproverError(words: string): AgentError {
+  const at = words.indexOf('{"error":');
+  if (at !== -1) {
+    try {
+      const told = readAgentError(JSON.parse(words.slice(at)).error);
+      if (told !== null) return told;
+    } catch {
+      // Not one after all: the row's own words do.
+    }
+  }
+  return agentError("NO_APPROVER");
+}
 
 function decisionLabel(decision: ApprovalDecisionPayload): string {
   switch (decision.kind) {
@@ -853,7 +872,11 @@ export class PendingRequestRegistry {
           this.close(requestId, {
             kind: "cancelled",
             reason: "refused",
-            message: `The control plane did not take this request: ${messageOf(error)}`,
+            message: `Werft's server did not take its request for an approval: ${messageOf(error)}`,
+            ...(error instanceof WorkerGatewayRequestError &&
+            error.code === "NO_APPROVER"
+              ? { error: noApproverError(messageOf(error)) }
+              : {}),
           });
           this.settlements.delete(requestId);
           return;

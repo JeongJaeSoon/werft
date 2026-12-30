@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runtimeConfigSchema, workerCapabilitiesSchema } from "./index.ts";
+import { runtimeConfigSchema } from "./index.ts";
 
 const base = {
   model: "claude-sonnet-5",
@@ -64,17 +64,6 @@ describe("runtime_config.engine_settings", () => {
   ])("refuses %s", (_name, engine_settings) => {
     expect(
       runtimeConfigSchema.safeParse({ ...base, engine_settings }).success,
-    ).toBe(false);
-  });
-});
-
-describe("the engine_settings capability", () => {
-  test("a worker may announce it, and only as true", () => {
-    expect(workerCapabilitiesSchema.parse({ engine_settings: true })).toEqual({
-      engine_settings: true,
-    });
-    expect(
-      workerCapabilitiesSchema.safeParse({ engine_settings: false }).success,
     ).toBe(false);
   });
 });

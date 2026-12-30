@@ -16,6 +16,7 @@ import {
 import * as schema from "../schema.ts";
 import { attempts, installationConfig, sessions, turns } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { claimedSession } from "../testing/sessions.ts";
@@ -102,11 +103,13 @@ async function nextWorker(sessionId: string) {
   return workerOf(claimed, executionId);
 }
 
-/** The input, without the line every new worker's first one starts with. */
+/** The input, without the lines on the worker and the turn before. */
 async function delivered(worker: Pick<Worker, "principal" | "scope">) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  const message = withoutLastTurn(
+    next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, ""),
+  );
   return { ...next.input, message };
 }
 

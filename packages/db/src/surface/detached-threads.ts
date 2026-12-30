@@ -65,7 +65,7 @@ export const stillShared = (db: Database, row: SQL) => sql`(
   ELSE NOT EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkDetached()})
-    AND NOT (${row}.kind = 'routine_notice' AND ${tellsKeptRun(row)})
+    AND NOT (${row}.kind = 'routine_notice' AND ${tellsKeptRun(db, row)})
   END)`;
 
 // An approval wait's direct message names its person's Slack account, and any

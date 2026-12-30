@@ -315,6 +315,10 @@ export function WaitWhen({ wait }: { readonly wait: Wait }) {
   return waitWhen(t, locale, wait);
 }
 
+/** A push an update ended: no one looked whether it got to GitHub. */
+const pushUnknown = (event: WaitEvent) =>
+  event.push_failure === "server_updated";
+
 /** What a turn went on from: "PR #498의 CI가 끝나 이어서 함". */
 export function wentOnFrom(
   t: Translate,
@@ -324,17 +328,19 @@ export function wentOnFrom(
   if (target.kind === "time") return t("waits.wentOn.time");
   const pr = waitSubject(target) ?? t("waits.wentOn.newPr");
   return t(
-    event.push_failure !== null
-      ? "waits.wentOn.pushFailed"
-      : event.checks
-        ? "waits.wentOn.checks"
-        : event.review
-          ? "waits.wentOn.review"
-          : event.merged === null
-            ? "waits.wentOn.news"
-            : event.merged
-              ? "waits.wentOn.merged"
-              : "waits.wentOn.closed",
+    pushUnknown(event)
+      ? "waits.wentOn.pushUnknown"
+      : event.push_failure !== null
+        ? "waits.wentOn.pushFailed"
+        : event.checks
+          ? "waits.wentOn.checks"
+          : event.review
+            ? "waits.wentOn.review"
+            : event.merged === null
+              ? "waits.wentOn.news"
+              : event.merged
+                ? "waits.wentOn.merged"
+                : "waits.wentOn.closed",
     { pr },
   );
 }
@@ -349,6 +355,7 @@ function EventWhat({
   const { t } = useI18n();
   if (onReply(wait)) return t("waits.event.reply");
   if (onTime(wait)) return t("waits.event.time");
+  if (pushUnknown(event)) return t("waits.event.pushUnknown");
   if (event.push_failure !== null) {
     return withNodes((vars) => t("waits.event.pushFailed", vars), {
       code: <Code className="wrap-anywhere">{event.push_failure}</Code>,

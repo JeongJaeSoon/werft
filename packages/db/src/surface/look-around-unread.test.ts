@@ -797,11 +797,12 @@ describe("which places a look-around run read, and what its channel is told", ()
     );
     off = [];
     await asked("/repos/acme/app/issues", 200);
+    await called("mcp__werft__find_work", "failed");
     await run(id);
     await judge();
     await post();
     expect((await said())[1]?.body.for_members).toBe(
-      "The 'morning rounds' look-around could not look at: this agent's past tasks (it cannot be read yet)",
+      "The 'morning rounds' look-around could not look at: this agent's past tasks (reading it failed)",
     );
     await run(id);
     await judge();

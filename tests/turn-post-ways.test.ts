@@ -68,6 +68,8 @@ const ORIGINS: Record<string, string[]> = {
   ],
   // The post of the person whose own session it is.
   "packages/platform/src/surface/own-account-work.ts": [ALONE],
+  // The post the work that goes on was asked with.
+  "packages/platform/src/surface/connection-wait-work.ts": [ALONE],
 };
 
 test("each place that gives a turn its posts has its way in the test that judges them", async () => {
@@ -107,13 +109,15 @@ test("each place that gives a turn what other turns read says who wrote it, by a
 
 test("each place that names a post read beside a turn's own keeps who wrote it", () => {
   // The read tools name what they read; the second call names posts read
-  // before, whose writers are kept, as does what other agents wrote back.
+  // before, whose writers are kept, as do what other agents wrote back
+  // and the agent's own earlier work.
   expect(calls("addDirectSources")).toEqual({
     [`${db}/conversations/conversation-read-tools.ts`]: 1,
     [`${platform}/channel-reads.ts`]: 1,
     [`${platform}/conversation-read-tools.ts`]: 2,
     [`${platform}/handoff-tool.ts`]: 1,
     [`${platform}/ports/conversation-read-tool-store.ts`]: 1,
+    [`${platform}/turn-work.ts`]: 1,
   });
   expect(calls("recordSlackPostAuthors")).toEqual({
     // The posts that answered what a session asked.

@@ -90,6 +90,7 @@ export async function answerWithinDeadline(
         ...(error.receiptId === undefined
           ? {}
           : { receipt_id: error.receiptId }),
+        ...(error.agent === undefined ? {} : { agent_error: error.agent }),
       };
       return problemResponse(error.status, error.code, error.message, {
         retryCase: "egress_decided",

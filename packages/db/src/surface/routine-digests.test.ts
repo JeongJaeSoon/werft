@@ -15,6 +15,7 @@ import {
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { hideSessions } from "../sessions/index.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -42,6 +43,8 @@ describe("what the overnight digest reads", () => {
   let world: RoutineWorld;
   let releaseId: string;
   let slackAppId: string;
+  /** Channel C1's, where the runs are. */
+  let conversationId: string;
 
   beforeEach(async () => {
     client = await migratedPGlite();
@@ -57,6 +60,21 @@ describe("what the overnight digest reads", () => {
       .from(schema.slackApps)
       .where(eq(schema.slackApps.agentId, world.agentId));
     slackAppId = app?.id as string;
+    conversationId = randomUUID();
+    const channel = {
+      workspaceId: world.workspaceId,
+      teamId: "T1",
+      channelId: "C1",
+    };
+    await db
+      .insert(schema.channelContexts)
+      .values({ id: randomUUID(), ...channel });
+    await db.insert(schema.conversations).values({
+      id: conversationId,
+      agentId: world.agentId,
+      kind: "channel",
+      ...channel,
+    });
   }, 60_000);
 
   afterEach(async () => {
@@ -83,9 +101,16 @@ describe("what the overnight digest reads", () => {
     const sessionId =
       over.sessionId ??
       (await partitionedSession(db, `digest-${randomUUID()}`, {
-        principal: { ownerId: randomUUID() },
+        principal: { ownerId: world.workspaceId },
         agentReleaseId: releaseId,
       }));
+    await db
+      .update(schema.sessions)
+      .set({
+        workspaceId: world.workspaceId,
+        parentConversationId: conversationId,
+      })
+      .where(eq(schema.sessions.id, sessionId));
     const runId = randomUUID();
     const sequence = over.turnSequence ?? 1;
     await db.execute(sql`
@@ -155,7 +180,12 @@ describe("what the overnight digest reads", () => {
   const reply = (
     sessionId: string,
     text: string,
-    over: { turn?: number; channelId?: string; tail?: string } = {},
+    over: {
+      turn?: number;
+      channelId?: string;
+      tail?: string;
+      status?: "sent" | "pending" | "failed";
+    } = {},
   ) =>
     db.insert(schema.slackOutbox).values({
       id: randomUUID(),
@@ -172,8 +202,8 @@ describe("what the overnight digest reads", () => {
         ...(over.tail !== undefined && { tail: over.tail }),
       },
       dedupeKey: randomUUID(),
-      status: "sent",
-      slackTs: `${Math.random()}`,
+      status: over.status ?? "sent",
+      slackTs: (over.status ?? "sent") === "sent" ? `${Math.random()}` : null,
       sourcesTurn: over.turn ?? 1,
     });
 
@@ -193,10 +223,42 @@ describe("what the overnight digest reads", () => {
     });
 
   const share = (sessionId: string, scope: string) =>
-    client.query("UPDATE sessions SET handed_share_scope = $2 WHERE id = $1", [
-      sessionId,
-      scope,
-    ]);
+    db
+      .insert(schema.sessionShares)
+      .values({
+        sessionId,
+        ownerId: world.workspaceId,
+        workspaceId: world.workspaceId,
+        scope,
+      })
+      .onConflictDoUpdate({
+        target: schema.sessionShares.sessionId,
+        set: { scope },
+      });
+
+  /** Whether anyone may use the agent, or some of its people alone. */
+  const usable = (scope: "workspace" | "private") =>
+    db
+      .insert(schema.agentUsage)
+      .values({
+        agentId: world.agentId,
+        workspaceId: world.workspaceId,
+        scope,
+      })
+      .onConflictDoUpdate({
+        target: schema.agentUsage.agentId,
+        set: { scope },
+      });
+
+  /** Whether the digest telling of the run goes out in the channel. */
+  const goesTo = async (channelId: string, runId: string) => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    const id = await digest(new Date(NOW), channelId, [runId]);
+    const [row] = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+    const began = row && (await outbox.beginSend(row));
+    await db.delete(schema.slackOutbox).where(eq(schema.slackOutbox.id, id));
+    return typeof began === "object";
+  };
 
   test("a run's answer as it went up without Werft's lines, its time, its pull request and what its turns cost", async () => {
     const routineId = await routine({ name: "weekly report" });
@@ -271,6 +333,34 @@ describe("what the overnight digest reads", () => {
     expect(
       await store().runsIn({ ...world, workspaceId: randomUUID() }, HOURS),
     ).toEqual([]);
+  });
+
+  test("a run that updates packages says why it was skipped in its own words", async () => {
+    const plain = await run(await routine());
+    const updating = await routine();
+    const updates = await run(updating);
+    await client.query(
+      "UPDATE routines SET updates_repository_id = $2 WHERE id = $1",
+      [updating, await packagesRepository(db, `app-${randomUUID()}`)],
+    );
+    const said = async (reason: string) => {
+      await client.query(
+        "UPDATE routine_runs SET state = 'skipped', reason = $1",
+        [reason],
+      );
+      const read = new Map(
+        (await runs()).map((one) => [one.runId, one.reason]),
+      );
+      return [read.get(plain.runId), read.get(updates.runId)];
+    };
+    expect(await said("sharing_unconfirmed")).toEqual([
+      "sharing_unconfirmed",
+      "channel_guests",
+    ]);
+    expect(await said("source_unreadable")).toEqual([
+      "source_unreadable",
+      "packages_unread",
+    ]);
   });
 
   test("a cost with a part of no known price is not known; what a person asked of the session after the run is not the run's", async () => {
@@ -361,9 +451,13 @@ describe("what the overnight digest reads", () => {
         // One of a kind not known is not ready.
         [kind, kind === null ? "pending_approval" : "ready"],
       );
-    for (const kind of ["private_channel", null, "public_channel"]) {
+    for (const [kind, told] of [
+      ["private_channel", ["C1"]],
+      [null, []],
+      ["public_channel", ["C1"]],
+    ] as const) {
       await madeIn(kind);
-      expect([kind, await places()]).toEqual([kind, ["C1"]]);
+      expect([kind, await places()]).toEqual([kind, [...told]]);
     }
     await client.query(
       "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, 'C2')",
@@ -390,6 +484,10 @@ describe("what the overnight digest reads", () => {
     await share(sessionId, "private_channel");
     expect(await places()).toEqual([]);
     await share(sessionId, "workspace");
+    await usable("private");
+    expect([await places(), await goesTo("CHOME", runId)]).toEqual([[], false]);
+    await usable("workspace");
+    expect(await goesTo("CHOME", runId)).toBe(true);
 
     // Told there while its own channel is known to be public, as the digest
     // is made and as it goes, with a session or without.
@@ -536,14 +634,98 @@ describe("what the overnight digest reads", () => {
     expect(await store().leftUndone(10)).toEqual([]);
   });
 
-  test("a run whose source message was deleted has no answer to tell of", async () => {
-    const { sessionId } = await run(await routine());
-    await reply(sessionId, "Built on a deleted message.");
-    await client.query(
-      "UPDATE sessions SET source_deleted_at = now() WHERE id = $1",
-      [sessionId],
-    );
+  test("[보안] a run is told in the channel it ran in whoever may use its agent, and in any other only while anyone may", async () => {
+    const routineId = await routine();
+    const { runId, sessionId } = await run(routineId);
+    await reply(sessionId, NOT_DONE);
+    await refusal(sessionId, 65);
+    const told = async (channelId: string) => [
+      (await read()).map(({ place }) => place.channelId),
+      (await store().leftUndone(10)).length,
+      await goesTo(channelId, runId),
+    ];
+    await usable("private");
+    expect(await told("C1")).toEqual([["C1"], 1, true]);
+    // A routine that reports elsewhere now: the run is still of C1.
+    await client.query("UPDATE routines SET channel_id = 'C2' WHERE id = $1", [
+      routineId,
+    ]);
+    expect(await told("C2")).toEqual([[], 0, false]);
+    await usable("workspace");
+    // Its answer is up in C1, so there is none to go on from in C2.
+    expect(await told("C2")).toEqual([["C2"], 0, true]);
     expect(await runs()).toMatchObject([{ answer: null }]);
+  });
+
+  test("[보안] a run of handed work is told only where the session it came from is open to them too", async () => {
+    const giver = await run(await routine(), { ago: 24 * 60 });
+    const { runId, sessionId } = await run(await routine());
+    await reply(sessionId, NOT_DONE);
+    await refusal(sessionId, 65);
+    await db
+      .update(schema.sessions)
+      .set({ handedFromSessionId: giver.sessionId })
+      .where(eq(schema.sessions.id, sessionId));
+    const told = async () => [
+      (await runs()).length,
+      (await store().leftUndone(10)).length,
+      await goesTo("C1", runId),
+    ];
+    expect(await told()).toEqual([1, 1, true]);
+    await share(giver.sessionId, "private");
+    expect(await told()).toEqual([0, 0, false]);
+    await share(giver.sessionId, "workspace");
+    expect(await told()).toEqual([1, 1, true]);
+    await seedSessionCleanup(db, {
+      sessionId: giver.sessionId,
+      workspaceId: world.workspaceId,
+      state: "deleted",
+    });
+    expect(await told()).toEqual([0, 0, false]);
+  });
+
+  test("[보안] a run with no answer up in the channel is told without its session's title or a word its agent wrote", async () => {
+    const { runId, sessionId } = await run(await routine({ name: "nightly" }));
+    await db
+      .update(schema.sessions)
+      .set({ title: "A session title" })
+      .where(eq(schema.sessions.id, sessionId));
+    await refusal(sessionId, 65);
+    await reply(sessionId, "Words that wait.", { status: "pending" });
+    await reply(sessionId, "Words that failed.", { status: "failed" });
+    await reply(sessionId, "Words of elsewhere.", { channelId: "C2" });
+    for (const [state, reason] of [
+      ["ended", null],
+      ["failed", "failed"],
+    ] as const) {
+      await client.query(
+        "UPDATE routine_runs SET state = $2, reason = $3 WHERE id = $1",
+        [runId, state, reason],
+      );
+      const told = await runs();
+      expect(told).toMatchObject([
+        { name: "nightly", state, reason, answer: null },
+      ]);
+      expect(JSON.stringify(told)).not.toMatch(/Words|session title/);
+    }
+    expect(await store().leftUndone(10)).toEqual([]);
+  });
+
+  test("[보안] a run whose source message was deleted has no answer to tell of, and what was made of it before does not go out", async () => {
+    const { runId, sessionId } = await run(await routine());
+    await reply(sessionId, "Built on a deleted message.");
+    expect(await goesTo("C1", runId)).toBe(true);
+    const deletedAt = (ago: string) =>
+      client.query(
+        "UPDATE sessions SET source_deleted_at = now() - $2::interval WHERE id = $1",
+        [sessionId, ago],
+      );
+    await deletedAt("0 minutes");
+    expect(await runs()).toMatchObject([{ answer: null }]);
+    expect(await goesTo("C1", runId)).toBe(false);
+    // Made after it: there was nothing of it to hold.
+    await deletedAt("5 minutes");
+    expect(await goesTo("C1", runId)).toBe(true);
   });
 
   test("a run that was refused a call in its own turns, and has its answer up, is told of once under it", async () => {
@@ -605,7 +787,11 @@ describe("what the overnight digest reads", () => {
       channelId: "C1",
       threadTs: "60.000100",
       sessionId: null,
-      body: { text: `Not done: ${sessionId}`, continue_run_id: runId },
+      body: {
+        tells: "routine.not_done",
+        text: `Not done: ${sessionId}`,
+        continue_run_id: runId,
+      },
       dedupeKey: routineContinueKey(runId),
       status,
       ...(status === "sent" && { slackTs: "61.000100" }),
@@ -647,7 +833,11 @@ describe("what the overnight digest reads", () => {
       channelId,
       threadTs: "",
       sessionId: null,
-      body: { text: "What the run said.", run_ids: runIds },
+      body: {
+        tells: "routine.digest",
+        text: "What the run said.",
+        run_ids: runIds,
+      },
       dedupeKey: routineDigestKey(
         { ...world, channelId },
         day.toISOString().slice(0, 10),
@@ -664,7 +854,11 @@ describe("what the overnight digest reads", () => {
     const { runId, sessionId } = await run(await routine());
     const other = await run(await routine());
     await line(runId, sessionId);
-    await digest(new Date(NOW));
+    const up = await digest(new Date(NOW));
+    await db
+      .update(schema.slackOutbox)
+      .set({ status: "sent", slackTs: "62.000100" })
+      .where(eq(schema.slackOutbox.id, up));
     await db.insert(schema.surfaceBindings).values({
       id: randomUUID(),
       workspaceId: world.workspaceId,
@@ -686,9 +880,10 @@ describe("what the overnight digest reads", () => {
     ];
     await line(other.runId, other.sessionId);
     const [otherLine] = await db
-      .select({ id: schema.slackOutbox.id })
-      .from(schema.slackOutbox)
-      .where(eq(schema.slackOutbox.dedupeKey, routineContinueKey(other.runId)));
+      .update(schema.slackOutbox)
+      .set({ slackTs: "63.000100" })
+      .where(eq(schema.slackOutbox.dedupeKey, routineContinueKey(other.runId)))
+      .returning({ id: schema.slackOutbox.id });
     expect(
       await slackSessionPurgeParticipation.clear(db, {
         sessionId,
@@ -696,6 +891,17 @@ describe("what the overnight digest reads", () => {
       }),
     ).toBe(3);
     expect(await kept()).toEqual([...stay, otherLine?.id as string].sort());
+    // What is up in Slack of them comes down there too.
+    expect(
+      (
+        await client.query<{ ts: string; says: string | null }>(
+          "SELECT ts, says FROM slack_post_removals ORDER BY ts",
+        )
+      ).rows,
+    ).toEqual([
+      { ts: "61.000100", says: null },
+      { ts: "62.000100", says: null },
+    ]);
   });
 
   test("a digest or a line goes out only while everyone in its channel may open the runs it tells of", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
@@ -189,7 +189,7 @@ describe("긴급 정지 대화상자", () => {
 
     await user.type(dialog.getByRole("textbox"), "키 유출 의심");
     await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
-    await page.findByText(
+    await within(document.body).findByText(
       "긴급 정지했습니다. 입력을 받던 세션 2개와 턴 1개를 멈추고, 보내지 않은 게시물 0개를 취소했습니다.",
     );
     expect(posted().map((call) => call.body)).toEqual([
@@ -256,7 +256,7 @@ describe("긴급 정지 대화상자", () => {
     },
   );
 
-  test("빈 이유의 오류는 글로만 말하고, 칸은 잘못된 값이라고 읽힌다", async () => {
+  test("이유를 적기 전에는 멈출 수 없고, 버튼이 까닭을 말한다", async () => {
     const { container } = renderAt(OVERVIEW, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -264,23 +264,9 @@ describe("긴급 정지 대화상자", () => {
     const user = await setupUser();
     await user.click(await stopButton(container));
     const dialog = within(await within(document.body).findByRole("dialog"));
-    await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
-    const error = dialog.getByRole("alert");
-    expect(error.textContent).toBe("이유를 입력하세요.");
-    expect(error.classList.contains("text-control")).toBe(true);
-    const field = dialog.getByRole("textbox", { name: "이유" });
-    expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(
-      error.id,
-    );
-    expect(field.classList.contains("aria-invalid:border-input")).toBe(true);
-    expect(field.classList.contains("aria-invalid:border-destructive")).toBe(
-      false,
-    );
-    const group = field.closest("[data-slot=field]");
     expect(
-      group?.classList.contains("data-[invalid=true]:text-destructive"),
-    ).toBe(false);
+      await whyNot(user, dialog.getByRole("button", { name: "긴급 정지" })),
+    ).toBe("이유를 입력하세요.");
   });
 
   test.each([
@@ -305,7 +291,6 @@ describe("긴급 정지 대화상자", () => {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const user = await setupUser();
-    const page = within(container);
     const alert = await stopBand(container);
     expect(alert.textContent).toMatch(
       /정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
@@ -323,7 +308,7 @@ describe("긴급 정지 대화상자", () => {
     dialog.getByText("이유를 입력하세요.");
     await user.type(dialog.getByRole("textbox"), "원인을 막음");
     await user.click(dialog.getByRole("button", { name: "풀기" }));
-    await page.findByText(
+    await within(document.body).findByText(
       "긴급 정지를 풀었습니다. 새 세션과 대화를 다시 받습니다.",
     );
     expect(

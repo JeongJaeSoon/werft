@@ -35,6 +35,7 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   agents,
+  catalogRepositories,
   conversations,
   conversationTopics,
   conversationTurns,
@@ -144,6 +145,11 @@ export const routines = pgTable(
     kind: text().$type<RoutineKind>().notNull().default("task"),
     // A look-around routine's watched places; null on a task routine.
     sources: jsonb().$type<LookAroundSource[]>(),
+    // The repository whose packages a task routine keeps updated: a run with
+    // nothing to update is skipped, and none of them may merge.
+    updatesRepositoryId: text("updates_repository_id").references(
+      () => catalogRepositories.id,
+    ),
     state: text().$type<RoutineState>().notNull(),
     pausedReason: text("paused_reason").$type<StoredPausedReason>(),
     // When a share of its channel last paused it: why it is paused, until it
@@ -177,6 +183,15 @@ export const routines = pgTable(
     index("routines_due_idx")
       .on(table.nextRunAt)
       .where(sql`${table.state} = 'on' AND ${table.nextRunAt} IS NOT NULL`),
+    uniqueIndex("routines_updates_repository_key")
+      .on(table.workspaceId, table.updatesRepositoryId)
+      .where(
+        sql`${table.updatesRepositoryId} IS NOT NULL AND ${table.state} <> 'deleted'`,
+      ),
+    check(
+      "routines_updates_repository_check",
+      sql`${table.updatesRepositoryId} IS NULL OR ${table.kind} = 'task'`,
+    ),
     check(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,

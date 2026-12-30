@@ -31,13 +31,13 @@ import {
   userOf,
   userTimeZoneAnswer,
 } from "./slack-bot-answers.ts";
-import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 import { slackMaskedCall } from "./slack-secret-mask.ts";
 import {
   type SlackThreadApi,
   type SlackThreadMessage,
   slackThreadField,
+  threadOfPermalink,
 } from "./slack-thread-api.ts";
 
 export type { SlackThreadApi, SlackThreadMessage };

@@ -23,8 +23,6 @@ import {
   mentionsAskedBy,
   nextFailureShapes,
   outcomeSeenIn,
-  pushFailureShape,
-  pushStands,
   WAIT_NOTICE_VALUES,
   type WaitNotice,
   type WaitOutcomeSeen,
@@ -193,12 +191,6 @@ describe("the same failure three times", () => {
     }
   });
 
-  test("a failed push's shape is its reason's alone, and no check's of the same name", () => {
-    expect(pushFailureShape("lint")).toBe(pushFailureShape("lint"));
-    expect(pushFailureShape("lint")).not.toBe(pushFailureShape("unit"));
-    expect(pushFailureShape("lint")).not.toBe(LINT);
-  });
-
   test("only the last five shapes are kept, so a run of three is still told", () => {
     let shapes: readonly string[] = [];
     for (const shape of [UNIT, UNIT, LINT, UNIT, LINT, LINT, LINT]) {
@@ -215,64 +207,6 @@ describe("the same failure three times", () => {
     expect(nextFailureShapes([], { kind: "turn_failed" })).toEqual([
       expect.stringMatching(/^[0-9a-f]{64}$/),
     ]);
-  });
-});
-
-describe("a wait that hangs on its session's push", () => {
-  const push = {
-    repositoryId: "acme/api",
-    branch: "agent/x",
-    pullRequestNumber: null,
-    pullRequestAsked: true,
-    failure: null,
-    pullRequestFailure: null,
-    turnCut: false,
-    pushed: false,
-  };
-  const read = (pullRequestNumber: number) => ({
-    next: "read" as const,
-    pullRequestNumber,
-  });
-
-  test("with no number yet: on until the pull request is open, then read", () => {
-    expect(pushStands(null, push)).toEqual({ next: "later" });
-    expect(pushStands(null, { ...push, pushed: true })).toEqual({
-      next: "later",
-    });
-    expect(
-      pushStands(null, { ...push, pushed: true, pullRequestNumber: 9 }),
-    ).toEqual(read(9));
-  });
-
-  test("with a number: on until the commit is there, whatever its own pull request came to", () => {
-    expect(pushStands(7, push)).toEqual({ next: "later" });
-    expect(
-      pushStands(7, {
-        ...push,
-        pushed: true,
-        pullRequestNumber: 9,
-        pullRequestFailure: "failed",
-      }),
-    ).toEqual(read(7));
-  });
-
-  test("the push failing is told either way, the pull request failing only while it is waited for", () => {
-    const failing = { ...push, failure: "head_moved" };
-    for (const number of [null, 7]) {
-      expect(pushStands(number, failing)).toEqual({
-        next: "failed",
-        code: "head_moved",
-      });
-    }
-    expect(
-      pushStands(null, { ...push, pushed: true, pullRequestFailure: "failed" }),
-    ).toEqual({ next: "failed", code: "failed" });
-  });
-
-  test("its turn stopped or broken off: the wait ends, and no failure is told", () => {
-    const cut = { ...push, failure: "session_closed", turnCut: true };
-    expect(pushStands(null, cut)).toEqual({ next: "end" });
-    expect(pushStands(7, cut)).toEqual({ next: "end" });
   });
 });
 
@@ -706,9 +640,9 @@ describe("the key that tells an inbound event from the same one seen again", () 
       inboundDedupeKey({
         source: "werft_push",
         armNumber: 1,
-        pushIntentId: "p1",
+        waitId: "w1",
       }),
-    ).toBe('["werft_push",1,"p1"]');
+    ).toBe('["werft_push",1,"w1"]');
     const dueAt = new Date("2026-12-28T00:00:00Z");
     expect(
       inboundDedupeKey({ source: "werft_clock", armNumber: 1, dueAt }),

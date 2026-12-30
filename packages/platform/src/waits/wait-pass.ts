@@ -41,8 +41,9 @@ export type DueWait = {
   /** Null for one armed in a conversation, which the agent itself reads for. */
   sessionId: SessionId | null;
   /**
-   * What to read of GitHub, or, while it hangs on its session's own push,
-   * what that says already; for one set for a time, that it has come.
+   * What to read of GitHub, or, where an earlier version armed it on a push
+   * of its session that never opened a pull request, what is known already;
+   * for one set for a time, that it has come.
    */
   look:
     | {
@@ -53,7 +54,10 @@ export type DueWait = {
         /** Reviews the server goes on with though no person asked for it. */
         unasked: boolean;
       }
-    | { at: "push" | "time"; reading: WaitReading };
+    | {
+        at: "push" | "time";
+        reading: Extract<WaitReading, { kind: "push_failed" | "due" }>;
+      };
   leasedUntil: Date;
   /** The person who asked and the private channels the session sits behind. */
   asker: { userId: string; channelIds: readonly string[] } | null;
@@ -171,8 +175,8 @@ const HAPPENED: Readonly<Record<InboundKind, string>> = {
   time: "The time you set to look at this again has come.",
 };
 
-const PUSH_FAILED =
-  "The push you waited on did not go through, so there is nothing new to wait for on GitHub. `push_failure` below says why.";
+const PUSH_UNKNOWN =
+  "Whether the push you waited on went through is not known, and nothing sends it any more. Look on GitHub for its branch and its pull request before you push again.";
 
 /** The first lines of a woken turn's input, after what happened. */
 const WOKEN_TURN_RULES =
@@ -227,7 +231,7 @@ export function waitTurnInput(
     return [HAPPENED[event.kind], REVIEW_TURN_RULES, read].join("\n");
   }
   return [
-    pushFailed ? PUSH_FAILED : HAPPENED[event.kind],
+    pushFailed ? PUSH_UNKNOWN : HAPPENED[event.kind],
     event.kind === "time"
       ? TIME_TURN_RULES
       : wait.repositoryId === null
@@ -239,7 +243,7 @@ export function waitTurnInput(
       ? []
       : [
           pushFailed
-            ? "What became of the push:"
+            ? "What is known of the push:"
             : "What was read from GitHub:",
           read,
         ]),

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { surfaceKindSchema } from "../agents/surfaces.ts";
 import { INT4_MAX, sha256HexSchema } from "../shared/ids.ts";
 import {
   type PendingRememberRule,
@@ -190,37 +189,3 @@ export function sanitizeToolDecision(
     classifierBlocked: report.classifier_blocked === true,
   };
 }
-
-export const toolCallAuditEntrySchema = z
-  .object({
-    id: z.uuid(),
-    at: z.date(),
-    workspace_id: z.uuid().nullable(),
-    owner_id: z.string().min(1),
-    session_id: z.uuid(),
-    turn_id: z.number().int().positive(),
-    attempt_id: z.string().min(1),
-    call_key: z.string().regex(/^[tnr]:[A-Za-z0-9_.:-]{1,128}$/),
-    phase: z.enum(TOOL_AUDIT_PHASE_VALUES),
-    tool_use_id: z.string().regex(AUDIT_ID_PATTERN).nullable(),
-    parent_tool_use_id: z.string().regex(AUDIT_ID_PATTERN).nullable(),
-    tool_name: z.string().regex(AUDIT_ID_PATTERN),
-    mcp_server: z.string().regex(AUDIT_ID_PATTERN).nullable(),
-    input_sha256: sha256HexSchema.nullable(),
-    input_bytes: z.number().int().min(0).nullable(),
-    decision: toolAuditDecisionSchema,
-    basis: toolAuditBasisSchema,
-    agent_id: z.uuid().nullable(),
-    agent_release_id: z.string().nullable(),
-    actor_user_id: z.uuid().nullable(),
-    principal_kind: z.string().nullable(),
-    principal_id: z.string().nullable(),
-    surface: surfaceKindSchema.nullable(),
-    pending_request_id: z.string().regex(AUDIT_ID_PATTERN).nullable(),
-    answered_by: z.record(z.string(), z.unknown()).nullable(),
-    answer_surface: surfaceKindSchema.nullable(),
-    answer_decision_id: z.uuid().nullable(),
-    source: z.enum(TOOL_AUDIT_SOURCE_VALUES),
-    record_version: z.literal(TOOL_AUDIT_RECORD_VERSION),
-  })
-  .strict();

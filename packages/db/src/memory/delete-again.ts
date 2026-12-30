@@ -83,6 +83,22 @@ export const tellMemoryDeleted = (
     result,
   });
 
+/** The receipt of the end of what an agent remembered of a person who left. */
+export const tellDepartedMemoryDeleted = (
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+  result: { agent_id: string; memory_files: number },
+) =>
+  insertSystemReceipt(tx, {
+    id: randomUUID(),
+    ownerId: workspaceId,
+    requestId: null,
+    operation: "delete_departed_memory",
+    targetRef: { user_id: userId, workspace_id: workspaceId },
+    status: "succeeded",
+    result,
+  });
+
 /** Whether there was anything of the file's left to delete. */
 async function deleteFrom(
   tx: Database,

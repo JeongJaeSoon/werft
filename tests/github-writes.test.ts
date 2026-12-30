@@ -496,9 +496,9 @@ describe("what a caller writes to GitHub", () => {
       `${ACTION}/change-request/pull-request-service.ts`,
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,
-      // Reads whether a push an earlier version sent got to GitHub.
-      `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Reads whether the repositories a session has are private.
+      "packages/platform/src/github/service/github-gate.ts",
       // Reads what became of the work a session's end cut, and of the pushes
       // and pull requests whose answer never came.
       "packages/platform/src/sessions/github-asks.ts",

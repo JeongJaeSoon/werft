@@ -22,16 +22,14 @@ import {
   Input,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowMenuItem,
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
-import {
-  focusReason,
-  ReasonChoice,
-} from "../components/hidden-conversation.tsx";
+import { ReasonChoice } from "../components/hidden-conversation.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { useNotify } from "../components/toast.tsx";
 import {
@@ -111,9 +109,7 @@ function StopDialog({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
-  const reasons = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState<Reason | null>(null);
-  const [missing, setMissing] = useState(false);
   const write = useMutation<Done, ApiError, Reason>({
     mutationFn: (picked) => {
       const params = { path: { id: sessionId } };
@@ -173,13 +169,11 @@ function StopDialog({
       tone={stops ? "danger" : "default"}
       role={stops ? "alertdialog" : "dialog"}
       busy={write.isPending}
+      confirmReason={
+        reason === null ? t("hiddenConversations.reasonNeeded") : undefined
+      }
       onConfirm={() => {
-        if (write.isPending) return;
-        if (reason === null) {
-          setMissing(true);
-          focusReason(reasons.current);
-          return;
-        }
+        if (write.isPending || reason === null) return;
         write.mutate(reason, {
           onSuccess: ({ state }) => {
             onDone(state);
@@ -194,22 +188,19 @@ function StopDialog({
       <div className="flex flex-col gap-1">
         <Text weight="medium">{t("hiddenConversations.reason")}</Text>
         <ReasonChoice
-          ref={reasons}
           choices={(stops ? STOP_REASONS : LIFT_REASONS).map(
             (one) => [one, t(REASON_TEXT[one])] as const,
           )}
           value={reason}
-          onChange={(next) => {
-            setReason(next);
-            setMissing(false);
-          }}
-          missing={missing}
+          onChange={setReason}
         />
         <Text variant="meta">
           {t(stops ? "session.estop.kept" : "session.estop.liftKept")}
         </Text>
       </div>
-      {write.error ? <FormError>{refusal(t, write.error)}</FormError> : null}
+      {write.error ? (
+        <RefusalNote>{refusal(t, write.error)}</RefusalNote>
+      ) : null}
     </ConfirmDialog>
   );
 }

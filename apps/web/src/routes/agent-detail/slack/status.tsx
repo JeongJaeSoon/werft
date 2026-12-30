@@ -2,10 +2,10 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import {
   Button,
   Code,
-  FieldError,
   IntegrationHeader,
   Link,
   MoreLink,
+  RefusalNote,
   Skeleton,
   StatusText,
 } from "@werft-ai/ui";
@@ -214,7 +214,7 @@ export function SlackHeader({
           </SlackApprovalBanner>
         ) : null}
         {slack.approveError ? (
-          <FieldError>{slackFailure(slack.approveError, t)}</FieldError>
+          <RefusalNote>{slackFailure(slack.approveError, t)}</RefusalNote>
         ) : null}
       </IntegrationHeader>
     </section>

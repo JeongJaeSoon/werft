@@ -860,8 +860,6 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         openTasks: unused,
         threadTask: unused,
         unseenTasks: unused,
-        postedReplies: unused,
-        deletedReplyTurns: unused,
         previousTurn: unused,
         earlierReads: unused,
         channelBinding: unused,
@@ -892,7 +890,6 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         slackMembership: async () => "member",
       },
       contexts: { channelSummary: unused, sharing: unused },
-      events: { readEvents: unused },
       sharingOf: unused,
     });
     const answered = await tools.call({

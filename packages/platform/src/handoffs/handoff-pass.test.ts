@@ -129,6 +129,20 @@ describe("what a giver is told of what came back", () => {
     expect(input).not.toContain("still at it");
   });
 
+  test.each([
+    ["no_budget", "has no budget left"],
+    ["budget_too_small", "too little for one model call"],
+    ["budget_held", "other work that agent is doing held"],
+    ["session_limit", "its session reached a limit"],
+    ["unknown_price", "its price is not known"],
+  ] as const)("which way a budget ended it: %s", (endReason, words) => {
+    const input = handoffReturnsInput({
+      back: [back({ endReason, messageId: null, text: null })],
+      goingOn: 0,
+    });
+    expect(input).toContain(words);
+  });
+
   test.each([1, 2, 40])("%d long ones fit one message, each cut alike", (n) => {
     const input = handoffReturnsInput({
       back: Array.from({ length: n }, () =>

@@ -1,5 +1,6 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { WORKSPACE_FILE } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   messageOf,
   readWorkspaceFile,
@@ -36,6 +37,10 @@ const takesContent = (name: string, schema: Schema) =>
   (schema.contentEncoding === "base64" ||
     schema.format === "byte" ||
     /base[ -]?64/i.test(`${name} ${String(schema.description ?? "")}`));
+
+/** Thrown in the words the model reads: a call that failed gives them on. */
+const notSent = (why: string) =>
+  new Error(agentErrorJson(agentError("MCP_FILE_NOT_SENT", { fill: { why } })));
 
 const HOW_TO_SEND = `To send a file of the workspace, write \`${WORKSPACE_FILE}<path>\` here, with the path from the workspace's root, instead of its content: the file's bytes are sent in its place and never pass through the conversation. The files of one call may take ${WORKSPACE_FILES_MAX_BYTES / (1024 * 1024)} MB together.`;
 
@@ -129,14 +134,12 @@ export async function fillFileArguments(
         : named
     ).replace(/^(?:\.\/)+/, "");
     if (isHeldFile(path)) {
-      throw new Error(
-        `Not sent: ${path} is not read for a call, because of its name.`,
-      );
+      throw notSent(`${path} is not read for a call, because of its name`);
     }
     const file = await readWorkspaceFile({ ...place, path, maxBytes: left });
     if (file.status === "refused") {
-      throw new Error(
-        `Not sent: ${file.reason.replace(/^untracked file /, "")}. Only a regular file inside the workspace can be sent, not a link, and the files of one call may take ${WORKSPACE_FILES_MAX_BYTES} bytes together.`,
+      throw notSent(
+        `${file.reason.replace(/^untracked file /, "")}. Only a regular file inside the workspace can be sent, not a link, and the files of one call may take ${WORKSPACE_FILES_MAX_BYTES} bytes together`,
       );
     }
     left -= file.bytes.byteLength;
@@ -151,8 +154,8 @@ export async function fillFileArguments(
     if (typeof value === "string") {
       if (!value.startsWith(WORKSPACE_FILE)) return value;
       if (!schemas.some((schema) => takesContent(name, schema))) {
-        throw new Error(
-          `Not sent: ${at} takes no file, so ${WORKSPACE_FILE} cannot be used there. Only a field that takes base64 content does.`,
+        throw notSent(
+          `${at} takes no file, so ${WORKSPACE_FILE} cannot be used there. Only a field that takes base64 content does`,
         );
       }
       const content = await read(value.slice(WORKSPACE_FILE.length).trim());

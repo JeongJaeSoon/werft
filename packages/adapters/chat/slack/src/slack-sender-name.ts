@@ -6,11 +6,11 @@ import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 export const SLACK_USERNAME_MAX = 50;
 
 /**
- * The face of Werft's own lines, a grey W. Slack fetches it itself, so it is on
+ * The face of Werft's own lines, its icon. Slack fetches it itself, so it is on
  * the public docs site (`apps/docs/public`) and not on an installation.
  */
 export const SLACK_WERFT_ICON_URL =
-  "https://jeongjaesoon.github.io/werft/werft-notice-512.png";
+  "https://jeongjaesoon.github.io/werft/werft-face-512.png";
 
 /** What opens a line of Werft's own where the app may not set a name. */
 export const SLACK_WERFT_UNNAMED: Readonly<Record<UserLocale, string>> = {
@@ -149,12 +149,6 @@ export function slackNamedPost<Input extends Words>(
     );
   };
 }
-
-/** Slack's answers that an ephemeral will not reach its person on a retry. */
-export const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
-  "user_not_in_channel",
-  "user_not_found",
-]);
 
 /** A line of Werft's own that one person alone sees. */
 export async function postWerftEphemeral(

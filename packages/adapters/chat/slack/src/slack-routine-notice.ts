@@ -39,6 +39,17 @@ export type RoutinePauser = {
   stopLookBack(input: RoutinePress): Promise<LookBackStopResult>;
 };
 
+export function routineUrl(
+  consoleOrigin: string,
+  agentId: string,
+  routineId: string,
+) {
+  return new URL(
+    `/agents/${agentId}/routines/${routineId}`,
+    consoleOrigin,
+  ).toString();
+}
+
 /** What each button of a routine's or a look back's line asks for. */
 export const ROUTINE_PRESSES: ReadonlyMap<string, keyof RoutinePauser> =
   new Map([

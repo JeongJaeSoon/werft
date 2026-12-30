@@ -5430,7 +5430,8 @@ describe.each(ENGINES)(
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
       const handed = await createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+        progress: async () => ({ threadOnly: false, unseen: [] }),
+        outsidersRead: async () => false,
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -7812,7 +7813,7 @@ describe.each(ENGINES)(
         turnId: leasedTurn.turn_id,
         leaseId: conversationTurnLeaseIdSchema.parse(leasedTurn.lease_id),
         runtimeId: RUNTIME,
-        tool: "list_open_tasks",
+        tool: "find_work",
         now: new Date(),
       });
       if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
@@ -9558,11 +9559,8 @@ describe.each(ENGINES)(
           queue: queue(),
           earlierReads: readStore.earlierReads,
           topicSessions: createTopicSessionChecks({
-            progress: async () => ({
-              threadOnly: false,
-              leftOut: [],
-              unseen: [],
-            }),
+            progress: async () => ({ threadOnly: false, unseen: [] }),
+            outsidersRead: async () => false,
             contexts,
             turns: readStore,
             instructions: () => Promise.resolve(""),
@@ -9593,7 +9591,6 @@ describe.each(ENGINES)(
             membership: async () => "member",
             slackMembership: async () => "member",
           },
-          events: createPostgresSessionReader(db),
           sharingOf: async () => "internal",
         });
         let attempt = 1;
@@ -13486,7 +13483,8 @@ describe.each(ENGINES)(
       // The runtime takes it: the DM is the instruction and the current post.
       expect(taken.input.text).toBe("what changed this week");
       const handed = await createTopicSessionChecks({
-        progress: async () => ({ threadOnly: false, leftOut: [], unseen: [] }),
+        progress: async () => ({ threadOnly: false, unseen: [] }),
+        outsidersRead: async () => false,
         contexts: createPostgresTopicTurnContexts(db, async () => "internal"),
         turns: createPostgresConversationReadToolStore(db),
         instructions: () => Promise.resolve(""),
@@ -14436,6 +14434,25 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
         notice: { message: "sessionStoppedQueuedOthersWait", count: 1 },
         readerSlackUserId: "U0MEMBER",
       },
+    ]);
+  });
+
+  test("a member who may stop the running turn and no more is told that the work may go on", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    await member(fixture, "U0MEMBER", "member");
+    // Nothing else is in line.
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")));
+    await deliver(
+      fixture,
+      post(at(1), { user: "U0MEMBER", text: `<@${BOT_USER}> 그만` }),
+    );
+    await drain(view.handle);
+    expect(await interruptsOf(session.id)).toHaveLength(1);
+    expect(view.threadNotices).toMatchObject([
+      { notice: { message: "turnStopped" }, readerSlackUserId: "U0MEMBER" },
     ]);
   });
 

@@ -8,7 +8,6 @@ import type {
   WaitState,
   WaitTargetKind,
 } from "@werft-ai/contracts";
-import type { AskedPush } from "../action/ports/asked-push.ts";
 import { plain, REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
@@ -130,10 +129,8 @@ export function ciFailureShape(failedChecks: readonly string[]): string {
   return shapeHash(["checks", ...[...new Set(failedChecks)].sort()]);
 }
 
-/** The shape of a push that did not go through: why, as its code. */
-export function pushFailureShape(code: string): string {
-  return shapeHash(["push", code]);
-}
+/** The shape of a push an earlier version was to send, which no one sends now. */
+export const PUSH_FAILED_SHAPE = shapeHash(["push", "server_updated"]);
 
 /**
  * The shape of a woken turn that did none of its work, whatever the reason:
@@ -142,34 +139,6 @@ export function pushFailureShape(code: string): string {
 export const WOKEN_TURN_FAILED_SHAPE = shapeHash(["turn"]);
 
 const wokenTurnFailed = (shape: string) => shape === WOKEN_TURN_FAILED_SHAPE;
-
-/** How often a push a wait hangs on is looked at: in the database, not GitHub. */
-export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
-
-/**
- * What a wait does while it hangs on a push of its session: `later`, it is on
- * its way or its pull request is; `read`, GitHub can be read; `failed`, the
- * agent hears why; `end`, its turn was stopped or broke off, and no turn may
- * start by itself after that. `number` is the wait's own, null while it has
- * none.
- */
-export function pushStands(
-  number: number | null,
-  push: AskedPush,
-):
-  | { next: "later" }
-  | { next: "read"; pullRequestNumber: number }
-  | { next: "failed"; code: string }
-  | { next: "end" } {
-  if (push.turnCut) return { next: "end" };
-  const known = number ?? push.pullRequestNumber;
-  const code =
-    push.failure ?? (known === null ? push.pullRequestFailure : null);
-  if (code !== null) return { next: "failed", code };
-  return known !== null && push.pushed
-    ? { next: "read", pullRequestNumber: known }
-    : { next: "later" };
-}
 
 /** What came of what the wait waited for, as far as failures go. */
 export type WaitOutcomeSeen =
@@ -413,8 +382,8 @@ export type InboundSeen =
         | { kind: "pr_review"; reviewId: string }
         | { kind: "pr_merged"; pullRequestNumber: number };
     }
-  /** The push the wait waits on first did not go through. */
-  | { source: "werft_push"; armNumber: number; pushIntentId: string }
+  /** The push an earlier version's wait hangs on is sent by no one. */
+  | { source: "werft_push"; armNumber: number; waitId: string }
   /** The time the wait was set for came. */
   | { source: "werft_clock"; armNumber: number; dueAt: Date }
   | { source: "slack"; armNumber: number; appId: string; eventId: string };
@@ -431,7 +400,7 @@ export function inboundDedupeKey(event: InboundSeen): string {
     return JSON.stringify(["slack", armNumber, appId, eventId]);
   }
   if (event.source === "werft_push") {
-    return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);
+    return JSON.stringify(["werft_push", event.armNumber, event.waitId]);
   }
   if (event.source === "werft_clock") {
     const { armNumber, dueAt } = event;

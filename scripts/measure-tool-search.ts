@@ -25,11 +25,9 @@ import {
 import {
   GITHUB_MCP_FIXED_TOOLS,
   MCP_TOOL_PREFIX,
-} from "../packages/contracts/src/index.ts";
-import {
-  progressPart,
   WERFT_PROGRESS_TOOL,
-} from "../packages/platform/src/extensions/builtin/parts/progress.ts";
+} from "../packages/contracts/src/index.ts";
+import { progressPart } from "../packages/platform/src/extensions/builtin/parts/progress.ts";
 import { threadPeoplePart } from "../packages/platform/src/extensions/builtin/parts/thread-people.ts";
 import {
   WERFT_WAIT_TOOL,
@@ -106,6 +104,8 @@ function werftServer() {
           },
         }),
       },
+      readErrorOf: () => null,
+      consoleOrigin: null,
       endTextOf: async (_, at) => at.toISOString(),
       timeZoneOf: async () => null,
       timeTextOf: (at) => at.toISOString(),

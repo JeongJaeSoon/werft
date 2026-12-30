@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
+import {
   type Caller,
   createPendingRequestService,
   type SessionCatalog,
@@ -127,7 +132,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     const judged = {
       refuse,
       unattended: false,
-      switchedOff: null as string | null,
+      switchedOff: null as AgentError | null,
     };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
@@ -234,11 +239,12 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     expect(await register(gateway, "toolu_waits")).toMatchObject({
       request_id: "toolu_waits",
     });
-    judged.switchedOff = "It is off";
+    const off = agentError("ACTIONS_OFF");
+    judged.switchedOff = off;
     expect(await register(gateway, "toolu_off")).toMatchObject({
       status: 409,
       code: "GITHUB_REFUSED",
-      message: "It is off",
+      message: agentErrorJson(off),
     });
     expect(await register(gateway, "toolu_waits")).toMatchObject({
       request_id: "toolu_waits",

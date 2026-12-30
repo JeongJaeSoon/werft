@@ -203,6 +203,7 @@ export async function stopThreadWork(
   // The progress message says who stopped it and when, and no more.
   if (
     stopped.cancelled > 0 ||
+    stopped.turnAlone ||
     stopped.othersWait ||
     !(await deps.boundReplies.progressShown(word.session.linkId))
   ) {

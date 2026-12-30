@@ -40,13 +40,7 @@ describe("routineDraftSources", () => {
     ],
   };
 
-  test("past tasks are left out, and alone make no draft", () => {
-    expect(routineDraftSources([{ kind: "past_tasks" }], usable)).toBe(
-      "unknown_server",
-    );
-  });
-
-  test("a channel is no place of the draft; named alone or with past tasks, it makes a look-around with none yet", () => {
+  test("a channel is no place of the draft; named alone, it makes a look-around with none yet", () => {
     const channel = { kind: "channel" as const, channel: "#releases" };
     expect(
       routineDraftSources(
@@ -54,9 +48,7 @@ describe("routineDraftSources", () => {
         usable,
       ),
     ).toEqual([{ kind: "code", repositoryId: "r1", name: "acme/app" }]);
-    expect(
-      routineDraftSources([channel, { kind: "past_tasks" }], usable),
-    ).toEqual([]);
+    expect(routineDraftSources([channel], usable)).toEqual([]);
     expect(
       routineDraftSources(
         [channel, { kind: "connector", server: "jira" }],
@@ -83,6 +75,7 @@ describe("routineDraftSources", () => {
     ).toEqual([
       { kind: "code", repositoryId: "r1", name: "acme/app" },
       { kind: "ci", repositoryId: "r1", name: "acme/app" },
+      { kind: "past_tasks" },
       { kind: "connector", serverId: "s1", name: "sentry" },
       { kind: "connector", serverId: "s3", name: "linear" },
     ]);

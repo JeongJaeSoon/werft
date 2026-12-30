@@ -176,6 +176,7 @@ describe("scripts/test-ops.sh", () => {
     [["stop", "-v"]],
     [["backup", "--now"]],
     [["backup", "--stop", "--now"]],
+    [["backup", "--before-rollback"]],
     [["setup-link"]],
     [["setup-link", "--email", "owner@example.com"]],
     [["setup-link", "--out", "owner-link.json"]],
@@ -183,6 +184,7 @@ describe("scripts/test-ops.sh", () => {
     [["setup-link", "--email", "owner@example.com", "--out", "f", "x"]],
     [["reseed"]],
     [["reseed", "backups/b", "backups/c"]],
+    [["repin-moved-calls", "backups/b"]],
     [["reset"]],
     [["reset", "--force"]],
     [["restore-drill", "--bucket", "drill"]],
@@ -1304,6 +1306,9 @@ exit 0
         versions: "2 300",
         "workers-up": "",
         running: "",
+        // Empty: the release is from before the table.
+        "moved-files": "0",
+        "moved-records": "0",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1339,6 +1344,12 @@ case "$*" in
   *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
   *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
+  *"SELECT to_regclass('session_event_archives')"*) echo t ;;
+  *"SELECT to_regclass('model_call_archives')"*) [ -s "${world}/moved-files" ] && echo t || echo f ;;
+  *"SELECT count(*) FROM session_event_archives"*) cat "${world}/moved-records" ;;
+  *"SELECT count(*) FROM model_call_archives"*)
+    [ -s "${world}/moved-files" ] || { echo 'relation "model_call_archives" does not exist' >&2; exit 1; }
+    cat "${world}/moved-files" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
@@ -1388,6 +1399,9 @@ case "$*" in
 esac
 case "$*" in
   *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check"|*"object-store-cli.ts check-target") exit 0 ;;
+  *"checkpoint-pins-cli.ts repin-moved-calls")
+    [ ! -e "${world}/repin-fails" ] || { echo "problem: calls-1 is missing" >&2; exit 1; }
+    echo "bucket $S3_BUCKET"; exit 0 ;;
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
   *"object-store-cli.ts download "*)
     mkdir -p "$last/sessions/s1"
@@ -1462,6 +1476,77 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
+    test.each([
+      ["localstack", "2", false],
+      ["localstack", "0", true],
+      ["s3", "2", true],
+    ])(
+      "a backup before a rollback on %s with %s file(s) of moved model calls goes ahead: %s",
+      async (store, moved, goes) => {
+        const { dir, env, steps } = await installation({
+          "moved-files": moved,
+        });
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8")).replace("localstack", store),
+        );
+        const result = await run(
+          ["backup", "--stop", "--before-rollback"],
+          env,
+        );
+        expect(result.stderr.includes("model calls were moved")).toBe(!goes);
+        expect((await steps()).includes("stop writers")).toBe(goes);
+        if (!goes) {
+          expect(result.stderr).toContain("nothing was stopped");
+          expect(result.exitCode).toBe(1);
+        }
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["localstack", {}, 0, "nothing was stopped", true],
+      [
+        "localstack",
+        { "repin-fails": "1" },
+        1,
+        "the database was not changed",
+        true,
+      ],
+      ["s3", {}, 0, "nothing to put right", false],
+    ] as const)(
+      "repin-moved-calls on %s, given %j, exits %d on the installation's own project and bucket and stops nothing",
+      async (store, answers, exitCode, said, asked) => {
+        const { dir, env, steps, dockerCalls } = await installation(
+          answers,
+          "acme-sessions",
+        );
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8"))
+            .replace("werft-test-ops", "acme")
+            .replace("localstack", store),
+        );
+        const result = await run(["repin-moved-calls"], {
+          ...env,
+          TEST_OPS_PROJECT: "acme",
+        });
+        expect(result.stderr).toContain(said);
+        expect(result.exitCode).toBe(exitCode);
+        expect(await steps()).toEqual(
+          asked ? ["checkpoint-pins repin-moved-calls"] : [],
+        );
+        if (asked && exitCode === 0)
+          expect(result.stdout).toContain("bucket acme-sessions");
+        const made = await dockerCalls();
+        expect(made).toContain("--project-name acme ");
+        expect(made).not.toContain("werft-test-ops ");
+      },
+      SHARED_MS,
+    );
+
     test(
       "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",
       async () => {
@@ -1493,6 +1578,58 @@ exec "${process.execPath}" "$@"
         ]);
         expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["moved session records", true, { "moved-records": "1" }],
+      [
+        "moved session records from before the table of moved model calls",
+        true,
+        { "moved-files": "", "moved-records": "1" },
+      ],
+      ["moved model calls", true, { "moved-files": "1" }],
+      ["no moved file", false, {}],
+    ])(
+      "a recreate with no checkpoint but %s carries the bucket over: %s",
+      async (_, carried, moved) => {
+        const { upgrade, steps } = await installation({
+          "hash-running": "old",
+          sessions: "",
+          ...moved,
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        const ran = await steps();
+        for (const step of [
+          "object-store download",
+          "checkpoint-pins capture",
+          "object-store upload",
+          "checkpoint-pins repin",
+        ])
+          expect(ran.includes(step)).toBe(carried);
+      },
+      SHARED_MS,
+    );
+
+    test(
+      "an emptied LocalStack with only moved files named starts no writer and does not say that start lets the upgrade go ahead",
+      async () => {
+        const { upgrade, steps } = await installation({
+          "moved-files": "2",
+          "moved-records": "1",
+          sessions: "",
+          versions: "0 0",
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain(
+          "names checkpoints of 0 session(s) and 3 file(s) of moved session records and model calls; no writer was started",
+        );
+        expect(result.stderr).not.toContain("this upgrade then goes ahead");
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual(["object-store versions"]);
       },
       SHARED_MS,
     );
@@ -2711,7 +2848,7 @@ exec "${bun}" "$@"
           .replace(
             "esac\nexit 0",
             // And a runtime container of another definition is running.
-            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 4 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
+            `esac\ncase "$*" in *"SELECT DISTINCT session_id"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
           ),
         { mode: 0o755 },
       );
@@ -3420,6 +3557,7 @@ case "$*" in
       previous="$arg"
     done
     echo "plans image=$image restorable=$restorable" >> "${world}/plans"
+    [ ! -e "${world}/plans-fail" ] || { cat "${world}/plans-fail"; exit 5; }
     exit 0 ;;
   *object-store-cli.ts*) exit 0 ;;
 esac
@@ -3511,6 +3649,19 @@ exec "${process.execPath}" "\${args[@]}"
       },
       30_000,
     );
+
+    test("an upgrade that finds a file of moved model calls unreadable stops nothing and offers no approval", async () => {
+      await deployedOnOld("localstack");
+      await writeFile(
+        join(world, "plans-fail"),
+        "FAIL archive model-call-archive/w/d/1.jsonl.gz: does not read back\n",
+      );
+      const result = await upgrade();
+      expect(result.stderr).toContain("1 file(s) of moved model calls");
+      expect(result.stderr).not.toContain("--approve-sessions");
+      expect(result.exitCode).toBe(3);
+      expect(await dockerCalls()).not.toContain(" stop ");
+    }, 30_000);
 
     test("a deploy from a bundle caches the builds its own release-manifest.json names", async () => {
       const manifest = await testOpsManifest("6");

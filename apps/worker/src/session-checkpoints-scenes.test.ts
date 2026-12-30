@@ -385,6 +385,8 @@ class Scene {
       remoteBase: {
         repositoryTransport: null,
         clone: (descriptor, signal) => preparer.replace({ descriptor, signal }),
+        attach: (repository, signal) =>
+          preparer.attachRepository(repository, signal),
       },
       runtime: {
         checkpointCodec: claude.checkpointCodec,
@@ -918,6 +920,7 @@ class Scene {
     for (const [name, words] of before.elsewhere) {
       if (branches.includes(name)) continue;
       for (const word of missing(words)) {
+        if (after.elsewhere.get(name)?.has(word)) continue;
         if (remote.has(word)) continue;
         if (lost !== undefined && this.#published.has(word)) continue;
         silent.push(`${word} of ${name}`);
@@ -933,7 +936,11 @@ class Scene {
       silent.push(before.submodules);
     }
     expect(silent).toEqual([]);
-    expect(stashes).toBe(before.stashes.split("\n").filter(Boolean).length);
+    const entries = (list: string) => list.split("\n").filter(Boolean).length;
+    expect(entries(after.stashes) + stashes.length).toBe(
+      entries(before.stashes),
+    );
+    expect(after.branch).toBe(before.branch);
     await this.#beganAsClone();
   }
 

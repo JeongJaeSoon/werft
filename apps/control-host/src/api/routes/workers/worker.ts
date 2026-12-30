@@ -236,6 +236,9 @@ export function registerWorkerRoutes(
   call("/attached-environment", (principal, body) =>
     gateway.attachedEnvironment(principal, body),
   );
+  call("/private-repositories", (principal, body) =>
+    gateway.privateRepositories(principal, body),
+  );
   call("/image-packages", (principal, body) =>
     gateway.imagePackages(principal, body),
   );
@@ -253,6 +256,9 @@ export function registerWorkerRoutes(
     gateway.sessionFile(principal, body),
   );
   call("/sent-files", (principal, body) => gateway.sentFiles(principal, body));
+  call("/told-errors", (principal, body) =>
+    gateway.toldErrors(principal, body),
+  );
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),
   );
@@ -270,12 +276,6 @@ export function registerWorkerRoutes(
   );
   call("/park-declined", (principal, body) =>
     gateway.parkDeclined(principal, body),
-  );
-  call("/request-park", (principal, body) =>
-    gateway.requestPark(principal, body),
-  );
-  call("/session-allow", (principal, body) =>
-    gateway.sessionAllow(principal, body),
   );
   call("/allow-check", (principal, body) =>
     gateway.allowCheck(principal, body),

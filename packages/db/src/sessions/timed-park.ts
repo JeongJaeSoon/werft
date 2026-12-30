@@ -148,18 +148,20 @@ export async function parkDueRequests(
  * Judges a session's due request again under the session's row lock and
  * opens the system park when it parks. The pass calls it, and so does the
  * registration of a request due at once, so a turn no person asked parks
- * without waiting for the pass.
+ * without waiting for the pass. The registration names the lock its fence
+ * already took: raising it there could deadlock (lockFenceRows).
  */
 export async function parkDueSession(
   tx: Database,
   sessionId: string,
+  lock: "update" | "no key update" = "update",
 ): Promise<boolean> {
   const [session] = await tx
     .select()
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1)
-    .for("update");
+    .for(lock);
   if (!session) return false;
   const at = await dbNow(tx);
   // The turn whose request came due first; its siblings park with it.

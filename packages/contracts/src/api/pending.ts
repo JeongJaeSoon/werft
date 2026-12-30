@@ -291,10 +291,34 @@ export const endingNoticeItemSchema = z.object({
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });
+/** `use`: the person's own account, each answer shown to them first. */
+export const ACCOUNT_ASK_ANSWERS = ["use", "decline"] as const;
+export const accountNoticeItemSchema = z.object({
+  id: z.guid(),
+  need: z.enum(["choose", "connect", "reconnect"]),
+  // Null when someone else has to connect it.
+  account: z.enum(["own", "agent", "workspace"]).nullable(),
+  // Empty for one that takes no answer: it goes once the account is there.
+  answers: z.array(z.enum(ACCOUNT_ASK_ANSWERS)),
+  server_name: z.string(),
+  session_id: sessionIdSchema,
+  session_title: z.string().nullable(),
+  // Both null for an agent GET /v1/sessions does not name to the caller.
+  agent_id: agentIdSchema.nullable(),
+  agent_name: z.string().nullable(),
+  asked_at: timestampSchema,
+  // Null for a question open until it is answered.
+  expires_at: timestampSchema.nullable(),
+});
+export const accountAskParamsSchema = z.object({ id: z.guid() });
+export const answerAccountAskRequestSchema = z
+  .object({ choice: z.enum(ACCOUNT_ASK_ANSWERS) })
+  .strict();
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),
   session_endings: z.array(endingNoticeItemSchema).optional(),
+  account_notices: z.array(accountNoticeItemSchema).optional(),
   more: z.boolean().meta({
     description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
@@ -310,6 +334,10 @@ export type AnswerablePendingRequest = z.infer<
 >;
 export type StoppedWaitItem = z.infer<typeof stoppedWaitItemSchema>;
 export type EndingNoticeItem = z.infer<typeof endingNoticeItemSchema>;
+export type AccountNoticeItem = z.infer<typeof accountNoticeItemSchema>;
+export type AnswerAccountAskRequest = z.infer<
+  typeof answerAccountAskRequestSchema
+>;
 export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;

@@ -14,6 +14,7 @@ import type {
   SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { slackPostAgain } from "./outbox-delivery.ts";
+import { slackDmFoot } from "./slack-dm-foot.ts";
 import { type SlackTextGuard, slackOutboxText } from "./slack-outbox-render.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
@@ -41,7 +42,11 @@ function resultOf(
     const line = RUN_LINES[run];
     return { tells: line, words: SLACK_NOTICE_MESSAGES[locale][line] };
   }
-  if (over !== undefined) {
+  if (
+    over !== undefined &&
+    // Who asked the run to go on is what its line says from then on.
+    (standing !== "went_on" || body.continue_run_id !== undefined)
+  ) {
     const { mention_user_ids = [] } = body;
     return {
       words: (guard) =>
@@ -75,8 +80,9 @@ const hasButtons = (block: unknown) =>
  * What the post of a notice that stands shows now, by the one standard
  * (`SLACK_NOTICE_STANDARD`): as its row says while its thing holds; once it
  * does not, a person's turn keeps its words and says how it came out where its
- * buttons were, and a line on what was under way, or one its person alone was
- * told, goes. A muted thread's line on progress says that it stopped.
+ * buttons were, and a line on what was under way goes. What lapsed says what is
+ * so without what its answer would have brought. A muted thread's line on
+ * progress says that it stopped.
  */
 export async function slackNoticeNow(
   claim: SurfaceCardClaim,
@@ -98,7 +104,11 @@ export async function slackNoticeNow(
     const says = `said:${tells}` as const;
     const { rendered, uncertain, inherited } = claim;
     if (!uncertain && !inherited && (rendered ?? says) === says) return "keep";
-    const { text, blocks } = await slackPostAgain(claim, null, claim.aiLabel);
+    const { text, blocks } = await slackPostAgain(
+      claim,
+      slackDmFoot(claim),
+      claim.aiLabel,
+    );
     return { rendered: says, text, blocks, whole: true };
   }
   if (standing === "muted") {
@@ -111,8 +121,11 @@ export async function slackNoticeNow(
       whole: true,
     };
   }
-  const { later, to } = slackNoticeShown(tells);
-  if (later === "gone" || to === "one") {
+  if (
+    slackNoticeShown(tells).later === "gone" ||
+    // The account is there: its question takes this one's place.
+    (tells === "account.connect" && standing === "went_on")
+  ) {
     // Taken down, it could not come back.
     if (forNow) return "keep";
     return {
@@ -125,10 +138,20 @@ export async function slackNoticeNow(
   }
   const rendered = forNow ? (`now:${standing}` as const) : standing;
   const result = resultOf(claim.body, now);
-  const { link_url: _, ...body } = claim.body;
+  const { link_url: _, connects: __, ...body } = claim.body;
+  const foot = slackDmFoot(claim);
+  if (standing === "lapsed" && !claim.detached) {
+    const { blocks: ___, over = body.text, ...said } = body;
+    const { text, blocks } = await slackPostAgain(
+      { ...claim, body: { ...said, text: over } },
+      foot,
+      claim.aiLabel,
+    );
+    return { rendered, text, blocks, whole: true };
+  }
   const again = await slackPostAgain(
     { ...claim, body: { ...body, tells: result.tells ?? tells } },
-    null,
+    foot,
     claim.aiLabel,
   );
   const words =

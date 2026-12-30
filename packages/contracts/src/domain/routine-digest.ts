@@ -52,7 +52,9 @@ export type RoutineDigestReason =
   | "writer_unconfirmed"
   | "channel_shared"
   | "sharing_unconfirmed"
+  | "channel_guests"
   | "source_unreadable"
+  | "packages_unread"
   | "awaited_input"
   | "source_deleted"
   | "paused.managing_team_changed"
@@ -147,7 +149,10 @@ const ko: RoutineDigestMessages = {
       "만든 사람이 멤버인지 확인할 수 없어 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
     channel_shared: "다른 조직에 공유했거나 초대 중인 채널이었습니다",
     sharing_unconfirmed: "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
+    channel_guests:
+      "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
     source_unreadable: "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
+    packages_unread: "저장소의 패키지를 확인하지 못했습니다",
     awaited_input: "회차가 승인이나 답을 기다려 닫았습니다",
     source_deleted: "근거가 된 글이 지워져 닫았습니다",
     "paused.managing_team_changed":
@@ -250,7 +255,10 @@ const en: RoutineDigestMessages = {
       "The channel was shared with another organization, or an invitation was pending",
     sharing_unconfirmed:
       "Could not check whether another organization shares the channel",
+    channel_guests:
+      "A guest or someone from another organization was in the channel, or we couldn't check",
     source_unreadable: "The agent could not read a place it watches",
+    packages_unread: "Could not check the repository's packages",
     awaited_input: "Closed: the run waited for an approval or an answer",
     source_deleted: "Closed: a message the run was based on was deleted",
     "paused.managing_team_changed":
@@ -351,7 +359,10 @@ const ja: RoutineDigestMessages = {
     channel_shared: "他の組織と共有中、または招待中のチャンネルでした",
     sharing_unconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした",
+    channel_guests:
+      "チャンネルにゲストや他の組織の人がいるか、いるかどうかを確認できませんでした",
     source_unreadable: "エージェントが読めない見る場所がありました",
+    packages_unread: "リポジトリのパッケージを確認できませんでした",
     awaited_input: "承認か回答を待ったため閉じました",
     source_deleted: "根拠になったメッセージが削除されたため閉じました",
     "paused.managing_team_changed":

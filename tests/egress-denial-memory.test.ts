@@ -12,6 +12,7 @@ import {
 } from "../apps/egress-proxy/src/credential.ts";
 import { createForwardAllow } from "../apps/egress-proxy/src/forward-allow.ts";
 import { createUnlisted } from "../apps/egress-proxy/src/unlisted.ts";
+import { agentError } from "../packages/contracts/src/shared/agent-error.ts";
 import { recordEgressDenial } from "../packages/db/src/index.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import {
@@ -170,7 +171,7 @@ async function scene(
         reason: "destination is not allowlisted",
       },
       token,
-      `egress denied: destination is not allowlisted (${HOST}:${PORT})`,
+      agentError("ADDRESS_NOT_ALLOWED", { fill: { host: HOST } }),
       PEER,
       () => 5_000,
     );
@@ -267,7 +268,7 @@ async function scene(
         reason: "destination is not allowlisted",
       },
       WORKER_TOKEN,
-      `egress denied: destination is not allowlisted (${host}:${PORT})`,
+      agentError("ADDRESS_NOT_ALLOWED", { fill: { host } }),
       PEER,
       () => 5_000,
     );

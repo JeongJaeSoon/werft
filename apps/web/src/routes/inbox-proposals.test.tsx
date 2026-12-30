@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusedFrom, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -88,7 +88,7 @@ test("the proposal detail shows its reason, sources and expiry with start and sk
     "루틴 보안 경고 둘러보기",
     "확인해 둘까요?",
     "알림 2건이 새로 열렸습니다",
-    "보안 경고 버전을 올립니다",
+    "할 일버전을 올립니다",
     "테스트 통과",
     "만료",
   ])
@@ -159,8 +159,12 @@ test("start opens the session and its result stays once the row is gone", async 
     1,
   );
   // Nothing is left to press on what has started.
-  expect(within(detail).queryByRole("button", { name: "시작" })).toBeNull();
-  expect(within(detail).queryByRole("button", { name: "넘기기" })).toBeNull();
+  for (const name of ["시작", "넘기기"])
+    expect(
+      within(detail)
+        .getByRole("button", { name })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
 });
 
 for (const result of ["started", "already_started"])
@@ -227,21 +231,126 @@ for (const [name, stays] of [
     expect(history.location.pathname).toBe(stays);
   });
 
-test("a start that needs an account link keeps both buttons", async () => {
-  renderAt(
-    "/inbox",
-    routes(() => [proposal(FIRST, "보안 경고")], {
-      [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]: () =>
-        json(200, { result: "unavailable", reason: "unlinked" }),
-    }),
-  );
-  const user = await setupUser();
-  const detail = await panel();
-  await user.click(await within(detail).findByRole("button", { name: "시작" }));
-  await within(detail).findByRole("status");
-  expect(within(detail).getByRole("button", { name: "시작" })).toBeTruthy();
-  expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
+const TEAM = "T0TEAM";
+const inThread = (id: string, title: string) =>
+  proposal(id, title, {
+    slack_thread: {
+      team_id: TEAM,
+      channel_id: "C0OPS",
+      thread_ts: "1765072920.000100",
+      url: "https://slack.com/archives/C0OPS/p1765072920000100",
+    },
+  });
+const linked = (over: object = {}) => ({
+  id: randomUUID(),
+  user_id: randomUUID(),
+  provider: "slack",
+  external_tenant: TEAM,
+  external_user_id: "U0ME",
+  external_tenant_name: null,
+  external_user_name: null,
+  status: "active",
+  verified_at: "2026-12-01T00:00:00.000Z",
+  revision: 1,
+  expires_at: null,
+  ...over,
 });
+const start = (detail: HTMLElement) =>
+  within(detail).getByRole("button", { name: "시작" });
+const startsOf = (api: { calls: readonly { path: string }[] }) =>
+  api.calls.filter((call) => call.path.endsWith("/start")).length;
+
+for (const [name, accounts] of [
+  ["none", []],
+  ["one in another team", [linked({ external_tenant: "T0OTHER" })]],
+  ["one that was unlinked", [linked({ status: "revoked" })]],
+  ["GitHub alone", [linked({ provider: "github" })]],
+] as const)
+  test(`before a press, someone with no Slack account linked in its team (${name}) is told why it cannot start and where to link`, async () => {
+    const { api } = renderAt(
+      "/inbox",
+      routes(() => [inThread(FIRST, "보안 경고")], {
+        "GET /v1/linked-accounts": () => json(200, { items: accounts }),
+        [`POST /v1/task-proposals/${FIRST}/skip`]: () => json(200, {}),
+      }),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    const link = await within(detail).findByRole("link", {
+      name: "Slack 계정 연결",
+    });
+    expect(link.getAttribute("href")).toBe("/account#linked-accounts");
+    const button = start(detail);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    // In the tab order, and read out with why.
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      document.getElementById(button.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain("Slack 계정을 연결해야 시작할 수 있습니다.");
+    await user.click(button);
+    expect(startsOf(api)).toBe(0);
+    // Passing on it asks for no account.
+    await user.click(within(detail).getByRole("button", { name: "넘기기" }));
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path.endsWith("/skip"))).toBe(true),
+    );
+  });
+
+for (const [name, accounts] of [
+  ["linked", () => json(200, { items: [linked()] })],
+  ["unknown", () => apiError(500, "INTERNAL", "boom")],
+] as const)
+  test(`with the account ${name}, start is the server's to judge, and a missing link it finds is said`, async () => {
+    const { api } = renderAt(
+      "/inbox",
+      routes(() => [inThread(FIRST, "보안 경고")], {
+        "GET /v1/linked-accounts": accounts,
+        [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]: () =>
+          json(200, { result: "refused", reason: "unlinked" }),
+      }),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    await within(detail).findByRole("button", { name: "시작" });
+    await user.click(start(detail));
+    expect((await within(detail).findByRole("status")).textContent).toContain(
+      "Slack 계정을 연결해야 시작할 수 있습니다.",
+    );
+    expect(startsOf(api)).toBe(1);
+    // Linked meanwhile, they press again.
+    await waitFor(() =>
+      expect(start(detail).getAttribute("aria-disabled")).toBeNull(),
+    );
+  });
+
+for (const [name, goal, task] of [
+  [
+    "a name over its task",
+    "메일 두 번 발송 원인 조사\n\n취소 흐름의 코드를 읽는다.",
+    "취소 흐름의 코드를 읽는다.",
+  ],
+  ["one short line", "용량 점검", "용량 점검"],
+  // What an agent wrote before a proposal had a name of its own.
+  [
+    "a long first line",
+    `${"취소 메일이 두 번 가는 원인을 코드에서 찾는다. ".repeat(3)}\n\n근거`,
+    `${"취소 메일이 두 번 가는 원인을 코드에서 찾는다. ".repeat(3)}\n\n근거`,
+  ],
+] as const)
+  test(`the title is one line and the task says the rest: ${name}`, async () => {
+    renderAt(
+      "/inbox",
+      routes(() => [proposal(FIRST, goal.split("\n", 1)[0] ?? "", { goal })]),
+    );
+    const detail = await panel();
+    const title = await within(detail).findByRole("heading", { level: 2 });
+    expect(title.className).toContain("truncate");
+    expect(title.textContent).toBe(goal.split("\n", 1)[0] ?? "");
+    expect(
+      within(detail).getByText("할 일").nextElementSibling?.textContent,
+    ).toBe(task);
+  });
 
 test("a start that fails keeps both buttons to press again", async () => {
   const { api } = renderAt(
@@ -254,7 +363,7 @@ test("a start that fails keeps both buttons to press again", async () => {
   const user = await setupUser();
   const detail = await panel();
   await user.click(await within(detail).findByRole("button", { name: "시작" }));
-  await within(detail).findByRole("alert");
+  await screen.findByRole("alert");
   expect(within(detail).getByRole("button", { name: "넘기기" })).toBeTruthy();
   await user.click(within(detail).getByRole("button", { name: "시작" }));
   await waitFor(() =>
@@ -263,6 +372,53 @@ test("a start that fails keeps both buttons to press again", async () => {
     ).toHaveLength(2),
   );
 });
+
+for (const [where, press, beside] of [
+  [
+    "stands by [시작] when [넘기기] is pressed meanwhile",
+    (detail: HTMLElement) =>
+      within(detail).getByRole("button", { name: "넘기기" }),
+    true,
+  ],
+  [
+    "stands by [시작] when a tab is pressed meanwhile",
+    () => screen.getByRole("tab", { name: /^제안/ }),
+    true,
+  ],
+  [
+    "is said over the page's foot once another row is picked",
+    () => screen.getByRole("link", { name: "용량 점검" }),
+    false,
+  ],
+] as const)
+  test(`a start refused late ${where}`, async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((open) => {
+      release = open;
+    });
+    renderAt(
+      "/inbox",
+      routes(
+        () => [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")],
+        {
+          [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]:
+            async () => {
+              await gate;
+              return apiError(500, "INTERNAL", "x");
+            },
+        },
+      ),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    const start = await within(detail).findByRole("button", { name: "시작" });
+    await user.click(start);
+    await user.click(press(detail));
+    await act(async () => release());
+    await screen.findByRole("alert");
+    expect(document.querySelector("[data-refusal-note]") !== null).toBe(beside);
+    if (beside) expect(refusedFrom() === start).toBe(true);
+  });
 
 test("the second click of a double click does not skip the next one", async () => {
   let items = [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")];
@@ -450,7 +606,7 @@ test("a refused skip leaves the row and says so", async () => {
   await user.click(
     await within(detail).findByRole("button", { name: "넘기기" }),
   );
-  expect(await within(detail).findByRole("alert")).toBeTruthy();
+  expect(await screen.findByRole("alert")).toBeTruthy();
   expect(screen.getByRole("link", { name: /보안 경고/ })).toBeTruthy();
 });
 

@@ -130,6 +130,7 @@ import {
   type TestWorker,
   testWorkerGateway,
 } from "./testing/gateway.ts";
+import { withoutLastTurn } from "./testing/last-turn.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { idOf, person } from "./testing/people.ts";
 import {
@@ -2532,7 +2533,7 @@ describe("a session cut off after its last save", () => {
     return {
       restored: claimed.restore?.revision,
       turn: input?.turn_id,
-      message: input?.message ?? "",
+      message: withoutLastTurn(input?.message ?? ""),
       executionId: worker.executionId,
       gateway,
       worker,

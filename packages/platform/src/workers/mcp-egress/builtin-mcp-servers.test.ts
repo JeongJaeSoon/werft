@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   GITHUB_MCP_ENDPOINT,
   type SessionWorkspaceMcp,
@@ -65,7 +66,10 @@ const extra: BuiltinMcpServer = {
     judge: async () => ({
       kind: "rule",
       rule: { methods: ["tools/call"], tools: ["mcp__extra__read"] },
-      toolRefused: "extra refuses",
+      toolRefused: {
+        message: "extra refuses",
+        agent: agentError("MCP_TOOL_NOT_ALLOWED"),
+      },
     }),
     grantKey: KEY,
   },

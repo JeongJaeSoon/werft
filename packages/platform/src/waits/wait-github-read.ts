@@ -83,15 +83,12 @@ export type WaitAnswer =
 
 export type WaitReading =
   | WaitAnswer
-  /**
-   * Nothing is known: the share is spent, GitHub gave no answer, or the push
-   * it waits on first is still on its way.
-   */
+  /** Nothing is known: the share is spent, or GitHub gave no answer. */
   | { kind: "unread"; againInMs: number }
   /** The pull request was merged or closed, and no person waits for more. */
   | { kind: "over" }
-  /** The push it waits on first did not go through. */
-  | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts }
+  /** The push an earlier version's wait hangs on is sent by no one. */
+  | { kind: "push_failed"; waitId: string; facts: WaitFacts }
   /** The time it was set for has come: no read of GitHub's. */
   | { kind: "due"; dueAt: Date }
   /** The agent, not a session, was refused the read: it waits in vain. */
