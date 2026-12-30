@@ -147,6 +147,7 @@ describe("work found by an agent of very many sessions", () => {
       viewers: [],
       except: null,
       handsOnFrom: null,
+      addressReader: null,
     };
   }, 60_000);
 

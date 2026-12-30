@@ -2,10 +2,12 @@ import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
   type AgentPlace,
   agentError,
+  agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type { AuthorizationPolicy } from "../../../access-control/index.ts";
+import { agentMcpToolsShown } from "../../ports/agent-workspace-mcp-store.ts";
 import type {
   StatusAddress,
   StatusAsk,
@@ -14,6 +16,7 @@ import type {
   StatusSwitch,
   WerftStatusStore,
 } from "../../ports/status-store.ts";
+import { asTold, NETWORK_CODE } from "../named-address.ts";
 import {
   errorResult,
   type WerftMcpTool,
@@ -21,10 +24,12 @@ import {
   werftTool,
 } from "../part.ts";
 import {
+  addressReaderOf,
   personHolds,
   personSubject,
   unlessUndecided,
 } from "../person-holds.ts";
+import { addressRequestView } from "./find-work.ts";
 
 export const WERFT_STATUS_TOOL = "get_status";
 
@@ -69,12 +74,12 @@ function setupOf(agentId: string) {
     mcp: {
       menu: "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
       path: agent("mcp"),
-      docs: docsOf("agents/permissions"),
+      docs: docsOf("agents/mcp-servers"),
     },
     skills: {
       menu: "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
       path: agent("skills"),
-      docs: docsOf("agents/permissions"),
+      docs: docsOf("agents/skills"),
     },
     tools: {
       menu: "Agents > this agent > Change history",
@@ -176,10 +181,13 @@ const listed = <T>(name: string, items: readonly T[]) => ({
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-const stoppedView = ({ error, at, still }: StatusStopped) => ({
+const stoppedView = ({ error, at, still, request }: StatusStopped) => ({
   ...error,
   at: at.toISOString(),
   still,
+  ...(request === undefined
+    ? {}
+    : { address_request_now: addressRequestView(request) }),
 });
 
 const switchView = (
@@ -239,6 +247,7 @@ function connectionsTold(
   facts: StatusConnections,
   seen: {
     names: boolean;
+    manages: boolean;
     privateChannels: ReadonlySet<string>;
     pending: boolean;
   },
@@ -259,14 +268,23 @@ function connectionsTold(
   /** By name to those who may read the agent, and to others how many. */
   const named = (name: string, items: readonly unknown[]) =>
     seen.names ? listed(name, items) : { [name]: items.length };
-  const signIns = facts.mcpServers.filter(
-    ({ state }) => state === "sign_in_needed",
-  );
+  const servers = facts.mcpServers.map(({ toolsOff: off, ...server }) => ({
+    ...server,
+    off: agentMcpToolsShown(off, seen.manages).map(({ name }) => name),
+  }));
+  const signIns = servers.filter(({ state }) => state === "sign_in_needed");
+  const toolsOff = servers.flatMap(({ off }) => off).length;
+  const ofServers = [
+    ...(signIns.length === 0
+      ? []
+      : [`${signIns.length} without a sign-in that works`]),
+    ...(toolsOff === 0 ? [] : [`${count(toolsOff, "tool")} not turned on yet`]),
+  ].join(", ");
   return {
     line: `GitHub ${spoken(githubState)}, Slack ${spoken(slackState)}, ${count(
       facts.mcpServers.length,
       "MCP server",
-    )}${signIns.length === 0 ? "" : ` (${signIns.length} without a sign-in that works)`}, ${count(facts.skills.length, "skill")}.`,
+    )}${ofServers && ` (${ofServers})`}, ${count(facts.skills.length, "skill")}.`,
     section: {
       state: "told",
       names: seen.names ? "shown" : "hidden",
@@ -305,7 +323,26 @@ function connectionsTold(
         setup: setup.slack,
       },
       mcp_servers: {
-        ...named("servers", facts.mcpServers),
+        ...named(
+          "servers",
+          servers.map(({ off, ...server }) => ({
+            ...server,
+            ...(off.length === 0
+              ? {}
+              : { tools_off: { count: off.length, ...listed("names", off) } }),
+          })),
+        ),
+        ...(toolsOff === 0
+          ? {}
+          : {
+              tools_off: {
+                count: toolsOff,
+                reason:
+                  "The servers added or changed these tools, and each stays off until a person turns it on. You cannot turn them on.",
+                who: agentWhoOf("workspace_owner"),
+                where: agentWhereOf("workspace_mcp", place),
+              },
+            }),
         setup: setup.mcp,
       },
       skills: { ...named("skills", facts.skills), setup: setup.skills },
@@ -337,9 +374,6 @@ const PACKAGE_CODES = new Set([
   "release_too_new",
   "github_package_refused",
 ]);
-/** What stopped a connection or a request to an address. */
-const NETWORK_CODE =
-  /^(address|request|connection|local_certificate|graphql|answer_held)_/;
 
 const addressView = (entry: StatusAddress) => ({
   address: `${entry.host}:${entry.port}`,
@@ -389,6 +423,12 @@ export type StatusToolDeps<Call> = {
    * for a call whose turn is over.
    */
   askOf(call: Call): Promise<StatusAsk | null>;
+  /**
+   * Keeps that the call's turn read these stored sources, before it is given
+   * what rests on them; false for a turn that can read no more. Absent where
+   * the turn has them already, as a session's has those of its own turns.
+   */
+  keepRead?(call: Call, sources: readonly unknown[]): Promise<boolean>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;
@@ -411,13 +451,21 @@ export function statusTool<Call extends { requestId: string }>(
       const facts = await store.connections(ask);
       if (facts === null) return null;
       if (ask.outsiders) return connectedAtAll(facts);
-      const names = await judge.holds("agent.read");
+      const [names, manages] = await Promise.all([
+        judge.holds("agent.read"),
+        judge.holds("agent.manage"),
+      ]);
       const channels = names
         ? await judge.privateChannels()
         : { ids: new Set<string>(), pending: false };
       return connectionsTold(
         facts,
-        { names, privateChannels: channels.ids, pending: channels.pending },
+        {
+          names,
+          manages,
+          privateChannels: channels.ids,
+          pending: channels.pending,
+        },
         ask,
         { consoleOrigin, agentId: ask.agentId },
         version,
@@ -671,30 +719,56 @@ export function statusTool<Call extends { requestId: string }>(
     async call({ about, error }, call: Call) {
       const ask = await deps.askOf(call);
       if (ask === null) return errorResult(agentError("TURN_OVER"));
+      const sources: unknown[] = [];
+      const answer = async (value: Record<string, unknown>) =>
+        sources.length === 0 ||
+        deps.keepRead === undefined ||
+        (await deps.keepRead(call, sources))
+          ? answered(value)
+          : errorResult(agentError("TURN_OVER"));
+      /** Each with its address only where that may be told. */
+      const asToldHere = async (stopped: readonly StatusStopped[]) => {
+        const told =
+          ask.opens && stopped.some(({ names }) => names !== undefined)
+            ? await store.addressesTold(
+                ask,
+                await addressReaderOf(
+                  authorization,
+                  ask,
+                  ask.alone,
+                  call.requestId,
+                ),
+              )
+            : new Map<string, unknown>();
+        return stopped.map((one) => {
+          const as = asTold(one, told);
+          sources.push(...as.sources);
+          return as.stopped;
+        });
+      };
       if (error !== undefined) {
-        const stopped =
+        const found =
           ask.outsiders || !ask.opens
             ? null
             : await store.stoppedOf(ask, error);
-        return stopped === null
+        const [stopped] = found === null ? [] : await asToldHere([found]);
+        return stopped === undefined
           ? errorResult(
               agentError("NOT_FOUND", {
                 fill: { what: `error with the id ${error}` },
               }),
             )
-          : answered({ error: stoppedView(stopped) });
+          : answer({ error: stoppedView(stopped) });
       }
       const judge = judgeOf(authorization, ask, call.requestId);
       let read: Promise<StatusStopped[]> | undefined;
       const lately = () => {
-        read ??= store.stopped(ask);
+        read ??= store.stopped(ask).then(asToldHere);
         return read;
       };
       if (about !== undefined) {
         const told = await tellOne(about, ask, judge, lately);
-        return told === null
-          ? NO_AGENT()
-          : answered({ about, ...told.section });
+        return told === null ? NO_AGENT() : answer({ about, ...told.section });
       }
       const all = await Promise.all(
         STATUS_ABOUT_VALUES.map(
@@ -710,7 +784,7 @@ export function statusTool<Call extends { requestId: string }>(
         ask.outsiders || !ask.opens
           ? []
           : (await lately()).filter(({ still }) => still !== false);
-      return answered({
+      return answer({
         // Before the line of `secrets`: behind that name, the ids are hidden as
         // values of it in what a person reads of the session.
         attention: [

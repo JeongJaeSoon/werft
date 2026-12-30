@@ -1,11 +1,13 @@
 import type {
   AgentId,
+  McpToolsUnread,
   UserId,
   UsingAgent,
   WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { Photo } from "../../access-control/ports/profile-store.ts";
+import type { McpToolListChanges, McpToolsOff } from "../mcp/tool-changes.ts";
 import type { InstallationHostsCause } from "./installation-hosts.ts";
 
 /** Whose connection to a server: the workspace's, one agent's or one person's. */
@@ -230,6 +232,13 @@ export type WorkspaceMcpHeldToolList = Omit<
   WorkspaceMcpListedTools,
   "readAt"
 > & {
+  /** A person's own that are off, beside the server's; absent for none. */
+  off?: McpToolsOff;
+  /**
+   * The tools on for this account though the server's `toolsOff` names them:
+   * they already were when another account was first listed them, or changed.
+   */
+  on?: readonly string[];
   generation: number;
   /** ISO 8601. */
   readAt: string;
@@ -268,6 +277,8 @@ export type WorkspaceMcpConnectionRecord = {
    * list is the server's, and while it has not been read since connecting.
    */
   toolList: WorkspaceMcpHeldToolList | null;
+  /** How the list a session was last given differs from the one read; null for the same. */
+  toolsUnread: McpToolsUnread | null;
   /** Null where the server was not asked, or did not say. */
   account: WorkspaceMcpAccount | null;
 };
@@ -325,6 +336,12 @@ export type WorkspaceMcpServerRecord = {
   toolsReadOnly: string[];
   /** An owner's `allow` or `block` by tool name. */
   toolChoices: Record<string, string>;
+  /**
+   * The tools found new or changed in the workspace's or an agent's list, off
+   * until an owner gives a word for them, whichever list has them by now.
+   * None has one in `toolChoices`.
+   */
+  toolsOff: McpToolsOff;
   /** Whether an agent created from now on starts with the server on. */
   defaultInstall: boolean;
   createdBy: WorkspaceMcpPerson | null;
@@ -479,6 +496,11 @@ export interface WorkspaceMcpServerStore {
    * and active (`stale` otherwise). The workspace's is the server's list,
    * another subject's its own. With `check` null, a list the installation
    * read by itself: for an agent's connection only.
+   *
+   * `changes` is how it differs from the list before, with a receipt when it
+   * does; null on a first read. What the change turns off is
+   * `mcpToolsOffAfter`'s to say. One not read to its end leaves a whole one
+   * before it as it was (`unfinished`).
    */
   saveTools(
     input: WorkspaceMcpListedTools & {
@@ -489,8 +511,29 @@ export interface WorkspaceMcpServerStore {
       generation: number;
     },
   ): Promise<
-    | { outcome: "saved"; record: WorkspaceMcpServerRecord }
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        changes: McpToolListChanges | "unfinished" | null;
+      }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /**
+   * Turns on tools that are off in a person's own list, by that person, with
+   * a receipt of how many. One that is not off there is `tool_unknown`; one
+   * the workspace's rules would block still is `tool_blocked`.
+   */
+  turnOnOwnTools(
+    input: ManagerCheck & {
+      subject: Extract<WorkspaceMcpSubject, { kind: "user" }>;
+      workspaceId: string;
+      serverId: string;
+      tools: readonly string[];
+    },
+  ): Promise<
+    | { outcome: "saved"; record: WorkspaceMcpServerRecord }
+    | { outcome: "tool_unknown" | "tool_blocked"; tool: string }
+    | { outcome: "not_found" | "actor_inactive" }
   >;
   /** The ids of the servers that some agent the person may use has on. */
   serversOnForPerson(
@@ -542,7 +585,8 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "already_checked" }
   >;
   /**
-   * Replaces the server's default and every owner word for a listed tool, as
+   * A word for a tool that is off settles it: allowed, it is on. Replaces the
+   * server's default and every owner word for a listed tool, as
    * `savedToolWords` says, with a receipt of both before and after and of the
    * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
    * changed, when they are others by now.

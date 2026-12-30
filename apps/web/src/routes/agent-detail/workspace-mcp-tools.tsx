@@ -87,7 +87,11 @@ export function AgentWorkspaceMcpTools({
                 </Field>
               ) : (
                 <Badge variant="gray">
-                  {t("agentWorkspaceMcp.tools.workspaceBlocked")}
+                  {t(
+                    tool.off
+                      ? "mcpToolChanges.off"
+                      : "agentWorkspaceMcp.tools.workspaceBlocked",
+                  )}
                 </Badge>
               )}
             </RowListItem>

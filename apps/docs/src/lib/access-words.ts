@@ -188,6 +188,7 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
     },
     toolRules: {
       agent: "에이전트에서 막은 것",
+      not_turned_on: "새로 생기거나 바뀌어 아직 켜지 않은 것",
       owner: "오너가 도구마다 고른 것",
       server_default: "서버의 기본값",
     },
@@ -367,6 +368,7 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
     },
     toolRules: {
       agent: "what is blocked on the agent",
+      not_turned_on: "what is new or changed and not turned on yet",
       owner: "what an owner chose for the tool",
       server_default: "the server's default",
     },
@@ -541,6 +543,7 @@ export const ACCESS_WORDS: Record<Locale, Words> = {
     },
     toolRules: {
       agent: "エージェントでブロックしたもの",
+      not_turned_on: "新しく増えたか変わって、まだオンにしていないもの",
       owner: "オーナーがツールごとに選んだもの",
       server_default: "サーバーの既定値",
     },

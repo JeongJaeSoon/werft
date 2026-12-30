@@ -38,7 +38,7 @@ Only workspace owners create and delete teams. A team that is responsible for an
 
 One person can hold several roles, and access is decided for each agent separately. For example, someone who is a team manager on Support and a team member on Engineering can change the settings of Support's agents, but can only view the settings of Engineering's agents. When both teams are linked to the same agent, the wider role applies and they are its manager.
 
-An agent manager is not a role but a relation to one agent. It covers the people named as the agent's managers and the team managers of its responsible team and of its additional teams. See [Agent managers](/agents/permissions#agent-administrators) for the rules.
+An agent manager is not a role but a relation to one agent. It covers the people named as the agent's managers and the team managers of its responsible team and of its additional teams. See [Agent managers](/agents/managers#agent-administrators) for the rules.
 
 A workspace owner who linked another organization's Slack account can use agents, but in their turns the agent does not use GitHub or connected tools. Linking again with their own organization's Slack account lets it use them.
 
@@ -153,9 +153,9 @@ The team member column is the people of its responsible team and of its addition
 
 Who sees a session, by where it was asked for and how it is shared, is in the table of [Connections and memory by place](/agents/access-by-place#places-table).
 
-**Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/permissions#who-can-use) to chosen teams only, or narrow that session's own sharing.
+**Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/managers#who-can-use) to chosen teams only, or narrow that session's own sharing.
 
-A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/permissions#change-team)).
+A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/managers#change-team)).
 
 For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/audit#outside-share-scope).
 
@@ -298,5 +298,6 @@ The team manager and team member columns apply only to the teams they are on.
 ## Read next
 
 - [Members and teams](/members): invites, role changes and teams
-- [Permissions](/agents/permissions): an agent's tool permissions, approvals and responsible team
+- [Tool permissions and approval](/agents/permissions): an agent's tool permissions and approvals
+- [Agent managers and agent members](/agents/managers): the responsible team and agent managers
 - [API keys](/api-keys): what personal keys and agent keys reach

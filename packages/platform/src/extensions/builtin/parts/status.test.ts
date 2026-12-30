@@ -75,9 +75,20 @@ const connections: StatusConnections = {
     ],
   },
   mcpServers: [
-    { name: "linear", state: "connected" },
-    { name: "notion", state: "sign_in_needed" },
-    { name: "sentry", state: "left_out" },
+    {
+      name: "linear",
+      state: "connected",
+      toolsOff: [
+        { name: "create_issue", agentAccountOnly: false },
+        { name: "close_issue", agentAccountOnly: true },
+      ],
+    },
+    { name: "notion", state: "sign_in_needed", toolsOff: [] },
+    {
+      name: "sentry",
+      state: "left_out",
+      toolsOff: [{ name: "mute_alert", agentAccountOnly: true }],
+    },
   ],
   skills: [{ name: "review", scope: "workspace" }],
   tools: ["Read", "Bash"],
@@ -94,6 +105,7 @@ const refused = (
   },
   at: AT,
   still,
+  names: { addresses: [`${host}:443`, `${host}:80`], text: host },
 });
 const STOPPED = [
   refused("api.stripe.com", "e_00000001", true),
@@ -131,6 +143,12 @@ function storeOf(over: Partial<WerftStatusStore> = {}) {
     stopped: async () => STOPPED,
     stoppedOf: async (_ask, id) =>
       STOPPED.find(({ error }) => error.id === id) ?? null,
+    addressesTold: async (_ask, reader) =>
+      new Map(
+        reader?.manages
+          ? STOPPED.map(({ names }) => [names?.addresses[0] ?? "", null])
+          : [],
+      ),
     packages: async () => ({ enabled: true, minReleaseAgeDays: 7 }),
     addresses: async () => ({
       entries: [
@@ -335,6 +353,7 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.slack.channels.*": TEAMS,
   "connections.mcp_servers.servers": INSIDE,
   "connections.mcp_servers.servers.*": TEAMS,
+  "connections.mcp_servers.tools_off": INSIDE,
   "connections.skills.skills": INSIDE,
   "connections.skills.skills.*": TEAMS,
   "connections.tools.tools": INSIDE,
@@ -399,9 +418,14 @@ const WORDS: Record<string, readonly Reader[]> = {
   C0PUBLIC: TEAMS,
   notion: TEAMS,
   linear: TEAMS,
+  create_issue: TEAMS,
+  close_issue: MANAGERS,
+  mute_alert: MANAGERS,
+  "stays off until a person": INSIDE,
   "review-skill": TEAMS,
   AskUserQuestion: TEAMS,
-  "api.stripe.com": OPENS,
+  "api.stripe.com": MANAGERS,
+  "opened.example": MANAGERS,
   "left-pad-refused": OPENS,
   e_00000001: OPENS,
   "Bash-waits": OPENS,
@@ -503,6 +527,71 @@ describe("[보안] who is told what of an agent's standing", () => {
       }
     });
   }
+
+  test("an address that may be told there is named, each other is told of by how its request stands, and the turn keeps the sources of the one told", async () => {
+    const waiting = (host: string) => ({
+      ...refused(host, `e_${host.length.toString().padStart(8, "0")}`, true),
+      request: {
+        address: `${host}:443`,
+        state: "waiting" as const,
+        decidedAt: null,
+      },
+    });
+    const [told, hidden] = [waiting("told.example"), waiting("hidden.example")];
+    const readers: unknown[] = [];
+    const sources = { direct: [], inherited: [] };
+    let over = false;
+    const kept: unknown[] = [];
+    const tool = (alone: string | null) =>
+      statusTool<{ requestId: string }>({
+        store: storeOf({
+          stopped: async () => [told, hidden],
+          stoppedOf: async (_ask, id) => (id === told.error.id ? told : hidden),
+          addressesTold: async (_ask, reader) => {
+            readers.push(reader);
+            return new Map([["told.example:443", sources]]);
+          },
+        }).store,
+        authorization: policy(),
+        askOf: async () => ({ ...place, alone }),
+        keepRead: async (_call, read) => {
+          kept.push(...read);
+          return !over;
+        },
+        version: "v9.9.9",
+        consoleOrigin: null,
+      });
+    const ask = async (
+      args: Record<string, unknown>,
+      alone: string | null = null,
+    ) => tool(alone).call(args, { requestId: "request-1" });
+    for (const args of [
+      { about: "network" },
+      { about: "session" },
+      { error: hidden.error.id },
+      {},
+    ]) {
+      const { structuredContent: said } = await ask(args);
+      const [all, one] = [JSON.stringify(said), args.error === undefined];
+      expect(all.includes("told.example")).toBe(one);
+      expect(all).not.toContain("hidden.example");
+      expect(all).toContain("connect to an address not named here: the");
+      expect(all).toContain('"address_request_now":{"state":"waiting"}');
+      expect(all.includes('{"address":"told.example:443"')).toBe(one);
+    }
+    expect(kept).toEqual([sources, sources, sources]);
+    await ask({ about: "network" }, MEMBER);
+    await ask({ about: "network" }, MANAGER);
+    expect(readers).toEqual([
+      ...[null, null, null, null],
+      { userId: MEMBER, manages: false },
+      { userId: MANAGER, manages: true },
+    ]);
+    over = true;
+    const late = await ask({ about: "network" });
+    expect(late.isError).toBe(true);
+    expect(JSON.stringify(late)).not.toContain("told.example");
+  });
 
   test("a field nobody decided the readers of is found, in a part or in a list of one", () => {
     expect(
@@ -720,7 +809,7 @@ describe("what the status tool answers", () => {
     expect(told).toMatchObject({
       werft_version: "v9.9.9",
       connections:
-        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works), 1 skill.",
+        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works, 1 tool not turned on yet), 1 skill.",
       waits: "You wait for 1 thing.",
       budget: "Not told here.",
     });
@@ -748,6 +837,47 @@ describe("what the status tool answers", () => {
       },
       merge_pull_requests: { state: "off", who: "a workspace owner" },
     });
+  });
+
+  test("the tools a server added or changed are said with who turns them on: by server to those who may read the agent, as one number to others, and those of the agent's own account to its managers alone", async () => {
+    const mcpFor = async (reader: Reader) =>
+      (await asking(READERS[reader])({ about: "connections" })).mcp_servers as {
+        servers: unknown;
+        tools_off: unknown;
+      };
+    for (const reader of INSIDE) {
+      const manages = MANAGERS.includes(reader);
+      const { servers, tools_off } = await mcpFor(reader);
+      expect(tools_off).toEqual({
+        count: manages ? 3 : 1,
+        reason: expect.stringContaining("You cannot turn them on"),
+        who: "a workspace owner",
+        where: expect.stringContaining("https://werft.example/"),
+      });
+      const off = (...names: string[]) =>
+        names.length === 0 ? {} : { tools_off: { count: names.length, names } };
+      expect(servers).toEqual(
+        TEAMS.includes(reader)
+          ? [
+              {
+                name: "linear",
+                state: "connected",
+                ...off("create_issue", ...(manages ? ["close_issue"] : [])),
+              },
+              { name: "notion", state: "sign_in_needed" },
+              {
+                name: "sentry",
+                state: "left_out",
+                ...off(...(manages ? ["mute_alert"] : [])),
+              },
+            ]
+          : 3,
+      );
+      const { connections: line } = await asking(READERS[reader])();
+      expect(line).toContain(
+        manages ? "3 tools not turned on yet" : "1 tool not turned on yet",
+      );
+    }
   });
 
   test("merging, in a session that never does, is off with nobody to turn it on", async () => {
@@ -788,6 +918,7 @@ describe("what the status tool answers", () => {
     const mcpServers = Array.from({ length: 53 }, (_, n) => ({
       name: `server-${n}`,
       state: "connected" as const,
+      toolsOff: [],
     }));
     const told = await asking(
       { alone: MANAGER },

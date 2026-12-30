@@ -47,7 +47,7 @@ const CHANGES: readonly SettingsChange[] = [
     area: "tools",
     field: { key: "toolPolicy" },
     kind: "list",
-    added: ["mcp__docs__search: ask"],
+    added: ["mcp__docs__search: ask", "mcp__werft___send: ask"],
     removed: ["Bash: allow"],
   },
   {
@@ -67,6 +67,7 @@ describe("the compared settings", () => {
       "기본 도구를 부를 때",
       "MCP 도구를 부를 때",
       "docs · search: 묻기",
+      "werft_ · send: 묻기",
       "Bash: 허용",
       "한국어",
       "日本語",

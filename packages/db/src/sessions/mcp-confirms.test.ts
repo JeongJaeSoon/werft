@@ -99,6 +99,7 @@ beforeEach(async () => {
         sessionState: async ({ server }) =>
           server !== SERVER ? null : { ...STATE_OF_SERVER, ...connected },
         recordRefusal: async (record) => record.id,
+        noteTools: async () => {},
         recordCall: async () => "recorded",
       },
       tools: openTools,

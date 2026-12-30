@@ -641,6 +641,11 @@ export type SurfaceBindingAdmin = Pick<
   | "reject"
 >;
 
+/** The lookups for one read, dropped with it: many go together. */
+export interface SurfaceBindingReads {
+  forOneRead(): Pick<SurfaceBindingStore, "findLiveSlackChannel">;
+}
+
 /**
  * The binding a place resolves to, as a message or an event finds it, and
  * the one an authorization decision reads by id.

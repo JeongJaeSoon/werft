@@ -25,11 +25,15 @@ export type SearchedChannels = (
  * channel's, and a private one's while they are in it. One whose kind or
  * members cannot be confirmed is left out.
  */
-export type ChannelNameGate = (
-  caller: Caller,
-  agentId: string,
-  channelIds: readonly string[],
-) => Promise<ReadonlySet<string>>;
+export type ChannelNameGate = {
+  (
+    caller: Caller,
+    agentId: string,
+    channelIds: readonly string[],
+  ): Promise<ReadonlySet<string>>;
+  /** The same for one read, dropped with it: many calls go together. */
+  forOneRead?(): ChannelNameGate;
+};
 
 type KeptChannel = { readonly id: string; readonly name: string | null };
 

@@ -51,9 +51,15 @@ import { makeFixtureRelease } from "./spec-pins.ts";
 
 const TTL_MS = 180_000;
 
-/** One agent, its Slack app in one team, and people who each have a DM. */
-export async function dmTalkWorld(db: Database) {
-  const workspaceId = randomUUID();
+/**
+ * One agent, its Slack app in one team, and people who each have a DM; with
+ * `workspaceId`, one more agent of a workspace that is there.
+ */
+export async function dmTalkWorld(
+  db: Database,
+  { workspaceId: there }: { workspaceId?: string } = {},
+) {
+  const workspaceId = there ?? randomUUID();
   const agentId = randomUUID();
   const installationId = randomUUID();
   const short = agentId.slice(0, 8).toUpperCase();
@@ -62,14 +68,16 @@ export async function dmTalkWorld(db: Database) {
     randomUUID().replaceAll("-", "").repeat(2),
     "TEST_KEY",
   );
-  await db.execute(sql`
-    INSERT INTO workspaces (id, slug, name)
-    VALUES (${workspaceId}::uuid, ${`ws-${short}`}, 'ws')`);
+  if (there === undefined) {
+    await db.execute(sql`
+      INSERT INTO workspaces (id, slug, name)
+      VALUES (${workspaceId}::uuid, ${`ws-${short}`}, 'ws')`);
+  }
   await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),
-    slug: "agent",
+    slug: there === undefined ? "agent" : `agent-${short.toLowerCase()}`,
     name: "agent",
     status: "active",
     conversationRollout: "on",
@@ -135,17 +143,20 @@ export async function dmTalkWorld(db: Database) {
     secretKey,
     nextTs,
 
-    async person(options: { linked?: boolean } = {}) {
-      const userId = parseUserId(randomUUID());
+    /** Someone new, or `userId` of the workspace. */
+    async person(options: { linked?: boolean; userId?: UserId } = {}) {
+      const userId = options.userId ?? parseUserId(randomUUID());
       const channelId = `D${userId.slice(0, 8).toUpperCase()}`;
-      await db.insert(users).values({
-        id: userId,
-        email: `${userId}@example.invalid`,
-        displayName: "member",
-      });
-      await db
-        .insert(memberships)
-        .values({ workspaceId, userId, role: "member" });
+      if (options.userId === undefined) {
+        await db.insert(users).values({
+          id: userId,
+          email: `${userId}@example.invalid`,
+          displayName: "member",
+        });
+        await db
+          .insert(memberships)
+          .values({ workspaceId, userId, role: "member" });
+      }
       const link = () =>
         db.insert(linkedAccounts).values({
           id: randomUUID(),

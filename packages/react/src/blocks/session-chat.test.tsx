@@ -1041,6 +1041,23 @@ describe("chatItems for stash entries a restore did not bring back", () => {
   });
 });
 
+test("old events whose file was lost are one notice in their place", () => {
+  const lost = frame("5", "1", "1", {
+    event: "system",
+    data: { type: "system", subtype: "archived_events_lost", event_count: 9 },
+  });
+  expect(
+    chatItems([{ ...lost, turnId: null }], [], ({ key, params }) =>
+      JSON.stringify({ key, params }),
+    ),
+  ).toMatchObject([
+    {
+      kind: "notice",
+      text: '{"key":"session.event.archivedEventsLost","params":{"count":"9"}}',
+    },
+  ]);
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {

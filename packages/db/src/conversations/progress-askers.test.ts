@@ -47,6 +47,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
+import { databasePolicy } from "../testing/policy.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
@@ -449,9 +450,9 @@ describe("a thread's task is told only to those who may see it", () => {
       }),
       reads: createPostgresWorkReadStore(db),
       readers: { settle: async () => {} },
-      authorization: {},
+      authorization: databasePolicy(db),
     });
-    const answered = await tool.call(args, { turn });
+    const answered = await tool.call(args, { turn, requestId: "r" });
     if (answered.isError) throw new Error(JSON.stringify(answered));
     return JSON.stringify(answered.structuredContent);
   }
@@ -505,6 +506,59 @@ describe("a thread's task is told only to those who may see it", () => {
       );
     });
   }
+
+  test("[보안] a turn told of work gives its answer, none of it from a post deleted before, and none at all once one it was told from is", async () => {
+    const [here, resting] = [await threadWithTask(), await threadWithTask()];
+    const [asks, before] = [nextTs(), nextTs()];
+    const keyOf = (ts: string) => ({
+      team_id: TEAM,
+      channel_id: PUBLIC,
+      ts,
+    });
+    const deleted = (ts: string) =>
+      db.insert(schema.deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: PUBLIC,
+        ts,
+        deletedAt: new Date(),
+      });
+    const request = `count ${randomUUID()}`;
+    await db.insert(schema.turns).values({
+      sessionId: resting.taskId,
+      sequence: 1,
+      message: request,
+      status: "completed",
+      sources: { direct: [keyOf(asks)], inherited: [keyOf(before)] },
+    });
+    const answers = async ({ turnId, leaseId, runtimeId }: Held) =>
+      await createPostgresConversationReadToolStore(db).recordDecision({
+        turnId,
+        leaseId,
+        runtimeId,
+        decision: { tool: "reply", body: "It goes well.", reason: "asked" },
+      });
+    const told = async (turn: Held) =>
+      (await find(turn)) + (await find(turn, { id: resting.taskId }));
+
+    const during = await asked(here, ["sees"], true);
+    expect(await told(during)).toContain(request);
+    await deleted(before);
+    expect(await answers(during)).toEqual({
+      outcome: "recorded",
+      state: "voided_by_delete",
+    });
+
+    const after = await asked(here, ["sees"], true);
+    const all = await told(after);
+    expect(all).toContain(resting.title);
+    expect(all).toContain(here.title);
+    expect(all).not.toContain(request);
+    expect(await answers(after)).toEqual({
+      outcome: "recorded",
+      state: "decided",
+    });
+  });
 
   test("a mention's turn tried again is still told as those whose posts it carries may see it", async () => {
     const place = await threadWithTask();

@@ -38,6 +38,7 @@ import {
   agentBlockedToolsOf,
   checkedServer,
   listedTo,
+  noteSeenTools,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
@@ -496,6 +497,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
           toolsReadAt: workspaceMcpServers.toolsReadAt,
           toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+          toolsOff: workspaceMcpServers.toolsOff,
           authKind: workspaceMcpServers.authKind,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
@@ -718,6 +720,9 @@ export function createPostgresWorkspaceMcpEgressStore(
       if (failed !== undefined) throw failed;
       return id;
     },
+
+    noteTools: ({ connection, part, tools }) =>
+      noteSeenTools(db, connection, part, tools),
 
     async recordCall(
       record: WorkspaceMcpCallRecord,

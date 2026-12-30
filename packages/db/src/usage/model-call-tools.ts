@@ -9,6 +9,8 @@ import { events, modelCalls, toolCalls } from "../schema.ts";
 import { eventWithNeutralFields } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  besideLost,
+  isLost,
   mayBeMoved,
   type PartLines,
   partsNear,
@@ -64,7 +66,10 @@ export async function toolsOfModelCall(
       [{ session: sessionId, at: row.endedAt }],
       "session uuid, at timestamptz",
     );
-    for (const part of await partsNear(db, reader, at)) {
+    const parts = await partsNear(db, reader, at);
+    // Another call of the number may have been in a lost one: not guessed.
+    if (parts.some(isLost)) return [];
+    for (const part of parts) {
       const calls = (await lines(part))
         .filter((line) => line.includes(sessionId))
         .map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -88,7 +93,8 @@ export async function toolsOfModelCall(
 
 /**
  * The model call behind each `tool_use` event, by the event's id; none for
- * one the reader may not see, who may well see the session.
+ * one the reader may not see, who may well see the session, and none for an
+ * event about whose time the storage lost calls of its session.
  */
 export async function modelCallsOfTools(
   db: Database,
@@ -114,7 +120,15 @@ export async function modelCallsOfTools(
     db,
     (at) => partsNear(at, reader, given),
     async (tx, parts) => {
-      const { shelves } = await shelvesOf(tx, reader, lines, parts);
+      const { shelves } = await shelvesOf(
+        tx,
+        reader,
+        lines,
+        parts.filter((part) => !isLost(part)),
+      );
+      const unsure = parts.some(isLost)
+        ? await besideLost(tx, reader, given, "hour")
+        : new Set<string>();
       const reach = await inReach(tx, reader);
       const found = new Map<number, { call: string; seen: boolean }[]>();
       for (const shelf of shelves) {
@@ -139,7 +153,7 @@ export async function modelCallsOfTools(
       }
       return new Map(
         [...found].flatMap(([event, [first, ...others]]) =>
-          first?.seen === true && others.length === 0
+          first?.seen === true && others.length === 0 && !unsure.has(`${event}`)
             ? [[event, first.call] as const]
             : [],
         ),

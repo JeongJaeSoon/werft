@@ -24,6 +24,8 @@ export type StartChannelAnswer = SlackStartChannel & {
  */
 export interface SessionStartChannels {
   named(question: StartChannelQuestion): Promise<StartChannelAnswer | null>;
+  /** `named` for one read, dropped with it: its places are asked of together. */
+  forOneRead?(): Pick<SessionStartChannels, "named">;
   /** The Slack bot's name now; null when it is not known in time. */
   botName(question: {
     workspaceId: string;

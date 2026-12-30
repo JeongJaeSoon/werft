@@ -15,36 +15,66 @@ export type ReadingPolicy = AuthorizationPolicy & {
   forOneRead?(): AuthorizationPolicy;
 };
 
-/** createAuthorizationPolicy, which can also decide for one read. */
+type PolicyDeps = NonNullable<Parameters<typeof createAuthorizationPolicy>[0]>;
+
+/**
+ * createAuthorizationPolicy, which can also decide for one read, over the
+ * stores `readDeps` makes for that read. What answers for many sessions or
+ * requests at once is such a read by itself.
+ */
 export function createReadingPolicy(
-  deps: NonNullable<Parameters<typeof createAuthorizationPolicy>[0]>,
+  deps: PolicyDeps,
+  readDeps: () => Partial<PolicyDeps> = () => ({}),
 ) {
+  const forOneRead = () => {
+    const read = { ...deps, ...readDeps() };
+    return createAuthorizationPolicy({
+      ...read,
+      identity: askedOnce(read.identity ?? authenticatedIdentity),
+      agents: askedOnce(read.agents ?? noAgentAuthority),
+      ...(read.permissions && { permissions: askedOnce(read.permissions) }),
+      ...(read.slackGuests && { slackGuests: askedOnce(read.slackGuests) }),
+      ...(read.linkedSlack && { linkedSlack: askedOnce(read.linkedSlack) }),
+      ...(read.sessions && { sessions: askedOnce(read.sessions) }),
+      ...(read.channelMembers && {
+        channelMembers: askedOnce(read.channelMembers),
+      }),
+    });
+  };
   return {
     ...createAuthorizationPolicy(deps),
-    forOneRead: () =>
-      createAuthorizationPolicy({
-        ...deps,
-        identity: askedOnce(deps.identity ?? authenticatedIdentity),
-        agents: askedOnce(deps.agents ?? noAgentAuthority),
-        ...(deps.sessions && { sessions: askedOnce(deps.sessions) }),
-      }),
+    forOneRead,
+    privateChannelsOf: (
+      ...asked: Parameters<
+        NonNullable<AuthorizationPolicy["privateChannelsOf"]>
+      >
+    ) => forOneRead().privateChannelsOf(...asked),
+    conversationViewerOf: (
+      ...asked: Parameters<
+        NonNullable<AuthorizationPolicy["conversationViewerOf"]>
+      >
+    ) => forOneRead().conversationViewerOf(...asked),
+    answerableAmong: (
+      ...asked: Parameters<NonNullable<AuthorizationPolicy["answerableAmong"]>>
+    ) => forOneRead().answerableAmong(...asked),
   };
 }
 
 /** The store, answering a call it has had before with the answer it gave. */
 export function askedOnce<T extends object>(store: T): T {
-  const calls: { name: PropertyKey; args: unknown[]; answer: unknown }[] = [];
+  const asked = new Map<string, { args: unknown[]; answer: unknown }[]>();
   return new Proxy(store, {
     get(target, name) {
       const method = Reflect.get(target, name);
       if (typeof method !== "function") return method;
       return (...args: unknown[]) => {
-        const before = calls.find(
-          (call) => call.name === name && isDeepStrictEqual(call.args, args),
-        );
+        // Alike as text is only where to look: a Set of any kind is `{}`.
+        const key = `${String(name)} ${JSON.stringify(args)}`;
+        const alike = asked.get(key) ?? [];
+        const before = alike.find((call) => isDeepStrictEqual(call.args, args));
         if (before) return before.answer;
         const answer = method.apply(target, args);
-        calls.push({ name, args, answer });
+        asked.set(key, [...alike, { args, answer }]);
         return answer;
       };
     },

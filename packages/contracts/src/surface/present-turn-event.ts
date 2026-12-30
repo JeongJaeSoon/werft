@@ -103,6 +103,7 @@ export type TurnEventMessageKey =
   | "session.event.commandResult.refused.reason"
   | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
+  | "session.event.archivedEventsLost"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
   | "session.event.workspacePathsNotRestoredUnnamed.one"
@@ -746,6 +747,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [message("session.event.checkpointRestoreFallback")],
+      };
+    }
+    if (
+      data.subtype === "archived_events_lost" &&
+      typeof data.event_count === "number"
+    ) {
+      return {
+        label,
+        summary: [
+          message("session.event.archivedEventsLost", {
+            count: String(data.event_count),
+          }),
+        ],
       };
     }
     if (

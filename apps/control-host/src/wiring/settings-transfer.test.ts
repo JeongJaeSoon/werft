@@ -432,6 +432,17 @@ describe("an export", () => {
     expect(await target.written()).toEqual(before);
   });
 
+  test("an MCP tool that is off until an owner turns it on goes out blocked", async () => {
+    await imported(source, source.owner, FILE);
+    await source.db.execute(
+      sql`UPDATE workspace_mcp_servers SET tools_off = '{"create": "new"}' WHERE name = 'docs'`,
+    );
+    const document = await exported(source, source.owner);
+    expect(
+      (document.mcp_servers as Record<string, { tools: unknown }>).docs?.tools,
+    ).toEqual({ search: "block", create: "block" });
+  });
+
   test("leaves out what the person may not see, and a member gets none", async () => {
     await imported(source, source.owner, FILE);
     for (const caller of [source.admin, source.owner]) {

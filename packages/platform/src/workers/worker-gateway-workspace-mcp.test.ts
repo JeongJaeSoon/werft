@@ -12,6 +12,7 @@ import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { openTools } from "../testing/session-tools.ts";
+import { usedConnectionMark } from "./mcp-egress/mcp-connection.ts";
 import type {
   McpCallRefusalRecord,
   McpEgressStore,
@@ -482,6 +483,7 @@ describe("the MCP egress route of a workspace server", () => {
         return input.server === workspaceName ? { ...state, ...over } : null;
       },
       async recordRefusal() {},
+      async noteTools() {},
       async recordCall() {
         return "recorded" as const;
       },
@@ -667,6 +669,9 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
         recorded.push({ record, cap });
         return record.id;
       },
+      async noteTools(input) {
+        recorded.push(input);
+      },
       async recordCall() {
         throw new Error("not reached");
       },
@@ -785,5 +790,54 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
       ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
     }
     expect(recorded).toEqual([]);
+  });
+
+  test("the tools it listed are noted on the connection they came by, and on none once that one was replaced", async () => {
+    const token = crypto.randomUUID();
+    const { gateway, recorded } = reporting(
+      new Map([[keyOf(token), owning(SESSION, "att_1")]]),
+    );
+    const listed = (over: { account?: string; part?: string } = {}) => ({
+      token,
+      server: "docs",
+      account: usedConnectionMark(DOCS_ID, {
+        subject: { kind: "workspace" },
+        generation: 3,
+      }),
+      tools: [
+        { name: "search", readOnly: true },
+        { name: "search", readOnly: false },
+        { name: "no spaces", readOnly: true },
+        { name: "create", readOnly: false },
+      ],
+      ...over,
+    });
+    const before = usedConnectionMark(DOCS_ID, {
+      subject: { kind: "workspace" },
+      generation: 2,
+    });
+
+    expect(await gateway.recordMcpToolList(listed({ account: before }))).toBe(
+      "ignored",
+    );
+    expect(await gateway.recordMcpToolList(listed({ part: "nowhere" }))).toBe(
+      "ignored",
+    );
+    expect(recorded).toEqual([]);
+    expect(await gateway.recordMcpToolList(listed())).toBe("noted");
+    expect(recorded).toEqual([
+      {
+        connection: {
+          serverId: DOCS_ID,
+          subject: "workspace",
+          generation: 3,
+        },
+        part: "",
+        tools: [
+          ["search", true],
+          ["create", false],
+        ],
+      },
+    ]);
   });
 });
