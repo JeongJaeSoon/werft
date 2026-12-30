@@ -23,6 +23,21 @@ An agent that answers when called and whose [**Propose first**](#turn-on-off) is
 - **Turn Propose first on or off (workspace owner or agent manager)**: One switch under the agent's **Slack > Propose first**, saved as soon as you flip it. Someone who does not manage the agent sees only its state. Each channel's **Listens to** setting (the menu (⋯) in the channel's row > **Channel settings**) decides where the agent proposes. It proposes first in a channel set to **Every message**, and answers only when called in one set to **Mentions only**. The switch decides whether the agent looks at messages no one addressed to it and proposes tasks on its own. Off, it hears mentions alone in every channel. It still answers a mention, a DM and a request it already took, and the messages it held for judgment are dropped. The state is `off`, `waiting` (for its first channel invite), `listening` (through its first day) or `on`. There is no button that skips the day. Turning it on puts an agent whose first day is still to come or running in `waiting` or `listening`, and any other in `on`. For an agent not yet moved to answering when called (`switches_mention_path`), turning it on moves it in the same change, and open threads keep their report mode. If no [response server](/run-server/self-hosting/reference/configuration#대화-런타임) has ever reported, that case is refused with 409 `conversation_runtime_missing` and nothing changes. Read it with `GET /v1/agents/{id}/slack/proactive` (whoever reads the agent's settings) and change it with `PUT` on the same path (body `{"enabled": true|false}`, `binding.manage`). Both take a web session only; an API key is refused. Both answer `state`, `listening_until`, `can_manage`, `switches_mention_path` and `unavailable`. Each change writes a `set_agent_proactive` receipt, and a move to answering when called writes a `set_conversation_rollout` receipt too. Asking for the state it already has changes nothing.
 - **Switch a channel to mentions only from a proposal**: The second button on a task proposal, **Only answer when mentioned here**, moves that channel from **Every message** to **Mentions only**. The person pressing must have a linked Slack account, be a workspace member and be in the channel, and must hold the agent-admin right (`binding.manage`). Without it nothing changes and only the presser is told. A change records who, when and where on the channel's setting (`listen_changed` in the API response), drops the channel's messages held for judgment, and posts one line in the proposal's thread with an **Undo** button. If the channel is already set to **Mentions only**, nothing is written and only the presser is told. **Undo** sets it back to **Every message**, edits the line to say it was changed back, and removes the button. If the agent's Propose first is off, the value goes back but the line adds that suggestions will not go out. Undo is refused in a shared channel. In the web console, set the channel's **Listens to** back to **Every message**.
 
+## See how often it spoke first [#spoke-first]
+
+An agent's **Overview** shows three numbers for the last 30 days on one line, such as "spoke first 12, answered by people 5, quieted 2". Use it to judge whether the agent steps in too often and whether what it says is useful.
+
+| Number | What it counts | What it leaves out |
+| --- | --- | --- |
+| Spoke first | Answers and proposals the agent chose to post in a channel when no one had called it, including proposals from a [look-around](/autonomy/routines#look-around) | Answers to a call, progress and results of work it was asked for, routine results, Werft's own notices, and follow-ups in a thread it was already talking in |
+| Answered by people | Of those posts, the ones where a person wrote in the thread later. Several replies to one post count once. | An emoji with no message |
+| Quieted | Those threads a person told the agent to stay quiet in, and channels changed to mentions only after it spoke first there | Channels set to mentions only from the start |
+
+- Only channels the viewer can see are counted. A private channel is counted only for people who are in it now, so two people may see different numbers.
+- If the agent's post was deleted in Slack, or its conversation was hidden, it leaves all three numbers. A person's reply still counts after it is deleted.
+- An agent that never spoke first shows 0. The line does not appear when the agent is in no channel the viewer can see.
+- Read the same numbers with `GET /v1/agents/{id}/spoke-first`. It takes a web session only, and an API key is refused.
+
 ## Start or skip [#start]
 
 In the web console, the **Suggestions** tab of the **Inbox** lists the open proposals nobody has started yet. An agent's proposals are listed for the workspace's owners, the agent's managers and the people in its managing team.
@@ -37,7 +52,7 @@ In the web console, the **Suggestions** tab of the **Inbox** lists the open prop
 You can also start it from the console. Open a turn on the agent's **Conversation log** page to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
 - Workspace owners and agent managers can see turn details.
-- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](/integrations/slack#link-a-slack-account) and permission to ask for tasks in that channel.
+- A press on the web counts as a press in that thread by the presser's linked Slack account. So you need a [linked Slack account](/my-account#slack) and permission to ask for tasks in that channel.
 
 The same list is `GET /v1/task-proposals?agent_id=<agent id>`, and starting is `POST /v1/agents/{id}/task-proposals/{proposal_id}/start`. The start response carries the `session_id` of the session it opened, and leaves it out when you cannot view that session or it is not open yet. Both take a web sign-in session only; API keys are refused.
 

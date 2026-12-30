@@ -22,6 +22,7 @@ import {
   holdAttemptFence,
   type RefusedAddress,
   refusedAddressIn,
+  refusedTurnAskedBy,
   runningTurnId,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -142,6 +143,18 @@ export function createPostgresAddressAskStore(
           return { outcome: "not_refused" };
         }
         const { port, stands } = refused;
+        if (
+          card.ownTurnsOnly &&
+          (await refusedTurnAskedBy(tx, {
+            workspaceId,
+            agentId: card.agentId.toLowerCase(),
+            userId: card.userId,
+            address: { host, port },
+            sessionId: card.sessionId,
+          })) === null
+        ) {
+          return { outcome: "not_theirs" };
+        }
         if (stands === "address_blocked") return { outcome: "blocked" };
         if (stands === "already_allowed") return { outcome: "allowed" };
         if (stands === "not_opened" || stands === "returned") {

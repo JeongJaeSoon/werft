@@ -4,6 +4,7 @@ import {
   paginationQuerySchema,
   sessionIdSchema,
   timestampSchema,
+  turnIdSchema,
 } from "../shared/ids.ts";
 import { EGRESS_ACCESS_ROUTES } from "./egress-accesses.ts";
 import {
@@ -120,6 +121,35 @@ export const egressLogDeniedSchema = lineSchema.extend({
    */
   action: z.enum(["allow", "request"]).nullable(),
 });
+
+/**
+ * An address an ended turn of a session was refused, as it stands now. Its
+ * `action` is `request` beside an open request too, for a reader who is not
+ * among those who asked: asking adds them to it.
+ */
+export const sessionRefusedAddressSchema = egressLogDeniedSchema
+  .omit({
+    result: true,
+    agent_name: true,
+    first_on: true,
+    last_on: true,
+    turns: true,
+    sessions: true,
+  })
+  .extend({ turn_id: turnIdSchema });
+export type SessionRefusedAddress = z.infer<typeof sessionRefusedAddressSchema>;
+
+export const listSessionRefusedAddressesResponseSchema = z.object({
+  items: z.array(sessionRefusedAddressSchema),
+  /**
+   * The reader may ask for any address the session's agent was refused, not
+   * only for one an item says so of: they manage the agent or the workspace.
+   */
+  may_request_any: z.boolean(),
+});
+export type ListSessionRefusedAddressesResponse = z.infer<
+  typeof listSessionRefusedAddressesResponseSchema
+>;
 
 export const egressLogLineSchema = z.discriminatedUnion("result", [
   egressLogReachedSchema,

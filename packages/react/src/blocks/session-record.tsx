@@ -271,7 +271,8 @@ export function SessionRecord({
       } else if (
         item.kind !== "reminder" &&
         item.kind !== "reminded" &&
-        item.kind !== "settled"
+        item.kind !== "settled" &&
+        item.kind !== "underAnswer"
       ) {
         out.push({
           id: item.id,

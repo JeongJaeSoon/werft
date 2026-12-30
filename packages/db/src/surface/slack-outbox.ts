@@ -1225,7 +1225,7 @@ export function createPostgresSlackOutboxStore(
             budgetTellable: budgetTellableInThread,
             budgetZeroReader: budgetZeroReaderOfTurn(db),
             sessionLimit: sessionLimitOfTurn,
-            ...slackTurnNoteColumns,
+            ...slackTurnNoteColumns(db),
           })
           .from(sessionLinks)
           .innerJoin(

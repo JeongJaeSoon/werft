@@ -699,7 +699,7 @@ describe("막힌 주소의 허용을 요청하기", () => {
     await askFor("a.example.com:443");
     expect(
       await screen.findByText(
-        "이미 요청함: 이 에이전트가 a.example.com:443 주소를 이미 요청했습니다.",
+        "이미 요청함: 이 에이전트가 a.example.com:443 주소를 이미 요청했습니다. 결과를 함께 알립니다.",
       ),
     ).toBeDefined();
     const open = await askFor("b.example.com:443");

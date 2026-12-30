@@ -413,6 +413,7 @@ const ROUTES: Record<string, Call> = {
   listSessionAchievements: {},
   listSessionEgressAccesses: {},
   listSessionEgressDenials: {},
+  listSessionRefusedAddresses: {},
   listSessionLaunchRecords: {},
   rejudgeSession: { body: {} },
   submitPullRequestReview: { body: { event: "APPROVE", commit_id: COMMIT } },

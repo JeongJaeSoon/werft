@@ -19,9 +19,23 @@ type ReadBy = { viewer: SessionViewer };
 
 export type EgressAllowRequestStore = {
   /**
+   * The session, of those the viewer may view, where the agent was refused
+   * host:port in a turn that ran the person's own request; null for none, and
+   * for anyone who is no member of the workspace.
+   */
+  refusedTurnAskedBy(
+    input: ReadBy & {
+      userId: string;
+      workspaceId: string;
+      agentId: string;
+      address: { host: string; port: number };
+    },
+  ): Promise<string | null>;
+  /**
    * The agent's ask for host:port, on the open request for that address or
    * a new one, with its receipt. Refused, writing nothing, when the agent is
-   * no live agent of the workspace the person manages, when an allowed
+   * no live agent of the workspace, when the person neither manages it nor
+   * asked for a turn it was refused in (`refusedTurnAskedBy`), when an allowed
    * address of the workspace or that agent already covers host:port, or when
    * the agent has no recorded refusal of it; `presentTeamOnly` reads no
    * refusal of before its managing team came to it.

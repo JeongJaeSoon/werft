@@ -8,7 +8,7 @@ Members can call agents from Slack channels, threads, and DMs, follow progress r
 ## Before you begin
 
 1. The agent has a Slack app installed and a channel connected ([Connect and configure Slack](/integrations/slack)).
-2. Your Slack account is linked to your Werft web account ([Link a Slack account](/integrations/slack#link-a-slack-account)).
+2. Your Slack account is linked to your Werft web account ([Link a Slack account](/my-account#slack)).
 3. The response server is enabled ([Response server](/run-server/self-hosting/reference/configuration#대화-런타임)). On an install without one, the agent opens a session to answer a call ([Turn it on and off](#turn-it-on-and-off)).
 
 ## Call an agent
@@ -95,7 +95,7 @@ Hiding or deleting a session leaves the files already posted in Slack. Delete th
 Open the agent's app in Slack and its **Home** tab shows the work you gave this agent and your linked accounts on one screen. It is a tab, not a message, so no DM is opened and no model is called.
 
 - **Waiting for you**: Questions and permission requests that need your answer. They come from work you asked for, questions that mention you, and requests whose asker has left the workspace. Click **Answer** to answer in a window. A request that can't be answered in Slack has **Open on the web** instead. [Notices about MCP server accounts](/agents/mcp-servers#mcp-notice-places) are listed here too.
-- **In progress**: Work you started that is not over. Click a title to go to its thread, or to its [code channel](#code-channel) if you moved it there. Work you may stop has a **Stop** button. For [work done with your account from a channel thread](/agents/mcp-servers#slack-account-card), the title opens the session on the web, and you stop it there.
+- **In progress**: Work you started that is not over. Click a title to go to its thread, or to its [code channel](/integrations/github-work#code-channel) if you moved it there. Work you may stop has a **Stop** button. For [work done with your account from a channel thread](/agents/mcp-servers#slack-account-card), the title opens the session on the web, and you stop it there.
 - **Scheduled work**: The [routines](/autonomy/routines) you made, and the [reminders](/autonomy/waiting-and-handoffs#look-back) you asked for. The people who may **Pause** a routine, **Turn back on** a paused one, or **Turn off** a reminder are the same as in the web console. A button you may not use is not shown. A reminder that was turned off cannot be turned back on.
 - **Linked accounts**: Your linked Slack and GitHub accounts. Click **Manage** to link or unlink them. Other accounts, such as MCP servers, are linked and unlinked on the web.
 - **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown. Code channels opened for a task are not shown either. **Add to a channel** opens the agent's **Slack** page in the web console.
@@ -108,12 +108,7 @@ The tab shows in the opener's Werft language. Someone who has not linked a Slack
 
 An existing Slack app shows the Home tab only after the API sends its app manifest again. On start, the API sends the manifest again on its own to every app whose event list changed (the workspace's Slack configuration token must still be active). Until then, the Home tab does not appear.
 
-### When you unlink an account [#unlink]
-
-Every agent uses the same link. If you unlink an account on one agent's Home tab, it is unlinked for the other agents and in the web console too.
-
-- **Slack account**: Work you started from Slack stops, and requests waiting for an answer are declined. Routines you made keep running. A [reminder](/autonomy/waiting-and-handoffs#look-back) in a private channel is cancelled unless you link the account again before it is due. Link the account again to ask for new work.
-- **GitHub account**: Commits of the work you ask for no longer carry your name. Link the account again and new commits carry it.
+What unlinking changes is in [Your account and connections](/my-account#unlink).
 
 ## Starter questions [#starter-questions]
 
@@ -162,37 +157,6 @@ Choose each channel's **Report mode** under **Channels** on the agent's **Slack*
 
 In every mode, when the agent's background work finishes after its turn ended, its answer is posted as a new message. See [Task reports](/integrations/slack#task-reports) for details.
 
-## Move a task to a code channel [#code-channel]
-
-A task that grows long can go on in a Slack code channel instead of its thread. Press **Move to a code channel** on the progress message, or call the agent and ask it to move. The agent never moves a task by itself and never asks whether to. A task you do not move finishes in its thread.
-
-- **When it moves**: Slack creates a new channel named after the task (for a task from a private channel, once the channel is open), and one line in the original thread says when it moved and where. It is still one task: calling the agent in the original thread reaches the same task, and the answer is posted in the thread you called from.
-- **In the code channel**: The agent answers without being mentioned. You stop, approve, and answer questions with the same buttons as in a thread. Approvals and questions are also in the console's inbox, and answering in one place closes both.
-- **When it is done**: The last result is posted once in the original thread, and then the code channel is archived. If nothing new was asked after the move, the last result is the one from before it; if the thread already has that one, only a line that the work is done and the pull request's link are posted. A task that was cancelled or did not finish leaves one line saying so. If nothing can be posted in the original thread for a day, the channel is archived without it, and the result stays in the session in the console.
-- **When a person archives the channel**: Whoever archived it, the task stops and goes back to its original thread. Call the agent again there to go on. Renaming the channel changes nothing about the task.
-- **Who is brought in**: Slack invites whoever wrote the original message. If someone else moved a task from a private channel, that person is invited too.
-
-**When someone is not in the original channel**: So that people outside the original channel do not see what is in it, the two places share the work only while everyone in the code channel is also in the original channel. Otherwise, or when that cannot be confirmed, one fixed line and a link to the web session are posted instead, and messages written in the original thread do not reach the task. Once that person leaves, posting starts again.
-
-- When the original channel is public, every member of the company counts as being in it. Guests and people from other organizations count only when they really are.
-- When the original channel is private, the code channel is private too, and the same rule covers the answers and approval cards posted in the code channel. On the web, only people in both channels see the session, and messages and buttons from people outside the original channel do not reach the task.
-- When the original channel is private, only people who are in both channels as they press can approve or answer a question, in the console's inbox too. When it is public, people of the company can do so without being in the code channel; guests and people from another organization, even where the settings let them, only while they are in both channels. If it cannot be confirmed that they are in the channels, the card stays as it was and only the person who pressed is told why. Anyone in the original channel can stop the task from the original thread.
-- Messages already posted stay visible to people who join the code channel later. Check before you invite more people.
-
-**Tasks that do not move**: Tasks in a one-to-one conversation, in a channel shared with another organization, or in a session you narrowed on the web stay where they are. So do tasks whose app does not have the code channel permission (`code_channels:manage`) [approved](/integrations/slack#approve-app-permissions-again), tasks Slack refuses to move, and tasks whose original channel cannot be confirmed as private or public. A task newly started in a code channel goes on there and does not move to another one. The person who asked is told why, alone, and the task goes on where it was. Whether code channels are available depends on your company's Slack plan and settings.
-
-### PR tab [#pull-request-tab]
-
-When a task in a code channel opens a pull request on GitHub, one line with a link to the pull request and a link to the session in the console is posted, and the channel gets a PR tab. This happens only while everyone in the code channel can also see the task in the original channel. If that channel is public, members of your company can, and guests and people of other organizations must be in it. Werft sends the tab only the address and state (open, merged, or closed) of the pull request. Code changes are never posted in Slack messages or tabs. Slack reads the tab's contents from GitHub itself, with the GitHub account of the person looking.
-
-The tab needs three things on Slack's side. If any is missing, use the links.
-
-1. An owner of the GitHub organization installs the [Slack Code GitHub App](https://github.com/apps/slack-code) on the organization and picks the repositories. This app is not Werft's GitHub App.
-2. A Slack admin approves that organization in the manager dashboard under **Feature Access** > **Slack Code** > **GitHub organizations**. If it is not listed, they add it by name.
-3. The person looking connects their own GitHub account in Slack.
-
-See [Slack's guide to PR tabs](https://docs.slack.dev/ai/slack-code/pr-tabs) for details.
-
 ## Stop a task [#stop]
 
 The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent that answers when called, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
@@ -237,7 +201,7 @@ How managers control where an agent responds in Slack:
 - **Remove a deleted channel**: A channel deleted in Slack shows as **Deleted** in the list. **Remove** in its row takes it off the list. What the agent answered there and the channel's sessions stay.
 - **Emergency stop**: Under **Channels** on the agent's **Slack** page, choose **Emergency stop** from the menu (⋯) in the channel's row to stop running work immediately and disable the channel. **Lift the emergency stop** in the same menu turns a stopped channel back on. Current members of a private channel can also lift an emergency stop with a reason.
 - **Workspace emergency stop**: A workspace owner stops the whole workspace with **Emergency-stop every agent** under **Settings > Organization > General**. Once stopped, Slack takes no new requests either. The channel, and a DM from someone who may use the agent, shows one line: "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner". Approval and question cards that were waiting close as "Cancelled: the workspace was emergency-stopped" (an agent stop keeps its own "the agent was emergency-stopped" wording), and answering a closed card says "This request was cancelled by the workspace's emergency stop". It holds until a workspace owner clicks **Turn on** in the same place. Even then, stopped sessions must be resumed by a person on the web console.
-- **Slack posts under an emergency stop**: Whether the channel, the agent or the workspace is stopped, nothing new is posted: no answers, no finish notices or DMs, no lines for handed-on work. None of it is posted by itself after the stop is lifted either. Progress lines, lines for handed-on work, approval and question cards, and waiting notices that are already up are edited in place. The notice that says it is stopped, and the one line that says a request that had not started was cancelled, still go out. When the agent or the workspace is stopped, a one-line answer to what a person just did, such as a notice that their request was not taken, goes out too; when the channel is stopped, it does not. A line that only the person who pressed a button sees is shown under a stop of the channel too. A stop of the channel also holds back the DMs about that channel's work, while DMs about the agent as a whole, to its managers and to whoever published it, still go out. What was not told is in the session in the console. For work moved to a [code channel](#code-channel), stopping either the original channel or the code channel applies the same rules in both, and when both are stopped, both have to be turned on again. Stopping the code channel leaves the original channel's other threads as they are. A code channel not opened yet when the stop comes is not opened. [Work done with your account from a channel thread](/agents/mcp-servers#slack-account-card) stops and is released together with that thread's work. If you had not been asked yet whether to use your account, you are not asked after the stop is lifted, and work you allowed that had not started does not start. When the stop kept a post of that work from the thread, its session in the console says so. After the stop is lifted, ask in that session and the agent posts it anew. Operational notices the default Werft app sends to owners go out as usual.
+- **Slack posts under an emergency stop**: Whether the channel, the agent or the workspace is stopped, nothing new is posted: no answers, no finish notices or DMs, no lines for handed-on work. None of it is posted by itself after the stop is lifted either. Progress lines, lines for handed-on work, approval and question cards, and waiting notices that are already up are edited in place. The notice that says it is stopped, and the one line that says a request that had not started was cancelled, still go out. When the agent or the workspace is stopped, a one-line answer to what a person just did, such as a notice that their request was not taken, goes out too; when the channel is stopped, it does not. A line that only the person who pressed a button sees is shown under a stop of the channel too. A stop of the channel also holds back the DMs about that channel's work, while DMs about the agent as a whole, to its managers and to whoever published it, still go out. What was not told is in the session in the console. For work moved to a [code channel](/integrations/github-work#code-channel), stopping either the original channel or the code channel applies the same rules in both, and when both are stopped, both have to be turned on again. Stopping the code channel leaves the original channel's other threads as they are. A code channel not opened yet when the stop comes is not opened. [Work done with your account from a channel thread](/agents/mcp-servers#slack-account-card) stops and is released together with that thread's work. If you had not been asked yet whether to use your account, you are not asked after the stop is lifted, and work you allowed that had not started does not start. When the stop kept a post of that work from the thread, its session in the console says so. After the stop is lifted, ask in that session and the agent posts it anew. Operational notices the default Werft app sends to owners go out as usual.
 - **Disable DMs**: Turn off **One-to-one conversations** on the agent's **General** page (workspace owner or agent manager only). Applies to both web console DMs and Slack DMs.
 
 ### An install that removed its response server [#no-response-server]
@@ -279,3 +243,5 @@ When an agent is published, one notice card goes to its responsible team's **man
 - [Connect and configure Slack](/integrations/slack): App installation, channel setup, and rules
 - [Slack data handling and storage](/integrations/slack-data): What is stored and when it is deleted
 - [Agents that work on their own](/autonomy/overview): routines, proposals, waiting and carrying on, handing work to another agent
+- [Hand over code work and push](/integrations/github-work#code-channel): moving a long task to a code channel
+- [Your account and connections](/my-account): linking and unlinking accounts

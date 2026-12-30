@@ -9,16 +9,22 @@ import {
   useAgentRequests,
 } from "./agent-detail/egress-request.tsx";
 import { addressOf } from "./egress-allow-requests-data.ts";
+import {
+  standingOf,
+  useRefusedAddresses,
+} from "./session-refused-addresses.tsx";
 
 /**
  * The agent offers to ask for an address its session was refused. Nothing is
  * asked until its reader presses the button.
  */
 export function SessionAddressAsk({
+  sessionId,
   agentId,
   ask: { host, port, why, at },
   over,
 }: {
+  readonly sessionId: string;
   readonly agentId: string;
   readonly ask: AddressAsk;
   /** The session is closed: nothing is offered in it any more. */
@@ -26,33 +32,43 @@ export function SessionAddressAsk({
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const latest = useAgentRequests(agentId)?.get(addressOf(host, port));
-  const request =
-    latest?.decided_at && Date.parse(latest.decided_at) < Date.parse(at)
+  const address = addressOf(host, port);
+  const refused = useRefusedAddresses(sessionId);
+  const manages = refused.data?.may_request_any === true;
+  const latest = useAgentRequests(agentId, manages)?.get(address);
+  // Anyone else is offered what the server shows them as their own to ask for.
+  const own = refused.data?.items.find(
+    (line) => addressOf(line.host, line.port) === address,
+  );
+  const request = !manages
+    ? own && standingOf(own)
+    : latest?.decided_at && Date.parse(latest.decided_at) < Date.parse(at)
       ? undefined
       : latest;
-  if (over && request === undefined) return null;
+  const offered = !over && (manages || own?.action === "request");
+  if (!offered && request === undefined) return null;
   return (
     <Alert className="mt-2" data-slot="session-address-ask">
       <AlertDescription className="[overflow-wrap:anywhere]">
-        <Text>
-          {t("agentEgress.card.body", { address: addressOf(host, port) })}
-        </Text>
+        <Text>{t("agentEgress.card.body", { address })}</Text>
         <Text variant="meta">{t("agentEgress.card.why", { why })}</Text>
         <OutcomeLine outcome={outcome} live />
       </AlertDescription>
       <AlertActions>
         {request ? <RequestState request={request} /> : null}
-        {over ? null : (
+        {offered ? (
           <AskToAllow
             agentId={agentId}
             host={host}
             port={port}
             note={why}
             request={request}
-            onOutcome={setOutcome}
+            onOutcome={(next) => {
+              setOutcome(next);
+              if (next) void refused.refetch();
+            }}
           />
-        )}
+        ) : null}
       </AlertActions>
     </Alert>
   );
