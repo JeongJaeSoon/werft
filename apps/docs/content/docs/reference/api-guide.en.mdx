@@ -652,7 +652,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 - Open a pull request with `POST …/pull-requests` and `{"head": "<branch>", "title": "…"}`.
 - `409 PUSH_NOT_PUSHED`: this session has no record of pushing that branch.
 
-For the reasons a push is refused, see [When a push is refused](/integrations/github#when-a-push-is-refused).
+For the reasons a push is refused, see [When a push is refused](/integrations/github-work#push-refused).
 
 ## 11. List and download session outputs
 

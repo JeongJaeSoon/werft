@@ -703,7 +703,7 @@ function Deletion({ row, conversation, names }: Shown) {
             {t("hiddenConversations.outside")}{" "}
             <TextLink
               underline="always"
-              href={`${docsSiteUrl(locale)}run-server/self-hosting/reference/storage/#삭제해도-남는-것`}
+              href={`${docsSiteUrl(locale)}hidden-conversations/#what-remains`}
               target="_blank"
               newTabLabel={t("shell.docsNewTab")}
             >

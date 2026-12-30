@@ -34,7 +34,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     language: "ko",
     tools: ["get_status", "search_docs"],
     status: "connections.github.repositories",
-    docs: ["integrations/github"],
+    docs: ["integrations/github-work"],
     not: "git remote, SSH keys or a token in the URL",
   },
   {
