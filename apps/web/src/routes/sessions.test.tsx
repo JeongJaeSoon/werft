@@ -3104,7 +3104,7 @@ describe("session detail", () => {
       if (!found) throw new Error("no finished line yet");
       return found;
     });
-    expect(line.textContent).toMatch(/^세션을 닫음 · .+$/);
+    expect(line.textContent).toMatch(/^세션 종료 · .+$/);
     expect(line.className).toContain("text-center");
     expect(line.querySelector("time")?.getAttribute("dateTime")).toBe(ended);
     // The last line of the conversation.
@@ -4856,13 +4856,13 @@ describe("a session waiting on a recovery decision", () => {
       retry_at: null,
     },
   } as SessionDetail;
-  const RETRY = { name: "되살리기 다시 시도" };
+  const RETRY = { name: "다시 열기" };
   // Compared here, not by a matcher: handed a node of this harness's page,
   // bun's matcher can pass over a button that is there, or run out of memory.
   const offered = (button: { name: string }) =>
     screen.queryByRole("button", button) !== null;
   const RETRY_HINT =
-    "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.";
+    "마지막으로 저장한 곳에서 이어 갑니다. 원인을 고친 뒤에 누르세요.";
 
   test("a restore given up on offers its retry and a fresh start, and the retry is one decision", async () => {
     const user = await setupUser();
@@ -4887,6 +4887,27 @@ describe("a session waiting on a recovery decision", () => {
     );
     expect(screen.getByRole("button", FRESH)).toBeTruthy();
     expect(offered(ABANDON)).toBe(false);
+    // One box says what happened, why, and what each press does.
+    const box = screen.getByRole("group", {
+      name: "저장한 작업 공간을 열지 못했습니다",
+    });
+    for (const words of [
+      "지금 설치된 작업 이미지가 이 저장본을 열 수 없습니다.",
+      "다시 열기",
+      RETRY_HINT,
+      "새로 시작",
+      FRESH_HINT,
+    ]) {
+      expect(box.textContent).toContain(words);
+    }
+    expect(
+      document.querySelector(
+        "[data-slot=talk-state] ~ [data-slot=session-blocked]",
+      ) === null,
+    ).toBe(true);
+    expect(document.body.textContent).toContain(
+      "위에서 하나를 고르면 메시지를 보낼 수 있습니다.",
+    );
     // Closing stays the session's own command.
     expect(await sessionCommand("세션 종료")).toBeTruthy();
     await user.keyboard("{Escape}");
@@ -4906,8 +4927,8 @@ describe("a session waiting on a recovery decision", () => {
   });
 
   test.each([
-    [{}, /저장소에 접근할 수 없어서/],
-    [{ repository_id: "docs" }, /저장소 docs에 접근할 수 없어서/],
+    [{}, /^저장소에 접근할 수 없습니다\./],
+    [{ repository_id: "docs" }, /저장소 docs에 접근할 수 없습니다\./],
   ])(
     "a restore a repository refused says so, not that it just failed (%o)",
     async (named, said) => {
@@ -6471,7 +6492,7 @@ describe("session runtime", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByText("끝나지 않은 세션만 메시지를 받습니다."),
+      screen.queryByText("멈춘 세션입니다. 다시 시작한 뒤 보내세요."),
     ).toBeNull();
   });
 
@@ -6485,7 +6506,7 @@ describe("session runtime", () => {
     ).toBeTruthy();
     // It has not ended, so it is not told apart from one that has.
     expect(
-      screen.queryByText("끝나지 않은 세션만 메시지를 받습니다."),
+      screen.queryByText("멈춘 세션입니다. 다시 시작한 뒤 보내세요."),
     ).toBeNull();
   });
 
@@ -6509,7 +6530,7 @@ describe("session runtime", () => {
       ).disabled,
     ).toBe(true);
     expect(
-      screen.getByText("끝나지 않은 세션만 메시지를 받습니다."),
+      screen.getByText("멈춘 세션입니다. 다시 시작한 뒤 보내세요."),
     ).toBeTruthy();
   });
 
@@ -8967,7 +8988,7 @@ describe("session steps", () => {
     // No "cannot start" lead and no failure: nothing is for anyone to fix.
     const said = (text: RegExp) => screen.queryByText(text) !== null;
     expect(said(/다음 단계를 시작하지 못합니다/)).toBe(false);
-    expect(said(/저장 지점에서 복원하지 못했습니다/)).toBe(false);
+    expect(said(/작업 공간을 열지 못했습니다/)).toBe(false);
     const head = () => pageHead().textContent;
     expect(head()).not.toContain("확인 필요");
 
@@ -8975,10 +8996,10 @@ describe("session steps", () => {
     await act(async () => {
       await services.queryClient.invalidateQueries();
     });
-    const given = await within(await blockedNote()).findByText(
-      "다음 단계를 시작하지 못합니다. 저장 지점에서 복원하지 못했습니다. 오너의 복구 결정을 기다립니다.",
-    );
-    expect(given.className).toContain("text-destructive");
+    const given = await screen.findByRole("group", {
+      name: "저장한 작업 공간을 열지 못했습니다",
+    });
+    expect(given.textContent).toContain("3번 열어 봤지만 되지 않았습니다.");
     expect(screen.queryByText(reopening) === null).toBe(true);
     expect(head()).toContain("확인 필요");
   });

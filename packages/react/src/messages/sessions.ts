@@ -237,7 +237,7 @@ export const sessionsKo = {
     "관련된 요청의 글이 Slack에서 삭제되어 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
-  "session.chat.finished": "세션을 닫음",
+  "session.chat.finished": "세션 종료",
   "session.chat.notRun": "실행 안 함",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
@@ -295,7 +295,7 @@ export const sessionsKo = {
   "session.composer.hintParked":
     "세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
-  "session.composer.inactive": "끝나지 않은 세션만 메시지를 받습니다.",
+  "session.composer.inactive": "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
@@ -409,7 +409,7 @@ export const sessionsKo = {
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
   "session.recovery.retryRestore": RECOVERY_LABELS.ko.retryRestore,
   "session.recovery.retryRestore.hint":
-    "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
+    "마지막으로 저장한 곳에서 이어 갑니다. 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
     "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 오너에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
@@ -689,7 +689,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A related request was deleted in Slack, so the file names and contents this tool handled are not shown.",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
-  "session.chat.finished": "Session closed",
+  "session.chat.finished": "Session ended",
   "session.chat.notRun": "Not run",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
@@ -748,8 +748,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.hintParked":
     "The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
-  "session.composer.inactive":
-    "Only a session that has not ended takes messages.",
+  "session.composer.inactive": "This session is stopped. Resume it, then send.",
   "session.composer.held":
     "The session is on hold and takes no messages. You can write once it goes on again.",
   "session.composer.adminStopped":
@@ -864,7 +863,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The earlier conversation context is left out.",
   "session.recovery.retryRestore": RECOVERY_LABELS.en.retryRestore,
   "session.recovery.retryRestore.hint":
-    "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
+    "Goes on from the last save. Press it once the cause is fixed.",
   "session.event.error.modelConnectionRemoved":
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an owner to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
@@ -1140,7 +1139,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "関連する依頼のメッセージが Slack で削除されたため、ツールが扱ったファイルの名前と内容は表示しません。",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
-  "session.chat.finished": "セッションを閉じました",
+  "session.chat.finished": "セッション終了",
   "session.chat.notRun": "未実行",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
@@ -1201,7 +1200,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
-    "メッセージを受け付けるのは未完了のセッションのみです。",
+    "停止したセッションです。再開してから送ってください。",
   "session.composer.held":
     "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
   "session.composer.adminStopped":
@@ -1310,7 +1309,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "これまでの会話の文脈は引き継がれません。",
   "session.recovery.retryRestore": RECOVERY_LABELS.ja.retryRestore,
   "session.recovery.retryRestore.hint":
-    "同じ保存ポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
+    "最後に保存したところから続けます。原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。オーナーに復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":

@@ -7,7 +7,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 export const RECOVERY_LABELS: Readonly<
   Record<UserLocale, { startFresh: string; retryRestore: string }>
 > = {
-  ko: { startFresh: "새로 시작", retryRestore: "되살리기 다시 시도" },
-  en: { startFresh: "Start over", retryRestore: "Retry the restore" },
-  ja: { startFresh: "最初からやり直す", retryRestore: "復元を再試行" },
+  ko: { startFresh: "새로 시작", retryRestore: "다시 열기" },
+  en: { startFresh: "Start over", retryRestore: "Open again" },
+  ja: { startFresh: "最初からやり直す", retryRestore: "もう一度開く" },
 };

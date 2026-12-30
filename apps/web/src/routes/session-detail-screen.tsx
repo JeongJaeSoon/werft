@@ -46,9 +46,9 @@ import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { useRefusedUnderAnswers } from "./session-refused-addresses.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
 import {
+  SessionPlace,
   SessionTaskClosed,
   SessionTaskNotice,
-  SessionTaskRules,
 } from "./session-task.tsx";
 import { useSessionWatching } from "./session-watching.tsx";
 import { loadError, sessionSearch, useUnavailable } from "./sessions.tsx";
@@ -247,7 +247,7 @@ function SessionScreen({ id }: { readonly id: string }) {
                   )
                 : undefined,
           }}
-          info={(session) => <SessionTaskRules session={session} />}
+          info={(session) => <SessionPlace session={session} />}
           shareAction={(session, share) => (
             <SessionShareAction session={session} share={share} />
           )}

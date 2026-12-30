@@ -923,7 +923,15 @@ export type SessionFork = z.infer<typeof sessionForkSchema>;
 export const SESSION_DOCKER_VALUES = ["on", "unavailable"] as const;
 export type SessionDocker = (typeof SESSION_DOCKER_VALUES)[number];
 
+/** Where a session's workspace is: on a worker, kept without one, or removed. */
+export const SESSION_WORKSPACE_VALUES = ["on", "saved", "gone"] as const;
+export type SessionWorkspace = (typeof SESSION_WORKSPACE_VALUES)[number];
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
+  workspace: z.enum(SESSION_WORKSPACE_VALUES).nullable().optional().meta({
+    description:
+      "Where the session's workspace is: `on` while a worker has it, `saved` while it is kept for the session to go on from, `gone` once the session ended and it is removed. A session stopped on a workspace that could not be opened reads `saved`. Null before the session's first worker. Absent from a server older than the field.",
+  }),
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
       "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and while a removal begun before the close is pending or once one removed the workspace; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",

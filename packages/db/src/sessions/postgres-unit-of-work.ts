@@ -1549,6 +1549,12 @@ export function createPostgresSessionReader(
                     ),
                   )
                   .limit(1);
+          // A removal begun before the close (taken while it was paused) may
+          // still be running or have run: no keep to promise then.
+          const retainedUntil =
+            row.workspaceReclaimedAt === null && row.workspaceReclaimId === null
+              ? row.workspaceRetainedUntil
+              : null;
           return {
             ...summary,
             ...(await runningLaunchOf(tx, row.executionId)),
@@ -1595,13 +1601,17 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             ...(await availableActions(tx, row, read.pendingCount, fromSave)),
-            // A removal begun before the close (taken while it was paused)
-            // may still be running or have run: no keep to promise then.
-            workspace_retained_until:
-              row.workspaceReclaimedAt === null &&
-              row.workspaceReclaimId === null
-                ? (row.workspaceRetainedUntil?.toISOString() ?? null)
-                : null,
+            workspace_retained_until: retainedUntil?.toISOString() ?? null,
+            workspace:
+              row.executionId !== null
+                ? "on"
+                : execution === undefined
+                  ? null
+                  : row.admissionState !== "closed" ||
+                      (retainedUntil !== null &&
+                        retainedUntil > new Date(read.readAt))
+                    ? "saved"
+                    : "gone",
             spent_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,

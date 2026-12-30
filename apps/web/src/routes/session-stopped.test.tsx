@@ -567,10 +567,10 @@ describe("a session a person ended", () => {
     shown = closed({ ending: false });
     await services.queryClient.invalidateQueries();
     await waitFor(() =>
-      expect(finished()?.textContent).toMatch(/^세션을 닫음 · /),
+      expect(finished()?.textContent).toMatch(/^세션 종료 · /),
     );
     expect(document.body.textContent).toContain(
-      "닫은 세션에는 더 쓸 수 없습니다.",
+      "종료된 세션에는 더 쓸 수 없습니다.",
     );
     // Said in the field's place, not under one nobody can write in.
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);

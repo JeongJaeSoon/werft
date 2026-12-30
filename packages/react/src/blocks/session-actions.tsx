@@ -5,6 +5,7 @@ import type {
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
 import {
+  CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   MOVING_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
@@ -12,6 +13,7 @@ import {
   Button,
   ConfirmDialog,
   cn,
+  formatTableDateTime,
   formatTimestamp,
   RequestStack,
   RowMenu,
@@ -79,6 +81,7 @@ import {
 } from "./session-commands.ts";
 import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
+import { unopenedOf, unopenedWords } from "./session-unopened.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -178,6 +181,8 @@ const RECOVERY_TEXT = {
  * offers its retry to whoever holds sessions:recover, and going on without
  * the checkpoint. The server judges who may press; a start_fresh it would
  * refuse over an unknown turn is not offered.
+ * Over a saved workspace that did not open, the box says why to whoever only
+ * reads the session too.
  * The outcome stays after the session moved on, as when the resume that
  * follows an abandon was refused.
  */
@@ -191,7 +196,7 @@ export function RecoveryDecisions({
   /** The earliest turn whose outcome is unknown, if any. */
   readonly unknownTurnId: string | null;
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const decide = useRecoveryDecision(session.id);
   const mayRecover = useMe().data?.scopes.includes("sessions:recover") === true;
   const refused = useRefusal(refusal);
@@ -283,8 +288,20 @@ export function RecoveryDecisions({
     drawn.current = false;
   }, [shown]);
 
+  const reader = (unavailable?.send ?? unavailable?.recover) !== undefined;
+  const unopened = waiting ? unopenedOf(session) : null;
+  const endsAt =
+    session.revision !== decidedOn &&
+    session.admission_state === "recovery_required"
+      ? session.task?.estimated_close_at
+      : null;
+  const deadline = endsAt ? (
+    <Text variant="meta">
+      {t("session.decideBy", { at: formatTableDateTime(endsAt, locale) })}
+    </Text>
+  ) : null;
   // A credential that may not send has nothing to press.
-  if ((unavailable?.send ?? unavailable?.recover) !== undefined) return null;
+  if (reader && !unopened) return deadline;
 
   const press = (choice: RecoveryChoice) => {
     if (pressing.current) return;
@@ -311,23 +328,38 @@ export function RecoveryDecisions({
 
   return (
     <>
-      {shown === 0 ? null : (
+      {shown === 0 && !unopened ? (
+        deadline
+      ) : (
         <div
           data-slot="recovery-decisions"
-          {...(unknownTurnId === null
-            ? undefined
-            : { role: "group", "aria-labelledby": titleId })}
+          {...(unopened || unknownTurnId !== null
+            ? { role: "group", "aria-labelledby": titleId }
+            : undefined)}
           className="flex flex-col gap-3 rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-3"
         >
-          {unknownTurnId === null ? null : (
+          {unopened ? (
             <div className="flex flex-col gap-1">
               <p id={titleId} className="m-0 font-medium text-control">
+                {t("session.unopened.title")}
+              </p>
+              <Text variant="meta">{unopenedWords(t, unopened)}</Text>
+            </div>
+          ) : null}
+          {reader ? (
+            <Text variant="meta">{t("session.unopened.reader")}</Text>
+          ) : unknownTurnId === null ? null : (
+            <div className="flex flex-col gap-1">
+              <p
+                id={unopened ? undefined : titleId}
+                className="m-0 font-medium text-control"
+              >
                 {t("session.recovery.unknown")}
               </p>
               <Text variant="meta">{t("session.recovery.unknown.hint")}</Text>
             </div>
           )}
-          {choices.map(({ key, choice }, index) => {
+          {(reader ? [] : choices).map(({ key, choice }, index) => {
             const hintId = `${hintIds}-${key}`;
             return (
               <div
@@ -351,13 +383,16 @@ export function RecoveryDecisions({
               </div>
             );
           })}
+          {deadline}
         </div>
       )}
-      <OutcomeLine
-        ref={outcomeRef}
-        outcome={outcome}
-        className={outcome === null ? "sr-only" : undefined}
-      />
+      {reader ? null : (
+        <OutcomeLine
+          ref={outcomeRef}
+          outcome={outcome}
+          className={outcome === null ? "sr-only" : undefined}
+        />
+      )}
     </>
   );
 }
@@ -1310,11 +1345,14 @@ export function SessionComposer({
       ? t("session.composer.adminStopped")
       : inactive
         ? t(
-            session.admission_state === "closed"
+            CLOSING_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.closed"
-              : ENDED_ADMISSION_STATES.includes(session.admission_state)
+              : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
+                  session.available_actions?.includes("resume")
                 ? "session.composer.inactive"
-                : "session.composer.held",
+                : unopenedOf(session)
+                  ? "session.composer.unopened"
+                  : "session.composer.held",
           )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);

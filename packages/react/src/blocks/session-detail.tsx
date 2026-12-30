@@ -137,6 +137,7 @@ import {
   StoppedBeforeAnswer,
   startsOver,
 } from "./session-stopped.tsx";
+import { unopenedOf } from "./session-unopened.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { WorkSteps } from "./talk-steps.tsx";
 import type { ThreadTalk } from "./talk-threads.tsx";
@@ -866,7 +867,10 @@ export function SessionDetail({
                   {standing}
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
                 </TalkState>
-                <SessionBlocked session={said} steps={steps} />
+                {/* `RecoveryDecisions` says it, with what to do about it. */}
+                {unopenedOf(detail) && turns.data !== undefined ? null : (
+                  <SessionBlocked session={said} steps={steps} />
+                )}
               </>
             }
           />
