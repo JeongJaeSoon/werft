@@ -11,6 +11,7 @@ import {
   formatTableDateTime,
   Heading,
   Link,
+  RefusalNote,
   RowList,
   RowListItem,
   Skeleton,
@@ -80,6 +81,7 @@ export function DmRoutines(): ReactNode {
   const read = useQuery(personRoutinesQuery(client));
   const top = useRef<HTMLParagraphElement>(null);
   const [deleting, setDeleting] = useState<PersonRoutine | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const change = useScreenWrite(
     async (api, { routine: { id, revision }, to }: Change) => {
       const params = { path: { id } };
@@ -109,10 +111,14 @@ export function DmRoutines(): ReactNode {
       },
       onRefused: (text) => {
         setDeleting(null);
-        notify(text, { tone: "error" });
+        setRefused(text);
       },
     },
   );
+  const send = (next: Change) => {
+    setRefused(null);
+    change.mutate(next);
+  };
   const routines = read.data?.routines;
   if (routines === undefined)
     return read.isPending ? (
@@ -126,10 +132,8 @@ export function DmRoutines(): ReactNode {
     routines.find((routine) => routine.id === id)?.name;
   const parts = {
     busy: change.isPending,
-    onStart: (routine: PersonRoutine) =>
-      change.mutate({ routine, to: "start" }),
-    onPause: (routine: PersonRoutine) =>
-      change.mutate({ routine, to: "pause" }),
+    onStart: (routine: PersonRoutine) => send({ routine, to: "start" }),
+    onPause: (routine: PersonRoutine) => send({ routine, to: "pause" }),
     onDelete: setDeleting,
   };
   return (
@@ -179,6 +183,7 @@ export function DmRoutines(): ReactNode {
           </RowList>
         </Group>
       ) : null}
+      <RefusalNote>{refused}</RefusalNote>
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => {
@@ -191,7 +196,7 @@ export function DmRoutines(): ReactNode {
         tone="danger"
         busy={change.isPending}
         onConfirm={() => {
-          if (deleting) change.mutate({ routine: deleting, to: "delete" });
+          if (deleting) send({ routine: deleting, to: "delete" });
         }}
         fallbackFocus={() => top.current}
       />

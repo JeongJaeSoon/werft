@@ -103,7 +103,10 @@ describe("내 루틴", () => {
     await (await setupUser()).click(
       await screen.findByRole("button", { name: "아침 정리 시작" }),
     );
-    await screen.findByText(assistantKo["assistant.routines.changed"]);
+    const why = await screen.findByText(
+      assistantKo["assistant.routines.changed"],
+    );
+    expect(why.closest("[data-refusal-note]")).not.toBeNull();
     await screen.findByText("바뀐 내용");
     expect(screen.queryByText("처음 내용")).toBeNull();
     expect(changes(api)).toHaveLength(1);
@@ -157,6 +160,22 @@ describe("내 루틴", () => {
       "POST",
       "DELETE",
     ]);
+  });
+
+  test("삭제가 거절되면 확인 창을 닫고 까닭을 말한다", async () => {
+    const routine = fakeRoutine();
+    open([routine], {
+      [`DELETE /v1/assistant/routines/${routine.id}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "changed"),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "아침 정리 삭제" }),
+    );
+    const ask = await screen.findByRole("dialog");
+    await user.click(within(ask).getByRole("button", { name: "삭제" }));
+    await screen.findByText(assistantKo["assistant.routines.changed"]);
+    expect(ask.isConnected).toBe(false);
   });
 
   test("루틴이 없으면 대화에서 어떻게 만드는지 말한다", async () => {
