@@ -74,7 +74,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. Derived worker image with package runtimes
 
-The worker image includes the engine and the tools below. The console shows their versions in **Settings > System > Session rules > Installed software**.
+The worker image includes the engine and the tools below. The console shows their versions in **Workspace settings > Runtime > Session rules > Installed software**.
 
 - JavaScript: Node.js, `npm`, `npx`, Bun
 - Python: Python 3, `pip`, `venv`, and document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`)
@@ -123,7 +123,7 @@ The `local-docker` backend mounts `/tmp` so that no program can be run from it (
 
 To use GitHub Packages (private npm and RubyGems), set these two. The API opens `npm.pkg.github.com` and `rubygems.pkg.github.com`, so you do not allow them yourself.
 
-1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to "Extra addresses for package files" in **Settings > System > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is no longer read). GitHub answers tarball and `.gem` requests with 302 redirects to these hosts, and the proxy follows them without the token.
+1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to "Extra addresses for package files" in **Workspace settings > Runtime > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is no longer read). GitHub answers tarball and `.gem` requests with 302 redirects to these hosts, and the proxy follows them without the token.
 2. For GitHub Enterprise Server, set `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 <a id="확인" />

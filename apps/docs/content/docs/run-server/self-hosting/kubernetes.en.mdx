@@ -125,7 +125,7 @@ Create the Secret from a `0700` directory with one file per key (named after the
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-`PLATFORM_SECRET_KEY` is the key that encrypts stored credentials, and Pods do not start without it. To sign S3 requests with IRSA, omit both AWS keys and set `secrets.objectStoreKeys: false` and `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret; enter them after install in **Settings > System > AI models > Add connection**.
+`PLATFORM_SECRET_KEY` is the key that encrypts stored credentials, and Pods do not start without it. To sign S3 requests with IRSA, omit both AWS keys and set `secrets.objectStoreKeys: false` and `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret; enter them after install in **Workspace settings > Basics > AI models > Add connection**.
 
 ```bash
 kubectl create namespace werft
@@ -145,7 +145,7 @@ config:
     bucket: <bucket>
 ```
 
-`config.aws.region` defaults to `ap-northeast-1`; set it for another region. Set model connections, repositories, MCP servers, and limits in the web console after install, and bring those of another installation over with **Settings > System > Export & import**. The API opens the provider, repository, and bucket hosts from these settings, so there is no address to allow yourself. See `helm show values` for all defaults.
+`config.aws.region` defaults to `ap-northeast-1`; set it for another region. Set model connections, repositories, MCP servers, and limits in the web console after install, and bring those of another installation over with **Workspace settings > Basics > General > Export & import**. The API opens the provider, repository, and bucket hosts from these settings, so there is no address to allow yourself. See `helm show values` for all defaults.
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so the number of concurrent sessions is roughly node allocatable / `worker.memoryMb`. On a single node with 16GiB allocatable, that is about two. For small nodes, see the values examples in [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치). The `helm` NOTES after install show the same calculation.
 
@@ -157,7 +157,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Installing and signing in work without it. You cannot, however, start Slack app creation, Slack or GitHub account linking, GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, or MCP OAuth connect and re-auth. Slack event URLs are also derived from this value, so use an https origin if events arrive at the console address. If they arrive at another public entrance, an owner saves its https address under **Settings > Connections & tools > App integrations > Slack** ("Address for Slack notifications"). To change the value after install, rerun the step 4 command with the same `VERSION`.
+Installing and signing in work without it. You cannot, however, start Slack app creation, Slack or GitHub account linking, GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, or MCP OAuth connect and re-auth. Slack event URLs are also derived from this value, so use an https origin if events arrive at the console address. If they arrive at another public entrance, an owner saves its https address under **Workspace settings > Connections > Slack** ("Address for Slack notifications"). To change the value after install, rerun the step 4 command with the same `VERSION`.
 
 #### Availability settings (optional) [#가용성-설정선택]
 
@@ -471,7 +471,7 @@ With docker on, the scheduler checks for itself that this cluster isolates docke
 - The rules refuse a privileged Pod in the docker namespace and in the worker namespace (server dry run). When another rule such as Pod Security refuses it first, this item does not pass. Do not loosen that rule to make it pass.
 - The Pod gets no IPv6 address. The check covers only clusters whose Pods use IPv4 alone.
 
-The scheduler checks at once when the docker settings change, and once a day otherwise. When it starts, it does not check again if there is a result for the same settings from the last day. Each check creates and deletes one Kata Pod and its disk (`worker.vm.docker.diskMb`, about 8 GiB by default), and may bring up a new node if no Kata node has room. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Settings > System > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.
+The scheduler checks at once when the docker settings change, and once a day otherwise. When it starts, it does not check again if there is a result for the same settings from the last day. Each check creates and deletes one Kata Pod and its disk (`worker.vm.docker.diskMb`, about 8 GiB by default), and may bring up a new node if no Kata node has room. If any item gives no result, the check does not pass, and a pass older than 7 days no longer counts. The last result and its reasons are in the console under Isolation checks in **Workspace settings > Runtime > Session rules**, and in `docker_gate` of `GET /v1/installation-config`. For this check the scheduler gets a ClusterRole that reads nodes and that RuntimeClass.
 
 This version has no test yet of what root inside the VM reaches on the network. So no installation passes for now, and docker sessions do not start whatever the check says.
 
@@ -536,7 +536,7 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Settings > System > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. Read the console's label as below. Jobs from before this install or upgrade, and Jobs it no longer runs, do not count. What was reached is told by name, never by its address in the cluster.
+The scheduler reads the result of the finished Jobs and keeps it in the database. The last result, its time and the node port warning are in the console under Isolation checks in **Workspace settings > Runtime > Session rules**, and in `worker_isolation_check` of `GET /v1/installation-config`. Read the console's label as below. Jobs from before this install or upgrade, and Jobs it no longer runs, do not count. What was reached is told by name, never by its address in the cluster.
 
 - **Passed**: every Job this install or upgrade runs has finished and found everything blocked.
 - **Did not pass**: at least one place was reached.

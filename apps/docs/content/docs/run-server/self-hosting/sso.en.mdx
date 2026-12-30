@@ -39,7 +39,7 @@ If your installation previously used environment-variable Google sign-in, read [
 
 ### 1. Create the provider [#1-공급자-만들기]
 
-1. Sign in as the primary owner and open **Settings > Organization > Login**.
+1. Sign in as the primary owner and open **Workspace settings > Manage > Sign-in**.
 2. Choose **Add login service** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
 3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
@@ -95,7 +95,7 @@ Editing a disabled provider, or disabling a provider whose rules were edited whi
 
 ### 6. Choose who can sign in [#6-누가-들어올-수-있나]
 
-Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Who can come in** in **Settings > Organization > Login**.
+Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Who can come in** in **Workspace settings > Manage > Sign-in**.
 
 - **On**: new people need an invitation. Existing members sign in as before.
 - **Off**: on providers that list allowed domains, people on those domains join as members without an invitation. A provider with no allowed domain still needs one.
@@ -157,7 +157,7 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 ### 10. Close password sign-in and emergency login [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, the primary owner can sign in with a password in case providers fail. This is the **emergency login**.
+To require everyone to use an OIDC provider, open **Workspace settings > Manage > Sign-in** and choose **Turn off** under **Password login**. Even while it is off, the primary owner can sign in with a password in case providers fail. This is the **emergency login**.
 
 While it is on, someone with a password still signs in with it after losing their provider account. To allow company login alone, turn password login off, and [disable](/members) people who left in Werft too.
 

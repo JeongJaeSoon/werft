@@ -76,7 +76,7 @@ When slots run short, waiting sessions start in this order.
 - An owner gets in line at the later of its oldest waiting turn and the last time it gave a slot back. A person's time counts 120 seconds earlier.
 - Within one owner, sources such as chat and an API key take turns. Within one source, the session that got in line first goes first.
 
-Owners that run many give way first. An owner runs many from 10% of the slots (at least 1); change it with "Share of seats per person or agent" (`queue_owner_share_percent`) under Settings > System > Session rules. The threshold refuses no session: a session of an owner over it still waits its turn in line.
+Owners that run many give way first. An owner runs many from 10% of the slots (at least 1); change it with "Share of seats per person or agent" (`queue_owner_share_percent`) under Workspace settings > Runtime > Session rules. The threshold refuses no session: a session of an owner over it still waits its turn in line.
 
 While every slot is taken, an attached session also competes for its slot again when a turn ends. A running turn is not cut. The worker stops and hands the slot on only when, with that slot free, the order above would pick another session.
 
@@ -86,7 +86,7 @@ While every slot is taken, an attached session also competes for its slot again 
 
 The next turn of the session that gave way stays `queued`. The session gets back in line from when it gave the slot back and goes on from its checkpoint.
 
-Long work waits only behind short work that is waiting. With a slot free and no short work waiting, it starts at once. A session whose last turn that ended in the last 24 hours ran over 5 minutes (`queue_long_turn_sec`) is long work. Change this time with "Counts as long work after" under Settings > System > Session rules.
+Long work waits only behind short work that is waiting. With a slot free and no short work waiting, it starts at once. A session whose last turn that ended in the last 24 hours ran over 5 minutes (`queue_long_turn_sec`) is long work. Change this time with "Counts as long work after" under Workspace settings > Runtime > Session rules.
 
 - A session that runs only short turns, one after another, is short work however long they ran in total.
 - A turn whose turn time ran out while it waited for a person's first input does not count; the turn before it tells.
@@ -131,7 +131,7 @@ A session that could not be saved is neither closed nor moved to `recovery_requi
 
 `werft_sessions_unsaved` counts the sessions that cannot be saved by reason, and `unsaved_releases_total` in the control-host log counts the workers that stopped without saving.
 
-Turn yield (`turn_yield_enabled`, on by default) asks a turn that has run over the long turn time (`queue_long_turn_sec`, 5 minutes by default) to give up its slot. It asks only while every slot is taken and a short session of another owner has waited over 10 seconds that the order above would pick with a slot free, never for long work or a returning session. The wait counts from when that session took its place in line or from when it last gave a slot back, whichever came later. Change it with "Ask long work to give way" and "Counts as long work after" under Settings > System > Session rules.
+Turn yield (`turn_yield_enabled`, on by default) asks a turn that has run over the long turn time (`queue_long_turn_sec`, 5 minutes by default) to give up its slot. It asks only while every slot is taken and a short session of another owner has waited over 10 seconds that the order above would pick with a slot free, never for long work or a returning session. The wait counts from when that session took its place in line or from when it last gave a slot back, whichever came later. Change it with "Ask long work to give way" and "Counts as long work after" under Workspace settings > Runtime > Session rules.
 
 The turn to ask is picked in this order.
 
@@ -162,7 +162,7 @@ These rules keep a yield from losing work.
 <a id="데운-자리선택" />
 #### Warm seats (optional)
 
-A new session waits for its worker Pod to start. With warm seats (`warm_seats`) at 1 or more, that many worker Pods are started ahead with no session, and a new session takes one at once. The default is 0, which starts none ahead. Change it in Settings > System > Session rules. Only Kubernetes installations use it. A value saved on a Compose installation does nothing.
+A new session waits for its worker Pod to start. With warm seats (`warm_seats`) at 1 or more, that many worker Pods are started ahead with no session, and a new session takes one at once. The default is 0, which starts none ahead. Change it in Workspace settings > Runtime > Session rules. Only Kubernetes installations use it. A value saved on a Compose installation does nothing.
 
 - Warm seats are counted apart from slots. With 20 slots and 2 warm seats, up to 22 worker Pods run. A warm Pod requests the same memory and CPU as any other worker Pod, so it takes that much more room on your nodes.
 - A new session takes a warm seat even when every slot is taken. From then on its Pod counts as a slot.
@@ -362,7 +362,7 @@ workers up at once ≲ turns started per second × (average turn seconds + worke
 
 - When every slot is taken or no node has room, idle workers go before this time is up. A shorter time therefore does not raise the most sessions a node can hold. It shortens the wait for room, and lowers the memory held while things are quiet.
 - A new value applies to workers launched from then on. Workers already up keep the value they started with.
-- Change it under Settings > System > Session rules. The chart's `worker.idleTimeoutSeconds` is no longer read.
+- Change it under Workspace settings > Runtime > Session rules. The chart's `worker.idleTimeoutSeconds` is no longer read.
 
 #### Response server Pod [#conversation-runtime-pod]
 

@@ -172,7 +172,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 <a id="otlp-이름" />
 ## OTLP の名前
 
-コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)は、同じ定義の指標を下の名前で送ります。label は同じ名前の属性です。単位は UCUM です。API が 60 秒ごとに計算して送り、API が複数でもインストール全体の値は一度だけ送られます。プロセスごとに数える指標は `service.instance.id` で分かれます。
+コンソールの[モニタリング](/run-server/self-hosting/observability#모니터링-연동)は、同じ定義の指標を下の名前で送ります。label は同じ名前の属性です。単位は UCUM です。API が 60 秒ごとに計算して送り、API が複数でもインストール全体の値は一度だけ送られます。プロセスごとに数える指標は `service.instance.id` で分かれます。
 
 | `/metrics` | OTLP | 単位 |
 |---|---|---|

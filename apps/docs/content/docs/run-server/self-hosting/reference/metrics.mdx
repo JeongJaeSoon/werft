@@ -162,7 +162,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 
 ## OTLP 이름
 
-콘솔의 [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)은 같은 정의의 지표를 아래 이름으로 보낸다. 라벨은 같은 이름의 속성이다. 단위는 UCUM이다. API가 60초마다 계산해 보내며, API가 여럿이어도 설치 전체의 값은 한 번만 간다. 프로세스마다 따로 세는 지표는 `service.instance.id`로 나뉜다.
+콘솔의 [모니터링](/run-server/self-hosting/observability#모니터링-연동)은 같은 정의의 지표를 아래 이름으로 보낸다. 라벨은 같은 이름의 속성이다. 단위는 UCUM이다. API가 60초마다 계산해 보내며, API가 여럿이어도 설치 전체의 값은 한 번만 간다. 프로세스마다 따로 세는 지표는 `service.instance.id`로 나뉜다.
 
 | `/metrics` | OTLP | 단위 |
 |---|---|---|

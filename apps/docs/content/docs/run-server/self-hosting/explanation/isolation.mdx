@@ -294,7 +294,7 @@ worker는 쉬는 worker 대기 시간(`worker_idle_sec`)과 배경 대기 `30`�
 
 ### 모델 요청 재시도를 바꿀 때 [#turn-시간과-재시도를-바꿀-때]
 
-모델 요청 재시도는 웹 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에서 관리한다(레거시 env `PROVIDER_MAX_RETRIES`는 migrate도 더 읽지 않음). 이 값은 격리 stamp에 포함되지 않고, scheduler가 pass마다 콘솔 값을 읽어 새로 예약하는 launch의 `worker_launches.resources`에 고정한다. turn 시간은 `3600`초로 정해져 있고 같은 곳에 함께 고정된다.
+모델 요청 재시도는 웹 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 관리한다(레거시 env `PROVIDER_MAX_RETRIES`는 migrate도 더 읽지 않음). 이 값은 격리 stamp에 포함되지 않고, scheduler가 pass마다 콘솔 값을 읽어 새로 예약하는 launch의 `worker_launches.resources`에 고정한다. turn 시간은 `3600`초로 정해져 있고 같은 곳에 함께 고정된다.
 
 콘솔 값을 바꾸면 다른 값으로 예약된 launch를 아래와 같이 처리한다(로그 `Execution resource runs other worker limits`).
 
@@ -343,7 +343,7 @@ Kubernetes 설치의 worker는 실행 격리 수준에 따라 다른 runtime에�
 
 설치는 worker가 뜰 가장 낮은 수준도 정한다. Helm chart에서는 `worker.lowestIsolation`(기본 `reduced`), Docker Compose에서는 `EXECUTION_WORKER_LOWEST_ISOLATION`이다. 이보다 낮은 에이전트의 세션은 이 수준으로 올려 띄우고, 에이전트의 수준은 그대로이며 계획에는 설치가 정했다고 남는다. 이 수준의 runtime이 설치에 없어 그보다 약한 runtime으로만 뜰 수 있는 세션은 worker를 띄우지 않고 위와 같이 줄에 남는다.
 
-`highest`로 정하고 `worker.vm.runtimeClassName`을 비우면 전용 VM이 표준 runtime으로 내려가는 길도 막혀 모든 세션이 기다리고, `standard` 이상으로 정한 Docker Compose 설치도 그렇다. chart는 이 경우를 `helm install`과 `helm upgrade` 출력에 경고로 적는다. 가장 낮은 수준을 `standard` 이상으로 정해 기다리는 세션은 세션 화면에 그 까닭이 한 줄로 보인다. 정해진 수준은 콘솔의 설정 > 세션 규칙 > 실행 격리 수준에서 읽을 수 있고, 콘솔에서는 바꿀 수 없다. 다른 runtime 값과 같이 Helm 설치에서는 `api.extraEnv`, `scheduler.extraEnv`, `config.limits`에 `EXECUTION_WORKER_LOWEST_ISOLATION`을 적으면 렌더를 거절한다.
+`highest`로 정하고 `worker.vm.runtimeClassName`을 비우면 전용 VM이 표준 runtime으로 내려가는 길도 막혀 모든 세션이 기다리고, `standard` 이상으로 정한 Docker Compose 설치도 그렇다. chart는 이 경우를 `helm install`과 `helm upgrade` 출력에 경고로 적는다. 가장 낮은 수준을 `standard` 이상으로 정해 기다리는 세션은 세션 화면에 그 까닭이 한 줄로 보인다. 정해진 수준은 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙 > 실행 격리 수준**에서 읽을 수 있고, 콘솔에서는 바꿀 수 없다. 다른 runtime 값과 같이 Helm 설치에서는 `api.extraEnv`, `scheduler.extraEnv`, `config.limits`에 `EXECUTION_WORKER_LOWEST_ISOLATION`을 적으면 렌더를 거절한다.
 
 실행 격리 수준은 worker에 적용된다. 응답 서버 Pod는 명령을 돌리는 도구가 없고, 에이전트의 수준과 무관하게 표준 runtime(gVisor)으로 돈다. 전용 VM 수준의 runtime으로는 띄우지 않는다. `worker.runtimeClassName`을 비운 설치에서는 이 Pod도 노드의 기본 runtime으로 돈다. 가장 낮은 수준을 `highest`로 정해도 이 Pod는 그대로다.
 

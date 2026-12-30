@@ -145,7 +145,7 @@ An agent is `without_manager: true` when nobody active is left among the people 
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover managers in order:
 
-1. Open **Agents › Needs a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
+1. Open **Manage agents › Agents without a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
 2. Click **Name manager** and pick an active member or a team with an active team manager (writes an `assign_agent_manager` receipt). Naming a manager, changing the responsible team, or making a member of that team its manager also clears `without_manager`.
 3. Naming a manager does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/audit#outside-share-scope) or close their open pull requests.
 

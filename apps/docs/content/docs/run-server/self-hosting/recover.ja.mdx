@@ -110,7 +110,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
+[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**ワークスペース設定 > 管理 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
 
 1. 現在のログイン状態（`password_login`、`emergency_login`、`providers`）を確認します。`emergency_login` の `email` はパスワードログインを閉じている間にパスワードで入る人、`ready` はその人が今入れるかどうかです。
 

@@ -315,7 +315,7 @@ worker は待機 worker の待ち時間（`worker_idle_sec`）とバックグラ
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### モデル要求の再試行を変更するとき
 
-モデル要求の再試行は Web コンソールの**設定 > システム設定 > セッションルール**で管理します（レガシー env `PROVIDER_MAX_RETRIES` は migrate も読みません）。この値は隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。turn 時間は `3600` 秒で決まっていて、同じ場所に一緒に固定されます。
+モデル要求の再試行は Web コンソールの**ワークスペース設定 > 実行環境 > セッションルール**で管理します（レガシー env `PROVIDER_MAX_RETRIES` は migrate も読みません）。この値は隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。turn 時間は `3600` 秒で決まっていて、同じ場所に一緒に固定されます。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 
@@ -367,7 +367,7 @@ Kubernetes 設置の worker は、実行の分離レベルによって別の run
 
 設置は worker を起動する最低レベルも決めます。Helm chart では `worker.lowestIsolation`（既定は `reduced`）、Docker Compose では `EXECUTION_WORKER_LOWEST_ISOLATION` です。これより低いエージェントのセッションはこのレベルに引き上げて起動し、エージェントのレベルはそのままで、計画には設置が決めたと記録されます。このレベルの runtime が設置になく、それより弱い runtime でしか起動できないセッションは、worker を起動せず上と同じように待機に残ります。
 
-`highest` にして `worker.vm.runtimeClassName` を空にすると、専用VMから標準の runtime へ下がる道も閉じてすべてのセッションが待ち、`standard` 以上にした Docker Compose の設置も同じです。chart はこの場合を `helm install` と `helm upgrade` の出力に警告として書きます。最低レベルが `standard` 以上でこのように待っているセッションは、セッション画面に理由が一行で表示されます。決まったレベルはコンソールの「設定 > セッションルール > 実行の分離レベル」で確認でき、コンソールからは変更できません。ほかの runtime の値と同じく、Helm の設置では `api.extraEnv`、`scheduler.extraEnv`、`config.limits` に `EXECUTION_WORKER_LOWEST_ISOLATION` を書くとレンダリングを拒否します。
+`highest` にして `worker.vm.runtimeClassName` を空にすると、専用VMから標準の runtime へ下がる道も閉じてすべてのセッションが待ち、`standard` 以上にした Docker Compose の設置も同じです。chart はこの場合を `helm install` と `helm upgrade` の出力に警告として書きます。最低レベルが `standard` 以上でこのように待っているセッションは、セッション画面に理由が一行で表示されます。決まったレベルはコンソールの**ワークスペース設定 > 実行環境 > セッションルール > 実行の分離レベル**で確認でき、コンソールからは変更できません。ほかの runtime の値と同じく、Helm の設置では `api.extraEnv`、`scheduler.extraEnv`、`config.limits` に `EXECUTION_WORKER_LOWEST_ISOLATION` を書くとレンダリングを拒否します。
 
 実行の分離レベルは worker に適用されます。応答サーバーの Pod にはコマンドを実行するツールがなく、エージェントのレベルに関係なく標準の runtime（gVisor）で動きます。専用VMレベルの runtime では起動しません。`worker.runtimeClassName` を空にした設置では、この Pod もノードの既定 runtime で動きます。最低レベルを `highest` にしてもこの Pod は変わりません。
 

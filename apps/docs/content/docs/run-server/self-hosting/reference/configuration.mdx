@@ -53,12 +53,12 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 오너가 **설정 > 연결·도구 > 앱 연동 > GitHub**의 "GitHub 알림을 받는 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
+- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 오너가 **워크스페이스 설정 > 연결 > GitHub**의 "GitHub 알림을 받는 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
 - **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 세션 규칙 [#웹에서-정하는-실행-한도]
 
-아래 값은 env가 아니라 오너가 **설정 > 시스템 설정 > 세션 규칙**에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 괄호 안의 옛 env는 어느 역할도 읽지 않는다. 값이 남아 있으면 migrate가 무시했다는 경고만 남긴다.
+아래 값은 env가 아니라 오너가 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 괄호 안의 옛 env는 어느 역할도 읽지 않는다. 값이 남아 있으면 migrate가 무시했다는 경고만 남긴다.
 
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
@@ -308,7 +308,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 ## 트레이스 내보내기
 
-로그·메트릭·트레이스를 보낼 곳은 콘솔의 [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 정한다. 환경 변수로 남은 것은 표본 비율, API의 서비스 이름, 내부 수신 주소다.
+로그·메트릭·트레이스를 보낼 곳은 콘솔의 [모니터링](/run-server/self-hosting/observability#모니터링-연동)에서 정한다. 환경 변수로 남은 것은 표본 비율, API의 서비스 이름, 내부 수신 주소다.
 
 | 키 | 기본값 | 설명 |
 | --- | --- | --- |
@@ -373,7 +373,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 ## 설정 문서 가져오기·내보내기
 
-콘솔 **설정 > 시스템 설정 > 설정 내보내기·가져오기**에서 워크스페이스의 설정을 파일 하나로 다른 설치에 옮긴다. 설치 설정을 바꿀 수 있는 오너가 로그인해서 쓴다. 같은 이름의 웹 경로는 오너 웹 세션만 받고 API key·스크립트는 `403`이다.
+콘솔 **워크스페이스 설정 > 기본 > 일반 > 설정 내보내기·가져오기**에서 워크스페이스의 설정을 파일 하나로 다른 설치에 옮긴다. 설치 설정을 바꿀 수 있는 오너가 로그인해서 쓴다. 같은 이름의 웹 경로는 오너 웹 세션만 받고 API key·스크립트는 `403`이다.
 
 파일에는 모델 연결, 저장소, MCP 서버, 워크스페이스 전체의 HTTP API 연결과 허용·차단 주소, 그리고 하나씩 정하는 설정 가운데 기본값에서 바꾼 것이 들어간다. 등록한 키, 토큰, 로그인 정보는 들어가지 않고, 모델 연결의 키만 구분할 수 있게 끝 네 글자를 적는다. MCP 서버의 주소는 `?` 앞까지만 들어가고, 뺀 자리에는 `?`만 남는다. `?` 뒤에는 키가 들어 있을 수 있기 때문이다. 주소의 경로와 경로 규칙은 적힌 그대로 들어가므로, 그 안에 키가 있으면 파일에도 들어간다. 파일을 건네기 전에 모델 연결, 저장소(`api_base` 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 `path_patterns`, API 연결의 `fake_prefix`를 확인한다. 꺼 둔 연결, 뺀 저장소, 에이전트, 팀, 멤버, 스킬, 에이전트 하나에 둔 API 연결과 주소, 이 설치의 주소와 앱 연결(GitHub App, Slack 앱, 로그인 방법)도 들어가지 않는다.
 
