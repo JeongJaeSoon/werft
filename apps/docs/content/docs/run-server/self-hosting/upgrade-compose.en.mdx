@@ -148,7 +148,17 @@ Operator tasks for releases after `v0.6.21` follow below.
 
 #### When you roll back to `v0.8.0` [#v080로-되돌릴-때]
 
-If you only upgrade, you have nothing to do. Read this only if you are going to roll back from this release to `v0.8.0`. Before you do, commit every change that sessions must keep and push it to the repository. **While you are rolled back, do not choose Resume on a paused session.** Do not call `resume` in the API either.
+Read this only if you are going to roll back from this release to `v0.8.0`. If you only upgrade, you have nothing to do.
+
+**Before you roll back**, commit every change that sessions must keep and push it to the repository, and tell your users what not to do below.
+
+**What not to do while you are rolled back.** This holds in the console, in Slack and in the API.
+
+- Do not resume a paused session.
+- Do not answer the request of a session that is waiting for an answer (allow, deny, or answer a question). The same goes for sending a message after all its requests have expired.
+- Do not send a message to a session that stopped because it used many tokens.
+
+A session that a person paused does not take messages, so sending one does not resume it.
 
 **When `upgrade` stops.** The `upgrade` of `v0.8.0` stops when all three of these are true.
 
@@ -165,13 +175,14 @@ The list of sessions that the first run shows may name every saved session. When
 
 The server stops for a short while and opens again on this release. LocalStack was not recreated, so the files are still there, and no `pending.json` is left. Keep running this release.
 
-**Sessions that do not go on while you are rolled back.** If a session of an agent with GitHub on was saved on this release, do not expect it to go on in `v0.8.0`. It was not only sessions that worked on a branch in a repository attached along the way: a session that only attached a repository did not go on either. This release removes one GitHub tool, so the tool list written in the checkpoint does not match that of `v0.8.0`. The checkpoint is not damaged.
+**Sessions that do not go on while you are rolled back.** A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`. That includes a session with no repository. This release removes one GitHub tool, so the tool list written in the checkpoint does not match that of `v0.8.0`. The checkpoint is not damaged. Sessions of an agent with GitHub off go on.
+
+**A session that you already resumed and that stopped in "Needs recovery":** do not choose **Start over**, and leave it as it is. Starting over does not bring back changes in the workspace that were not pushed. This session refuses both a resume and a message, and does not offer **Retry the restore** even after you upgrade again. Its checkpoint is still there, and the session goes on after you upgrade to a release that fixes this.
 
 **After you upgrade again.**
 
-- A paused session that you did not resume while rolled back resumes as before.
-- A session that you resumed while rolled back and that stopped in "Needs recovery" does not offer **Retry the restore**, even after you upgrade again. Do not choose **Start over**, and leave the session as it is: starting over does not bring back changes in the workspace that were not pushed. Its checkpoint is still there, and the session goes on after you upgrade to a release that fixes this.
-- An open session that received a message while rolled back and failed as it woke up goes on with **Retry the restore**.
+- A paused session that you did not resume while rolled back resumes as before and goes on.
+- An open session that received a message while rolled back and failed as it woke up goes on with **Retry the restore**, with its branch and files.
 
 #### Release that upgrades once you have seen what LocalStack lost [#localstack이-잃은-파일을-확인하고-올리는-릴리스]
 
@@ -261,7 +272,7 @@ You can roll back to `v0.8.0`. The new tables and columns stay, and ended connec
 From this release, a new session on a repository that GitHub says is 200 MB or larger starts with the commit history and the current files only. The contents of old files are downloaded from the repository when a command reads them ([Start on a large repository](/sessions/start#large-repository)). There is nothing to set and no database migration.
 
 - **While you upgrade**: this happens only when both the control-host and the worker are new. While either one is `v0.8.0`, everything is downloaded first as before.
-- **When you roll back**: you can roll back to `v0.8.0`. This item does not change the format of checkpoints, but a saved session may still not go on because of another change in this release ([When you roll back to `v0.8.0`](#v080로-되돌릴-때)). `v0.8.0` may be unable to save a session on a large repository that was never saved before. Before you roll back, wait until the turns of such sessions end and are saved, or commit the changes to keep and push them.
+- **When you roll back**: you can roll back to `v0.8.0`. This item does not change the format of checkpoints, but because of another change in this release, a saved session of an agent with GitHub on does not go on ([When you roll back to `v0.8.0`](#v080로-되돌릴-때)). `v0.8.0` may be unable to save a session on a large repository that was never saved before. Before you roll back, wait until the turns of such sessions end and are saved, or commit the changes to keep and push them.
 
 #### Release that adds the package security screen [#패키지-보안-화면이-생기는-릴리스]
 
