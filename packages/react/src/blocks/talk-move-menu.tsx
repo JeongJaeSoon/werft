@@ -74,7 +74,7 @@ export function MoveMenu({
       // said beside this button.
       aria-controls={open ? menuId : undefined}
       className={cn(
-        "size-6 flex-none text-muted-foreground max-md:size-8",
+        "flex-none text-muted-foreground",
         !inSight &&
           "opacity-0 focus-visible:opacity-100 group-hover/message:opacity-100 group-data-told/message:opacity-100 data-[state=open]:opacity-100",
       )}

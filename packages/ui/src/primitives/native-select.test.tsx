@@ -26,7 +26,8 @@ describe("Input·NativeSelect v4 여백", () => {
       "py-0",
       "pr-10",
       "shadow-control",
-      "text-control",
+      "text-button",
+      "werft-line-field",
     ]) {
       expect(classes).toContain(name);
     }
@@ -36,10 +37,8 @@ describe("Input·NativeSelect v4 여백", () => {
     expect(sm.getAttribute("data-size")).toBe("sm");
     expect(sm.className.split(" ")).toEqual(
       expect.arrayContaining([
-        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
         "md:data-[size=sm]:text-description",
-        // A phone gives both sizes the 44px a finger needs.
-        "max-md:h-11",
       ]),
     );
     const icon = select.parentElement?.querySelector("svg");

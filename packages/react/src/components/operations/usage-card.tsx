@@ -71,9 +71,9 @@ export function UsageCard({
       className={cn(
         "flex min-w-0 flex-1 flex-col gap-2 rounded-card bg-card py-4 text-card-foreground shadow-card",
         // A table's first column starts under the title, its lines at the
-        // card's edge. A stacked phone row has no cell padding, so its table
-        // takes the inset.
-        "[--werft-table-line-inset:--spacing(0)] [--werft-table-padding-x:var(--werft-space-4)] [--werft-table-row-radius:--spacing(0)] max-md:[&_[data-stack]]:px-4 md:[&_[data-slot=table-container]]:mx-0",
+        // card's edge. A stacked row has no cell padding, so its table takes
+        // the inset.
+        "[--werft-table-line-inset:--spacing(0)] [--werft-table-padding-x:var(--werft-space-4)] [--werft-table-row-radius:--spacing(0)] [&_[data-narrow]]:px-4 md:[&_[data-slot=table-container]]:mx-0",
         className,
       )}
     >

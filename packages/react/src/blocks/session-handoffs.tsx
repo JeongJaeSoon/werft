@@ -117,7 +117,7 @@ function CutWords({ children }: { readonly children: ReactNode }) {
           aria-expanded={open}
           aria-controls={id}
           onClick={() => setOpen(!open)}
-          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11"
+          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11"
         >
           {t(open ? "session.events.less" : "session.events.more")}
         </button>
@@ -194,7 +194,7 @@ export function HandoffMessage({
                 to: "session",
                 id: session.id,
                 className:
-                  "relative text-(color:--werft-color-link) max-md:after:-inset-x-2 max-md:after:-inset-y-3.5 max-md:after:absolute max-md:after:content-['']",
+                  "relative text-(color:--werft-color-link) max-lg:after:-inset-x-2 max-lg:after:-inset-y-3.5 max-lg:after:absolute max-lg:after:content-['']",
                 "aria-label": t("session.handoff.seeLabel", { agent }),
                 children: t("session.handoff.see"),
               })
@@ -277,7 +277,7 @@ export function HandedOn({
       className="group/handed min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="ml-11 flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="ml-11 flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
         <Icon
           className="size-4 shrink-0"
           strokeWidth={1.5}
@@ -549,7 +549,7 @@ export function HandedTab({
           type="button"
           variant="outline"
           size="sm"
-          className="mt-3 self-start max-md:min-h-11"
+          className="mt-3 self-start"
           onClick={() => {
             setOutcome(null);
             setConfirming(true);

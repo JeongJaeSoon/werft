@@ -23,7 +23,7 @@ import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
 import { DmThreadList, TalkFeed } from "./dm-talk.tsx";
-import { useDmTalk, useDmThreads } from "./dm-talk-data.ts";
+import { useDmTalk, useDmThreads, useTalkInStep } from "./dm-talk-data.ts";
 import { OpenThread, useThreadRequests } from "./dm-thread.tsx";
 
 /**
@@ -216,6 +216,7 @@ function Talk({
   const { t } = useI18n();
   const agentId = agent.id;
   const read = useDmTalk(agentId);
+  useTalkInStep(agentId);
   const requests = useThreadRequests(agentId, openThread);
   // Pages come newest first; each page is oldest first.
   const items = [...(read.data?.pages ?? [])]

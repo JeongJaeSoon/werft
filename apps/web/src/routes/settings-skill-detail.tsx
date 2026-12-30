@@ -368,29 +368,19 @@ function Versions({
       description={t("skills.versions.description")}
     >
       <TableContainer label={t("skills.versions.title")} framed>
-        <Table aria-label={t("skills.versions.title")}>
+        <Table aria-label={t("skills.versions.title")} stackOnPhone>
           <TableHeader>
             <TableRow>
               <TableHead scope="col" ratio={1}>
                 {t("skills.versions.column.version")}
               </TableHead>
-              <TableHead scope="col" ratio={1} className="max-md:hidden">
+              <TableHead scope="col" ratio={1}>
                 {t("skills.versions.column.source")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("skills.versions.column.review")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("skills.versions.column.registered")}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="actions">
@@ -412,18 +402,18 @@ function Versions({
                 version.review === "pending" && version.archived_at === null;
               return (
                 <TableRow key={version.id}>
-                  <TableCell className="whitespace-normal py-2">
+                  <TableCell
+                    className="whitespace-normal py-2"
+                    summary={review}
+                  >
                     <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
                       <Code className="wrap-anywhere">{label}</Code>
-                      <div className="flex flex-wrap gap-1 md:hidden">
-                        {review}
-                      </div>
                       {version.archived_at ? (
                         <Badge>{t("skills.archived")}</Badge>
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="whitespace-normal max-md:hidden">
+                  <TableCell className="whitespace-normal">
                     <Text as="span" variant="meta" className="wrap-anywhere">
                       {version.git
                         ? t("skills.versions.commit", {
@@ -432,10 +422,8 @@ function Versions({
                         : t("skills.versions.upload")}
                     </Text>
                   </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
-                    {review}
-                  </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
+                  <TableCell variant="nowrap">{review}</TableCell>
+                  <TableCell variant="nowrap">
                     <Text as="span" variant="meta">
                       <RelativeTime
                         value={version.registered_at}
@@ -444,7 +432,7 @@ function Versions({
                       />
                     </Text>
                   </TableCell>
-                  <TableCell variant="actions">
+                  <TableCell variant="actions" keepOnPhone>
                     {manages ? (
                       <RowAction
                         asChild

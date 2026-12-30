@@ -22,32 +22,33 @@ import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
  * A list of the pages or sections inside one screen, on its left: settings
  * pages, or the sections of a long agent setting. Use it when there are four
  * or more siblings and people stay a while; two or three are LinkTabs, panels
- * switched in place are Tabs. From 768px the list stands beside the page, 200px
+ * switched in place are Tabs. From 1024px the list stands beside the page, 200px
  * wide. Below that it folds behind one line above the page that names where
- * you are, and the line opens the list as the phone's bottom sheet. It lays
+ * you are, and the line opens the list as a bottom sheet. It lays
  * out a page, not a dialog.
  */
 
-// Tailwind's md. The markup never depends on the width (CSS lays it out); only
+// Tailwind's lg. The markup never depends on the width (CSS lays it out); only
 // a sheet left open past this width closes.
-const WIDE_QUERY = "(min-width: 48rem)";
+const WIDE_QUERY = "(min-width: 64rem)";
 const WIDE = {
-  nav: "md:top-4 md:z-auto md:mx-0 md:w-[var(--werft-layout-toc-width)] md:flex-none md:self-start md:border-0 md:bg-transparent md:px-0",
+  nav: "lg:top-4 lg:z-auto lg:mx-0 lg:w-[var(--werft-layout-toc-width)] lg:flex-none lg:self-start lg:border-0 lg:bg-transparent lg:px-0",
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
   // The list hangs a row's side padding (10px) out, so its words start on the
   // page title's edge.
-  list: "max-md:hidden md:-my-1 md:-mr-1 md:-ml-3.5 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
+  list: "max-lg:hidden lg:-my-1 lg:-mr-1 lg:-ml-3.5 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
 } as const;
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
 const FOLDED_BAR_TOP = "top-0";
 // A jump lands a section below the 45px bar (plus 15), whatever scroll margin
 // the section sets itself on a wide screen.
-const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-15";
+const FOLDED_BAR_CLEARANCE = "max-lg:[&_[id][tabindex='-1']]:scroll-mt-15";
 // PageFrame's padding, so the folded line runs to the frame's edges.
-const FOLDED_BAR_BLEED = "-mx-4 px-4";
+const FOLDED_BAR_BLEED =
+  "-mx-4 px-4 md:-mx-[var(--werft-gutter)] md:px-[var(--werft-gutter)]";
 
 export type SideNavLayoutProps = Omit<ComponentProps<"div">, "children"> & {
   /** A `SideNav`. */
@@ -65,7 +66,7 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-4 md:flex-row md:gap-8",
+        "flex w-full flex-col gap-4 lg:flex-row lg:gap-8",
         className,
       )}
       {...props}
@@ -153,7 +154,7 @@ export function SideNav({
           <button
             ref={toggle}
             type="button"
-            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
+            className="flex h-11 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring lg:hidden"
           >
             <span className="flex-none text-caption leading-5 text-subtle-foreground">
               {label}
@@ -310,7 +311,7 @@ export function SideNavSections({
       key={item.id}
       href={`#${item.id}`}
       current={current === item.id ? "location" : undefined}
-      className={quiet && current === item.id ? "md:bg-transparent" : undefined}
+      className={quiet && current === item.id ? "lg:bg-transparent" : undefined}
       onClick={(event) => {
         // Stay off the URL hash: the router owns the location.
         event.preventDefault();

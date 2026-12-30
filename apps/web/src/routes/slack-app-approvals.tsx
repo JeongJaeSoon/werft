@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  FilterBar,
   formatTableDateTime,
   Meter,
   MoreLink,
@@ -445,9 +446,8 @@ function FilteredApps({
   };
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
+      <FilterBar>
         <SearchInput
-          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
           type="search"
           aria-label={t("slackApprovals.search")}
           placeholder={t("slackApprovals.search")}
@@ -460,7 +460,6 @@ function FilteredApps({
         />
         <NativeSelect
           aria-label={t("slackApprovals.filterState")}
-          className="px-2.5 pr-7"
           value={state}
           onChange={(event) =>
             narrow({ ...filters, state: event.target.value as StateFilter })
@@ -476,7 +475,6 @@ function FilteredApps({
         </NativeSelect>
         <NativeSelect
           aria-label={t("slackApprovals.filterFeature")}
-          className="px-2.5 pr-7"
           value={feature ?? ""}
           onChange={(event) => {
             const { feature: _, ...rest } = filters;
@@ -496,7 +494,7 @@ function FilteredApps({
             </NativeSelectOption>
           ))}
         </NativeSelect>
-      </div>
+      </FilterBar>
       {failure ? (
         <LoadFailure
           error={failure}
@@ -577,11 +575,11 @@ function AppTable({
       <TextLink
         asChild
         variant="table"
-        className="font-normal text-inherit md:text-foreground"
+        className="font-normal text-foreground as-rows:text-inherit"
       >
         <button
           type="button"
-          className="max-w-full cursor-pointer text-left align-middle max-md:-my-2.5 max-md:py-2.5 md:truncate"
+          className="max-w-full cursor-pointer truncate text-left align-middle as-rows:-my-2.5 as-rows:whitespace-normal as-rows:py-2.5"
           aria-label={t("slackApprovals.showOff", {
             agent: app.agent.name,
             features,

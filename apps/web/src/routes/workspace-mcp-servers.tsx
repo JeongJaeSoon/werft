@@ -344,7 +344,7 @@ function ServerRow({
   return (
     <TableRow>
       <TableCell
-        className="whitespace-normal md:py-2"
+        className="whitespace-normal py-2"
         summary={
           <TableFacts
             oneLine
@@ -370,11 +370,11 @@ function ServerRow({
       >
         <span className="flex min-w-0 items-center gap-2">
           <McpServerMark id={server.id} server={server} size="cell" />
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 max-md:flex-nowrap">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 as-rows:flex-nowrap">
             <TextLink
               asChild
               variant="table"
-              className="wrap-anywhere text-foreground max-md:truncate"
+              className="wrap-anywhere text-foreground as-rows:truncate"
             >
               <Link
                 to="/settings/workspace/mcp-servers/$serverId"
@@ -383,11 +383,11 @@ function ServerRow({
                 {mcpServerTitle(server)}
               </Link>
             </TextLink>
-            {/* On a phone the server's page says it: a row there is two lines. */}
+            {/* The server's page says it where a row is two lines. */}
             <Text
               as="span"
               variant="meta"
-              className="wrap-anywhere max-md:hidden"
+              className="wrap-anywhere as-rows:hidden"
             >
               {new URL(server.url).host}
             </Text>
@@ -404,7 +404,7 @@ function ServerRow({
             </StatusText>
           )}
           {server.session_left_out ? (
-            <Badge variant="amber" className="max-md:hidden">
+            <Badge variant="amber" className="as-rows:hidden">
               {t("workspaceMcp.leftOut.short")}
             </Badge>
           ) : null}

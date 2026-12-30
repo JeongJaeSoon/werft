@@ -84,7 +84,7 @@ export function AuditRetention({
   const current = workspace.settings.audit_retention_days;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:justify-between">
         <Text variant="meta">
           {t(copied ? "auditExport.copied" : "auditLog.retention", {
             days: String(current),

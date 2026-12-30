@@ -73,7 +73,7 @@ export function FilterMenu({
         data-filtered={filtered ? "" : undefined}
         className={cn(
           buttonVariants({ variant: "outline" }),
-          "gap-1.5 border-border px-3 font-normal hover:border-subtle-foreground",
+          "justify-between gap-1.5 border-border px-3 font-normal hover:border-subtle-foreground",
           filtered && "bg-active",
           className,
         )}
@@ -97,7 +97,7 @@ export function FilterMenu({
       <PopoverContent
         align="end"
         // A long list (every member) scrolls within the room below the chip.
-        className="max-h-(--radix-popover-content-available-height) w-56 overflow-y-auto p-1"
+        className="max-h-(--radix-popover-content-available-height) w-56 overflow-y-auto rounded-menu p-1"
         aria-labelledby={labelId}
         onOpenAutoFocus={(event) => {
           // Start on the current choice, as a select does.

@@ -195,7 +195,7 @@ function ProviderTable({
   const { t, locale } = useI18n();
   return (
     <TableContainer label={t("loginProviders.services")} framed>
-      <Table aria-label={t("loginProviders.services")}>
+      <Table aria-label={t("loginProviders.services")} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={1}>
@@ -204,12 +204,7 @@ function ProviderTable({
             <TableHead scope="col" ratio={0} variant="nowrap">
               {t("loginProviders.column.state")}
             </TableHead>
-            <TableHead
-              scope="col"
-              ratio={0}
-              variant="nowrap"
-              className="max-md:hidden"
-            >
+            <TableHead scope="col" ratio={0} variant="nowrap">
               {t("loginProviders.column.tested")}
             </TableHead>
           </TableRow>
@@ -228,17 +223,17 @@ function ProviderTable({
                     </Link>
                   </TextLink>
                   <Code
-                    className="max-md:wrap-anywhere md:truncate"
+                    className="truncate as-rows:whitespace-normal as-rows:wrap-anywhere"
                     title={provider.issuer}
                   >
                     {provider.issuer}
                   </Code>
                 </RowLines>
               </TableCell>
-              <TableCell variant="nowrap">
+              <TableCell variant="nowrap" keepOnPhone>
                 <StateBadge state={provider.state} />
               </TableCell>
-              <TableCell variant="nowrap" className="max-md:hidden">
+              <TableCell variant="nowrap">
                 <Text as="span" variant="meta">
                   {provider.tested_at ? (
                     <TableTime value={provider.tested_at} locale={locale} />

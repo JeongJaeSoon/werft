@@ -1,5 +1,5 @@
 import type { UsageBreakdownResponse } from "@werft-ai/contracts";
-import { SearchInput, Text } from "@werft-ai/ui";
+import { FilterBar, SearchInput, Text } from "@werft-ai/ui";
 import { type JSX, type ReactNode, useEffect, useRef, useState } from "react";
 import { useWerft } from "../../provider.tsx";
 import { USAGE_BREAKDOWN_MESSAGES } from "./usage-breakdown-messages.ts";
@@ -142,7 +142,7 @@ export function UsageBreakdown({
           : ""}
       </output>
       {findable ? (
-        <div className="px-4">
+        <FilterBar className="px-4">
           <SearchInput
             aria-label={messages.find}
             type="search"
@@ -154,9 +154,8 @@ export function UsageBreakdown({
               typed.current = true;
               setText(event.currentTarget.value);
             }}
-            wrapperClassName="max-w-none sm:w-60"
           />
-        </div>
+        </FilterBar>
       ) : null}
       {error ? (
         <div className="px-4">{error}</div>

@@ -69,7 +69,6 @@ export function InstallationSelect({
       </FieldLabel>
       <NativeSelect
         id={selectId}
-        size="sm"
         value={String(page.installation_id ?? "")}
         onChange={(event) => onInstallation(Number(event.target.value))}
       >
