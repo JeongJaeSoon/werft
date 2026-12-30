@@ -9,12 +9,7 @@ import {
   type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
-import {
-  errorResult,
-  jsonResult,
-  type ScheduledWorkArgs,
-  scheduledWorkTool,
-} from "../extensions/index.ts";
+import { errorResult, jsonResult } from "../extensions/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import {
   COVERS_READ_SO,
@@ -27,6 +22,8 @@ import {
   type RoutinesCovered,
   routineChangesOf,
   routinePages,
+  type ScheduledWorkArgs,
+  scheduledWorkTool,
   type ToldRoutine,
   toldChannelNames,
   toldRoutine,

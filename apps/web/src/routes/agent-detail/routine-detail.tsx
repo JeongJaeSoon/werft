@@ -74,13 +74,13 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { ProposalAnswers } from "../../components/proposal-answers.tsx";
-import { reasonKey } from "../../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
+import { runBlocked, runReasons } from "./routine-run-reasons.ts";
 import {
   KindBadge,
   labelOf,
@@ -122,52 +122,6 @@ const PAUSED_REASON = {
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
-
-const RUN_REASON = {
-  previous_run_open: "agent.routines.run.reason.previous_run_open",
-  server_down: "agent.routines.run.serverDown",
-  failed: "agent.routines.run.reason.failed",
-  agent_stopped: "agent.routines.run.reason.agent_stopped",
-  no_agent_manager: "agent.routines.run.reason.no_agent_manager",
-  place_unreachable: "agent.routines.run.reason.place_unreachable",
-  thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
-  budget_refused: "agent.routines.run.reason.budget_refused",
-  budget_zero: "agent.routines.run.reason.budget_zero",
-  provider_refused: "agent.routines.run.reason.provider_refused",
-  membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
-  guest_instructions: "agent.routines.run.reason.guest_instructions",
-  writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
-  channel_shared: "agent.routines.run.reason.channel_shared",
-  sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
-  channel_guests: "agent.routines.run.reason.channel_guests",
-  unchanged: "agent.routines.run.reason.unchanged",
-  no_sources: "agent.routines.run.reason.no_sources",
-  source_unreadable: "agent.routines.run.reason.source_unreadable",
-  awaited_input: "agent.routines.run.reason.awaited_input",
-  source_deleted: "agent.routines.run.reason.source_deleted",
-} as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
-
-/** A `task` routine watches no place: what was not read is its packages. */
-const TASK_RUN_REASON = {
-  ...RUN_REASON,
-  source_unreadable: "agent.routines.run.reason.packages_unread",
-} as const satisfies Record<keyof typeof RUN_REASON, MessageKey>;
-
-const runReasons = (kind: Routine["kind"]) =>
-  kind === "task" ? TASK_RUN_REASON : RUN_REASON;
-
-/** Why a run asked for now did not open, or null for any other refusal. */
-function runBlocked(
-  t: Translate,
-  kind: Routine["kind"],
-  error: ApiError,
-): string | null {
-  const reason = reasonKey(error, runReasons(kind));
-  if (reason === null) return null;
-  return reason === RUN_REASON.previous_run_open
-    ? t("agent.routines.runNow.running")
-    : t("agent.routines.runNow.blocked", { reason: t(reason) });
-}
 
 export function RoutineDetailScreen() {
   const { id, routineId } = useParams({

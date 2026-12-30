@@ -3,8 +3,8 @@ import {
   type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
-} from "../part.ts";
-import { routineFields } from "./scheduled-work.ts";
+} from "../extensions/index.ts";
+import { routineFields } from "./scheduled-work-definition.ts";
 
 const input = z.strictObject({
   name: routineFields.name,

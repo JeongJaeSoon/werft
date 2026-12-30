@@ -81,6 +81,7 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
   scheduled_work: "agent.conversations.tool.scheduled_work",
+  stop_work: "agent.conversations.tool.stop_work",
   list_repositories: "agent.conversations.tool.list_repositories",
   read_repository_tree: "agent.conversations.tool.read_repository_tree",
   read_repository_file: "agent.conversations.tool.read_repository_file",

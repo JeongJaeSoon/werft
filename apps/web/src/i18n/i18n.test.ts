@@ -213,6 +213,11 @@ import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
+  routineCardsEn,
+  routineCardsJa,
+  routineCardsKo,
+} from "./routine-cards.ts";
+import {
   runtimePackagesEn,
   runtimePackagesJa,
   runtimePackagesKo,
@@ -1041,6 +1046,7 @@ describe("i18n", () => {
         watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
+        routineCardsKo,
         agentMemoryKo,
         agentMenuKo,
         accessLogKo,
@@ -1139,6 +1145,7 @@ describe("i18n", () => {
         watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
+        routineCardsJa,
         agentMemoryJa,
         agentMenuJa,
         accessLogJa,
@@ -1237,6 +1244,7 @@ describe("i18n", () => {
         watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
+        routineCardsEn,
         agentMemoryEn,
         agentMenuEn,
         accessLogEn,

@@ -41,6 +41,9 @@ export const routineCardDedupeKey = (cardId: string) =>
 /** As long as an edit Slack never answered may still land. */
 const EDIT_WINDOW_MS = 5 * 60_000;
 
+/** How many cards one place is read with. */
+const LISTED = 200;
+
 type CardRow = {
   id: string;
   workspace_id: string;
@@ -397,9 +400,33 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
               ? sql`session_id = ${of.sessionId}::uuid`
               : sql`topic_id = ${of.topicId}::uuid`
           }
-          ORDER BY created_at, id`),
+          ORDER BY created_at DESC, id DESC LIMIT ${LISTED}`),
       );
-      return rows.map(cardOf);
+      return rows.map(cardOf).reverse();
+    },
+
+    async turnsOf(cards) {
+      const turnIds = new Map<string, string>();
+      const inSessions: string[] = [];
+      for (const { id, place } of cards) {
+        if ("turnId" in place) turnIds.set(id, place.turnId);
+        else inSessions.push(id);
+      }
+      if (inSessions.length > 0) {
+        const rows = rowsOf<{ id: string; turn_id: string }>(
+          await db.execute(sql`
+            SELECT card.id, turns.id::text AS turn_id
+            FROM routine_cards AS card
+            JOIN turns ON turns.session_id = card.session_id
+              AND turns.sequence = card.turn_sequence
+            WHERE card.id IN (${sql.join(
+              inSessions.map((id) => sql`${id}::uuid`),
+              sql`, `,
+            )})`),
+        );
+        for (const row of rows) turnIds.set(row.id, row.turn_id);
+      }
+      return turnIds;
     },
 
     refresh: (card, routine) =>

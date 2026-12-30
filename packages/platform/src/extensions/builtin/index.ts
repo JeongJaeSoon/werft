@@ -56,17 +56,9 @@ export {
   progressPart,
 } from "./parts/progress.ts";
 export {
-  proposeRoutineTool,
-  type RoutineProposalArgs,
-} from "./parts/propose-routine.ts";
-export {
   type RepositoryCommandStore,
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";
-export {
-  type ScheduledWorkArgs,
-  scheduledWorkTool,
-} from "./parts/scheduled-work.ts";
 export {
   type FileSender,
   sendFilesPart,

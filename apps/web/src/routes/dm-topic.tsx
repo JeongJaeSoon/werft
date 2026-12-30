@@ -69,6 +69,7 @@ import {
 } from "./dm-state.ts";
 import { openPace } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
+import { TurnRoutineCards } from "./routine-cards.tsx";
 
 /** A thread's own messages, the newest page first; each page is oldest first. */
 function useTopic(agentId: string, topicId: string) {
@@ -164,7 +165,7 @@ export function DmConversation({
       {messages.length === 0 ? (
         <EmptyState size="sm" title={t("dm.messages.none")} />
       ) : (
-        <TopicMessages agent={agent} messages={messages} />
+        <TopicMessages agent={agent} topicId={topicId} messages={messages} />
       )}
     </DmScroll>
   );
@@ -232,7 +233,7 @@ export function TopicLead({
         </Button>
       ) : null}
       {messages.length === 0 ? null : (
-        <TopicMessages agent={agent} messages={messages} />
+        <TopicMessages agent={agent} topicId={topicId} messages={messages} />
       )}
     </div>
   );
@@ -266,9 +267,11 @@ export function Time({ at }: { readonly at: string }) {
 
 function TopicMessages({
   agent,
+  topicId,
   messages,
 }: {
   readonly agent: AgentListItem;
+  readonly topicId: string;
   readonly messages: readonly DmMessage[];
 }) {
   const { t, locale } = useI18n();
@@ -375,6 +378,15 @@ function TopicMessages({
                 </div>
               )}
             </ChatMessage>,
+          ),
+          line(
+            `c-${key}`,
+            <TurnRoutineCards
+              agentId={agent.id}
+              topicId={topicId}
+              turnId={answer?.id}
+            />,
+            true,
           ),
         ];
       })}

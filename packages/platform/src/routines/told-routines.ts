@@ -1,9 +1,9 @@
 import type { RoutineRunOutcome, RoutineRunReason } from "@werft-ai/contracts";
 import type { AgentError } from "@werft-ai/contracts/agent-error";
-import type { ScheduledWorkArgs } from "../extensions/index.ts";
 import type { RoutineCard } from "./ports/routine-card-store.ts";
 import type { RoutineRequest } from "./routine-cards.ts";
 import { RUN_REASON_WORDS } from "./routine-reasons.ts";
+import type { ScheduledWorkArgs } from "./scheduled-work-definition.ts";
 import { localDateTimeAt, resolvedTimeZone } from "./zoned-time.ts";
 
 export type RoutineLastRun = {

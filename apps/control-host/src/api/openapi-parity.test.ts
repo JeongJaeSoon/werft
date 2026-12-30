@@ -148,7 +148,6 @@ import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
-import { registerRoutineCardRoutes } from "./routes/agents/routine-cards.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
@@ -215,6 +214,7 @@ import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rol
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";

@@ -7804,7 +7804,7 @@ export interface paths {
         };
         /**
          * The routine cards of a session or a conversation
-         * @description The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.
+         * @description The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine: the latest 200, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -31109,12 +31109,8 @@ export interface components {
                 channel_name: string | null;
                 /** @description Its results go in one thread rather than a new one a run. */
                 in_thread: boolean;
-                asked_in: {
-                    turn_sequence: number;
-                } | {
-                    /** Format: uuid */
-                    turn_id: string;
-                };
+                /** @description The turn it was last asked for in, of the session or the conversation. */
+                turn_id: string;
                 decided_by_user_id: string | null;
                 decided_at: string | null;
             }[];
@@ -31215,12 +31211,8 @@ export interface components {
                 channel_name: string | null;
                 /** @description Its results go in one thread rather than a new one a run. */
                 in_thread: boolean;
-                asked_in: {
-                    turn_sequence: number;
-                } | {
-                    /** Format: uuid */
-                    turn_id: string;
-                };
+                /** @description The turn it was last asked for in, of the session or the conversation. */
+                turn_id: string;
                 decided_by_user_id: string | null;
                 decided_at: string | null;
             };
@@ -86386,9 +86378,7 @@ export interface operations {
                      *           "channel_id": "C0123456789",
                      *           "channel_name": "deploys",
                      *           "in_thread": false,
-                     *           "asked_in": {
-                     *             "turn_sequence": 3
-                     *           },
+                     *           "turn_id": "42",
                      *           "decided_by_user_id": null,
                      *           "decided_at": null
                      *         }
@@ -86538,9 +86528,7 @@ export interface operations {
                      *         "channel_id": "C0123456789",
                      *         "channel_name": "deploys",
                      *         "in_thread": false,
-                     *         "asked_in": {
-                     *           "turn_sequence": 3
-                     *         },
+                     *         "turn_id": "42",
                      *         "decided_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "decided_at": "2026-12-14T02:10:00.000Z"
                      *       }

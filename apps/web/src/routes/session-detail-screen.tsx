@@ -12,7 +12,7 @@ import {
   SessionDetail,
   type SessionDetailProps,
 } from "@werft-ai/react/blocks";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode, useMemo } from "react";
 import { useMe } from "../auth/guard.tsx";
 import {
   budgetZeroRefusal,
@@ -34,6 +34,7 @@ import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { useDmThread } from "./dm-talk-data.ts";
+import { useCardsUnderAnswers } from "./routine-cards.tsx";
 import { SessionAddressAsk } from "./session-address-ask.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import {
@@ -88,7 +89,23 @@ export function useSessionChatProps(id: string): {
   const session = useSession(id).data;
   const stop = useSessionEmergencyStop(session);
   const control = useControlReason(session);
-  const { underAnswers, ...offers } = useRefusedUnderAnswers(session?.id);
+  const { underAnswers: refused, ...offers } = useRefusedUnderAnswers(
+    session?.id,
+  );
+  const cards = useCardsUnderAnswers(session?.id);
+  const underAnswers = useMemo(
+    () =>
+      new Map(
+        [...new Set([...cards.keys(), ...refused.keys()])].map((turnId) => [
+          turnId,
+          <Fragment key={turnId}>
+            {cards.get(turnId)}
+            {refused.get(turnId)}
+          </Fragment>,
+        ]),
+      ),
+    [cards, refused],
+  );
   const viewOnly =
     session?.view_only === true ? t("session.viewOnly.control") : undefined;
   const why = viewOnly ?? control;

@@ -1900,6 +1900,7 @@ const CLASS_ERROR_CODES = {
   PluginTreeError: "EXTENSION_INVALID",
   QuotaProbeNameTakenError: "WORKSPACE_STORAGE_FAILED",
   ReleaseIdentityError: "RELEASE_UNIDENTIFIED",
+  RoutineCardMovedError: "ROUTINE_TRANSITION_REFUSED",
   RoutineTransitionRefusedError: "ROUTINE_TRANSITION_REFUSED",
   RuntimeMismatch: "RUNTIME_UNAVAILABLE",
   SharedToolsError: "FORBIDDEN",

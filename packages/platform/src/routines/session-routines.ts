@@ -7,8 +7,6 @@ import type { Caller } from "../access-control/index.ts";
 import {
   errorResult,
   jsonResult,
-  proposeRoutineTool,
-  scheduledWorkTool,
   type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpToolResult,
@@ -16,11 +14,13 @@ import {
 import { aloneThere, outsidersRead } from "../sessions/index.ts";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
 import type { WorkReadStore } from "../sessions/ports/work-store.ts";
+import { proposeRoutineTool } from "./propose-routine-definition.ts";
 import type {
   RoutineCards,
   RoutineRequest,
   RoutineRequestRefusal,
 } from "./routine-cards.ts";
+import { scheduledWorkTool } from "./scheduled-work-definition.ts";
 import {
   COVERS_READ_SO,
   cardUp,

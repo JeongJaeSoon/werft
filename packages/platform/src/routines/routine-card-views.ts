@@ -32,7 +32,7 @@ const notFound = (error: unknown) =>
  * console: they are listed there, and pressed there, by nobody else.
  */
 export function createRoutineCardViews(deps: {
-  cards: Pick<RoutineCardStore, "find" | "listOf">;
+  cards: Pick<RoutineCardStore, "find" | "listOf" | "turnsOf">;
   press: RoutineCards["press"];
   /** Rejects with NOT_FOUND where the caller may not read the place. */
   readable(
@@ -46,9 +46,17 @@ export function createRoutineCardViews(deps: {
     channelId: string,
   ): Promise<{ name: string } | null>;
 }) {
+  const viewsOf = async (caller: Caller, cards: readonly RoutineCard[]) => {
+    const turns = await deps.cards.turnsOf(cards);
+    return Promise.all(
+      cards.map((card) => viewOf(caller, card, turns.get(card.id) ?? "")),
+    );
+  };
+
   const viewOf = async (
     caller: Caller,
     card: RoutineCard,
+    turnId: string,
   ): Promise<RoutineCardView> => {
     const channel = await deps.channelNamed(
       caller,
@@ -67,10 +75,7 @@ export function createRoutineCardViews(deps: {
       channel_id: channel === null ? null : card.channelId,
       channel_name: channel?.name ?? null,
       in_thread: card.threadTs !== null,
-      asked_in:
-        "sessionId" in card.place
-          ? { turn_sequence: card.place.turnSequence }
-          : { turn_id: card.place.turnId },
+      turn_id: turnId,
       decided_by_user_id: card.decidedByUserId,
       decided_at: card.decidedAt?.toISOString() ?? null,
     };
@@ -106,9 +111,7 @@ export function createRoutineCardViews(deps: {
           throw error;
         }
       }
-      return {
-        items: await Promise.all(cards.map((card) => viewOf(caller, card))),
-      };
+      return { items: await viewsOf(caller, cards) };
     },
 
     /**
@@ -125,10 +128,9 @@ export function createRoutineCardViews(deps: {
       await readableCard(caller, card);
       try {
         const pressed = await deps.press(caller, cardId, version);
-        return {
-          outcome: pressed.outcome,
-          card: await viewOf(caller, pressed.card),
-        };
+        const [now] = await viewsOf(caller, [pressed.card]);
+        if (now === undefined) throw NOT_FOUND();
+        return { outcome: pressed.outcome, card: now };
       } catch (error) {
         // They read the card, so it is no secret that there is one: what they
         // may not see is its routine's agent.

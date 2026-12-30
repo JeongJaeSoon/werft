@@ -1,9 +1,6 @@
 import type { ConversationHandoffTool } from "@werft-ai/contracts";
-import {
-  scheduledWorkTool,
-  stopWorkTool,
-  turnToolOf,
-} from "../extensions/index.ts";
+import { stopWorkTool, turnToolOf } from "../extensions/index.ts";
+import { scheduledWorkTool } from "../routines/index.ts";
 
 const unanswered = () => Promise.reject(new Error("only its definition"));
 

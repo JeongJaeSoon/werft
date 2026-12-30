@@ -9,7 +9,7 @@ import {
   type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
-} from "../part.ts";
+} from "../extensions/index.ts";
 
 /** One object for every kind of schedule, which the contract then judges. */
 const schedule = z

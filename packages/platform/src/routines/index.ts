@@ -22,6 +22,10 @@ export {
   routineCounts,
 } from "./routine-schedule.ts";
 export {
+  type ScheduledWorkArgs,
+  scheduledWorkTool,
+} from "./scheduled-work-definition.ts";
+export {
   COVERS_READ_SO,
   cardUp,
   DONE_NOW,

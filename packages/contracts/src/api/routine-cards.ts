@@ -53,10 +53,10 @@ export const routineCardSchema = z
     in_thread: z.boolean().meta({
       description: "Its results go in one thread rather than a new one a run.",
     }),
-    asked_in: z.union([
-      z.object({ turn_sequence: z.int().min(1) }).strict(),
-      z.object({ turn_id: z.uuid() }).strict(),
-    ]),
+    turn_id: z.string().meta({
+      description:
+        "The turn it was last asked for in, of the session or the conversation.",
+    }),
     decided_by_user_id: userIdSchema.nullable(),
     decided_at: timestampSchema.nullable(),
   })

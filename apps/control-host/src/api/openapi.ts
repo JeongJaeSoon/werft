@@ -1887,7 +1887,7 @@ const EXAMPLE_ROUTINE_CARD = {
   channel_id: EXAMPLE_ROUTINE.channel_id,
   channel_name: "deploys",
   in_thread: false,
-  asked_in: { turn_sequence: 3 },
+  turn_id: "42",
   decided_by_user_id: null,
   decided_at: null,
 };
@@ -14082,7 +14082,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The routine cards of a session or a conversation",
     description:
-      "The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.",
+      "The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine: the latest 200, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListRoutineCardsQuery",
     success: {
