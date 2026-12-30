@@ -507,18 +507,10 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
       `${line}h-9.25`,
     );
-    const wrapper = screen.getByRole("searchbox", {
-      name: "제목이나 ID로 찾기",
-    }).parentElement;
-    expect(classes(wrapper)).toEqual(
-      expect.arrayContaining([
-        "w-full",
-        "max-w-none",
-        "flex-none",
-        "md:w-60.5",
-      ]),
-    );
-    expect(classes(wrapper?.parentElement)).toContain("md:mt-2");
+    const bar = screen
+      .getByRole("searchbox", { name: "제목이나 ID로 찾기" })
+      .closest("[data-slot=filter-bar]");
+    expect(classes(bar)).toContain("md:mt-2");
   });
 });
 
@@ -1306,9 +1298,9 @@ describe("sessions list", () => {
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
       // The phone's line under the title: status · agent · requester · start,
-      // the dots parts of their own.
+      // the dots parts of their own, each name after its face.
       expect.stringMatching(
-        /^배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
+        /^배포 점검진행 중·RHRelease helper·하나김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "작업 상태: 진행 중",
@@ -1407,7 +1399,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기실패 복구 필요·Release helper·\d+월 .+/,
+      /^미리 본 세션미리보기실패 복구 필요·RHRelease helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
@@ -1533,7 +1525,7 @@ describe("sessions list", () => {
     // The search box leads the toolbar row, ahead of the relation select.
     expect(
       document
-        .querySelector("[data-slot=list-toolbar]")
+        .querySelector("[data-slot=filter-bar]")
         ?.firstElementChild?.getAttribute("data-slot"),
     ).toBe("search-input");
 

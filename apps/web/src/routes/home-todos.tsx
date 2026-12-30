@@ -700,7 +700,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
           type="button"
           size="sm"
           variant="outline"
-          className="mt-3 max-md:min-h-11 max-md:w-full"
+          className="mt-3 max-md:w-full"
           onClick={more}
         >
           {t("home.todo.more", { count: left })}

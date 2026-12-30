@@ -1087,32 +1087,22 @@ function Installations({
   return section(
     <div className="flex flex-col gap-2">
       <TableContainer label={t("github.table.label")} framed>
-        <Table aria-label={t("github.table.label")}>
+        <Table aria-label={t("github.table.label")} stackOnPhone>
           <TableHeader>
             <TableRow>
               <TableHead scope="col" ratio={1.2}>
                 {t("github.table.name")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("github.table.type")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="numeric"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="numeric">
                 {t("github.table.repositories")}
               </TableHead>
-              <TableHead scope="col" ratio={1} className="max-md:hidden">
+              <TableHead scope="col" ratio={1}>
                 {t("github.table.app")}
               </TableHead>
-              <TableHead scope="col" ratio={1.2} className="max-md:hidden">
+              <TableHead scope="col" ratio={1.2}>
                 {t("github.table.connectedBy")}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="nowrap">
@@ -1138,39 +1128,33 @@ function Installations({
                   <TableCell
                     role="rowheader"
                     className="whitespace-normal py-2"
+                    summary={
+                      <RowLines>
+                        <span>{moved.filter(Boolean).join(" · ")}</span>
+                        <span>
+                          {t("github.table.connectedLine", {
+                            by: connectedBy(installation),
+                          })}
+                        </span>
+                      </RowLines>
+                    }
                   >
-                    <RowLines>
-                      <Text as="span" weight="medium" truncate>
-                        {installation.account}
-                      </Text>
-                      <Text as="span" variant="meta" className="md:hidden">
-                        {moved.filter(Boolean).join(" · ")}
-                      </Text>
-                      <Text as="span" variant="meta" className="md:hidden">
-                        {t("github.table.connectedLine", {
-                          by: connectedBy(installation),
-                        })}
-                      </Text>
-                    </RowLines>
+                    <Text as="span" weight="medium" truncate>
+                      {installation.account}
+                    </Text>
                   </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
+                  <TableCell variant="nowrap">
                     <Text as="span" variant="sub">
                       {type(installation)}
                     </Text>
                   </TableCell>
-                  <TableCell variant="numeric" className="max-md:hidden">
-                    {repos(installation)}
-                  </TableCell>
-                  <TableCell className="max-md:hidden">
-                    {connection.name}
-                  </TableCell>
-                  <TableCell className="max-md:hidden">
-                    {connectedBy(installation)}
-                  </TableCell>
-                  <TableCell variant="nowrap">
+                  <TableCell variant="numeric">{repos(installation)}</TableCell>
+                  <TableCell>{connection.name}</TableCell>
+                  <TableCell>{connectedBy(installation)}</TableCell>
+                  <TableCell variant="nowrap" keepOnPhone>
                     <InstallationState installation={installation} />
                   </TableCell>
-                  <TableCell variant="actions">
+                  <TableCell variant="actions" keepOnPhone>
                     {installation.detail?.html_url ? (
                       <RowMenu
                         label={t("github.table.rowMenu", { name: label })}

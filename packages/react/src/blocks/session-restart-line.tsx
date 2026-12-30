@@ -97,7 +97,6 @@ function EndedWait({
           type="button"
           variant="outline"
           size="sm"
-          className="max-md:min-h-11"
           aria-label={t("session.restart.againLabel", { what: title })}
           // Not `disabled`: a refused press would leave the keyboard nowhere.
           aria-disabled={rearm.isPending || undefined}

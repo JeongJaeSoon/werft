@@ -88,10 +88,11 @@ body {
   font-family: var(--werft-font-sans);
 }
 
+/* A line field draws its own (packages/ui, styles.css). */
 a:focus-visible,
 button:focus-visible,
-input:focus-visible,
-select:focus-visible,
+input:not(.werft-line-field):focus-visible,
+select:not(.werft-line-field):focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--werft-color-focus-ring);
   outline-offset: 2px;

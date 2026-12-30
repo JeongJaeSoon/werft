@@ -17,6 +17,7 @@ import {
   Badge,
   Card,
   EmptyState,
+  FilterBar,
   Link,
   Page,
   Section,
@@ -196,7 +197,7 @@ export function AchievementsScreen() {
       <AchievementTabs current="/achievements" />
 
       <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap gap-2">
+        <FilterBar>
           <SelectFilter
             label={t("achievements.filter.period")}
             value={period}
@@ -230,7 +231,7 @@ export function AchievementsScreen() {
               ),
             ]}
           />
-        </div>
+        </FilterBar>
         {figures.isError && !data ? (
           <Card className="py-0">
             <LoadFailure

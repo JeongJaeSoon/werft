@@ -160,10 +160,24 @@ describe("the owner sessions table's columns", () => {
       "numeric",
       "default",
     ]);
-    // The phone shows no sum line.
+    // Rows show no sum line.
     expect(classes(screen.getByRole("table").querySelector("tfoot"))).toContain(
-      "max-md:hidden",
+      "as-rows:hidden",
     );
+    // A tablet's columns: title, agent, state, start, cost and the buttons,
+    // with the sum still under the costs.
+    const onTablet = (cells: readonly Element[]) =>
+      cells.flatMap((cell, at) =>
+        cell.classList.contains("max-lg:hidden") ? [] : [at],
+      );
+    const table = screen.getByRole("table");
+    expect(onTablet([...table.querySelectorAll("th")])).toEqual([
+      0, 1, 2, 5, 7, 8,
+    ]);
+    expect(onTablet(cells)).toEqual([0, 1, 2, 5, 7, 8]);
+    expect(onTablet([...table.querySelectorAll("tfoot td")])).toEqual([
+      0, 1, 2, 6, 7, 8,
+    ]);
   });
 
   test("the quieter cells are the design's subtle grey; no cell shows the id; a duration in progress is in the cell's own colour", async () => {
@@ -471,13 +485,7 @@ describe("the owner sessions table's status", () => {
     show([session]);
     const line = phoneLine(await rowOf(session));
     const parts = line?.firstElementChild as HTMLElement;
-    expect(classes(parts)).toEqual([
-      "block",
-      "truncate",
-      "*:mr-1.5",
-      "*:last:mr-0",
-      "[&_[data-slot=avatar]]:hidden",
-    ]);
+    expect(classes(parts)).toContain("gap-1.5");
     // One line, with the start as its last part.
     expect(line?.children).toHaveLength(1);
     expect(parts.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -485,13 +493,13 @@ describe("the owner sessions table's status", () => {
     );
     expect(
       Array.from(parts.children)
-        .slice(0, 7)
+        .slice(0, 6)
         .map((part) => [part.textContent, part.getAttribute("aria-hidden")]),
     ).toEqual([
-      ["실패", null],
-      ["복구 필요", null],
+      ["실패 복구 필요", null],
       ["·", "true"],
-      [AGENT, null],
+      // Letters stand for the face of an agent whose character is not known.
+      [`RH${AGENT}`, null],
       ["·", "true"],
       ["하나김하나", null],
       ["·", "true"],

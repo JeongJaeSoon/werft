@@ -29,6 +29,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  FilterBar,
   formatTableDateTime,
   Input,
   Page,
@@ -326,7 +327,7 @@ function Requests({ names }: { readonly names: ConversationNames }) {
                       {reason}
                     </TableCell>
                     <TableCell variant="actions" keepOnPhone>
-                      <span className="inline-flex gap-1.5 max-md:flex-col max-md:gap-2">
+                      <span className="inline-flex gap-1.5 as-rows:gap-3 max-md:as-rows:flex-col">
                         <Button
                           id={hideButtonId(request.id)}
                           type="button"
@@ -628,15 +629,16 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
         <EmptyState title={t("hiddenConversations.none")} />
       ) : (
         <div className="flex flex-col gap-4">
-          <SearchInput
-            type="search"
-            aria-label={t("hiddenConversations.search")}
-            placeholder={t("hiddenConversations.search")}
-            maxLength={SEARCH_MAX}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            wrapperClassName="w-full max-w-none flex-none sm:w-60"
-          />
+          <FilterBar>
+            <SearchInput
+              type="search"
+              aria-label={t("hiddenConversations.search")}
+              placeholder={t("hiddenConversations.search")}
+              maxLength={SEARCH_MAX}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </FilterBar>
           {rows.length === 0 ? (
             <Text role="status" variant="meta">
               {t("hiddenConversations.noMatch")}

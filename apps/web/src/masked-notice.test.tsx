@@ -80,7 +80,9 @@ describe("the notice that a pasted key was masked", () => {
         within(box).getByRole("button", { name: words["common.dismiss"] }),
       );
       await waitFor(() =>
-        expect(screen.queryByText(words["common.reasonMasked"])).toBeNull(),
+        expect(
+          screen.queryAllByText(words["common.reasonMasked"]),
+        ).toHaveLength(0),
       );
     });
   }

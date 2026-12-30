@@ -209,7 +209,7 @@ export function MemberFrozenScreen() {
                   <TableCell
                     keepOnPhone
                     variant="actions"
-                    className={`${PHONE_LINE} max-md:text-left`}
+                    className={`${PHONE_LINE} as-rows:text-left`}
                   >
                     <span className="inline-flex gap-2">
                       {ENDED_ADMISSION_STATES.includes(

@@ -1526,27 +1526,13 @@ describe("에이전트 상세 탭", () => {
         .map((head) => head.textContent),
     ).toEqual(["저장 시각", "만든 사람", "바뀐 것", "되돌리기"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    // Its own column, and the line a phone shows instead.
-    await within(row).findAllByText(/이민호/);
+    await within(row).findByText("이민호");
     expect(historyCells(row)).toEqual([
       "10월 11일 10:00지금 쓰는 설정",
       "이민호",
     ]);
-    // A phone drops the first two columns; the change's own cell says both.
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .filter((head) => !head.classList.contains("max-md:hidden"))
-        .map((head) => head.textContent),
-    ).toEqual(["바뀐 것", "되돌리기"]);
-    expect(
-      within(row)
-        .getAllByRole("cell")
-        .filter((cell) => !cell.classList.contains("max-md:hidden")),
-    ).toHaveLength(2);
-    expect(row.querySelector("td span.md\\:hidden")?.textContent).toBe(
-      "10월 11일 10:00지금 쓰는 설정이민호",
-    );
+    // Drawn as rows on a phone, a row drops none of its cells.
+    expect(row.querySelectorAll("td + td:not([data-keep])")).toHaveLength(0);
     expect(
       within(menu.page())
         .getAllByRole("heading")

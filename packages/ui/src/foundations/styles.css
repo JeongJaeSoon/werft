@@ -136,13 +136,13 @@
    * padding outside the words, so a row's ground has round ends there while
    * the words keep the title's edge. The thin line under a row is drawn, not a
    * border, so it can end where the words end, and it gives way to a ground on
-   * either side of it. A phone's stacked rows keep their own line (table.tsx).
+   * either side of it. A stacked table's rows keep their own line (table.tsx).
    * A card whose table goes edge to edge sets --werft-table-line-inset and
    * --werft-table-row-radius to 0.
    */
   @media (min-width: 48rem) {
     [data-slot="table-container"]:not([data-framed])
-      > [data-slot="table"]
+      > [data-slot="table"]:not([data-narrow])
       > :is(thead, tbody)
       > tr {
       > :is(th, td) {
@@ -199,7 +199,7 @@
       }
     }
     [data-slot="table-container"]:not([data-framed])
-      > [data-slot="table"]
+      > [data-slot="table"]:not([data-narrow])
       > tbody
       > :is(tr:hover, tr:has(+ tr:hover), tr:last-child)
       > td {
@@ -332,6 +332,33 @@
     }
     to {
       opacity: 0.5;
+    }
+  }
+
+  [data-icon-first] > svg:first-child,
+  [data-icon-first] > .werft-button__held > svg:first-child {
+    margin-inline-start: -0.125rem;
+  }
+
+  [data-werft-button]:is(.w-full, .flex-1):not([data-variant="link"]) {
+    --werft-press-scale: 0.98;
+  }
+
+  [data-toast-box] {
+    animation: werft-toast-in var(--werft-motion-enter) var(--werft-motion-ease);
+  }
+  [data-toast-box][data-leaving] {
+    animation: werft-toast-out var(--werft-motion-leave) ease-in both;
+  }
+  @keyframes werft-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--werft-space-3));
+    }
+  }
+  @keyframes werft-toast-out {
+    to {
+      opacity: 0;
     }
   }
 
@@ -719,26 +746,30 @@
   }
 
   /*
-   * A stacked row (table.tsx) on a phone opens wherever it is pressed: the
-   * link or plain button that names it, in its first cell, reaches over the
-   * whole row, and what else can be pressed in the row lies above it. A second
-   * link beside the name says so with `z-1`.
+   * A stacked table's row (table.tsx) opens wherever it is pressed: the link or
+   * plain button that names it, in its first cell, reaches over the whole row,
+   * and what else can be pressed in the row lies above it. A second link beside
+   * the name says so with `z-1`. One that is still a table there opens over
+   * its first cell alone.
    */
-  @media (width < 48rem) {
-    [data-stack] tr {
+  [data-narrow] tr {
+    position: relative;
+  }
+  /* Nothing to slide: a small button's 44px past the edge is no wider row. */
+  [data-slot="table-container"]:has(> [data-narrow]) {
+    overflow: clip;
+  }
+  /* A card's rounded corners cut its rows, which have room of their own. */
+  [data-slot="table-container"]:not([data-framed]):has(> [data-narrow]) {
+    overflow-clip-margin: var(--werft-space-2);
+  }
+  /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
+  [data-narrow] td:not([data-keep]) {
+    overflow: clip visible;
+  }
+  @media (width < 64rem) {
+    [data-stack]:not([data-narrow]) td:first-child {
       position: relative;
-    }
-    /* Nothing to slide: a small button's 44px past the edge is no wider row. */
-    [data-slot="table-container"]:has(> [data-stack]) {
-      overflow: clip;
-    }
-    /* A card's rounded corners cut its rows, which have room of their own. */
-    [data-slot="table-container"]:not([data-framed]):has(> [data-stack]) {
-      overflow-clip-margin: var(--werft-space-2);
-    }
-    /* Words end in "…" sideways; a small link's 44px reaches out up and down. */
-    [data-stack] td:not([data-keep]) {
-      overflow: clip visible;
     }
     [data-stack] td :is(a[href], button, [data-slot="switch"]) {
       position: relative;
@@ -761,8 +792,10 @@
         translate: none;
       }
     }
+  }
 
-    /* A choice and its words, one of a list: a thumb apart from the next. */
+  @media (width < 64rem) {
+    /* A choice and its words, one of a list: a finger apart from the next. */
     [data-slot="field"][data-orientation="horizontal"]:has(
         > :is([role="checkbox"], [role="radio"])
       ) {
@@ -925,8 +958,8 @@
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
       > [data-werft-button] {
-      flex: 1 1 auto;
-      height: 2.75rem;
+      flex: 1 1 0;
+      --werft-press-scale: 0.98;
     }
     [data-phone-window]
       :is([data-slot="dialog-footer"], [data-window-foot])
@@ -950,6 +983,202 @@
   }
 
   /* Controls --------------------------------------------------------------- */
+
+  /*
+   * How high an `sm` button stands is said by where it is: lower inside a row,
+   * as high as any other button outside one, and in a card or a notice inside
+   * a row. A button drawn as text keeps to its line.
+   */
+  :root,
+  :is(
+      [data-slot="card"],
+      [data-slot="alert"],
+      [data-slot="approval-card"],
+      [data-slot="question-card"],
+      [data-slot="chat-list"] > li
+    ) {
+    --werft-button-sm-height: var(--werft-control-height);
+    --werft-button-sm-padding: var(--werft-space-3);
+  }
+  tr,
+  li,
+  [data-slot$="-row"],
+  [data-slot="file-card"],
+  [data-werft-button][data-variant="link"] {
+    --werft-button-sm-height: var(--werft-control-height-sm);
+    --werft-button-sm-padding: var(--werft-space-2);
+  }
+
+  /*
+   * An input or a select where a finger presses it: 44px tall itself, as it can
+   * hold no layer (touch.ts), while its ground and line are drawn at the
+   * control height, the same as a button beside it. What is over is a clear
+   * border the margin gives back, so nothing around it moves.
+   */
+  @media (width < 64rem) {
+    .werft-line-field:not(.border-0) {
+      --werft-line-height: var(--werft-control-height);
+      --werft-line-color: var(--werft-color-control-line);
+      /* 1px less: a button's line lies outside its box. */
+      --werft-line-over: calc(
+        (var(--werft-touch-size) - var(--werft-line-height)) /
+        2 -
+        1px
+      );
+      height: var(--werft-touch-size);
+      margin-block: calc(-1px - var(--werft-line-over));
+      border-color: transparent;
+      border-width: var(--werft-line-over) 0;
+      border-radius:
+        var(--werft-radius-control) /
+        calc(var(--werft-radius-control) + var(--werft-line-over));
+      background-clip: padding-box;
+      box-shadow: inset 0 0 0 1px var(--werft-line-color);
+
+      &[data-size="sm"] {
+        --werft-line-height: var(--werft-control-height-sm);
+      }
+      &:enabled:hover {
+        --werft-line-color: var(--werft-color-subtle-foreground);
+      }
+      &[aria-invalid="true"] {
+        --werft-line-color: var(--werft-tone-danger-fg);
+      }
+      /* Around what is drawn, not around what is pressed. Clear rather than
+         gone: forced colours still draw it. */
+      &:focus-visible {
+        outline-color: transparent;
+        box-shadow: inset 0 0 0 2px var(--werft-color-focus-ring);
+      }
+    }
+  }
+
+  /* Setting rows ----------------------------------------------------------- */
+
+  [data-slot="setting-row-end"] > [data-slot="native-select-wrapper"] {
+    width: var(--werft-setting-control-width);
+  }
+  /* A live region with nothing to say yet takes no line: the name and what is
+     at the row's end share one middle. */
+  :where(
+      [data-slot="setting-row"]:has(
+          > [data-slot="setting-row-below"] > :only-child:empty
+        )
+    ) {
+    > [data-slot="setting-row-below"] {
+      position: absolute;
+    }
+    > [data-slot="setting-row-end"] {
+      grid-row: 1;
+    }
+  }
+  @container werft-rows (width < 34rem) {
+    [data-slot="setting-row-end"][data-stack] {
+      grid-area: 3 / 1 / auto / -1;
+      flex-wrap: nowrap;
+      justify-content: space-between;
+      margin-top: var(--werft-space-2);
+
+      > [data-slot="native-select-wrapper"],
+      [data-slot="segmented-control"] {
+        width: 100%;
+      }
+      [data-slot="segmented-control"]:not([data-stacked]) > * {
+        flex: 1 1 auto;
+      }
+      [data-werft-button]:last-child {
+        margin-inline-start: auto;
+      }
+    }
+  }
+
+  /* Filters over a list (filter-bar.tsx) ------------------------------------ */
+
+  [data-slot="filter-bar"] {
+    > [data-slot="search-input"] {
+      flex: 0 0 15rem;
+      max-width: none;
+    }
+    [data-slot="native-select-wrapper"] {
+      max-width: 13.75rem;
+    }
+  }
+  @media (width < 48rem) {
+    [data-slot="filter-bar"] {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--werft-space-2);
+
+      > * {
+        width: 100%;
+        min-width: 0;
+        margin: 0;
+      }
+      [data-slot="native-select-wrapper"],
+      > * > [data-werft-button] {
+        width: 100%;
+        max-width: none;
+        --werft-press-scale: 0.98;
+      }
+      > [data-slot="segmented-control"]:not([data-stacked]) > * {
+        flex: 1 1 auto;
+      }
+      /* A line of its own: these, and the last of an odd number of the rest. */
+      > :is(
+          [data-slot="search-input"],
+          [data-slot="segmented-control"],
+          [data-slot="filter-bar"]
+        ),
+      > :nth-child(
+          odd of :not(
+              [data-slot="search-input"],
+              [data-slot="segmented-control"],
+              [data-slot="filter-bar"]
+            )
+        ):nth-last-child(
+          1 of :not(
+              [data-slot="search-input"],
+              [data-slot="segmented-control"],
+              [data-slot="filter-bar"]
+            )
+        ) {
+        grid-column: 1 / -1;
+      }
+    }
+
+    /* Two of a page's actions share its width, or take a line each where their
+       words do not fit; one keeps its own. */
+    [data-slot="page-actions"] > div:only-child {
+      flex: 1 1 auto;
+    }
+    [data-slot="page-actions"]
+      [data-werft-button]:not([data-size^="icon"]):is(
+        :has(~ [data-werft-button]:not([data-size^="icon"])),
+        [data-werft-button]:not([data-size^="icon"]) ~ *,
+        [data-slot="page-actions"] > div ~ *
+      ),
+    [data-slot="page-actions"] > div:not(:only-child) {
+      flex: 1 1 0;
+      min-width: min-content;
+      --werft-press-scale: 0.98;
+
+      > [data-werft-button] {
+        width: 100%;
+      }
+    }
+  }
+
+  /* In a window a dropdown fills its line, and beside words the rest of it. A
+     unit after a number keeps its own width. */
+  :is([data-slot="dialog-content"], [data-slot="sheet"] form)
+    [data-slot="native-select-wrapper"]:not([data-slot="input"] ~ *) {
+    width: 100%;
+
+    .flex-wrap > & {
+      flex: 1 1 10rem;
+      width: auto;
+    }
+  }
 
   .werft-button {
     display: inline-flex;
@@ -1026,6 +1255,8 @@
     .werft-skeleton[data-animated="true"] .werft-skeleton__bar,
     .werft-dialog__overlay,
     .werft-dialog,
+    [data-toast-box],
+    [data-toast-box][data-leaving],
     [data-phone-window="sheet"],
     [data-phone-window="page"],
     [data-slot="tabs-list"][data-variant="line"],
