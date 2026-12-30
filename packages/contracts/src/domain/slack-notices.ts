@@ -311,9 +311,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
-    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
-  egressDeniedPage: "에이전트 설정 열기",
+  egressDeniedPage: "웹에서 열기",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
     "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
@@ -757,9 +757,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
     ownAccountPage: "「アカウント」",
     egressDenied:
-      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけです。作業を頼んだメンバーとエージェントの管理者は、ウェブで許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
-    egressDeniedPage: "エージェント設定を開く",
+    egressDeniedPage: "ウェブで開く",
     egressDeniedWithheld:
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
@@ -1136,9 +1136,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
     ownAccountPage: "My account",
     egressDenied:
-      "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
+      "Blocked addresses: {hosts}. Only a workspace owner can open them. The member who asked for the work and an agent manager can ask for that on the web",
     egressDeniedMore: "{hosts} and {count} more",
-    egressDeniedPage: "Open agent settings",
+    egressDeniedPage: "Open on the web",
     egressDeniedWithheld:
       "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:

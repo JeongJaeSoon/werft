@@ -27,15 +27,12 @@ const ownAccountsUrl = (consoleOrigin: string | null) =>
     ? undefined
     : new URL("/account#linked-accounts", consoleOrigin).toString();
 
-// The agent's access log, where its owner sees blocked addresses and asks for
-// them.
-const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
+// The session, where whoever asked for the turn asks for its blocked addresses
+// under the answer.
+const refusedUrl = (consoleOrigin: string | null, sessionId: string) =>
   consoleOrigin === null
     ? undefined
-    : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=network#con-log`,
-        consoleOrigin,
-      ).toString();
+    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
 
 const TOOLS_SKIPPED = {
   shared_channel: "workspaceToolsSharedChannel",
@@ -70,7 +67,7 @@ export function slackTurnFacts(
   links: string[];
 } {
   const accounts = ownAccountsUrl(consoleOrigin);
-  const access = agentAccessUrl(consoleOrigin, turn.agentId);
+  const refused = refusedUrl(consoleOrigin, turn.sessionId);
   const direct = turn.channelId.startsWith("D");
   const asker = turn.requesterSlackUserId;
   const line = (
@@ -161,7 +158,7 @@ export function slackTurnFacts(
     } as const;
     const named = turn.egressWithheld
       ? null
-      : egressDeniedText(locale, denied, access);
+      : egressDeniedText(locale, denied, refused);
     went.push({
       everyone: line("addressesUnopened"),
       asker:
@@ -183,7 +180,7 @@ export function slackTurnFacts(
       direct || asker === null
         ? []
         : went.flatMap((of) => (of.asker === null ? [] : [of.asker])),
-    links: [accounts, access].filter((url) => url !== undefined),
+    links: [accounts, refused].filter((url) => url !== undefined),
   };
 
   function refusalForEveryone(refusal: McpRefusal): SurfaceOutboxFact {

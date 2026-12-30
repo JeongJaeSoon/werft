@@ -25,7 +25,7 @@ export const EGRESS_DENIED_NAMED = 5;
 
 /**
  * The line under a turn's answer naming the addresses the egress refused in
- * it, with the agent's page where a manager asks for them when there is one.
+ * it, with the page to ask for them on when there is one.
  * Each address is code, so Slack makes no link of a host the session chose.
  */
 export function egressDeniedText(

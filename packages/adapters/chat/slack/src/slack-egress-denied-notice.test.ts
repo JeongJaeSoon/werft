@@ -74,10 +74,10 @@ test("[보안] a channel's thread never has the addresses, the row for whoever a
   expect(direct?.body.facts?.[0]?.for_members).toBeUndefined();
 });
 
-const ACCESS =
-  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=network#con-log";
+const SESSION =
+  "https://console.example/sessions/00000000-0000-4000-8000-000000000001";
 
-test("a turn the egress refused addresses in says so under its answer, and which to whoever asked, once, with the agent's access page, in the thread's language", async () => {
+test("a turn the egress refused addresses in says so under its answer, and which to whoever asked, once, with the session on the web, in the thread's language", async () => {
   expect(
     await textsFor([
       turn(1, {}),
@@ -108,7 +108,7 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n[에이전트 설정 열기](${ACCESS})`,
+      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요\n[웹에서 열기](${SESSION})`,
     },
     {
       kind: "failure_notice",
@@ -116,11 +116,11 @@ test("a turn the egress refused addresses in says so under its answer, and which
     },
     {
       kind: "notice",
-      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them; an agent manager can ask for that\n[Open agent settings](${ACCESS})`,
+      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them. The member who asked for the work and an agent manager can ask for that on the web\n[Open on the web](${SESSION})`,
     },
     {
       kind: "reply",
-      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます\n[エージェント設定を開く](${ACCESS})`,
+      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけです。作業を頼んだメンバーとエージェントの管理者は、ウェブで許可を依頼できます\n[ウェブで開く](${SESSION})`,
     },
     { kind: "reply", text: "done" },
   ]);
@@ -199,7 +199,7 @@ test("a page Werft links is shown by its name, alone and in a direct message, an
   });
   const [, alone, direct] = drawn;
   for (const said of [alone, direct]) {
-    expect(said).toContain(`<${ACCESS}|에이전트 설정 열기>`);
+    expect(said).toContain(`<${SESSION}|웹에서 열기>`);
     expect(said).toContain(
       "<https://console.example/account#linked-accounts|내 계정>",
     );
@@ -225,7 +225,7 @@ test("past five addresses the line counts the rest, and with no console it names
   ).toEqual([
     {
       kind: "reply",
-      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요",
     },
   ]);
 });
@@ -238,6 +238,7 @@ test("where someone outside the company may read it, the line names no address a
     ),
   );
   expect(JSON.stringify(said)).not.toContain("db.internal.example");
+  expect(JSON.stringify(said)).not.toContain("/sessions/");
   expect(said.filter(({ kind }) => kind === "notice")).toEqual(
     [
       "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
