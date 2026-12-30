@@ -757,11 +757,10 @@ export function createPostgresPendingRequests(
     "answerPostDeleted",
     "nameAnswerPosts",
   ]);
-  if (typeof sources.handingSessionStopped !== "function") {
-    throw new Error("a denial needs the part of the work handed on");
-  }
-  if (typeof sources.remindersStopped !== "function") {
-    throw new Error("a denial needs the part of the thread's reminders");
+  for (const part of ["handingSessionStopped", "remindersStopped"] as const) {
+    if (typeof sources[part] !== "function") {
+      throw new Error(`a denial needs the stop's part ${part}`);
+    }
   }
   if (typeof sources.withheldTurns !== "function") {
     throw new Error("the requests need which turns' files are withheld");
