@@ -252,7 +252,7 @@ describe("the card of a change asked for in words, in the card settle pass", () 
       {
         ...claimOf(),
         dedupeKey: `routine_card:${id}`,
-        kind: "routine_card",
+        kind: "routine_notice",
         body: {
           text: WORDS,
           locale: "ko",

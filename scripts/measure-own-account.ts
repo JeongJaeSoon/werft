@@ -440,6 +440,7 @@ export const sceneStatusPart = (
       callingTurn: async () => ({
         workspaceId: "measure-workspace",
         agentId: "measure-agent",
+        sequence: 1,
         audiences: alone
           ? [{ kind: "person", userId: "measure-person", teamId: null }]
           : [{ kind: "workspace" }],

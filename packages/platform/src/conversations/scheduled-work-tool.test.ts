@@ -9,6 +9,8 @@ import type {
   SlackChannelSharing,
 } from "@werft-ai/contracts";
 import { agentError, readAgentError } from "@werft-ai/contracts/agent-error";
+import { userPrincipal } from "@werft-ai/testkit/callers";
+import { callerFor } from "../access-control/index.ts";
 import type {
   RoutineRequest,
   RoutineRequestRefusal,
@@ -170,7 +172,11 @@ function rig(
       standing: options.standing ?? "confirmed",
       caller:
         (options.standing ?? "confirmed") === "confirmed"
-          ? { ownerId: turn.workspaceId }
+          ? callerFor(
+              userPrincipal(ASKER, turn.workspaceId, "member"),
+              { kind: "web" },
+              "r1",
+            )
           : null,
       shown: async (channels) => {
         seen.read.push(...channels);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RoutineLocalTime } from "@werft-ai/contracts";
+import type { RoutineLocalTime, RoutineTimeZone } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { callerFor, NOT_FOUND } from "../access-control/index.ts";
 import type { RoutineCard } from "./ports/routine-card-store.ts";
@@ -20,7 +20,7 @@ const words = {
   name: "Morning notes",
   instructions: "Read the channel.",
   schedule: { kind: "daily" as const, time: "09:00" as RoutineLocalTime },
-  timeZone: "Asia/Seoul",
+  timeZone: "Asia/Seoul" as RoutineTimeZone,
 };
 
 const rig = (

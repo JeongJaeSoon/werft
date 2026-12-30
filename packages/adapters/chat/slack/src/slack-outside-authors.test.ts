@@ -128,6 +128,7 @@ async function readThread(
     store: {
       toolTurn: unused,
       askersOf: unused,
+      beganHere: unused,
       threadHoldsTask: unused,
       admit: async () => ({ outcome: "admitted", turn }),
       recordDecision: unused,

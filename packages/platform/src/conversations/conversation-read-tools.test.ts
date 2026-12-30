@@ -173,6 +173,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       if (state.askers === "throw") throw new Error("database down");
       return state.askers;
     },
+    beganHere: () => Promise.reject(new Error("not asked here")),
     async threadHoldsTask() {
       return state.threadTask !== null;
     },

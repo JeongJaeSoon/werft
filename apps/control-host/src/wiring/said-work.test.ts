@@ -163,7 +163,7 @@ describe("stop_work in a session", () => {
     });
   }, 30_000);
 
-  test("[보안] nobody's run, more than one person's words and work handed on elsewhere stop nothing", async () => {
+  test("[보안] nobody's run, a stranger's words and work handed on elsewhere stop nothing", async () => {
     const id = await handIn(db, world);
     const elsewhere = await handoffWorld(db);
     const theirs = await handIn(db, elsewhere);

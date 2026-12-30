@@ -33,6 +33,7 @@ const readsOf = (turn: Partial<Turn> | null) => ({
       : {
           workspaceId: crypto.randomUUID(),
           agentId: crypto.randomUUID(),
+          sequence: 1,
           audiences: [person(asker)],
           elsewhere: [],
           askers: [asker],
