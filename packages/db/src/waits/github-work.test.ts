@@ -60,7 +60,7 @@ import {
  */
 
 const UPGRADE = readFileSync(
-  join(MIGRATIONS_FOLDER, "20261230173513_github_work.sql"),
+  join(MIGRATIONS_FOLDER, "20261230201123_github_work.sql"),
   "utf8",
 );
 const REPOSITORY = "acme/api";

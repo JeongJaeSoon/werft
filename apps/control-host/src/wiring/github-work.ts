@@ -25,21 +25,29 @@ export function wireGitHubWork(
     },
 ) {
   const { gate, store, checkText, logger } = deps;
-  const written = { gate, checkText, redact: sanitizeText };
   const pullRequests = createPostgresPullRequests(db);
   const work = createPostgresWorkTakeOver(db);
   const lineOf = createAgentLineOf(writer);
   return {
     githubWorkFor: (authorization: AuthorizationPolicy) =>
-      createGitHubWorkService({ ...written, authorization, store, lineOf }),
+      createGitHubWorkService({
+        authorization,
+        gate,
+        store,
+        redact: sanitizeText,
+        checkText,
+        lineOf,
+      }),
     pullRequestsFor: (authorization: AuthorizationPolicy) =>
       createPullRequestService({
-        ...written,
         ...writer,
         authorization,
+        gate,
         store: pullRequests,
         branches: store,
         work,
+        redact: sanitizeText,
+        checkText,
         logger,
       }),
   };
