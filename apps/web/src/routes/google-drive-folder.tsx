@@ -125,14 +125,21 @@ function DriveLine({
   title,
   description,
   actions,
+  stackOnPhone = false,
 }: {
   readonly kind: DriveSubject["kind"];
   readonly title: string;
   readonly description: ReactNode;
   readonly actions: ReactNode;
+  readonly stackOnPhone?: boolean;
 }) {
   return kind === "workspace" ? (
-    <SettingRow title={title} description={description} actions={actions} />
+    <SettingRow
+      stackOnPhone={stackOnPhone}
+      title={title}
+      description={description}
+      actions={actions}
+    />
   ) : (
     <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-3">
       <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
@@ -167,6 +174,7 @@ export function DriveSlidesOff({
   return (
     <DriveLine
       kind={kind}
+      stackOnPhone
       title={t("drive.slides")}
       description={t("drive.slides.body")}
       actions={
@@ -350,7 +358,7 @@ function FolderWindow({
       : [chosen, ...found];
   const refusal = save.error ?? choices.error;
   const row = (value: string, label: string, hint: string) => (
-    <Field key={value} orientation="horizontal" className="py-2">
+    <Field key={value} orientation="horizontal" className="py-2 max-md:py-3">
       <RadioGroupItem id={`${itemId}-${value}`} value={value} />
       <FieldContent>
         <FieldLabel htmlFor={`${itemId}-${value}`} className="wrap-anywhere">
@@ -400,7 +408,7 @@ function FolderWindow({
         onValueChange={(id) =>
           setPicked(listed.find((folder) => folder.id === id) ?? null)
         }
-        className="grid max-h-80 gap-0 overflow-y-auto"
+        className="block max-h-80 overflow-y-auto"
       >
         {row(NONE, t("drive.folder.no"), t("drive.folder.noBody"))}
         {listed.map(({ id, name: label, shared_drive, readers }) =>

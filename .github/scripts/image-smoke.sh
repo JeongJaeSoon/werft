@@ -153,6 +153,27 @@ if (missing.length > 0) throw new Error("the list leaves out " + missing.join(",
 console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${list.python_modules.length} Python modules, ${read.text.length} bytes, digest ${read.digest}`);
 '
 
+# What a session is told of Excel (SESSION_TOOLS in repository-instructions.ts):
+# XlsxWriter keeps the value handed to it beside the formula, writes 0 without
+# one and nothing for an empty string, and openpyxl drops every value it saves.
+excel_values_probe='
+import openpyxl, xlsxwriter
+made, saved = "/tmp/made.xlsx", "/tmp/saved.xlsx"
+book = xlsxwriter.Workbook(made)
+sheet = book.add_worksheet()
+sheet.write_formula("A1", "=2*3", None, 6)
+sheet.write_formula("A2", "=2*3")
+sheet.write_formula("A3", "=2*3", None, "")
+book.close()
+openpyxl.load_workbook(made).save(saved)
+def read(path, **how):
+    return [row[0].value for row in openpyxl.load_workbook(path, **how).active["A1:A3"]]
+seen = (read(made), read(made, data_only=True), read(saved), read(saved, data_only=True))
+print("excel formulas and values:", seen)
+formulas = ["=2*3"] * 3
+assert seen == (formulas, [6, 0, None], formulas, [None] * 3)
+'
+
 # What the worker makes of files the image's own libraries write, before a
 # session's file goes to Slack: a PDF's text is read by the image's poppler, one
 # that carries another file is not checked, and an Office file is opened.
@@ -548,6 +569,7 @@ case "$app" in
     "$(dirname "$0")/image-tools.sh" "$image"
     docker run --rm "$image" bun -e "$image_packages_probe"
     docker run --rm "$image" sh -c 'python3 -c "$1" && bun -e "$2"' sh "$sent_files_make" "$sent_files_probe"
+    docker run --rm --network none "$image" python3 -c "$excel_values_probe"
     docker run --rm --network none "$image" bun -e "$egress_trace_probe"
     docker run --rm "$image" python3 -c "$skill_copy_probe" patched
     docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched

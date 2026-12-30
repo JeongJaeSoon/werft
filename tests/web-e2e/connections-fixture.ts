@@ -2,6 +2,7 @@ import {
   type AgentWorkspaceMcpServerList,
   GOOGLE_DRIVE_MCP,
   type ListLinkedAccountsResponse,
+  type McpFolder,
   type PersonalMcpConnectionList,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -214,6 +215,35 @@ const forAgent: AgentWorkspaceMcpServerList = {
 
 const impact = { agents: 12, channels: 34, routines: 5 };
 
+const folder: McpFolder = {
+  id: "folder-sales",
+  name: "영업",
+  shared_drive: true,
+  writable: true,
+  readers: { anyone: false, domains: [], groups: [], people: 24 },
+};
+const folders: McpFolder[] = [
+  folder,
+  {
+    ...folder,
+    id: "folder-everyone",
+    name: "전사 공유 자료와 분기 보고를 모아 두는 폴더",
+    readers: {
+      anyone: false,
+      domains: ["hanbit-internal-tools.example.com"],
+      groups: ["기획팀"],
+      people: 3,
+    },
+  },
+  {
+    ...folder,
+    id: "folder-unread",
+    name: "인사",
+    shared_drive: false,
+    readers: null,
+  },
+];
+
 export const connections = (agentId: string): Record<string, unknown> => {
   const own = `/v1/agents/${agentId}/mcp/workspace-servers`;
   return {
@@ -222,6 +252,8 @@ export const connections = (agentId: string): Record<string, unknown> => {
       folders: ["회의록", "분기 보고"],
       more: true,
     },
+    [`${SERVERS}/${DRIVE}/default-folder`]: { folder },
+    [`${SERVERS}/${DRIVE}/folder-choices`]: { folders, more: true },
     [`${SERVERS}/${DRIVE}/impact`]: impact,
     "/v1/linked-accounts": linked,
     "/v1/linked-accounts/mcp-servers": mine,
