@@ -28,6 +28,8 @@ const NOBODY = [
   "provider_usage.priced_by",
   "provider_usage_totals.priced_by",
   "conversation_turn_permits.refused_by",
+  // What a first sign-in is known by.
+  "login_directory_people.awaits_by",
   // A time.
   "conversation_turn_queue.take_by",
   "conversation_turn_queue.lease_ends_by",

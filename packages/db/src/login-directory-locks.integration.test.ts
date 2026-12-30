@@ -117,51 +117,66 @@ integration("a followed provider's accounts", () => {
     expect(await accessOf(db, w.member)).toBe("in");
   }, 60_000);
 
-  test("of two sign-ins at once as a member an owner turned on, one is joined", async () => {
-    const { store, provider, providerId, add } = await directory(
-      db,
-      key,
-      admin,
-      "scim",
-    );
-    const who = await person(db, w.workspaceId, "member");
-    const email = addressOf(who);
-    await store.removePerson(
-      providerId,
-      await add(account({ externalId: "e-1", userName: email })),
-    );
-    await add(account({ externalId: "e-2", userName: email }));
-    await enable(who, "membership");
-    const signIn = async (subject: string) =>
-      (
-        await signInWithExternalIdentity(db, {
-          provider: {
-            id: provider.id,
-            configRevision: provider.configRevision,
-          },
-          kind: "oidc",
-          issuer: provider.issuer,
-          subject,
-          email,
-          displayName: "Kim",
-          jitRole: "member",
-          ownsEmail: true,
-          newUserId: randomUUID(),
-          newLoginMethodId: randomUUID(),
-          receiptId: randomUUID(),
-          requestId: randomUUID(),
-          session: {
-            id: randomUUID(),
-            tokenHash: randomBytes(32),
-            ttlMs: 3_600_000,
-            userAgent: null,
-            maxLive: 5,
-          },
-        })
-      ).outcome;
-    const both = await Promise.all([signIn("s-1"), signIn("s-2")]);
-    expect(both.sort()).toEqual(["address_held", "signed_in"]);
-  }, 60_000);
+  test.each([
+    ["their address", true, "address_held"],
+    ["the new account's id", false, "rejected"],
+  ])(
+    "of two sign-ins at once by %s as a member an owner turned on, one is joined",
+    async (_by, byAddress, refused) => {
+      const { store, provider, providerId, add } = await directory(
+        db,
+        key,
+        admin,
+        "scim",
+      );
+      const who = await person(db, w.workspaceId, "member");
+      const email = addressOf(who);
+      await store.removePerson(
+        providerId,
+        await add(account({ externalId: "e-1", userName: email })),
+      );
+      await add(account({ externalId: "e-2", userName: email }));
+      await enable(who, "membership");
+      const signIn = async (subject: string) =>
+        (
+          await signInWithExternalIdentity(db, {
+            provider: {
+              id: provider.id,
+              configRevision: provider.configRevision,
+            },
+            kind: "oidc",
+            issuer: provider.issuer,
+            subject,
+            accountId: byAddress ? null : "e-2",
+            email: byAddress ? email : null,
+            displayName: "Kim",
+            jitRole: "member",
+            ownsEmail: byAddress,
+            newUserId: randomUUID(),
+            newLoginMethodId: randomUUID(),
+            receiptId: randomUUID(),
+            requestId: randomUUID(),
+            session: {
+              id: randomUUID(),
+              tokenHash: randomBytes(32),
+              ttlMs: 3_600_000,
+              userAgent: null,
+              maxLive: 5,
+            },
+          })
+        ).outcome;
+      let both: Promise<string>[] = [];
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT id FROM users WHERE id = ${idOf(who)}::uuid FOR UPDATE`,
+        );
+        both = [signIn("s-1"), signIn("s-2")];
+        await somebodyWaits(2);
+      });
+      expect((await Promise.all(both)).sort()).toEqual([refused, "signed_in"]);
+    },
+    60_000,
+  );
 
   test("an account listed anew as an owner turns the member on is theirs in the end", async () => {
     const { store, providerId, add, says } = await directory(
