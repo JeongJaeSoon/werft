@@ -1,5 +1,7 @@
 import {
   type ClaimGit,
+  type ClaimGitAuthor,
+  ENGINE_COAUTHOR_EMAILS,
   GITHUB_LOGIN_PATTERN,
   githubNoreplyEmail,
   type SessionGitHubAttribution,
@@ -76,12 +78,23 @@ export function claimGitOf(
   };
 }
 
-/** The claim's `git_agent`: the agent's name as one trailer line holds it. */
-export function claimGitAgentOf(
+/**
+ * The claim's fields on the session's commits, each left off when there is
+ * none. `git_agent` is the agent's name as one trailer line holds it.
+ */
+export function claimGitFieldsOf(
   record: SessionAttributionRecord | null | undefined,
-): { git_agent?: string } {
+  git: ClaimGit | undefined,
+  author: ClaimGitAuthor | null | undefined,
+) {
   const name = (record?.agent?.name ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
-  return name === "" ? {} : { git_agent: name };
+  return {
+    ...(git === undefined
+      ? {}
+      : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
+    ...(author === undefined ? {} : { git_author: author }),
+    ...(name === "" ? {} : { git_agent: name }),
+  };
 }
 
 export function attributionView(

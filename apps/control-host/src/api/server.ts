@@ -35,7 +35,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
-  createPostgresPullRequests,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
@@ -79,22 +78,15 @@ import {
   forgetComponentAddresses,
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
-import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
 import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
+import { createLogger, parseTracingSettings } from "@werft-ai/observability";
 import {
-  createLogger,
-  parseTracingSettings,
-  sanitizeText,
-} from "@werft-ai/observability";
-import {
-  type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
   createAchievementRuleService,
   createAgentCallerLimitsService,
   createAgentGitHubService,
   createAgentIdentityService,
-  createAgentLineOf,
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
@@ -107,13 +99,11 @@ import {
   createGitHubRepositoryService,
   createGitHubSettingsService,
   createGitHubWebhookDeliveries,
-  createGitHubWorkService,
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
   createMemberService,
   createOutcomeRefresher,
-  createPullRequestService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
@@ -165,6 +155,7 @@ import {
   wireGitHubRegistry,
   wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
+import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireLoginProviders } from "../wiring/login-providers.ts";
@@ -1403,19 +1394,13 @@ startConfigReads(repositoryConfigDeps);
 const checkText = wireWrittenTextCheck(logger);
 startLookAroundMarks({ db, github, logger });
 const sessionAttribution = createPostgresSessionAttributionStore(db);
-const githubWorkFor = (authorization: AuthorizationPolicy) =>
-  createGitHubWorkService({
-    authorization,
-    gate: github,
-    store: githubGateStore,
-    redact: sanitizeText,
-    checkText,
-    lineOf: createAgentLineOf({
-      attribution: sessionAttribution,
-      catalog,
-      consoleOrigin,
-    }),
-  });
+const writer = { attribution: sessionAttribution, catalog, consoleOrigin };
+const { githubWorkFor, pullRequestsFor } = wireGitHubWork(db, writer, {
+  gate: github,
+  store: githubGateStore,
+  checkText,
+  logger,
+});
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
 const githubCallback = githubCallbackUrl(consoleOrigin);
@@ -1453,21 +1438,6 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const pullRequestStore = createPostgresPullRequests(db);
-const pullRequestsFor = (authorization: AuthorizationPolicy) =>
-  createPullRequestService({
-    authorization,
-    store: pullRequestStore,
-    catalog,
-    gate: github,
-    branches: githubGateStore,
-    work: createPostgresWorkTakeOver(db),
-    redact: sanitizeText,
-    checkText,
-    attribution: sessionAttribution,
-    consoleOrigin,
-    logger,
-  });
 const pullRequests = pullRequestsFor(authorization);
 // The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
@@ -1518,11 +1488,14 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger, {
-  attribution: sessionAttribution,
-  catalog,
-  consoleOrigin,
-});
+const dueReads = startDueReads(
+  db,
+  github,
+  tools,
+  slackChannelMembers,
+  logger,
+  writer,
+);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,

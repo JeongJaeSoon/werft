@@ -60,6 +60,7 @@ import {
   checkpointRequestResponseSchema,
   checkpointRequestSchema,
 } from "./checkpoint-request.ts";
+import { trailerValueSchema } from "./claim-git-identity.ts";
 import {
   claimPrincipalSchema,
   claimSessionShape,
@@ -482,13 +483,6 @@ export const MAX_RESTORE_CONFIGS = 16;
 // image still resumes. Platform deploys before worker, so a gateway that
 // reads this limit is up before a worker sends past the old one.
 export const MAX_RESTORE_ALTERNATES = 4 * (MAX_RESTORE_CONFIGS + 1);
-
-// No CR, LF or NUL: each value becomes one trailer line.
-const trailerValueSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .regex(/^[^\r\n\0]+$/);
 
 export const claimGitSchema = z
   .object({

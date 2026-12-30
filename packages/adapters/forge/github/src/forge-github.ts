@@ -42,7 +42,7 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
-import { createKeptAnswers, sentBy } from "./conditional-reads.ts";
+import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
@@ -60,6 +60,7 @@ import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
+import { REQUEST_TIMEOUT_MS, sendOnce, sendTimed } from "./timed-send.ts";
 
 export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 
@@ -67,7 +68,6 @@ export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 const GITHUB_MAX_BODY_LENGTH = 65_536;
 export const RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_MAX_WAIT_SECONDS = 60;
-const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_COMMENT_PAGES = 10;
 const COMMENTS_PER_PAGE = 100;
 
@@ -113,15 +113,6 @@ function clientsByBase(
     return client;
   };
 }
-
-/** One request, given `REQUEST_TIMEOUT_MS` from when it is sent. */
-const sendTimed =
-  (send: typeof fetch | undefined) => (url: string, init: RequestInit) =>
-    (send ?? fetch)(url, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
 
 function clientOf(
   apiBase: string,
@@ -214,19 +205,13 @@ export function createGitHubConnection(
   const client = clientOf(apiBase, logger, options);
   // One request each, for the outcome refresher: its budget counts every
   // send, and a rate limit stops the unit rather than waiting here.
-  const sendOnce = (url: string, init: RequestInit) =>
-    (options.fetch ?? fetch)(url, {
-      ...init,
-      redirect: init.redirect ?? "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
   const once = new Octokit({
     baseUrl: apiBase,
     userAgent: "Werft",
     log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: { fetch: sendOnce },
+    request: { fetch: sendOnce(options.fetch) },
   });
-  const answers = createKeptAnswers();
+  const keptReads = keptReadsOf(client, once, options.fetch);
   const { issue, findInstallation, granted } = issuer(
     client,
     credentials,
@@ -308,18 +293,7 @@ export function createGitHubConnection(
     const failed = (what: string, error: unknown) =>
       onceFailure(logger, what, error);
     const reads = { once, failed, apiBase, target, headers };
-    let unchanged = 0;
-    const onUnchanged = () => {
-      unchanged += 1;
-    };
-    // The same clients, for what is read again and again.
-    const again = {
-      client: sentBy(
-        client,
-        answers.through(sendTimed(options.fetch), onUnchanged),
-      ),
-      once: sentBy(once, answers.through(sendOnce, onUnchanged)),
-    };
+    const { again, unchangedReads } = keptReads();
     async function findPullRequestForBranch(
       branch: string,
     ): Promise<ForgePullRequest | null> {
@@ -466,7 +440,7 @@ export function createGitHubConnection(
           throw answeredFailure(logger, "pull request create", error, true);
         }
       },
-      unchangedReads: () => unchanged,
+      unchangedReads,
       async getPullRequest(number) {
         try {
           const { data, headers: answered } = await again.once.request(

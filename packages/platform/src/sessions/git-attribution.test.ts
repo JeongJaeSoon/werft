@@ -3,7 +3,7 @@ import type { SessionAttributionRecord } from "../action/ports/session-attributi
 import {
   appBotAuthor,
   attributionView,
-  claimGitAgentOf,
+  claimGitFieldsOf,
   claimGitOf,
   coAuthorOf,
   sessionUrlOf,
@@ -66,16 +66,20 @@ test("the claim names the session's console page, or none without an origin", ()
 
 test("the claim names the agent in one line, whatever its name holds", () => {
   const named = (name: string) =>
-    claimGitAgentOf({
-      ...record(null),
-      agent: { name, character: { kind: "gull", color: "red" } },
-    });
+    claimGitFieldsOf(
+      {
+        ...record(null),
+        agent: { name, character: { kind: "gull", color: "red" } },
+      },
+      undefined,
+      undefined,
+    );
   expect(named("Dev **helper**")).toEqual({ git_agent: "Dev **helper**" });
   expect(named(" Dev\r\nCo-authored-by: x\0y ")).toEqual({
     git_agent: "Dev Co-authored-by: x y",
   });
   expect(named("\n")).toEqual({});
-  expect(claimGitAgentOf(record(null))).toEqual({});
+  expect(claimGitFieldsOf(record(null), undefined, undefined)).toEqual({});
 });
 
 test("the session detail says co_author, unlinked or app_only", () => {

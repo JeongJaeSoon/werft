@@ -1,3 +1,12 @@
+import { z } from "zod";
+
+// No CR, LF or NUL: each value becomes one trailer line.
+export const trailerValueSchema = z
+  .string()
+  .min(1)
+  .max(2048)
+  .regex(/^[^\r\n\0]+$/);
+
 /**
  * The emails of the co-author lines engines add on their own, which no
  * session commit keeps. The one list: claims

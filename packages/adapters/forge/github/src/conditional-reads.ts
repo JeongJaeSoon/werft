@@ -1,4 +1,5 @@
 import type { Octokit } from "@octokit/core";
+import { sendOnce, sendTimed } from "./timed-send.ts";
 
 type Send = (url: string, init: RequestInit) => Promise<Response>;
 type Kept = { etag: string; body: string; headers: [string, string][] };
@@ -66,7 +67,33 @@ export function createKeptAnswers(maxChars = KEPT_MAX_CHARS) {
 }
 
 /** `octokit`, its requests sent by `send`. */
-export const sentBy = (octokit: Octokit, send: Send): Octokit =>
+const sentBy = (octokit: Octokit, send: Send): Octokit =>
   ({
     request: octokit.request.defaults({ request: { fetch: send } }),
   }) as unknown as Octokit;
+
+/**
+ * A connection's two clients, for what is read again and again. Each call
+ * counts its own reads that took nothing; what is kept is the connection's.
+ */
+export function keptReadsOf(
+  client: Octokit,
+  once: Octokit,
+  send: typeof fetch | undefined,
+) {
+  const answers = createKeptAnswers();
+  return () => {
+    let unchanged = 0;
+    const kept = (sending: Send) =>
+      answers.through(sending, () => {
+        unchanged += 1;
+      });
+    return {
+      again: {
+        client: sentBy(client, kept(sendTimed(send))),
+        once: sentBy(once, kept(sendOnce(send))),
+      },
+      unchangedReads: () => unchanged,
+    };
+  };
+}
