@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import {
   type DmTalkItem,
   type DmThread,
@@ -15,9 +16,6 @@ import { apiError, json, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
-// After the DOM: loaded before it, the query library takes this for a server
-// and reads nothing again on its own.
-const { focusManager, onlineManager } = await import("@tanstack/react-query");
 const { DM_FAILED_REFETCH_MS, DM_REFETCH_MS } = await import("./dm-state.ts");
 
 const AGENT = agentListItem({ name: "배포 지기", dm_enabled: true });
