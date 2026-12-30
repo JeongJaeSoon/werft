@@ -104,6 +104,7 @@ describe("app shell", () => {
     ["성과", "/achievements"],
     ["멤버·팀", "/members"],
     ["감사 기록", "/audit-log"],
+    ["패키지 보안", "/package-security"],
     ["워크스페이스 설정", "/settings/workspace"],
   ];
   const MEMBER_ROWS = [
@@ -241,7 +242,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
-      expect(within(nav).getAllByRole("link")).toHaveLength(8),
+      expect(within(nav).getAllByRole("link")).toHaveLength(9),
     );
     expect(within(nav).queryAllByRole("group")).toHaveLength(0);
     expect(nav.querySelectorAll("[data-slot=app-nav-group]")).toHaveLength(0);
@@ -251,7 +252,7 @@ describe("app shell", () => {
     expect(nav.querySelectorAll("[data-slot=icon-tile]")).toHaveLength(0);
     expect(
       nav.querySelectorAll("a[data-slot=app-nav-item] > svg"),
-    ).toHaveLength(8);
+    ).toHaveLength(9);
   });
 
   test("the sidebar foot is the person's row alone: no bell, the avatar shows", async () => {
@@ -941,7 +942,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
-      expect(within(nav).getAllByRole("link")).toHaveLength(8),
+      expect(within(nav).getAllByRole("link")).toHaveLength(9),
     );
     const box = appSidebar().parentElement as HTMLElement;
     expect(box.tagName).toBe("DIV");
@@ -955,7 +956,7 @@ describe("app shell", () => {
     const user = await setupUser();
     screen.getByRole("button", { name: "사이드바 접기" }).focus();
     const stops = ["사이드바 접기"];
-    for (let stop = 0; stop < 12; stop++) {
+    for (let stop = 0; stop < 13; stop++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       expect(box.contains(active)).toBe(true);
@@ -974,6 +975,7 @@ describe("app shell", () => {
       "성과",
       "멤버·팀",
       "감사 기록",
+      "패키지 보안",
       "워크스페이스 설정",
       "OWOwner · 오너",
     ]);
@@ -1144,7 +1146,7 @@ describe("folding the sidebar", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.firstElementChild?.tagName.toLowerCase()),
-    ).toEqual(Array(8).fill("svg"));
+    ).toEqual(Array(9).fill("svg"));
     const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
     const person = within(region).getByRole("button", {
       name: "Owner · 오너",

@@ -29,6 +29,7 @@ import {
   Book,
   BookOpen,
   Bot,
+  Box,
   Briefcase,
   Check,
   ChevronRight,
@@ -111,6 +112,7 @@ type NavPath =
   | "/achievements/rules"
   | "/members"
   | "/audit-log"
+  | "/package-security"
   | "/settings/workspace"
   | "/settings/workspace/integrations/slack"
   | "/settings/workspace/api-keys"
@@ -251,7 +253,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   if (auditRead || workspaceManage) {
     admin.push({ to: "/audit-log", label: "auditLog.nav", icon: FileText });
   }
-  if (workspaceManage) admin.push(WORKSPACE_SETTINGS_ITEM);
+  if (workspaceManage) {
+    admin.push(
+      { to: "/package-security", label: "packageSecurity.nav", icon: Box },
+      WORKSPACE_SETTINGS_ITEM,
+    );
+  }
   // The work side draws its own rows (work-nav.tsx); the inbox is the one
   // the switch opens.
   return [

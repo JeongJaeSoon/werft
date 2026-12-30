@@ -14,7 +14,7 @@ outcome: "停止したセッションを復旧するか、SSO・ログイン障�
 ## 準備 [#준비물]
 
 - **セッション復旧**: セッション詳細、worker・scheduler・reconciler のログ、`sessions:recover` スコープの API key（`abandon`・`start_fresh` は `sessions:write` 権限のユーザーも実行可能）、最新 checkpoint と外部ツールの副作用確認。ストレージ復旧後も `outcome_unknown` turn は自動再実行されません。
-- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象オーナーのメールアドレス（リセット token 発行時）。
+- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象オーナーのメールアドレス（パスワードを作成するリンクの発行時）。
 - **マスターキーの変更**: バックアップしてある現在のキー、api と slack を止められるメンテナンス時間、`maintenance` コンテナ（Compose）または reconciler Pod（Kubernetes）でのコマンド実行権限。
 
 ## 手順 [#단계]
@@ -132,13 +132,19 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. パスワードを知るワークスペースオーナーがいない場合、有効なオーナーへ 60 分有効の 1 回限りリセット token を発行します（最古の有効メンバーシップがオーナーのアカウント対象、token はログやチケットに残さないこと）。パスワードログインを閉じている間は、このコマンドでのみパスワードを再設定し、対象はプライマリーオーナーだけです。ほかのオーナーのアドレスを渡すと終了コード 4 で終わり、次に実行するコマンド（`admin set-primary-owner`）を示します。
+3. 有効なオーナー（最古の有効メンバーシップがオーナーのアカウント）に、パスワードを作成するリンクを渡します。パスワードを知るオーナーがいないときと、Google のように[再ログインを確認しないサービス](/run-server/self-hosting/reference/sso-providers#reauth)だけでログインするオーナーが、本人確認に使うパスワードを作成するときに使います。
+
+**リンクを作る前に、依頼した人が本当にそのオーナーかを別の方法で確認します。** 以前から知っている番号に電話するのが一例です。リンクを持つ人は、誰でもそのオーナーのパスワードを設定できます。リンクはそのオーナーだけに送り、ログやチケットに残しません。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. そのオーナーが API で 12 文字以上の新パスワードを設定します。成功するとその人の既存セッションがすべて切断されます。誰がプライマリーオーナーかは変わりません。
+出力の `link` が開くアドレスです。60 分間、1 回だけ使えます。同じオーナーに新しく作ると、前のリンクは使えなくなります。`link` が `/password` で始まるときは api に `CONSOLE_ORIGIN` がないので、前にコンソールのアドレスを付けます。
+
+パスワードログインを閉じている間、パスワードはこのコマンドでのみ作成します。プライマリーオーナーは、そのパスワードで緊急ログインをします。ほかのオーナーは、そのパスワードを本人確認にだけ使い、ログインには使えません。[ログインが止まっている](/members#slack-deactivated)ほかのオーナーにはリンクを作らず、終了コード 4 で終わります。先に別のオーナーがメンバー画面で停止を解除します。
+
+4. そのオーナーがリンクを開き、12 文字以上の新しいパスワードを作成します。作成すると、すべての端末からログアウトされ、ログイン画面に移ります。誰がプライマリーオーナーかは変わりません。コンソールを開けない場合は、出力の `token` で API を呼びます。
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -152,7 +158,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/members#primary-owner) が退職した、ログインできない、または[ログインサービスが再ログインを確認しない](/run-server/self-hosting/reference/sso-providers#reauth)ためコンソールで移せない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
+[プライマリーオーナー](/members#primary-owner) が退職した場合やログインできない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。ただし、前の人が [Slack アカウントの無効化でログインが止まっている人](/members#slack-deactivated)で、ログインできる別のオーナーがいれば、約 1 分後に無効になります。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +169,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、member、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、60 分有効の 1 回限りの token も出力します。上の 4 のようにその token でパスワードを設定すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
+出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、member、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、パスワードを作成するリンクも出力します。上の 4 のようにそのリンクでパスワードを作成すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
 
 ### 3. マスターキーを変える [#3-마스터-키-바꾸기]
 
@@ -265,7 +271,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 1 | 予期しないエラー（DB 接続など） |
 | 2 | 使用法エラーまたは `DATABASE_URL` 未設定 |
 | 3 | 該当プロバイダーまたは条件を満たす有効なオーナーが存在しない |
-| 4 | パスワードログインが閉じていて、そのアドレスのオーナーがプライマリーオーナーではない（`reset-password`） |
+| 4 | パスワードログインが閉じていて、プライマリーオーナーではないそのオーナーのログインが止まっている（`reset-password`） |
 
 ## よくある問題 [#자주-막히는-곳]
 
@@ -273,7 +279,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | `incompatible_checkpoint` の再試行が再び失敗 | 互換 runtime・設定へ戻さず再試行した。互換 runtime を戻して `retry_restore`、または `start_fresh` |
 | `reset-password` が終了コード 3 | 該当メールの有効なオーナー（最古の有効メンバーシップ基準）がいない。**メンバー**画面で確認 |
-| `reset-password` が終了コード 4 | パスワードログインが閉じていて、パスワードを使えるのはプライマリーオーナーだけ。出力の `next` に従ってその人をプライマリーオーナーに指定するか、`enable-password` を実行 |
+| `reset-password` が終了コード 4 | そのオーナーのログインが止まっている。別のオーナーが**メンバー**画面で停止を解除してから、もう一度実行 |
 | プロバイダーをオフにしてもパスワードログイン不可 | 他のプロバイダーが有効なまま閉じている。`enable-password` を実行 |
 | リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者のオーナー権限が変わり失効。`login-recovery.ts reset-password` を使用 |
 | ログイン連続失敗後に `429` | パスワードログイン失敗レート制限に到達。しばらく待って再試行 |
@@ -281,7 +287,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ## 元に戻す [#되돌리기]
 
 - **セッション復旧**: 外部ファイル書き込み・push・呼び出しは復旧決定で戻らず、`close` も元に戻せません。原因を直す前に決定を繰り返して上書きしないでください。
-- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じオーナーへ再発行すると旧 token は無効になります。
+- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用のリンクは 60 分で自動失効します。誤って送った場合は、同じオーナーに新しく作って前のリンクを無効にします。
 - **マスターキーの変更**: `PLATFORM_SECRET_KEY` を変える前に、api と slack を古いキーで起動し直してはいけません。封じ直した行は新しいキーでしか開けません。元に戻す実行を終えた後は、古いキーで起動してかまいません。古いキーに戻すには、`--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して同じコマンドを実行します。どちらのキーでも開けない行があれば、戻す実行も同じ行で終了コード 1 で止まります。
 
 ## 次に読む [#다음에-읽을-곳]

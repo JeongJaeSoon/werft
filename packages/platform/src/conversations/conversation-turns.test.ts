@@ -612,7 +612,6 @@ describe("conversation turns over the memory queue", () => {
           wait_tools: ["wait_for"],
           tasks_read_files: true,
           draft_unclear_tasks: true,
-          left_out_tools: ["read_task_progress"],
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -671,11 +670,6 @@ describe("conversation turns over the memory queue", () => {
     expect(
       (await taken(["draft_unclear_tasks"], tools)).draft_unclear_tasks,
     ).toBe(true);
-    // Nor the read tools it is given without.
-    expect(followUpsOnly).not.toHaveProperty("left_out_tools");
-    expect((await taken(["left_out_tools"], tools)).left_out_tools).toEqual([
-      "read_task_progress",
-    ]);
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     const waitsOnly = await taken(["wait_tools"], tools);
@@ -694,6 +688,45 @@ describe("conversation turns over the memory queue", () => {
     expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(
       "follow_up_tools",
     );
+  });
+
+  test("every turn carries the tools all have before its own, but one that introduces the agent or reads a channel for a run", async () => {
+    const tool = (name: string) => ({
+      name,
+      description: name,
+      input_schema: { type: "object" },
+    });
+    const carried = async (
+      turn: Partial<QueuedConversationTurn>,
+      takes = ["handoff_tools"],
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        everyTurnTools: [tool("find_work")],
+        now: () => START,
+      });
+      await turns.queue.enqueue({ ...queued(), ...turn }, entryAt(START));
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        takes,
+      });
+      return out?.handoff_tools?.map(({ name }) => name);
+    };
+    expect(await carried({})).toEqual(["find_work"]);
+    expect(await carried({ handoff_tools: [tool("hand_work")] })).toEqual([
+      "find_work",
+      "hand_work",
+    ]);
+    expect(await carried({ decision_tools: ["reply", "no_reply"] })).toEqual([
+      "find_work",
+    ]);
+    for (const only of ["introduce", "report_channel"] as const) {
+      expect(await carried({ decision_tools: [only, "no_reply"] })).toBe(
+        undefined,
+      );
+    }
+    expect(await carried({}, [])).toBe(undefined);
   });
 
   test("the topic session check is told whether the runtime takes an instructions notice, and their size", async () => {

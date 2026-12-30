@@ -6,6 +6,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
+import type { MemberAccessNotice } from "../../access-control/ports/member-store.ts";
 
 /**
  * What the workspace's own Slack app tells one person in a direct message.
@@ -30,6 +31,11 @@ export type MemberNotice =
   | { kind: "login_method_unlinked"; facts: { method: string | null } }
   /** To every owner but the one who changed the role, or joined by an invite. */
   | { kind: "admin_added"; facts: NewAdminFacts }
+  /** To the other owners: what Slack did to a member's access. */
+  | {
+      kind: "member_access_ended";
+      facts: MemberAccessNotice & { member_name: string };
+    }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -83,6 +89,15 @@ export type MemberNotice =
    * permissions. `count`: theirs to approve, counted as it is sent.
    */
   | { kind: "slack_apps_to_approve"; facts: { count: number } }
+  /**
+   * Sessions installed a package before it was known to be malicious: `found`
+   * to each owner, `taken` to who started one of them and is no owner. An
+   * owner is not told whose sessions they are.
+   */
+  | {
+      kind: "malicious_package_found" | "malicious_package_taken";
+      facts: { name: string; version: string };
+    }
   /** An owner's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -103,6 +118,7 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   login_method_linked: true,
   login_method_unlinked: true,
   admin_added: true,
+  member_access_ended: true,
   app_disconnected: true,
   conversation_hidden: true,
   conversation_hidden_yours: true,
@@ -113,6 +129,8 @@ const KINDS: Record<MemberNotice["kind"], true> = {
   conversation_deletion_cancelled: true,
   conversation_deletions_released: true,
   slack_apps_to_approve: true,
+  malicious_package_found: true,
+  malicious_package_taken: true,
   test: true,
 };
 /**

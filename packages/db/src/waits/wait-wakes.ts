@@ -24,13 +24,11 @@ import {
   inboundDedupeKey,
   nextFailureShapes,
   outcomeSeenIn,
-  pushFailureShape,
-  pushStands,
+  PUSH_FAILED_SHAPE,
   type SessionBudget,
   sessionWorkClosed,
   WAIT_AUTHOR_CHECK_OVERDUE_MS,
   WAIT_AUTHOR_CHECKS,
-  WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   type WaitRefusal,
   type WaitSubject,
@@ -47,7 +45,6 @@ import {
   workspaceStopHolds,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
-import { sessionPushOf } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -94,7 +91,6 @@ import {
   sessionGoneOnSinceStop,
 } from "./stop-holds.ts";
 import {
-  cancelWait,
   dropOpenEvent,
   isSessionWait,
   isTopicWait,
@@ -453,59 +449,17 @@ export function createPostgresWaitReadStore(
       : null;
   }
 
-  const endLeased = (due: Leased, reason: "asker_gone" | "push_cancelled") =>
+  const endAskerGone = (due: Leased) =>
     db.transaction(async (tx) => {
       // What it tells the thread holds the session too.
       await lockSession(tx, due.sessionId);
       const wait = await lockLeased(tx, due);
       if (wait === null) return;
-      await endWait(tx, wait, reason, parts, await dbNow(tx));
+      await endWait(tx, wait, "asker_gone", parts, await dbNow(tx));
     });
 
-  /**
-   * Gives the wait the number its pull request got. Where the session has
-   * another open one for it, the one armed later stays and the other ends
-   * with no word. False when this one is not open under the lease any more.
-   */
-  const numbered = (due: Leased, number: number) =>
-    db.transaction(async (tx) => {
-      await lockSession(tx, due.sessionId);
-      const wait = await lockLeased(tx, due);
-      if (wait === null || !isSessionWait(wait)) return false;
-      const [row] = rowsOf<WaitRow>(
-        await tx.execute(sql`
-          SELECT * FROM agent_waits
-          WHERE session_id = ${due.sessionId}::uuid AND state <> 'ended'
-            AND target_kind = ${wait.target.kind}
-            AND repository_id = ${wait.target.repositoryId}
-            AND pull_request_number = ${number}
-          FOR UPDATE`),
-      );
-      const other = row === undefined ? null : recordOf(row);
-      const otherIsLater =
-        other !== null &&
-        isSessionWait(other) &&
-        (other.place.armedTurnSequence - wait.place.armedTurnSequence ||
-          other.createdAt.getTime() - wait.createdAt.getTime()) > 0;
-      const replaced = otherIsLater ? wait : other;
-      if (replaced !== null) {
-        const now = await dbNow(tx);
-        const { workspaceId, id } = replaced;
-        await cancelWait(tx, workspaceId, id, "agent", now);
-        await dropOpenEvent(tx, workspaceId, id, "superseded", now);
-      }
-      if (otherIsLater) return false;
-      await tx.execute(sql`
-        UPDATE agent_waits SET pull_request_number = ${number}
-        WHERE id = ${wait.id}::uuid`);
-      return true;
-    });
-
-  /** What to read of the wait now, or null when it went no further. */
-  async function lookOf(
-    due: Leased,
-    wait: SessionWait,
-  ): Promise<DueWait["look"] | null> {
+  /** What to read of the wait now. */
+  function lookOf(wait: SessionWait): DueWait["look"] {
     const { target, baseline } = wait;
     const { kind, repositoryId } = target;
     const readAt = (subject: WaitSubject) => ({
@@ -514,50 +468,23 @@ export function createPostgresWaitReadStore(
       baseline,
       unasked: isUnasked(wait),
     });
-    const readOf = (pullRequestNumber: number) => readAt({ pullRequestNumber });
     if (target.commitSha) return readAt({ commitSha: target.commitSha });
-    if (!target.push) {
-      if (target.pullRequestNumber === null) {
-        throw new Error(`wait ${due.id} names nothing to read`);
-      }
-      return readOf(target.pullRequestNumber);
+    if (target.pullRequestNumber !== null) {
+      return readAt({ pullRequestNumber: target.pullRequestNumber });
     }
-    const { intentId, branch } = target.push;
-    const { sessionId } = due;
-    const pushed = await sessionPushOf(db, { sessionId, intentId });
-    if (pushed === null) throw new Error(`wait ${due.id} has no push`);
-    const stands = pushStands(target.pullRequestNumber, pushed);
-    switch (stands.next) {
-      case "later":
-        return {
-          at: "push",
-          reading: { kind: "unread", againInMs: WAIT_PUSH_LOOK_EVERY_MS },
-        };
-      case "end":
-        await endLeased(due, "push_cancelled");
-        return null;
-      case "failed":
-        return {
-          at: "push",
-          reading: {
-            kind: "push_failed",
-            pushIntentId: intentId,
-            facts: {
-              ...(target.pullRequestNumber === null
-                ? {}
-                : { pull_request_number: target.pullRequestNumber }),
-              branch,
-              push_failure: stands.code,
-              failure_shape: pushFailureShape(stands.code),
-            },
-          },
-        };
-      case "read":
-        return target.pullRequestNumber !== null ||
-          (await numbered(due, stands.pullRequestNumber))
-          ? readOf(stands.pullRequestNumber)
-          : null;
-    }
+    // An earlier version's, whose push the update ended.
+    return {
+      at: "push",
+      reading: {
+        kind: "push_failed",
+        waitId: wait.id,
+        facts: {
+          branch: target.branch,
+          push_failure: "server_updated",
+          failure_shape: PUSH_FAILED_SHAPE,
+        },
+      },
+    };
   }
 
   /** A leased wait as it is to be read, or null when it went no further. */
@@ -621,10 +548,9 @@ export function createPostgresWaitReadStore(
           : null,
     };
     const { stands } = await askerStands(db, wait, session, armedBy, parts);
-    if (stands === "no") await endLeased(claimed, "asker_gone");
+    if (stands === "no") await endAskerGone(claimed);
     if (stands !== "yes") return null;
-    const look = await lookOf(claimed, wait);
-    return look === null ? null : { ...claimed, look };
+    return { ...claimed, look: lookOf(wait) };
   }
 
   return {
@@ -644,7 +570,7 @@ export function createPostgresWaitReadStore(
 
     async endAskerGone({ sessionId, ...due }) {
       if (sessionId === null) throw new Error("no channel was asked of it");
-      await endLeased({ ...due, sessionId }, "asker_gone");
+      await endAskerGone({ ...due, sessionId });
     },
 
     record: (due, reading) =>
@@ -726,12 +652,9 @@ export function createPostgresWaitReadStore(
         }
         const armNumber = ended + (open === null ? 0 : 1);
         if (reading.kind === "push_failed") {
-          const { pushIntentId, facts } = reading;
+          const { waitId, facts } = reading;
           if (!same) {
-            await record(
-              { source: "werft_push", armNumber, pushIntentId },
-              facts,
-            );
+            await record({ source: "werft_push", armNumber, waitId }, facts);
           }
           return next(null);
         }

@@ -1,5 +1,11 @@
+import {
+  type AgentError,
+  type AgentWhere,
+  type AgentWho,
+  agentError,
+} from "@werft-ai/contracts/agent-error";
+import { agentReply, toldHost, uncheckedReply } from "./agent-reply.ts";
 import { failing } from "./forward-allow.ts";
-import { readableByGitHubClients } from "./github-reply.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { maskedTarget } from "./masked-target.ts";
 import { messageOf } from "./message-of.ts";
@@ -30,31 +36,101 @@ const DROPPED = [
 
 const ASK_TIMEOUT_MS = 5_000;
 
-const REFUSALS: Record<string, string> = {
-  stale: "this session can no longer use its connections",
-  not_connected: "no API connection is on for this address",
-  foreign_key: "this address takes only the key Werft gave the session",
-  keyless:
-    "this address is open only to requests that carry the key Werft gave the session",
-  key_rules: "the key of this address is set not to go with this request",
-  look_around: "no key is used in a look-around run",
-  two_connections: "the request names the keys of two connections",
-  method: "this method is not allowed for this address",
-  path: "this path is not allowed for this address",
-  traversal:
-    "the path has a dot or empty segment, a backslash or an encoded separator",
-  place: "no key is used where guests or other organizations take part",
-  no_key: "no key is stored for this connection",
-  key_unusable: "the stored key cannot be used",
-  github_read_only:
-    "GitHub's API is only read from this session; push with git, and use the github tools for pull requests, reviews, merges and workflow runs",
-  github_api_only:
-    "only API requests with the token Werft gave the session go out to this GitHub server; use the gh command",
-  github_unavailable:
-    "no GitHub App token could be issued for this session's repositories; an agent manager can check the GitHub App and its installation",
-  access_lost: "whoever asked for this work can no longer use this session",
-  budget_spent: "this agent's monthly budget is 0 or spent",
+/** Why the authorizer let no key go with a request, and who changes that. */
+const KEY_NOT_USED: Record<
+  string,
+  {
+    why: string;
+    next: "ask_person" | "fix_call" | "stop";
+    who?: AgentWho;
+    where?: AgentWhere;
+  }
+> = {
+  stale: {
+    why: "this session can no longer use its connections",
+    next: "stop",
+  },
+  not_connected: {
+    why: "no API connection is on for this address",
+    next: "ask_person",
+  },
+  foreign_key: {
+    why: "this address takes only the key Werft gave the session",
+    next: "fix_call",
+  },
+  keyless: {
+    why: "this address is open only to requests that carry the key Werft gave the session",
+    next: "fix_call",
+  },
+  key_rules: {
+    why: "the key of this address is set not to go with this request",
+    next: "ask_person",
+  },
+  look_around: {
+    why: "no key is used in a look-around run",
+    next: "stop",
+  },
+  two_connections: {
+    why: "it names the keys of two connections",
+    next: "fix_call",
+  },
+  place: {
+    why: "no key is used where guests or other organizations take part",
+    next: "stop",
+  },
+  no_key: {
+    why: "no key is stored for this connection",
+    next: "ask_person",
+  },
+  key_unusable: {
+    why: "the stored key of this connection cannot be used",
+    next: "ask_person",
+  },
+  github_read_only: {
+    why: "GitHub's API is only read from this session. git pushes, and the github tools do pull requests, reviews, merges and workflow runs",
+    next: "fix_call",
+  },
+  github_api_only: {
+    why: "only API requests with the token Werft gave the session go out to this GitHub server, as the gh command sends them",
+    next: "fix_call",
+  },
+  github_unavailable: {
+    why: "no GitHub App token could be issued for this session's repositories",
+    next: "ask_person",
+    who: "agent_manager",
+    where: "agent_github",
+  },
+  access_lost: {
+    why: "whoever asked for this work can no longer use this session",
+    next: "stop",
+  },
+  budget_spent: {
+    why: "this agent's budget for the month is 0 or used up",
+    next: "ask_person",
+    where: "agent_budget",
+  },
 };
+
+function refusalOf(
+  reason: string,
+  request: ConnectionQuestion["request"],
+): AgentError {
+  const host = toldHost(request);
+  if (reason === "method" || reason === "path") {
+    const method = request.methods[0] ?? "";
+    return agentError("REQUEST_NOT_ALLOWED", { fill: { method, host } });
+  }
+  if (reason === "traversal") {
+    return agentError("REQUEST_PATH_UNCLEAR", { fill: { host } });
+  }
+  const { why, ...how } = (Object.hasOwn(KEY_NOT_USED, reason)
+    ? KEY_NOT_USED[reason]
+    : undefined) ?? {
+    why: "its API connection does not let it through",
+    next: "ask_person" as const,
+  };
+  return agentError("CONNECTION_KEY_NOT_USED", { ...how, fill: { host, why } });
+}
 
 export type ConnectionQuestion = {
   token: string;
@@ -85,19 +161,9 @@ export type ConnectionRequests = (
   slots: readonly string[],
 ) => Promise<ConnectionAnswer>;
 
-const unread: UnlistedReply = {
-  kind: "reply",
-  status: 503,
-  message: "the connection could not be checked, so the request was not sent",
-  head: "retry-after: 1\r\n",
-};
-
 /** For a proxy with no authorizer to ask. */
-export const unchecked: ConnectionRequests = async () => ({
-  kind: "reply",
-  status: 503,
-  message: "egress denied: the connection is not checked here",
-});
+export const unchecked: ConnectionRequests = async ({ request }) =>
+  uncheckedReply(request, { asked: request });
 
 /** The answer's key headers; null unless every one is a slot's one line. */
 function keyHeadersOf(
@@ -174,10 +240,10 @@ export function createConnectionRequests(options: {
         ...where,
         reason: messageOf(error),
       });
-      return readableByGitHubClients(
-        request,
-        judged ? unread : { ...unread, unanswered: true },
-      );
+      return uncheckedReply(request, {
+        asked: request,
+        ...(judged ? {} : { unanswered: true }),
+      });
     }
     if (body.decision === "deny" && typeof body.reason === "string") {
       options.logger.info("Egress denied", {
@@ -185,15 +251,13 @@ export function createConnectionRequests(options: {
         method: methods[0],
         reason: `connection_${body.reason}`,
       });
-      return readableByGitHubClients(request, {
-        kind: "reply",
-        status: 403,
-        message: `egress denied: ${REFUSALS[body.reason] ?? "the connection refused it"}`,
+      return agentReply(403, refusalOf(body.reason, request), {
+        asked: request,
       });
     }
     const keys =
       body.decision === "allow" ? keyHeadersOf(body.headers, slots) : null;
-    if (keys === null) return readableByGitHubClients(request, unread);
+    if (keys === null) return uncheckedReply(request, { asked: request });
     const lines = [
       line,
       ...fields

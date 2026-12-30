@@ -8,6 +8,7 @@ const SRC = join(import.meta.dir, "..");
 const NAMING = {
   "access-control/approval-wait-recipients.ts":
     "asks as stored: handed work asks its person alone",
+  "access-control/person-columns.ts": "says what its person columns hold",
   "access-control/requester-locks.ts": "locks the row",
   "access-control/schema.ts": "declares the table",
   "access-control/session-shares.ts": "holds readScope and the share's writes",

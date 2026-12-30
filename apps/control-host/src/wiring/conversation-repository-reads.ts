@@ -1,4 +1,7 @@
-import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
+import {
+  type ConversationRuntimeTurn,
+  TALK_RECORD_TOOL,
+} from "@werft-ai/contracts";
 import {
   activeAgentCard,
   allowTurnRequestBytes,
@@ -7,6 +10,8 @@ import {
   createPostgresConversationWaitStore,
   createPostgresLinkedAccountStore,
   createPostgresSharedChannelReader,
+  createPostgresTalkRecordStore,
+  createPostgresTalkToldStore,
   createPostgresToldFollowUps,
   createPostgresTopicSessionLedger,
   createPostgresTopicTurnContexts,
@@ -15,16 +20,28 @@ import {
 import {
   type AgentWorkspaceMcpStore,
   type ChannelReadAudience,
+  type ChannelReadGate,
+  type ConversationToolTurn,
   channelSharingNow,
   conversationAgentText,
+  conversationStatusTool,
+  conversationWorkTool,
   createConversationReadTools,
   createConversationRepositoryReads,
   createConversationWaitTool,
   createFollowUpTool,
+  createTalkRecordTool,
   createTopicSessionChecks,
+  createTurnPeople,
+  docsSearchTool,
   type FOLLOW_UP_WAKING,
+  readSkillTool,
+  type ThreadPostTexts,
   turnChannelSharingNow,
+  turnToolOf,
 } from "@werft-ai/platform";
+import { installedWerftDocs } from "../api/werft-docs.ts";
+import type { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
 import { wireConversationHandoffs } from "./handoffs.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
@@ -83,7 +100,6 @@ export function wireConversationReads(
       | "contexts"
       | "sharingOf"
       | "outsidersIn"
-      | "consoleOrigin"
       | "channels"
       | "timeZoneOf"
     > &
@@ -97,15 +113,17 @@ export function wireConversationReads(
       | "bindings"
       | "botApi"
       | "channelMembers"
+      | "consoleOrigin"
       | "startChannels"
     > & {
       identities: ScheduledWorkDeps["agents"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
         Pick<ChannelReadAudience, "outsidersIn"> &
+        Pick<ChannelReadGate, "outsidersRead"> &
         HandoffDeps["channelReads"];
-      /** Named by every caller: without it a task may have no link. */
-      consoleOrigin: string | null;
+      work: ReturnType<typeof wireWorkFinding>["deps"];
+      status: ReturnType<typeof wireAgentStatus>["deps"];
       db: Parameters<typeof agentRepositoriesOn>[0];
       gate: Parameters<typeof waitReaderOf>[1];
       tools: Parameters<typeof waitReaderOf>[2];
@@ -114,6 +132,8 @@ export function wireConversationReads(
       > &
         SlackTimeZoneDeps["logger"] &
         ScheduledWorkDeps["logger"];
+      /** What a DM's earlier messages say, which Slack alone keeps. */
+      postTexts?: ThreadPostTexts;
       /** `FOLLOW_UP_WAKING`; a test sets its own. */
       waking?: typeof FOLLOW_UP_WAKING;
     },
@@ -128,21 +148,21 @@ export function wireConversationReads(
   const contexts = createPostgresTopicTurnContexts(
     deps.db,
     channelSharingNow(asks),
+    deps.postTexts,
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow(asks);
   const budgets = createPostgresAgentBudgetStore(deps.db);
   const timeZoneOf = slackTimeZoneOf(deps);
   const clock = turnClockNotes(deps);
+  const people = createTurnPeople(deps);
   const readTools = createConversationReadTools({
     store,
     threads: deps.threads,
     door: deps.door,
     channels: deps.channels,
     outsidersIn: deps.channels?.outsidersIn,
-    consoleOrigin: deps.consoleOrigin,
     contexts,
-    events: deps.events,
     repositories: repositories.reads,
     repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
     serversOnOf: agentServersOn(workspaceMcp),
@@ -151,7 +171,34 @@ export function wireConversationReads(
     clockZoneOf: clock.zoneOfConversation,
     sharingOf,
   });
+  type Call = { turn: ConversationToolTurn; requestId: string };
+  const everyTurn = [
+    conversationWorkTool({ ...deps.work, turns: store, people }),
+    conversationStatusTool({ ...deps.status, turns: store, people }),
+    docsSearchTool(
+      { version: deps.status.version },
+      installedWerftDocs(),
+      async ({ turn }: Call) =>
+        (await activeAgentCard(deps.db, turn.workspaceId, turn.agentId))
+          ?.language ?? null,
+    ),
+    readSkillTool<Call>(),
+  ];
+  const handoffs = wireConversationHandoffs({
+    turns: store,
+    agents: deps.agents,
+    others: everyTurn,
+    channelReads: deps.channels,
+    sharingOf,
+    slack: deps,
+  });
+  const talkRecord = createTalkRecordTool({
+    turns: store,
+    record: createPostgresTalkRecordStore(deps.db),
+    postTexts: deps.postTexts,
+  });
   return {
+    everyTurnTools: everyTurn.map((tool) => turnToolOf(tool)),
     followUpTool: createFollowUpTool({
       store,
       followUps: createPostgresToldFollowUps(deps.db),
@@ -185,6 +232,7 @@ export function wireConversationReads(
       moved: topicSessionsMoved.add,
       repositoryReads: repositories.readable,
       progress: readTools.progress,
+      outsidersRead: (turnId) => deps.channels.outsidersRead(turnId),
       instructions: async ({ scope }) => {
         const agent = await activeAgentCard(
           deps.db,
@@ -196,15 +244,16 @@ export function wireConversationReads(
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       clockNote: clock.ofConversation,
+      keepTold: createPostgresTalkToldStore(deps.db).keepTold,
       logger: deps.logger,
     }),
     readTools,
-    handoffTools: wireConversationHandoffs({
-      turns: store,
-      agents: deps.agents,
-      channelReads: deps.channels,
-      sharingOf,
-      slack: deps,
-    }),
+    // The tools a turn carries whole.
+    handoffTools: {
+      call: (request: Parameters<typeof handoffs.call>[0]) =>
+        request.tool === TALK_RECORD_TOOL
+          ? talkRecord.call(request)
+          : handoffs.call(request),
+    },
   };
 }

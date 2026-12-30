@@ -162,14 +162,14 @@ async function listedOf(
         branch: row.push_branch,
         url: targetUrl(row),
       },
-      // The three come of one joined row, all or none.
+      // The three come of one joined row; a DM's own talk is in no thread.
       thread:
-        row.team_id === null
+        row.team_id === null || row.thread_ts === null
           ? null
           : {
               teamId: row.team_id,
               channelId: row.channel_id ?? "",
-              ts: row.thread_ts ?? "",
+              ts: row.thread_ts,
             },
       events: events
         .filter(({ target }) => target.kind === "wait" && target.id === row.id)

@@ -18,6 +18,7 @@ export {
   type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopConversationTurnsOfPerson,
   stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
@@ -73,11 +74,13 @@ export {
   lockedTurnReadDeleted,
   markTurnEndDetail,
   markTurnGaveUp,
+  markWorkLate,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
   runtimeTurnsOf,
   turnThreads,
+  workTurnEnded,
 } from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
@@ -99,6 +102,8 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
+export { endFloorsOf } from "./floor-topics.ts";
+export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -108,6 +113,7 @@ export {
   CANCELLED_TRY,
   cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
+  dropFollowUpsOfPerson,
   dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
   endedByRestartOf,
@@ -176,6 +182,17 @@ export {
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
+export {
+  answersTalk,
+  moveOutOfThread,
+  placeTurnMessage,
+  talkMessageVersion,
+  talkWordsAnswered,
+  threadInSlack,
+  threadOfSession,
+  threadUnderPost,
+  threadWorks,
+} from "./message-threads.ts";
 export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
@@ -200,8 +217,7 @@ export {
 } from "./source-mark-lock.ts";
 export {
   handOffClosing,
-  handOffTurnEnded,
-  standaloneTaskOf,
+  ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
 export {
@@ -216,21 +232,34 @@ export {
 export { repliesBecame } from "./thread-replies.ts";
 export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
 export {
+  createPostgresTalkFoldStore,
+  dropTopicSummariesOfSource,
+  dropTopicSummariesOfTopics,
+} from "./topic-summaries.ts";
+export {
   askerReaches,
   slackAskerOf,
   turnClosedToAsker,
 } from "./turn-asker.ts";
 export {
   type AskRow,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
+  openedByTurn,
   taskOpenerOf,
   turnOfTaskOpener,
+  turnOpener,
   wokenTurnSource,
   wokenTurns,
 } from "./turn-asks.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
-export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
+export {
+  openedInNoThread,
+  recordOpenedSession,
+  sessionOpenedBy,
+  turnsOpening,
+} from "./turn-sessions.ts";
 export {
   conversationTurnHoldsPlace,
   newTurnSources,
@@ -238,3 +267,8 @@ export {
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
 export { keptTurnWords } from "./turn-words.ts";
+export {
+  draftMemoryRead,
+  recordTaskDraft,
+  webTaskDrafted,
+} from "./web-task-drafts.ts";

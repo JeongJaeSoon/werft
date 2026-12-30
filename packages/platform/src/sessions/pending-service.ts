@@ -1,4 +1,5 @@
 import {
+  type AccountNoticeItem,
   ANSWERABLE_PENDING_REQUESTS_MAX,
   answerTextRefusal,
   type EndingNoticeItem,
@@ -72,8 +73,11 @@ export function createPendingRequestService(deps: {
   stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
   /** The closed sessions whose unconfirmed work the caller is told of. */
   endingNotices?: { list(caller: Caller): Promise<EndingNoticeItem[]> };
+  /** What Slack asked the caller about an account. */
+  accountNotices?: { list(caller: Caller): Promise<AccountNoticeItem[]> };
 }) {
-  const { authorization, store, stoppedWaits, endingNotices } = deps;
+  const { authorization, store, stoppedWaits, endingNotices, accountNotices } =
+    deps;
   /** What a list judges its requests through, made for it and dropped with it. */
   const forOneRead = (): Reads => ({
     authorization: authorization.forOneRead?.() ?? authorization,
@@ -265,6 +269,9 @@ export function createPendingRequestService(deps: {
         }),
         ...(endingNotices && {
           session_endings: await endingNotices.list(actor),
+        }),
+        ...(accountNotices && {
+          account_notices: await accountNotices.list(actor),
         }),
       };
     },

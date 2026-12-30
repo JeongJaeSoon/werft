@@ -195,7 +195,7 @@ describe("the start check on the pinned engine", () => {
     expect(existsSync(target)).toBe(false);
     const results = JSON.stringify(server.requests.at(-1)?.body.messages);
     expect(results).toContain(
-      "The engine's skills did not match the session's, so no tool runs in it.",
+      "the engine's skills are not those of the session",
     );
   }, 60_000);
 });

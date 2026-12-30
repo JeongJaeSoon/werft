@@ -190,7 +190,6 @@ export function pendingControlInputOf(
 export function allowCheckInputOf(
   fence: WorkerFence,
   request: AllowCheckRequest,
-  olderWorker: boolean,
 ): SessionAllowInput {
   return {
     fence,
@@ -199,7 +198,6 @@ export function allowCheckInputOf(
     allow: request.allow,
     inputHash: request.input_hash,
     ...(request.folder === undefined ? {} : { folder: request.folder }),
-    ...(olderWorker ? { olderWorker: true as const } : {}),
   };
 }
 

@@ -51,8 +51,8 @@ export const workspaceGeneralKo = {
     "버튼을 누르면 로그인 서비스로 갑니다. 다시 로그인하면 바로 넘어갑니다.",
   "workspace.transfer.signInAction": "다시 로그인하고 넘기기",
   "workspace.transfer.refusedTitle": "넘기지 못했습니다",
-  "workspace.transfer.unproven":
-    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 여기서 넘길 수 없습니다. 서버 운영자에게 운영자 명령으로 넘겨 달라고 요청하세요.",
+  "workspace.transfer.passwordFirst":
+    "{provider}에서는 본인인지 확인할 수 없습니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 여기에서 역할을 넘길 수 있습니다.",
   "workspace.transfer.otherAccount":
     "지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다. 같은 계정으로 다시 해 보세요.",
   "workspace.transfer.domain":
@@ -136,8 +136,8 @@ export const workspaceGeneralEn: Record<
     "The button takes you to your sign-in service. Once you sign in again, the role moves at once.",
   "workspace.transfer.signInAction": "Sign in again and transfer",
   "workspace.transfer.refusedTitle": "The role was not transferred",
-  "workspace.transfer.unproven":
-    "Your sign-in service does not confirm that you just signed in again, so the role cannot be transferred here. Ask the server's operator to transfer it with the operator command.",
+  "workspace.transfer.passwordFirst":
+    "{provider} cannot confirm it is you. Ask the server's operator for a link to create a password. Once you have created it and signed in again, you can transfer the role here.",
   "workspace.transfer.otherAccount":
     "You signed in again with another account than the one you are using. Try again with the same account.",
   "workspace.transfer.domain":
@@ -220,8 +220,8 @@ export const workspaceGeneralJa: Record<
     "ボタンを押すとログインサービスに移動します。再ログインすると、すぐに移ります。",
   "workspace.transfer.signInAction": "再ログインして移す",
   "workspace.transfer.refusedTitle": "移せませんでした",
-  "workspace.transfer.unproven":
-    "再ログインした直後かどうかをログインサービスが知らせないため、ここでは移せません。サーバーの運用者に、運用者コマンドで移すよう依頼してください。",
+  "workspace.transfer.passwordFirst":
+    "{provider} では本人確認ができません。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、ここで役割を移せます。",
   "workspace.transfer.otherAccount":
     "使用中のアカウントとは別のアカウントで再ログインしました。同じアカウントでやり直してください。",
   "workspace.transfer.domain":

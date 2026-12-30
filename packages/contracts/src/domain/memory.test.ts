@@ -3,6 +3,7 @@ import {
   MEMORY_ACCESS_VALUES,
   MEMORY_TITLE_MAX_LENGTH,
   memoryAccessSchema,
+  memoryPathBeside,
   memoryPathSchema,
 } from "./memory.ts";
 
@@ -56,6 +57,47 @@ describe("memoryPathSchema", () => {
         memoryPathSchema.safeParse(`a${String.fromCharCode(code)}.md`).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("memoryPathBeside", () => {
+  test("numbers a file in its own directory, its name cut between characters to 255 bytes and the path to 200 characters", () => {
+    expect(memoryPathBeside("ops/logs.md", 2)).toBe("ops/logs-2.md");
+    const family = "👨‍👩‍👧";
+    const deep = `${"d".repeat(150)}/`;
+    for (const [directory, character, room] of [
+      ["", "가", 84],
+      ["ops/", "か\u3099", 42],
+      ["", "😀", 63],
+      ["", family, 14],
+      ["", "a", 197],
+      [deep, "a", 46],
+    ] as const) {
+      const path = `${directory}${character.repeat(room)}.md`;
+      expect(memoryPathSchema.safeParse(path).success).toBe(true);
+      for (const number of [2, 10]) {
+        const beside = memoryPathBeside(path, number) as string;
+        expect(memoryPathSchema.safeParse(beside).success).toBe(true);
+        const end = `-${number}.md`;
+        expect(beside.startsWith(directory)).toBe(true);
+        expect(beside.endsWith(end)).toBe(true);
+        const name = beside.slice(directory.length);
+        const longer = character + name;
+        expect(name.slice(0, -end.length).replaceAll(character, "")).toBe("");
+        // As long as it may be: with one character more it would not fit.
+        expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+        expect(
+          Buffer.byteLength(longer) > 255 ||
+            directory.length + longer.length > MEMORY_TITLE_MAX_LENGTH,
+        ).toBe(true);
+      }
+    }
+  });
+
+  test("is none where the directory leaves the name no room", () => {
+    const path = `${"d".repeat(195)}/a.md`;
+    expect(path).toHaveLength(200);
+    expect(memoryPathBeside(path, 2)).toBeNull();
   });
 });
 

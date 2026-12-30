@@ -351,10 +351,7 @@ test.each(["thread", "look-around run"])(
       viewer: null,
     };
     const tasks = schema.createPostgresConversationReadToolStore(db);
-    expect(await tasks.openTasks({ ...read, limit: 10 })).toMatchObject([
-      { title: PROPOSAL_WORDS },
-    ]);
-    expect(await tasks.threadTask({ ...read, events: 1 })).toMatchObject({
+    expect(await tasks.threadTask(read)).toMatchObject({
       title: PROPOSAL_WORDS,
     });
 

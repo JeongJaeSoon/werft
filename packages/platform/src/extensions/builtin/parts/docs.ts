@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftMcpResource,
+  type WerftMcpTool,
   werftTool,
 } from "../part.ts";
 import { WERFT_VERSION_UNKNOWN } from "../version.ts";
@@ -101,17 +103,36 @@ const searchInput = z.object({
   language: z
     .enum(DOCS_LANGUAGES)
     .optional()
-    .describe(
-      "The language you answer in: ko, en or ja. An agent set to answer in one language is searched in that one whatever this says; without either, the Korean original",
-    ),
+    .describe("The one you answer in; one your settings fix comes first"),
   limit: z
     .number()
     .int()
     .min(1)
     .max(SEARCH_RESULTS_MAX)
     .optional()
-    .describe(`How many results, 1 to ${SEARCH_RESULTS_MAX}; 5 if not given`),
+    .describe("How many results; 5 if not given"),
 });
+
+const releasedAs = ({ version }: WerftMcpPartContext) =>
+  version === WERFT_VERSION_UNKNOWN ? null : version;
+
+const indexed = new WeakMap<
+  readonly DocsFile[],
+  Map<DocsLanguage, DocsIndex>
+>();
+/** Each language's index, built on its first use and once for the same files. */
+function indexesOf(files: readonly DocsFile[]) {
+  const indexes = indexed.get(files) ?? new Map<DocsLanguage, DocsIndex>();
+  indexed.set(files, indexes);
+  return (language: DocsLanguage): DocsIndex => {
+    let index = indexes.get(language);
+    if (index === undefined) {
+      index = docsIndex(docsPages(files, language));
+      indexes.set(language, index);
+    }
+    return index;
+  };
+}
 
 /**
  * The installed documentation: finding a page by keyword, and the pages
@@ -125,18 +146,8 @@ export function docsPart(
   languageOf: (sessionId: string) => Promise<DocsLanguage | null> = async () =>
     null,
 ): WerftMcpPart {
-  const version =
-    context.version === WERFT_VERSION_UNKNOWN ? null : context.version;
-  // Each language's index is built on its first use.
-  const indexes = new Map<DocsLanguage, DocsIndex>();
-  const indexOf = (language: DocsLanguage): DocsIndex => {
-    let index = indexes.get(language);
-    if (index === undefined) {
-      index = docsIndex(docsPages(files, language));
-      indexes.set(language, index);
-    }
-    return index;
-  };
+  const version = releasedAs(context);
+  const indexOf = indexesOf(files);
   const toc = (language: DocsLanguage): string =>
     [
       `# Werft documentation (${language}), version ${context.version}`,
@@ -147,7 +158,11 @@ export function docsPart(
     ].join("\n");
 
   return {
-    tools: [searchTool()],
+    tools: [
+      docsSearchTool(context, files, ({ sessionId }: WerftMcpCall) =>
+        languageOf(sessionId),
+      ),
+    ],
     resources: {
       // The contents of each language; every page and section is read by
       // the URIs they list, not listed here: one entry per page would make
@@ -269,78 +284,76 @@ export function docsPart(
     if (byteLength(whole) <= ANSWER_BYTES) return whole;
     return `${head}\n\n${cutToBytes(text, ANSWER_BYTES - byteLength(head) - byteLength(CUT) - 4)}\n\n${CUT}`;
   }
+}
 
-  function searchTool() {
-    return werftTool({
-      name: SEARCH_DOCS_TOOL,
-      description: [
-        "Search the documentation of the Werft version installed here, by keyword: how to set up and use Werft (GitHub and Slack connection, agents, sessions, approvals, API keys, members, self-hosting).",
-        "Returns, for each matching section: the page title, the section heading, a short excerpt, the public docs URL, the page's source at this version, and the page's resource URI to read the whole page.",
-        "Results come in this agent's response language; for an agent that answers in the user's language, pass the language you answer in. A page not translated yet comes in the Korean original.",
-        'Example questions: "How do I connect GitHub to Werft?", "Slack 연결은 어디서 해?", "API キーの発行方法は?".',
-      ].join(" "),
-      input: searchInput,
-      async call({ query, language, limit }, call) {
-        // The agent's own response language first; then the one the model
-        // says it answers in (an agent that follows the user's); else Korean.
-        const lang =
-          (await languageOf(call.sessionId)) ??
-          language ??
-          DOCS_SOURCE_LANGUAGE;
-        const hits = indexOf(lang).search(query, limit ?? 5);
-        const found = hits.map(({ chunk }) => {
-          const source = sourceUrl(chunk.page, version);
-          return {
-            title: chunk.page.title,
-            section: chunk.section.heading,
-            excerpt: excerptOf(
-              chunk.text === "" ? chunk.page.description : chunk.text,
-              query,
-            ),
-            url: pageUrl(chunk.page, chunk.section.anchor),
-            ...(source === null ? {} : { source_url: source }),
-            resource: sectionUri(chunk.page, chunk.section),
-            translated: chunk.page.translated,
-          };
-        });
-        const answer = (results: typeof found) => {
-          const text =
-            found.length === 0
-              ? `No page of the Werft ${context.version} documentation (${lang}) matches "${query}". Try other keywords, or read the contents at ${tocUri(lang)}.`
-              : [
-                  `Werft ${context.version} documentation (${lang}), ${results.length} result(s) for "${query}":`,
-                  ...results.map(
-                    (result, i) =>
-                      `${i + 1}. ${result.title}${result.section === null ? "" : ` > ${result.section}`}\n   ${result.url}\n   ${result.excerpt}`,
-                  ),
-                  ...(results.length < found.length
-                    ? [
-                        `${found.length - results.length} more left out to fit one answer; search with other keywords to see them.`,
-                      ]
-                    : []),
-                ].join("\n");
-          return {
-            content: [{ type: "text" as const, text }],
-            structuredContent: {
-              version: context.version,
-              language: lang,
-              results,
-            },
-          };
+/** The search alone, for whoever `Call` is. */
+export function docsSearchTool<Call>(
+  context: WerftMcpPartContext,
+  files: readonly DocsFile[],
+  /** The response language the calling agent fixes, if it fixes one. */
+  languageOf: (call: Call) => Promise<DocsLanguage | null>,
+): WerftMcpTool<Call> {
+  const version = releasedAs(context);
+  const indexOf = indexesOf(files);
+  return werftTool({
+    name: SEARCH_DOCS_TOOL,
+    description:
+      'Searches the documentation of the Werft version installed here: how to set up and use Werft, such as "Slack 연결은 어디서 해?". Each match gives the section, an excerpt and its public link.',
+    input: searchInput,
+    async call({ query, language, limit }, call: Call) {
+      // The agent's own response language first; then the one the model
+      // says it answers in (an agent that follows the user's); else Korean.
+      const lang = (await languageOf(call)) ?? language ?? DOCS_SOURCE_LANGUAGE;
+      const hits = indexOf(lang).search(query, limit ?? 5);
+      const found = hits.map(({ chunk }) => {
+        const source = sourceUrl(chunk.page, version);
+        return {
+          title: chunk.page.title,
+          section: chunk.section.heading,
+          excerpt: excerptOf(
+            chunk.text === "" ? chunk.page.description : chunk.text,
+            query,
+          ),
+          url: pageUrl(chunk.page, chunk.section.anchor),
+          ...(source === null ? {} : { source_url: source }),
+          resource: sectionUri(chunk.page, chunk.section),
+          translated: chunk.page.translated,
         };
-        // The text and the structured copy both travel, so both count.
-        const sizeOf = (a: ReturnType<typeof answer>) =>
-          jsonBytes(a.content[0]?.text ?? "") +
-          byteLength(JSON.stringify(a.structuredContent));
-        let kept = found.length;
-        while (
-          kept > 0 &&
-          sizeOf(answer(found.slice(0, kept))) > ANSWER_BYTES
-        ) {
-          kept -= 1;
-        }
-        return answer(found.slice(0, kept));
-      },
-    });
-  }
+      });
+      const answer = (results: typeof found) => {
+        const text =
+          found.length === 0
+            ? `No page of the Werft ${context.version} documentation (${lang}) matches "${query}". Try other keywords.`
+            : [
+                `Werft ${context.version} documentation (${lang}), ${results.length} result(s) for "${query}":`,
+                ...results.map(
+                  (result, i) =>
+                    `${i + 1}. ${result.title}${result.section === null ? "" : ` > ${result.section}`}\n   ${result.url}\n   ${result.excerpt}`,
+                ),
+                ...(results.length < found.length
+                  ? [
+                      `${found.length - results.length} more left out to fit one answer; search with other keywords to see them.`,
+                    ]
+                  : []),
+              ].join("\n");
+        return {
+          content: [{ type: "text" as const, text }],
+          structuredContent: {
+            version: context.version,
+            language: lang,
+            results,
+          },
+        };
+      };
+      // The text and the structured copy both travel, so both count.
+      const sizeOf = (a: ReturnType<typeof answer>) =>
+        jsonBytes(a.content[0]?.text ?? "") +
+        byteLength(JSON.stringify(a.structuredContent));
+      let kept = found.length;
+      while (kept > 0 && sizeOf(answer(found.slice(0, kept))) > ANSWER_BYTES) {
+        kept -= 1;
+      }
+      return answer(found.slice(0, kept));
+    },
+  });
 }

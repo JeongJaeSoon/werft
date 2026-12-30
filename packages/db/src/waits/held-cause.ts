@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { WAIT_SAME_FAILURE_TIMES } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { turnEventsKept } from "../sessions/index.ts";
 import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 /** Why a woken turn did none of its work. */
@@ -13,8 +14,9 @@ export type WokenTurnCause = Exclude<WaitHeldCause, "mixed"> | "failed";
 /**
  * Of a turn `t`: the first refusal it met that says of what (`limits` for a
  * budget no longer charged), or that it failed; null for one that worked.
+ * `unrefused` is said of one a budget ended with no refusal of it on record.
  */
-export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
+const causeOfTurn = (unrefused: SQL) => sql<WokenTurnCause | null>`coalesce((
   SELECT CASE
     WHEN e.payload->>'budget_owner' = 'agent' THEN 'budget'
     WHEN e.payload->>'session_limit' = 'spend' THEN 'session_limit'
@@ -28,9 +30,11 @@ export const wokenTurnCause = sql<WokenTurnCause | null>`coalesce((
     AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
   ORDER BY e.id LIMIT 1),
   CASE
-    WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN 'session_limit'
+    WHEN t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON} THEN ${unrefused}
     WHEN t.status = 'failed' THEN 'failed'
   END)`;
+
+export const wokenTurnCause = causeOfTurn(sql`'session_limit'`);
 
 /**
  * What `is` says of `t`, the turn the wait on the row `wait` woke last in its
@@ -52,7 +56,7 @@ export const didItsWork = sql`(
  * since a person last wrote, as many as stop a wait. The same checks failing
  * stop it one turn sooner, with no turn for the last failure, so a turn that
  * worked before those is passed over. Null when one of those worked, and
- * when none was refused.
+ * when none was refused. One whose events are gone says no single limit.
  */
 export const heldCauseOf = (
   sessionId: SQL,
@@ -68,7 +72,7 @@ export const heldCauseOf = (
     ELSE 'limits'
   END
   FROM (
-    SELECT ${wokenTurnCause} AS cause,
+    SELECT ${causeOfTurn(sql`CASE WHEN ${turnEventsKept("t")} THEN 'session_limit' ELSE 'limits' END`)} AS cause,
       row_number() OVER (ORDER BY t.sequence DESC) AS back
     FROM turns t
     WHERE t.session_id = ${sessionId}

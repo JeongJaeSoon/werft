@@ -1,4 +1,5 @@
 export { createPostgresSessionRestartStore } from "./session-restarts.ts";
+export { openWaitsOf } from "./status-waits.ts";
 export {
   heldByStop,
   holdWaitsGivenUp,
@@ -17,6 +18,7 @@ export {
   endThreadWaitsOfAgent,
   endWaitsOfAgent,
   endWaitsOfHandedWork,
+  endWaitsOfPerson,
   endWaitsOfRestart,
   endWaitsOfSource,
 } from "./wait-ends.ts";

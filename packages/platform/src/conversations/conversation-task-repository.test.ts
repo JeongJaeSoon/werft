@@ -13,6 +13,7 @@ import {
 } from "./conversation-tasks.ts";
 import { readMessageOrigin } from "./message-origin.ts";
 import type { StoredSourceSet } from "./source-sets.ts";
+import type { TalkTold } from "./talk-told.ts";
 import type { AuthorStanding } from "./text-authors.ts";
 import type { ThreadOpening } from "./thread-sessions.ts";
 import { turnWordsOf } from "./turn-words.ts";
@@ -30,6 +31,8 @@ const STANDINGS: AuthorStanding[] = [
   { kind: "slack_user", teamId: "T0OPS", id: "U2", standing: "guest" },
 ];
 
+type TaskSpawnDeps = Parameters<typeof spawnConversationTask>[0];
+
 describe("a spawn_task's task", () => {
   async function openingOf(
     request: string,
@@ -46,6 +49,10 @@ describe("a spawn_task's task", () => {
     wokenBy: PendingConversationTask["wokenBy"] = null,
     stopped = false,
     askedBack?: string,
+    /** Of a message of a DM: what its turn held. */
+    talk?: TalkTold,
+    /** What was said in the talk before it. */
+    talkBefore?: Awaited<ReturnType<NonNullable<TaskSpawnDeps["talkBefore"]>>>,
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -54,6 +61,7 @@ describe("a spawn_task's task", () => {
       agentId: crypto.randomUUID(),
       conversationId: crypto.randomUUID(),
       topicId: crypto.randomUUID(),
+      floor: talkBefore !== undefined,
       thread: {
         installationId: crypto.randomUUID(),
         appId: "A0APP",
@@ -66,7 +74,7 @@ describe("a spawn_task's task", () => {
       openedByTs: "1761300000.000100",
       wokenBy,
       shareScope: null,
-      dm: false,
+      dm: talk !== undefined,
       releaseId: crypto.randomUUID(),
       requesterUserId: crypto.randomUUID(),
       draft: {
@@ -82,6 +90,7 @@ describe("a spawn_task's task", () => {
     const deps = {
       store: {
         pending: async () => task,
+        threadOf: async () => task.topicId,
         sourceDeleted: async () => false,
         madeSession: async () => null,
         request: async () => ({
@@ -109,10 +118,12 @@ describe("a spawn_task's task", () => {
       authorization: { authorize: async () => ({ outcome: "allow" }) },
       repositoriesOf: async () => [sandbox],
       channelReads: { standing: async () => reads },
+      talk: { told: async () => talk, readsItsMemory: async () => true },
       carriedAuthors: async (_agent: unknown, sources: unknown) =>
         sources === SOURCES ? STANDINGS : [],
+      talkBefore: async () => talkBefore ?? null,
       logger: { info: (message: string) => logged.push(message), warn() {} },
-    } as unknown as Parameters<typeof spawnConversationTask>[0];
+    } as unknown as TaskSpawnDeps;
 
     expect(
       await spawnConversationTask(deps, task.turnId as ConversationTurnId),
@@ -260,6 +271,68 @@ describe("a spawn_task's task", () => {
       expect(turn?.personMessage).toBe(open ? words : undefined);
     },
   );
+
+  test.each([
+    ["were read for it", true, true, null],
+    ["were not", false, undefined, null],
+    [
+      "were read for the turn that woke",
+      true,
+      true,
+      { method: "follow_up", follow_up_id: crypto.randomUUID() },
+    ],
+  ] as const)(
+    "[보안] asked in a DM, it stays its person's own where the agent's notes of the talk %s",
+    async (_name, notes, staysPrivate, wokenBy) => {
+      const opening = await openingOf(
+        "the build is red",
+        "it passes",
+        "fix the build",
+        [],
+        undefined,
+        "opened",
+        wokenBy,
+        false,
+        undefined,
+        {
+          sources: { direct: [], inherited: [], overflow: false },
+          notes,
+          readIn: [],
+        },
+      );
+      expect(opening?.message).toContain("fix the build");
+      expect(opening?.staysPrivate).toBe(staysPrivate as true);
+    },
+  );
+
+  test("[보안] asked in a DM's talk, it is told what was said before beside its message, with the posts that was in", async () => {
+    const place = { teamId: "T0OPS", channelId: "D0OPS", ts: "1761300000.1" };
+    const opening = await openingOf(
+      "the build is red",
+      "it passes",
+      "fix the build",
+      [],
+      undefined,
+      "opened",
+      null,
+      false,
+      undefined,
+      undefined,
+      {
+        text: "the talk before",
+        sources: [],
+        posts: [{ inputId: null, place }],
+        said: [],
+      },
+    );
+    expect(opening?.message).not.toContain("the talk before");
+    expect(
+      opening?.origin && readMessageOrigin(opening.origin)?.intake.talkBefore,
+    ).toMatchObject({
+      text: "the talk before",
+      direct: [{ channel_id: "D0OPS", ts: "1761300000.1" }],
+    });
+  });
 
   test("the agent's question is left out where it would take the message past its size", async () => {
     const opening = await openingOf(

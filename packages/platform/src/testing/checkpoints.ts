@@ -33,6 +33,7 @@ export const acceptAllCheckpoints: CheckpointVerifier = {
 export const nothingWithheld: WithheldFilesReader = {
   withheldFiles: async () => ({
     unnamed: [],
+    message: () => null,
     turn: () => null,
     output: () => null,
   }),

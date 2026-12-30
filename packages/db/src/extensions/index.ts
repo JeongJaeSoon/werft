@@ -19,6 +19,8 @@ export {
 export {
   type AccountNeedOf,
   accountAskCarriedOut,
+  askLapsed,
+  askWaitsForAccount,
   chooseAsBefore,
   dropAccountNeed,
   dropAccountNeedsOf,
@@ -28,11 +30,23 @@ export {
   takesOwnAccount,
 } from "./mcp/account-asks.ts";
 export {
+  accountsUsedIn,
   captureWorkspaceMcpStart,
-  ownAccountOnlyServers,
   type SessionMcpTurn,
+  serversWithoutAccount,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export {
+  connectionWaitNow,
+  connectionWaitsToJudge,
+  endConnectionWait,
+  endConnectionWaitsOfPerson,
+  endOldConnectionWaits,
+  insertConnectionWait,
+  judgedConnectionWait,
+  stopConnectionWaits,
+  takeUpConnectionWait,
+} from "./mcp/connection-waits.ts";
 export {
   receiptResultShown,
   receiptRowShown,

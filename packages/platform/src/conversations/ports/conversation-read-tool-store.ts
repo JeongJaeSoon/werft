@@ -8,8 +8,9 @@ import type {
   ConversationTurnDecision,
   ConversationTurnId,
   ConversationTurnLeaseId,
-  GitHubPullRequestOutcomeState,
+  RetiredConversationReadTool,
   SCHEDULED_WORK_TOOL,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import type { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import type { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -18,6 +19,7 @@ import type {
   RepositoryReadLocation,
   RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
+import type { EveryTurnToolName } from "../../extensions/index.ts";
 import type { GivingToolName } from "../../handoffs/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -34,7 +36,12 @@ export type ConversationToolPlace =
       /** Not known to be public: a kind no binding names is held private. */
       private: boolean;
     }
-  | { kind: "dm"; personUserId: string };
+  | {
+      kind: "dm";
+      personUserId: string;
+      /** The DM in Slack, once Slack has placed the topic there. */
+      channel?: { teamId: string; channelId: string };
+    };
 
 /** The turn a read tool call is for, as the server holds it, never as asked. */
 export type ConversationToolTurn = {
@@ -47,7 +54,10 @@ export type ConversationToolTurn = {
   requester: { kind: string; id: string };
   installationId: string | null;
   place: ConversationToolPlace;
-  /** The topic's Slack thread; null for a web topic Slack has not placed. */
+  /**
+   * The topic's Slack thread; null for a web topic Slack has not placed, and
+   * for a DM's own talk, which is in none.
+   */
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
@@ -114,6 +124,15 @@ export type ConversationTurnRecord = {
 /** A task of the conversation that has not ended. */
 export type ConversationOpenTask = {
   sessionId: string;
+  /** Its open thread in the turn's channel or DM; null for none there. */
+  threadTs: string | null;
+  /** Told of other channels: a guest does not see it. */
+  closedToGuests: boolean;
+};
+
+/** The task of a turn's own thread. */
+export type ConversationThreadTask = {
+  sessionId: string;
   /**
    * Null when it has none, its title came from a deleted message, or it was
    * told of channels other than its own.
@@ -122,29 +141,8 @@ export type ConversationOpenTask = {
   /** What the title was made from: a reader of it holds these too. */
   titleSources: SourceKey[];
   status: string;
-  createdAt: Date;
-};
-
-/** An open task as list_open_tasks tells an internal conversation of it. */
-export type ConversationListedTask = ConversationOpenTask & {
-  /** Its open thread in the turn's channel or DM; null for none there. */
-  threadTs: string | null;
-  /** Told of other channels: a guest does not see it. */
-  closedToGuests: boolean;
-  /** How the newest pull request it opened stands; null when it opened none. */
-  pullRequest: GitHubPullRequestOutcomeState | null;
-};
-
-/** The task of a turn's own thread, as read_task_progress reads it. */
-export type ConversationThreadTask = ConversationOpenTask & {
-  /** The partition its events are read in. */
-  ownerId: string;
   /** Ended, or on its way there: nothing is handed to it. */
   ended: boolean;
-  /** Told of channels other than its own: it says what its thread was told. */
-  told: boolean;
-  /** Its newest events are the ones after this cursor; undefined: all. */
-  eventsAfter: string | undefined;
 };
 
 /** A topic's turn and every source it held, its tools' reads with them. */
@@ -156,6 +154,10 @@ export type ConversationTopicTurn = {
   overflow: boolean;
   /** A tool of it read what only an internal channel's turn is given. */
   readInternal: boolean;
+  /** It held the agent's notes of its DM, or what it held was not kept. */
+  toldNotes: boolean;
+  /** `find_work` told it of the agent's work. */
+  toldWork: boolean;
 };
 
 /**
@@ -194,19 +196,24 @@ export interface ConversationReadToolStore {
       runtimeId: ConversationRuntimeId;
       /**
        * A read tool, a repository or channel read tool, a decision tool, the
-       * follow-up tool, the wait tool, the scheduled work tool or one that
-       * hands work on: each counts the same. Only the names of a read tool and
-       * the scheduled work tool are kept as what the turn read.
+       * follow-up tool, the wait tool, the scheduled work tool, one every turn
+       * has, one that hands work on or the one that reads a DM's record: each
+       * counts the same. Only the names of a read tool, the scheduled work tool
+       * and the one that finds the agent's other work are kept as what the turn
+       * read.
        */
       tool:
         | ConversationReadTool
+        | RetiredConversationReadTool
         | ConversationRepositoryReadTool
         | ChannelReadTool
+        | EveryTurnToolName
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL
         | typeof CONVERSATION_WAIT_TOOL
         | typeof SCHEDULED_WORK_TOOL
-        | GivingToolName;
+        | GivingToolName
+        | typeof TALK_RECORD_TOOL;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;
@@ -282,6 +289,11 @@ export interface ConversationReadToolStore {
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
   /**
+   * Keeps that a DM's turn read what may say the agent's notes of it again,
+   * before it is handed on (`TalkTold.notes`).
+   */
+  markNotesRead(turnId: ConversationTurnId): Promise<void>;
+  /**
    * The places among `places` no agent reads any more: Slack or an owner
    * deleted the post, or an owner hid the thread it is in.
    */
@@ -308,25 +320,25 @@ export interface ConversationReadToolStore {
    */
   openTasks(input: {
     turn: ConversationToolTurn;
+    /** This one alone, if it is among them. */
+    sessionId?: string;
     viewer: SessionViewer | null;
     /** Those who each see it too; absent, none is asked about. */
     askers?: readonly SessionViewer[];
     limit: number;
-  }): Promise<ConversationListedTask[]>;
+  }): Promise<ConversationOpenTask[]>;
   /**
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the
    * turn's install, agent and workspace, the open link first, else the
    * newest. Null when the thread has none, that link is revoked, its session
-   * left the thread, or the viewer does not see it; `events` is how many
-   * newest events `eventsAfter` leaves.
+   * left the thread, or the viewer does not see it.
    */
   threadTask(input: {
     turn: ConversationToolTurn;
     viewer: SessionViewer | null;
     /** As openTasks has them. */
     askers?: readonly SessionViewer[];
-    events: number;
   }): Promise<ConversationThreadTask | null>;
   /**
    * The tasks of the turn's conversation and thread that one of `people` does
@@ -339,23 +351,6 @@ export interface ConversationReadToolStore {
     people: readonly SessionViewer[];
     since: Date;
   }): Promise<{ sessionId: string; createdAt: Date }[]>;
-  /**
-   * What the turn's own thread was told as the answers of these turns of its
-   * task: the text of each reply Slack took.
-   */
-  postedReplies(input: {
-    turn: ConversationToolTurn;
-    sessionId: string;
-    turnIds: readonly string[];
-  }): Promise<string[]>;
-  /**
-   * Those of the session's turns whose answer, or word that it failed, Slack
-   * deleted from a thread.
-   */
-  deletedReplyTurns(input: {
-    sessionId: string;
-    turnIds: readonly string[];
-  }): Promise<string[]>;
   /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.

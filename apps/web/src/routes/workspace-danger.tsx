@@ -1,7 +1,6 @@
 import {
   useInfiniteQuery,
   useMutation,
-  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -24,11 +23,11 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  focusBack,
   Input,
   RowAction,
   SettingRow,
   Text,
-  Link as TextLink,
 } from "@werft-ai/ui";
 import {
   type RefObject,
@@ -38,19 +37,22 @@ import {
   useRef,
   useState,
 } from "react";
-import { memberPagesQuery, queryKeys, scopedKey } from "../api/queries.ts";
+import { memberPagesQuery, queryKeys } from "../api/queries.ts";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
+import {
+  PasswordLinkDoc,
+  useIdentityProof,
+} from "../components/identity-proof.tsx";
 import { ReasonDialog } from "../components/reason-dialog.tsx";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
 import { useNotify } from "../components/toast.tsx";
-import { docsSiteUrl } from "../docs-site.ts";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import {
+  PASSWORD_FIRST,
   TRANSFER_FLOW_KEY,
   transferRefusalKey,
-  UNPROVEN,
 } from "./owner-transfer.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -78,7 +80,7 @@ function TransferReturn({
 }: {
   readonly landing: RefObject<HTMLElement | null>;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const notify = useNotify();
   const navigate = useNavigate();
   const came = useLocation({
@@ -102,34 +104,56 @@ function TransferReturn({
     notify(t("workspace.transfer.done", { name }));
     void forget();
   }, [came, refused, name, notify, t, forget]);
+  const { methods, provider } = useIdentityProof(refused !== undefined);
+  return (
+    <NoTransferDialog
+      // Its text names the provider.
+      refused={methods.isPending ? undefined : refused}
+      provider={provider}
+      onClose={() => void forget()}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        landing.current?.focus();
+      }}
+    />
+  );
+}
+
+/** Why the role cannot be, or was not, handed on; closed without a reason. */
+function NoTransferDialog({
+  refused,
+  provider,
+  onClose,
+  onCloseAutoFocus,
+}: {
+  readonly refused: MessageKey | undefined;
+  readonly provider: string;
+  readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
+}) {
+  const { t } = useI18n();
   return (
     <Dialog
       open={refused !== undefined}
       onOpenChange={(open) => {
-        if (!open) void forget();
+        if (!open) onClose();
       }}
     >
       {refused ? (
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            landing.current?.focus();
-          }}
-        >
+        <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
           <DialogHeader>
-            <DialogTitle>{t("workspace.transfer.refusedTitle")}</DialogTitle>
-            <DialogDescription>{t(refused)}</DialogDescription>
+            <DialogTitle>
+              {t(
+                refused === PASSWORD_FIRST
+                  ? "loginMethods.passwordFirst"
+                  : "workspace.transfer.refusedTitle",
+              )}
+            </DialogTitle>
+            <DialogDescription>{t(refused, { provider })}</DialogDescription>
           </DialogHeader>
-          {refused === UNPROVEN ? (
+          {refused === PASSWORD_FIRST ? (
             <Text>
-              <TextLink
-                underline="always"
-                href={`${docsSiteUrl(locale)}run-server/self-hosting/recover/`}
-                target="_blank"
-                newTabLabel={t("shell.docsNewTab")}
-              >
-                {t("workspace.transfer.docs")}
-              </TextLink>
+              <PasswordLinkDoc />
             </Text>
           ) : null}
           <DialogFooter>
@@ -248,19 +272,8 @@ function TransferRow({
   const [to, setTo] = useState<MemberView | null>(null);
   const [typed, setTyped] = useState("");
   const secret = useRef<HTMLInputElement>(null);
-  // How the person shows it is them: a password if the account has one, else
-  // signing in again.
-  const methods = useQuery({
-    queryKey: scopedKey(client, "my-login-methods"),
-    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
-    enabled: open,
-    staleTime: 0,
-  });
-  const proof = methods.data
-    ? methods.data.methods.some((method) => method.kind === "password")
-      ? "password"
-      : "sign-in"
-    : null;
+  // Read ahead of the press, which opens one of two dialogs by it.
+  const { methods, byPassword, provider, needsPassword } = useIdentityProof();
 
   const signIn = useMutation<void, ApiError>({
     mutationFn: () =>
@@ -337,10 +350,17 @@ function TransferRow({
           setTyped("");
           setOpener(document.activeElement as HTMLElement | null);
           setOpen(true);
+          void methods.refetch();
         }}
       />
+      <NoTransferDialog
+        refused={open && needsPassword ? PASSWORD_FIRST : undefined}
+        provider={provider}
+        onClose={() => setOpen(false)}
+        onCloseAutoFocus={focusBack(opener)}
+      />
       <FormDialog
-        open={open}
+        open={open && !needsPassword}
         onOpenChange={setOpen}
         opener={opener}
         pending={transfer.isPending || held}
@@ -353,7 +373,7 @@ function TransferRow({
         }
         error={error}
         submitLabel={t(
-          proof === "sign-in"
+          byPassword === false
             ? "workspace.transfer.signInAction"
             : "workspace.transfer.action",
         )}
@@ -361,11 +381,13 @@ function TransferRow({
           held ? "loginMethods.starting" : "workspace.transfer.pending",
         )}
         destructive
-        blocked={proof === null || to === null || typed !== to.display_name}
+        blocked={
+          byPassword === undefined || to === null || typed !== to.display_name
+        }
         onSubmit={(form) =>
-          proof === "sign-in"
-            ? signIn.mutate()
-            : transfer.mutate(String(form.get("current_password")))
+          byPassword
+            ? transfer.mutate(String(form.get("current_password")))
+            : signIn.mutate()
         }
       >
         <AdminPicker
@@ -375,7 +397,7 @@ function TransferRow({
             setTyped("");
           }}
         />
-        {proof === "password" ? (
+        {byPassword ? (
           <Field>
             <FieldLabel>{t("workspace.transfer.password")}</FieldLabel>
             <Input
@@ -386,7 +408,7 @@ function TransferRow({
               required
             />
           </Field>
-        ) : proof === "sign-in" ? (
+        ) : byPassword === false ? (
           <div className="grid gap-1.5">
             <Text weight="medium">{t("workspace.transfer.signIn")}</Text>
             <Text variant="meta">{t("workspace.transfer.signInHint")}</Text>

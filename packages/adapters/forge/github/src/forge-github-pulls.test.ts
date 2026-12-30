@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { sanitizeFields } from "@werft-ai/observability";
-import { ForgeCredentialError, GitHubCallError } from "@werft-ai/platform";
+import {
+  ForgeCredentialError,
+  GitHubCallError,
+  leftUnanswered,
+  MERGE_RESULT_READ,
+} from "@werft-ai/platform";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { createGitHubConnection, RATE_LIMIT_RETRIES } from "./forge-github.ts";
 
@@ -340,7 +345,8 @@ describe("GitHub pull requests", () => {
           if (request.method === "PUT") {
             return Response.json(put[1], { status: put[0] });
           }
-          return Response.json(polls.shift() ?? pending());
+          const poll = polls.shift() ?? pending();
+          return poll instanceof Response ? poll : Response.json(poll);
         },
       });
       const forge = await appForgeAt(stub.port);
@@ -475,6 +481,32 @@ describe("GitHub pull requests", () => {
         }
       }
     });
+
+    test.each<[string, number, Record<string, string>]>([
+      ["a secondary rate limit", 403, { "retry-after": "1" }],
+      ["a spent budget", 429, { "x-ratelimit-remaining": "0" }],
+      ["a refusal", 403, {}],
+      ["one not found", 404, {}],
+    ])(
+      "a result that cannot be read leaves the merge unanswered: %s",
+      async (_, status, headers) => {
+        const unread = () =>
+          Response.json({ message: "no" }, { status, headers });
+        const github = await scripted(
+          [202, pending()],
+          Array.from({ length: RATE_LIMIT_RETRIES + 1 }, unread),
+        );
+        try {
+          const error = await merge(github.forge).catch(
+            (caught: unknown) => caught,
+          );
+          expect(error).toMatchObject({ what: MERGE_RESULT_READ, status });
+          expect(leftUnanswered(error)).toBe(true);
+        } finally {
+          await github.stop();
+        }
+      },
+    );
 
     test("a request already pending with other options is neither joined nor waited for", async () => {
       const others = [
@@ -705,6 +737,30 @@ describe("GitHub pull requests", () => {
       expect(failed).toBeInstanceOf(GitHubCallError);
       expect((failed as GitHubCallError).status).toBe(502);
       expect((failed as GitHubCallError).message).not.toContain("secret");
+    } finally {
+      await stub.stop(true);
+    }
+  });
+
+  test("a repository lookup answers the size GitHub gives, in kilobytes", async () => {
+    const stub = Bun.serve({
+      port: 0,
+      fetch: () =>
+        Response.json({
+          id: 7,
+          default_branch: "main",
+          private: true,
+          size: 504_321,
+        }),
+    });
+    try {
+      const forge = await appForgeAt(stub.port);
+      expect(await forge.getRepository()).toEqual({
+        id: 7,
+        defaultBranch: "main",
+        private: true,
+        sizeKilobytes: 504_321,
+      });
     } finally {
       await stub.stop(true);
     }

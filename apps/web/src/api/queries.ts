@@ -19,6 +19,7 @@ export {
   linkedAccountsQuery,
   loginMethodsQuery,
   memberCandidatesQuery,
+  memberDepartureQuery,
   memberPagesQuery,
   memberPermissionsQuery,
   memberSummariesQuery,

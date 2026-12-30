@@ -6,6 +6,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -18,13 +19,13 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  bodyProblems,
   decide,
   nextVersion,
   readChoice,
   readSizes,
   releaseNotes,
   renderBody,
+  tagProblems,
 } from "../.github/scripts/release-pr.ts";
 
 // Every scene is a chain of git and bun processes.
@@ -59,8 +60,9 @@ const NOTE = "apps/docs/content/upgrade.d";
 const fragment = (kind: string, text: string) => `### ${kind}\n\n- ${text}\n`;
 
 // The pull requests of the fake GitHub live in one file; FAKE/denied is the
-// repository setting turned off, FAKE/running the release run still going,
-// FAKE/edit a person's edit that lands while the script works.
+// repository setting turned off, FAKE/runs the Images runs of main, newest
+// first, FAKE/closed.json the closed pull requests, FAKE/edit a person's edit
+// that lands while the script works.
 const GH = `#!/usr/bin/env bash
 set -euo pipefail
 args="$*"
@@ -85,7 +87,12 @@ case "$args" in
     id="\${args#*/git/tags/}"
     git -C "$FAKE/origin.git" for-each-ref --points-at "\${id%% *}" --format='%(*objectname) %(contents)' ;;
   *"/releases?"*) jq -r "\${!#}" <<<"[$(cat "$FAKE/releases")]" ;;
-  *"/actions/workflows/images.yml/runs?"*) cat "$FAKE/running" 2>/dev/null || true ;;
+  *"/actions/workflows/images.yml/runs?branch=main&per_page=100&"*)
+    query="\${2##*&}"
+    [ -f "$FAKE/runs" ] || { echo '[]' >"$FAKE/runs"; }
+    jq --arg name "\${query%%=*}" --arg value "\${query#*=}" \\
+      '{workflow_runs: ([.[] | select(.[$name] == $value)] | .[:100])}' "$FAKE/runs" | jq -r "\${!#}" ;;
+  *"/pulls?state=closed"*"&base=main&head=o:release/next") cat "$FAKE/closed.json" ;;
   *"/pulls?state=open&base=main&head=o:release/next"*)
     if [ -f "$FAKE/pull.json" ]; then jq -s . "$FAKE/pull.json"; else echo '[]'; fi ;;
   *"-X POST repos/o/r/pulls "*)
@@ -195,12 +202,13 @@ function scene() {
     );
     writeFileSync(join(dir, "releases"), list.join(","));
   };
-  /** The tag a release run makes on main's head. */
-  const tag = (version: string) => {
+  /** The tag a release run makes on its commit. */
+  const tag = (version: string, commit = "HEAD") => {
     git(
       main,
       ...["tag", "-a", version, "-m"],
       `${version}\n\nCreated by the Images run 1 after the release approval`,
+      commit,
     );
     git(main, "push", "-q", "origin", version);
   };
@@ -229,8 +237,28 @@ function scene() {
   tag("v1.2.3");
   publish("v1.2.3");
 
+  /** The Images runs of main: one of its head, or a manual one, and `newer` after it. */
+  const runs = (status: string, event = "push", newer = 0) =>
+    writeFileSync(
+      join(dir, "runs"),
+      JSON.stringify([
+        ...Array.from({ length: newer }, (_, at) => ({
+          status: "completed",
+          event: "push",
+          head_sha: `newer-${at}`,
+        })),
+        {
+          status,
+          event,
+          head_sha: git(main, "rev-parse", "HEAD"),
+          html_url: "https://example.invalid/run",
+        },
+      ]),
+    );
+
   return {
     publish,
+    runs,
     dir,
     main,
     git,
@@ -686,21 +714,20 @@ describe("the release pull request", () => {
     expect(s.pull()?.title).toBe("chore(release): v1.5.0");
   });
 
-  test("the check wants every tick", () => {
+  test("the check wants the tick before the merge, and leaves the ones before the tag", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
-    const none = s.check();
-    expect(none.code).toBe(1);
-    expect(none.err).toContain("사람의 확인이 남았습니다");
-    s.edit((body) => tick(body).replace("- [x] 데모", "- [ ] 데모"));
-    expect(s.check()).toEqual({
+    const missing = {
       code: 1,
       out: "release tag: v1.2.4",
-      err: "::error::사람의 확인이 남았습니다: 데모에서 확인했다",
-    });
+      err: "::error::사람의 확인이 남았습니다: 이 판에 함께 나가야 할 것이 모두 main에 있다",
+    };
+    expect(s.check()).toEqual(missing);
+    s.edit((body) => body.replace("- [ ] 이 판에", "- [x] 이 판에"));
+    expect(s.check()).toEqual(passes("v1.2.4"));
     // Taking a line away is no confirmation.
-    s.edit((body) => body.replace(/^- \[ \] 데모.*\n/m, ""));
-    expect(s.check().err).toContain("데모에서 확인했다");
+    s.edit((body) => body.replace(/^- \[x\] 이 판에.*\n/m, ""));
+    expect(s.check()).toEqual(missing);
   });
 
   test("a pull request that is not what main makes fails", () => {
@@ -750,7 +777,7 @@ describe("the release pull request", () => {
     );
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.4");
-    expect(s.pull()?.body).toContain("## 사람의 확인");
+    expect(s.pull()?.body).toContain("## 태그 전 확인");
   });
 
   test("a merged release is left alone while it runs, and its refusal is made good by the next one", () => {
@@ -758,13 +785,21 @@ describe("the release pull request", () => {
     refreshed();
     s.merge();
     expect(refreshed()).toContain("nothing to collect");
-    writeFileSync(join(s.dir, "running"), "https://example.invalid/run\n");
-    s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
+    // Waiting for its approval, however much main ran meanwhile and whatever
+    // else of CHANGELOG.md was corrected.
+    s.runs("waiting", "push", 150);
+    s.land({
+      "changelog.d/94S-3.md": fragment("그 밖", "셋"),
+      "CHANGELOG.md": readFileSync(
+        join(s.main, "CHANGELOG.md"),
+        "utf8",
+      ).replace("먼저 나간 것", "먼저 나간 일"),
+    });
     expect(refreshed()).toContain("still runs");
     expect(s.pull()).toBeUndefined();
 
-    // It ended without a tag: its entries and the new one are one release.
-    rmSync(join(s.dir, "running"));
+    // Refused, it left no tag: its entries and the fix's are one release.
+    s.runs("completed");
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.4");
     s.edit(tick);
@@ -783,6 +818,7 @@ describe("the release pull request", () => {
     refreshed();
     s.merge();
     s.tag("v1.3.0");
+    s.runs("in_progress");
     s.land({
       "changelog.d/94S-3.md": fragment("그 밖", "셋"),
       ...Object.fromEntries(
@@ -792,10 +828,11 @@ describe("the release pull request", () => {
         ]),
       ),
     });
-    // Its run may still publish it.
-    writeFileSync(join(s.dir, "running"), "https://example.invalid/run\n");
+    // Its run may still publish it, and so may a manual one.
     expect(refreshed()).toContain("the release of v1.3.0 still runs");
-    rmSync(join(s.dir, "running"));
+    s.runs("in_progress", "workflow_dispatch");
+    expect(refreshed()).toContain("the release of v1.3.0 still runs");
+    s.runs("completed", "workflow_dispatch");
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.4.0");
     expect(s.pull()?.body).toContain("맞지 않는 변경(v1.3.0)이 있어");
@@ -823,14 +860,14 @@ describe("the release pull request", () => {
     expect(s.refresh().code).toBe(1);
   });
 
-  test("once published, the next one starts from that release and keeps its section", () => {
+  test("once published, the next one starts from that release and has what main got while it waited", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     s.merge();
-    s.tag("v1.2.4");
-    s.publish("v1.2.4");
-    expect(refreshed()).toContain("nothing to release");
+    const candidate = s.git(s.main, "rev-parse", "HEAD");
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
+    s.tag("v1.2.4", candidate);
+    s.publish("v1.2.4");
     refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.5");
     expect(s.file("CHANGELOG.md")).toContain(
@@ -852,20 +889,42 @@ describe("the release pull request", () => {
   });
 });
 
-describe("the demo that could not be checked", () => {
-  const plan = {
-    previous: "v1.2.3",
-    computed: "v1.2.4",
-    version: "v1.2.4",
-    taken: false,
-    others: [],
-    fragments: [],
-    unpublished: [],
-  };
-  const render = (old: string) =>
-    renderBody(plan, "0123", old, { before: new Map(), now: new Map() });
-  const tickNoDemo = (body: string) =>
-    body.replace("- [ ] 데모에서 확인하지", "- [x] 데모에서 확인하지");
+describe("the confirmation before the tag", () => {
+  const commit = randomBytes(20).toString("hex");
+  const digest = () => `sha256:${randomBytes(32).toString("hex")}`;
+  const candidate = ["control-host", "egress-proxy", "worker"].map(
+    (app) => `ghcr.io/o/werft-${app}@${digest()}`,
+  );
+  const chart = randomBytes(32);
+  candidate.push(
+    `werft-1.2.4.tgz@sha256:${createHash("sha256").update(chart).digest("hex")}`,
+  );
+  const blank = renderBody(
+    {
+      previous: "v1.2.3",
+      computed: "v1.2.4",
+      version: "v1.2.4",
+      taken: false,
+      others: [],
+      fragments: [],
+      unpublished: [],
+    },
+    "0123",
+    "",
+    { before: new Map(), now: new Map() },
+  );
+  /** The block as a person fills it: the ticked lines name `named`. */
+  const confirm = (named = commit, lines = candidate) =>
+    blank
+      .replace(
+        /- \[ \] (태그 전 확인 묶음.*|데모에서 확인했다):/g,
+        `- [x] $1: ${named}`,
+      )
+      .replace(
+        "\n<!-- 태그 전 확인 끝 -->",
+        `\n\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n<!-- 태그 전 확인 끝 -->`,
+      );
+  const problems = (body: string) => tagProblems(body, commit, candidate);
   const fill = (body: string, name: string, value: string) =>
     body.replace(`  - ${name}:`, () => `  - ${name}: ${value}`);
   const filled = {
@@ -873,15 +932,47 @@ describe("the demo that could not be checked", () => {
     "대신 본 것(링크)": "[CI](https://example.com/run/1)",
     "못 본 것": "화면",
   };
-  /** The other two ticked, the new line too, and its fields as given. */
-  const written = (fields: Record<string, string>) =>
+  /** The line that stands in for the demo's, with its fields as given. */
+  const written = (fields: Record<string, string>, named = commit) =>
     Object.entries(fields).reduce(
       (body, [name, value]) => fill(body, name, value),
-      tickNoDemo(tick(render("")).replace("- [x] 데모", "- [ ] 데모")),
+      confirm()
+        .replace(/- \[x\] 데모에서 확인했다:.*/, "- [ ] 데모에서 확인했다:")
+        .replace(/- \[ \] (데모에서 확인하지.*)/, `- [x] $1 ${named}`),
     );
 
-  test("with every field filled it stands in for the demo", () => {
-    expect(bodyProblems(plan, written(filled))).toEqual([]);
+  test("with the lines ticked for this commit, and this run's images and chart, it may be tagged", () => {
+    expect(problems(confirm())).toEqual([]);
+    expect(problems(confirm().replaceAll("\n", "\r\n"))).toEqual([]);
+    expect(problems(blank)).toHaveLength(3);
+  });
+
+  test.each(["태그 전 확인 묶음을 통과했다", "데모에서 확인했다"])(
+    "%s has to be ticked, for this commit alone",
+    (what) => {
+      const line = `- [x] ${what}: ${commit}`;
+      expect(confirm()).toContain(line);
+      const other = randomBytes(20).toString("hex");
+      const named = [
+        `"${what}" 줄에 이 run의 commit ${commit}만 적어야 합니다.`,
+      ];
+      for (const [instead, why] of [
+        [line.replace("[x]", "[ ]"), [`사람의 확인이 남았습니다: ${what}`]],
+        [`- [x] ${what}:`, named],
+        [`- [x] ${what}: ${commit.slice(0, 12)}`, named],
+        [`- [x] ${what}: ${other}`, named],
+        [`${line} ${other}`, named],
+      ] as const) {
+        expect(problems(confirm().replace(line, instead))).toEqual([...why]);
+      }
+    },
+  );
+
+  test("with every field filled the other line stands in for the demo, for this commit too", () => {
+    expect(problems(written(filled))).toEqual([]);
+    expect(problems(written(filled, ""))).toEqual([
+      `"데모에서 확인하지 못했다" 줄에 이 run의 commit ${commit}만 적어야 합니다.`,
+    ]);
   });
 
   test.each([
@@ -892,57 +983,148 @@ describe("the demo that could not be checked", () => {
     ["대신 본 것(링크)", "https://"],
     ["못 본 것", ""],
   ])("%s left as %j fails and is named", (name, value) => {
-    const problems = bodyProblems(plan, written({ ...filled, [name]: value }));
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain(`"${name}" 칸`);
+    const found = problems(written({ ...filled, [name]: value }));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(`"${name}" 칸`);
   });
 
   test("both demo lines ticked fails, and so does neither", () => {
-    expect(
-      bodyProblems(plan, written(filled).replace("- [ ] 데모", "- [x] 데모")),
-    ).toEqual([
+    const both = written(filled).replace(
+      "- [ ] 데모에서 확인했다:",
+      `- [x] 데모에서 확인했다: ${commit}`,
+    );
+    expect(problems(both)).toEqual([
       '"데모에서 확인했다"와 "데모에서 확인하지 못했다" 가운데 하나만 표시합니다.',
     ]);
-    expect(
-      bodyProblems(
-        plan,
-        written(filled).replace("- [x] 데모에서", "- [ ] 데모에서"),
-      ),
-    ).toEqual(["사람의 확인이 남았습니다: 데모에서 확인했다"]);
+    const neither = confirm().replace("- [x] 데모에서", "- [ ] 데모에서");
+    expect(problems(neither)).toEqual([
+      "사람의 확인이 남았습니다: 데모에서 확인했다",
+    ]);
   });
 
   test("a note on the demo line that names the other one does not tick it", () => {
-    const body = tick(render("")).replace(
+    const body = confirm().replace(
       "데모에서 확인했다:",
       "데모에서 확인했다: 어제는 데모에서 확인하지 못했다",
     );
-    expect(bodyProblems(plan, body)).toEqual([]);
+    expect(problems(body)).toEqual([]);
   });
 
-  test("an open pull request gets the new line once and keeps what was written", () => {
-    const block = [
-      "- [x] 태그 전 확인 묶음을 이 PR이 담은 main에서 통과했다: abc",
-      "- [ ] 데모에서 확인했다: 데모에서 확인하지 못했다",
-      "- [x] 이 판에 함께 나가야 할 것이 모두 main에 있다:",
-      "  적어 둔 글",
-    ].join("\n");
-    const old = choose(
-      "v1.3.0",
-      "까닭 한 줄",
-    )(render("")).replace(
-      /<!-- 사람의 확인 -->[\s\S]*<!-- 사람의 확인 끝 -->/,
-      `<!-- 사람의 확인 -->\r\n${block.replaceAll("\n", "\r\n")}\r\n<!-- 사람의 확인 끝 -->`,
-    );
-    const body = render(old);
-    expect(body).toContain(
-      `${block}\n- [ ] 데모에서 확인하지 못했다(데모를 볼 수 없을 때만 씁니다):\n  - 까닭:\n`,
-    );
-    expect(readChoice(body)).toEqual({
-      version: "v1.3.0",
-      reason: "까닭 한 줄",
+  test("the image and chart lines are this run's, all of them and nothing else", () => {
+    const listed = [...candidate].reverse().map((line) => `- \`${line}\``);
+    expect(problems(confirm(commit, listed))).toEqual([]);
+    const [first = "", ...rest] = candidate;
+    for (const lines of [
+      [],
+      rest,
+      [...candidate, `ghcr.io/o/werft-other@${digest()}`],
+      [first.replace(/sha256:.*/, digest()), ...rest],
+    ]) {
+      const found = problems(confirm(commit, lines));
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain("이 run의 것과 다릅니다");
+    }
+  });
+
+  describe("read from the merged pull request", () => {
+    const version = "v1.2.4";
+    const title = `chore(release): ${version}`;
+    /** A run's artifacts, and the closed pull requests GitHub lists. */
+    const confirmedRun = (pulls?: object[]) => {
+      const dir = mkdtempSync(join(tmpdir(), "release-confirmed-"));
+      dirs.push(dir);
+      for (const name of ["bin", "published", "chart"]) {
+        mkdirSync(join(dir, name));
+      }
+      writeFileSync(join(dir, "bin/gh"), GH, { mode: 0o755 });
+      for (const line of candidate.slice(0, -1)) {
+        const [image = "", of] = line.split("@");
+        writeFileSync(
+          join(dir, "published", `${image.split("/").at(-1)}.json`),
+          JSON.stringify({ image, digest: of }),
+        );
+      }
+      writeFileSync(join(dir, "chart/werft-1.2.4.tgz"), chart);
+      if (pulls !== undefined) {
+        writeFileSync(join(dir, "closed.json"), JSON.stringify(pulls));
+      }
+      const output = join(dir, "output");
+      const run = (...args: string[]) => {
+        const { exitCode, stdout, stderr } = Bun.spawnSync(
+          [process.execPath, join(scripts, "release-pr.ts"), ...args],
+          {
+            cwd: dir,
+            env: {
+              ...process.env,
+              PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+              FAKE: dir,
+              GH_REPO: "o/r",
+              GITHUB_SHA: commit,
+              GITHUB_OUTPUT: output,
+            },
+          },
+        );
+        return {
+          code: exitCode,
+          out: `${stdout}`,
+          err: `${stderr}`,
+          output: existsSync(output) ? readFileSync(output, "utf8") : "",
+        };
+      };
+      return run;
+    };
+    const confirmed = (pulls?: object[]) =>
+      confirmedRun(pulls)("confirmed", version, "published", "chart");
+    const merged = (day: number, body: string | null, of = title) => ({
+      number: day,
+      title: of,
+      body,
+      merged_at: `2026-01-0${day}T00:00:00Z`,
     });
-    const again = fill(tickNoDemo(body), "못 본 것", "화면");
-    expect(render(again)).toBe(again);
+
+    test("the version's newest merged one decides, and what it confirmed goes to the jobs after", () => {
+      const run = confirmed([
+        { ...merged(4, blank), merged_at: null },
+        merged(1, blank),
+        merged(2, confirm()),
+        merged(3, blank, "chore(release): v1.2.5"),
+      ]);
+      expect(run).toMatchObject({ code: 0, err: "" });
+      expect(run.output).toBe(`candidate<<END\n${candidate.join("\n")}\nEND\n`);
+    });
+
+    test.each<[string, object[] | undefined, string]>([
+      ["a list that cannot be read", undefined, "closed.json"],
+      ["no pull request", [], "no merged release pull request"],
+      [
+        "one closed without a merge",
+        [{ ...merged(1, confirm()), merged_at: null }],
+        "no merged release pull request",
+      ],
+      [
+        "another version's",
+        [merged(1, confirm(), "chore(release): v1.2.5")],
+        "no merged release pull request",
+      ],
+      [
+        "an older one alone confirmed",
+        [merged(1, confirm()), merged(2, blank)],
+        "병합된 릴리스 PR #2",
+      ],
+      ["an empty text", [merged(1, null)], "사람의 확인이 남았습니다"],
+    ])("%s stops the release", (_, pulls, why) => {
+      const run = confirmed(pulls);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain(why);
+      expect(run.output).toBe("");
+    });
+
+    test("the run's summary gives the commit and the lines to copy", () => {
+      const { code, out } = confirmedRun()("candidate", "published", "chart");
+      expect(code).toBe(0);
+      expect(out).toContain(commit);
+      expect(problems(confirm(commit, out.split("\n")))).toEqual([]);
+    });
   });
 });
 

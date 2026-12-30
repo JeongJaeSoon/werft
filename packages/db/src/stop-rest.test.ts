@@ -18,6 +18,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createPostgresAccessEnds,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
@@ -28,17 +29,21 @@ import {
   agents,
   apiKeys,
   installationConfig,
+  memberships,
   sessionStops,
   sessions,
   turns,
+  workspaces,
 } from "./schema.ts";
 import {
   CUT_OFF_INPUT_LINE,
   STOPPED_INPUT_LINE,
 } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
+import { slackLink } from "./testing/departing-member.ts";
+import { FOLLOW_UP_TEAM } from "./testing/follow-ups.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
-import { newWorkspaceAdmin } from "./testing/people.ts";
+import { idOf, newWorkspaceAdmin, person } from "./testing/people.ts";
 import {
   AT_REST,
   BY_ROUTINE,
@@ -187,6 +192,46 @@ describe.each(PLACES)("stopped in %s", (place) => {
     expect(after?.message).not.toContain(MATERIAL);
   });
 
+  test.each(["disabled", "kept from signing in"] as const)(
+    "with whoever stopped it %s since, it rests on, and somebody else's words take it on",
+    async (how) => {
+      const writer = owner;
+      const workspaceId = writer.ownerId;
+      const stopper = await person(db, workspaceId, "owner");
+      const slackUserId = await slackLink(db, stopper);
+      if (how === "kept from signing in") {
+        await db
+          .update(workspaces)
+          .set({ primaryOwnerUserId: idOf(stopper) })
+          .where(eq(workspaces.id, workspaceId));
+      }
+      const worker = await running();
+      owner = stopper;
+      await stops[place](worker);
+      owner = writer;
+      await createPostgresAccessEnds(db).slackAccountsSeen({
+        workspaceId,
+        teamId: FOLLOW_UP_TEAM,
+        at: new Date(),
+        accounts: [{ slackUserId, deactivated: true }],
+      });
+      const [left] = await db
+        .select({ off: memberships.disabledAt, blocked: memberships.blockedAt })
+        .from(memberships)
+        .where(eq(memberships.userId, idOf(stopper)));
+      expect([left?.off != null, left?.blocked != null]).toEqual(
+        how === "disabled" ? [true, false] : [false, true],
+      );
+      await ends(worker);
+      await noOneSends(worker.sessionId, "checks finished");
+      expect(await handed(worker)).toBeNull();
+
+      await sendInput(db, writer, worker.sessionId, "do the docs instead");
+      const taken = await takesTurn(worker);
+      expectWords(taken.message, "do the docs instead", ["checks finished"]);
+    },
+  );
+
   const lost = {
     "its worker goes with no word": goes["with no word"],
     "its worker loses its lease": goes["having lost its lease"],
@@ -237,6 +282,78 @@ describe.each(PLACES)("stopped in %s", (place) => {
     },
   );
 });
+
+describe.each(["a call was denied", "the work was stopped"] as const)(
+  "at rest since %s, a turn that only undoes a message taken out",
+  (since) => {
+    /** At rest with something set aside, and the turn that undoes at work. */
+    async function undoing() {
+      const worker = await running();
+      if (since === "the work was stopped") await stops["the web"](worker);
+      else await answers(worker, await asks(worker), "deny");
+      await ends(worker);
+      await noOneSends(worker.sessionId, "checks finished");
+      await sendInput(db, owner, worker.sessionId, "undo that one", {
+        undoes: 1,
+      });
+      const undo = await takesTurn(worker);
+      expectWords(undo.message, "undo that one", []);
+      return undo;
+    }
+
+    /** It rests as before, until a person's words take all of it along. */
+    async function restsOn(worker: Running) {
+      await noOneSends(worker.sessionId, "look at it again");
+      expect(await handed(worker)).toBeNull();
+      expect(await queued(worker.sessionId)).toEqual([]);
+      expect(await setAside(worker.sessionId)).toEqual([
+        "checks finished",
+        "look at it again",
+      ]);
+      await sendInput(db, owner, worker.sessionId, "now go on");
+      const taken = await takesTurn(worker);
+      expectWords(taken.message, "now go on", [
+        "checks finished",
+        "look at it again",
+      ]);
+      await ends(taken);
+      await noOneSends(worker.sessionId, "checks finished again");
+      expect((await handed(worker))?.message).toEndWith(
+        "checks finished again",
+      );
+    }
+
+    test("runs, and the work rests on until a person speaks", async () => {
+      const undo = await undoing();
+      await ends(undo);
+      expect(await standing(undo.sessionId)).toEqual(AT_REST);
+      await restsOn(undo);
+    });
+
+    test("asks for what needs leave, goes on once it is allowed, and the work rests on", async () => {
+      const undo = await undoing();
+      const requestId = await asks(undo);
+      await parks(undo, requestId);
+      expect(await handed(undo)).toBeNull();
+      await answers(undo, requestId, "allow");
+      await goes["with no word"](undo);
+      const next = await takesTurn(await nextWorker(undo.sessionId));
+      expect(next.message).not.toContain(MATERIAL);
+      await ends(next);
+      await restsOn(next);
+    });
+
+    test("runs once more after its worker was lost, and the work rests on", async () => {
+      const undo = await undoing();
+      await goes["with no word"](undo);
+      await noWait(undo.sessionId);
+      const again = await takesTurn(await nextWorker(undo.sessionId));
+      expectWords(again.message, "undo that one", []);
+      await ends(again);
+      await restsOn(again);
+    });
+  },
+);
 
 test("the words after a stopped turn whose worker was lost say that its request was stopped", async () => {
   const worker = await running();

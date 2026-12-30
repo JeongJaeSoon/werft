@@ -80,14 +80,34 @@ export type HandingSessionParticipation = {
   /**
    * Ends what the session handed to other agents and still goes on, that
    * person's requests alone where `askedBy` names one: no answer of it comes.
-   * One that came back by then is told still, unless the session `forgets`
-   * what it was doing. Called with the session's row held; true when any of
-   * it still went on.
+   * Where the stop is of the turn `asked`, only what was handed on for that
+   * message alone. One that came back by then is told still, unless the
+   * session `forgets` what it was doing. Called with the session's row held;
+   * true when any of it still went on.
    */
   handingSessionStopped(
     tx: Database,
-    stop: { sessionId: string; askedBy: string | null; forgets?: true },
+    stop: {
+      sessionId: string;
+      askedBy: string | null;
+      asked?: number;
+      forgets?: true;
+    },
   ): Promise<boolean>;
+};
+
+/** The part work that waits for an account has in a stop of its session. */
+export type AccountWaitsParticipation = {
+  /**
+   * Has none of it go on by a connection until a person speaks, that person's
+   * alone where `askedBy` names one, and only what the turn `asked` waits for
+   * where the stop is of that turn. Called with the session's row held and
+   * before the stop is written; how many would have gone on.
+   */
+  accountWaitsStopped(
+    tx: Database,
+    stop: { sessionId: string; askedBy: string | null; asked?: number },
+  ): Promise<number>;
 };
 
 /** The words of another agent's an input is; undefined for any other input. */

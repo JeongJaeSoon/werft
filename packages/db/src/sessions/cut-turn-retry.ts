@@ -428,6 +428,7 @@ export function submitterKey(workspaceId: string | null, turn: SubmittedTurn) {
           ...auth,
           carried_from: undefined,
           via: undefined,
+          undoes: undefined,
           web_session_id: undefined,
         }
       : turn.requesterAuth,

@@ -426,6 +426,31 @@ describe("감사 기록의 상세", () => {
     expect(facts(beside()).대상).toBe("옛 이름 → 새 이름");
   });
 
+  test("받지 않은 패키지의 줄은 무엇을 왜 거절했는지 상세에 보이고, 알 수 없으면 그 칸이 없다", async () => {
+    const action = "fetch_package";
+    const grid = await show([
+      receipt({
+        action,
+        package: {
+          registry: "npm",
+          name: "example-lib",
+          version: "1.0.7",
+          reason: "known_malware",
+        },
+      }),
+      receipt({ action }),
+    ]);
+    expect(facts(beside())).toMatchObject({
+      패키지: "example-lib@1.0.7",
+      "거절한 까닭": "악성으로 알려진 패키지",
+    });
+    const user = await setupUser();
+    const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
+    await user.click(within(withheld).getByRole("button"));
+    expect(Object.keys(facts(beside()))).not.toContain("패키지");
+    expect(Object.keys(facts(beside()))).not.toContain("거절한 까닭");
+  });
+
   test("한 턴의 도구 내용을 읽은 줄은 어느 턴인지 상세에 보인다", async () => {
     await show([
       row({

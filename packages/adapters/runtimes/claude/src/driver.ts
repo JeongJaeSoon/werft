@@ -10,6 +10,7 @@ import type {
   CheckpointLeaseGrant,
   CheckpointPoint,
   CheckpointPreparation,
+  CommandEnded,
   ParkReadiness,
   RepositoryEnvironment,
   SavedCost,
@@ -122,10 +123,14 @@ export type RuntimeHooks = {
   ) => Promise<string | null>;
   /** What each attached repository's commands may see (`RuntimeStart`). */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+  /** What the model reads beside the next tool result (`RuntimeStart`). */
+  takeNotes?: () => readonly string[];
   /** What auto mode judges by (`RuntimeStart`). */
   privateRepositories?: () => Promise<readonly string[]>;
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;
+  /** What goes under a shell command's result (`RuntimeHostDeps`). */
+  commandEnded?: CommandEnded;
 };
 
 export type DriverMode =

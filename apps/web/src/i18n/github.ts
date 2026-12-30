@@ -1,6 +1,6 @@
 export const githubKo = {
   "github.description":
-    "에이전트가 저장소를 clone하고, 승인된 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
+    "에이전트가 저장소를 clone하고, 작업한 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
   "github.newTab": "(새 탭에서 열림)",
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
@@ -334,7 +334,7 @@ export const githubKo = {
 
 export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "The GitHub connection agents use to clone repositories, push approved results and open pull requests. Each agent picks its repositories on its own GitHub page.",
+    "The GitHub connection agents use to clone repositories, push their work and open pull requests. Each agent picks its repositories on its own GitHub page.",
   "github.newTab": "(opens in a new tab)",
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
@@ -673,7 +673,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "エージェントがリポジトリを clone し、承認された結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
+    "エージェントがリポジトリを clone し、作業した結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
   "github.newTab": "(新しいタブで開きます)",
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",

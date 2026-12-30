@@ -1,12 +1,10 @@
 import {
   CLOSING_ADMISSION_STATES,
-  finalReplyText,
   type HandoffEndReason,
   type HandoffId,
   TURN_AGENT_DELETED_REASON,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
-  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
@@ -14,9 +12,10 @@ import { type SQL, sql } from "drizzle-orm";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  answersSaid,
-  budgetRefusedOnTurn,
+  type BudgetEnd,
+  budgetEndOfTurn,
   cancelQueuedInput,
+  finalAnswers,
   mayGoOnFromCut,
   ownTurn,
   parkStanding,
@@ -96,18 +95,11 @@ type EndedWork = {
   sequence: number;
   status: TurnStatus;
   terminal_reason: string | null;
-  budget_refused: boolean;
+  budget_end: BudgetEnd | null;
 };
 
-/** What the turn answered last, as Slack posts a turn's answer. */
-async function answerOf(tx: Database, turnId: number): Promise<string> {
-  const said = await answersSaid(tx, [turnId]);
-  return finalReplyText(
-    said.map(({ payload, neutral }) => ({
-      payload: withStoredNeutralFields(payload, neutral),
-    })),
-  );
-}
+const answerOf = async (tx: Database, turnId: number): Promise<string> =>
+  (await finalAnswers(tx, [turnId])).get(turnId) ?? "";
 
 /** What a session answered last, and that with its secrets hidden. */
 export type CheckedAnswer = { answer: string; masked: string };
@@ -138,7 +130,7 @@ function endOf(work: EndedWork, answer: string): HandoffEndReason {
   if (work.source_deleted) return "source_deleted";
   if (work.not_answered) return "not_answered";
   // The last turn may be one in line behind the turn that was cut off.
-  if (work.waits_on_person && work.unfinished && !work.budget_refused) {
+  if (work.waits_on_person && work.unfinished && work.budget_end === null) {
     return "failed";
   }
   switch (work.status) {
@@ -151,7 +143,9 @@ function endOf(work: EndedWork, answer: string): HandoffEndReason {
         ? "agent_unavailable"
         : "stopped";
     case "failed":
-      return work.budget_refused ? "no_budget" : "failed";
+      return work.budget_end === "budget_zero"
+        ? "no_budget"
+        : (work.budget_end ?? "failed");
     // Its session closed under it.
     case "queued":
     case "running":
@@ -328,7 +322,7 @@ async function settleWork(
         ${parkStanding("s")} IS NOT DISTINCT FROM 'lapsed' AS not_answered,
         last.id::int AS turn_id, last.sequence, last.status,
         last.terminal_reason,
-        ${budgetRefusedOnTurn(sql`s.id`, sql`last.id`)} AS budget_refused
+        ${budgetEndOfTurn(sql`s.id`, sql`last.id`)} AS budget_end
       FROM sessions s ${lastTurn()}
       WHERE s.id = ${receiverSessionId}::uuid AND ${workOver(goesOn)}`),
   );

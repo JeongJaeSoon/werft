@@ -23,6 +23,9 @@ export const SESSION_TABLES_ON_PURGE = {
   // What a session waited for and how it ended. The note, its one text, is
   // empty once the wait has ended, or at the latest once its session closed.
   agent_waits: "keep",
+  // Which work it was told of, by id: what a session told of this one holds
+  // is read through it.
+  agent_work_reads: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
@@ -45,6 +48,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
   conversation_judgments: "keep",
+  conversation_topics: "keep",
   conversation_turn_sessions: "keep",
   executions: "purge",
   github_workflow_dispatches: "keep",
@@ -56,6 +60,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator notice: its session ids are a JSON array, not a key.
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
+  mcp_connection_waits: "purge",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
@@ -70,6 +75,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // figures would not add up to them.
   model_call_day_places: "keep",
   no_approver_notices: "purge",
+  package_update_sessions: "purge",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",
@@ -100,6 +106,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_model_usage: "keep",
   session_opened_files: "purge",
   session_outcomes: "keep",
+  session_package_notices: "purge",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
   session_pushes: "purge",
@@ -119,6 +126,7 @@ export const SESSION_TABLES_ON_PURGE = {
   task_thread_mirrors: "purge",
   // The thread a personal session was attached to, no text, like its links.
   thread_personal_sessions: "keep",
+  told_errors: "purge",
   // One line a tool, read with tool_calls.
   tool_descriptions: "keep",
   turn_continuations: "purge",

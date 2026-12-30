@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   listDmMessagesResponseSchema,
+  listDmThreadsResponseSchema,
   listDmTopicsResponseSchema,
+  readDmTalkResponseSchema,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
 import {
@@ -86,10 +88,7 @@ const MESSAGES = listDmMessagesResponseSchema.parse({
   rollout_on: true,
 });
 
-type Service = Pick<
-  DirectMessageReadService,
-  "listMessages" | "listTopics" | "readTopic"
->;
+type Service = DirectMessageReadService;
 
 function app(service: Partial<Service>) {
   const refuse = async () => {
@@ -101,6 +100,8 @@ function app(service: Partial<Service>) {
         listMessages: service.listMessages ?? refuse,
         listTopics: service.listTopics ?? refuse,
         readTopic: service.readTopic ?? refuse,
+        readTalk: service.readTalk ?? refuse,
+        listThreads: service.listThreads ?? refuse,
       }),
   });
 }
@@ -203,6 +204,65 @@ describe("GET /v1/agents/{id}/dm/messages", () => {
     for (const [url, status] of [
       [`${path}?limit=101`, 400],
       ["/v1/agents/not-a-uuid/dm/messages", 404],
+    ] as const) {
+      const response = await app({}).request(url, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe.each([
+  [
+    "talk",
+    "readTalk",
+    readDmTalkResponseSchema.parse({
+      items: [],
+      next_cursor: "eyJ4IjoxfQ",
+      topic_id: TOPIC,
+      in_slack: null,
+      hidden_topics: [],
+      open: false,
+      dm_enabled: true,
+      rollout_on: true,
+    }),
+  ],
+  [
+    "threads",
+    "listThreads",
+    listDmThreadsResponseSchema.parse({ items: [], next_cursor: null }),
+  ],
+] as const)("GET /v1/agents/{id}/dm/%s", (route, read, answer) => {
+  const path = `/v1/agents/${AGENT}/dm/${route}`;
+
+  test("answers the service's page for the agent and query given", async () => {
+    const asked: unknown[] = [];
+    const response = await app({
+      [read]: async (_: unknown, ...args: unknown[]) => {
+        asked.push(args);
+        return answer;
+      },
+    }).request(`${path}?limit=2&cursor=abc`, { headers: owner });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(answer);
+    expect(asked).toEqual([[AGENT, { limit: 2, cursor: "abc" }]]);
+  });
+
+  test("keeps the service's refusals, and refuses a bad query before it", async () => {
+    for (const [error, status] of [
+      [new InvalidCursorError(), 400],
+      [new SessionServiceError("FORBIDDEN", "refused"), 403],
+      [new SessionServiceError("BACKEND_UNAVAILABLE", "refused"), 503],
+    ] as const) {
+      const response = await app({
+        [read]: async () => {
+          throw error;
+        },
+      }).request(path, { headers: owner });
+      expect(response.status).toBe(status);
+    }
+    for (const [url, status] of [
+      [`${path}?limit=101`, 400],
+      [`/v1/agents/not-a-uuid/dm/${route}`, 404],
     ] as const) {
       const response = await app({}).request(url, { headers: owner });
       expect(response.status).toBe(status);

@@ -22,6 +22,7 @@ import {
   slackUserKindOf,
 } from "@werft-ai/contracts";
 import type {
+  AccessEnds,
   AgentIdentityStore,
   CodeChannelStore,
   SearchPasses,
@@ -646,6 +647,8 @@ export function createSlackEventsService(deps: {
   mirrorEchoes: SurfaceMirrorEchoes;
   /** Takes a person's kind from `user_change` and `team_join`. */
   people: Pick<SurfacePeopleKindStore, "applyChange">;
+  /** Takes whether a person's account is deactivated, from the same events. */
+  accountsSeen?: AccessEnds["slackAccountsSeen"];
   /** Seals what a call lets the app search with, before anything is stored. */
   searchPasses: Pick<SearchPasses, "seal">;
   /** Has what is said in a code channel read as said in its one thread. */
@@ -701,16 +704,25 @@ export function createSlackEventsService(deps: {
     });
     if (resolved.status !== "resolved") return;
     const { user } = envelope.event;
+    // event_time is cut to the second; the change came before its end.
+    const at =
+      envelope.event_time === undefined
+        ? now()
+        : new Date((envelope.event_time + 1) * 1000);
     go();
     await deps.people.applyChange({
       installationId: resolved.installationId,
       slackUserId: user.id,
       kind: slackUserKindOf(user, envelope.team_id),
-      // event_time is cut to the second; the change came before its end.
-      seenAt:
-        envelope.event_time === undefined
-          ? now()
-          : new Date((envelope.event_time + 1) * 1000),
+      seenAt: at,
+    });
+    if (user.deleted === undefined) return;
+    go();
+    await deps.accountsSeen?.({
+      workspaceId: app.workspaceId,
+      teamId: envelope.team_id,
+      at,
+      accounts: [{ slackUserId: user.id, deactivated: user.deleted }],
     });
   }
 

@@ -18,6 +18,7 @@ import {
   type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   type AnswerResult,
   type ApprovalDecisionPayload,
@@ -853,7 +854,11 @@ export class PendingRequestRegistry {
           this.close(requestId, {
             kind: "cancelled",
             reason: "refused",
-            message: `The control plane did not take this request: ${messageOf(error)}`,
+            message: `Werft's server did not take its request for an approval: ${messageOf(error)}`,
+            ...(error instanceof WorkerGatewayRequestError &&
+            error.code === "NO_APPROVER"
+              ? { error: agentError("NO_APPROVER") }
+              : {}),
           });
           this.settlements.delete(requestId);
           return;

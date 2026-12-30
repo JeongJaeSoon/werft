@@ -112,6 +112,13 @@ export const askOfTurn = () => sql`(
   JOIN ${slackPlaceOf(sql`t.topic_id`)} wp ON true
   WHERE woke.turn_id = t.id AND woke.asked_by_kind = 'user')`;
 
+/**
+ * The Slack thread the ask `e` of a turn in the topic `tp` is about: its
+ * topic's, or for one made in a DM's own talk, the one its post opens.
+ */
+export const askedThreadTs = sql`(CASE WHEN tp.floor THEN e.ts
+  ELSE tp.slack_thread_ts END)`;
+
 /** The columns `askOfTurn` gives, as a row reads them. */
 export type AskRow = {
   team_id: string;
@@ -167,13 +174,21 @@ export function askSubjectOf(
 
 const WOKEN_OPENER = "turn:";
 
+/** What opens a thread's link for work no post in the thread asked for. */
+export const turnOpener = (turnId: ConversationTurnId) =>
+  `${WOKEN_OPENER}${turnId}`;
+
+/** Whether the link aliased `link` was opened by a turn, not by a post. */
+export const openedByTurn = (link: SQL) =>
+  sql`starts_with(${link}.opened_by_ts, ${WOKEN_OPENER})`;
+
 /**
  * What opens a thread's link for a task a turn starts: the post that asked,
  * or the woken turn itself, as the post it goes on from may have opened a
  * task before.
  */
 export const taskOpenerOf = (turnId: ConversationTurnId, ask: AskRow) =>
-  ask.woken_by === null ? ask.ts : `${WOKEN_OPENER}${turnId}`;
+  ask.woken_by === null ? ask.ts : turnOpener(turnId);
 
 /** The woken turn that opened a link; null for one a post opened. */
 export const turnOfTaskOpener = (openedByTs: string): string | null =>

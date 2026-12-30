@@ -4,6 +4,7 @@ import {
   githubMcpTools,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   builtinMcpPath,
   type ClaimedMcpServer,
@@ -48,6 +49,7 @@ export function githubMcpEgress(deps: {
         return {
           kind: "refused",
           message: "This session has no GitHub settings",
+          agent: agentError("GITHUB_DISABLED"),
         };
       }
       // Under the agent's settings the server refuses each call: a session's
@@ -57,6 +59,7 @@ export function githubMcpEgress(deps: {
           kind: "refused",
           reason: "server_off",
           message: "GitHub is turned off for this agent",
+          agent: agentError("GITHUB_DISABLED"),
         };
       }
       if (state.actor === null) {
@@ -64,6 +67,7 @@ export function githubMcpEgress(deps: {
           kind: "refused",
           reason: "no_actor",
           message: "The session names no one who started it",
+          agent: agentError("NO_PERSON_ASKED"),
         };
       }
       const exposed: readonly string[] =
@@ -78,7 +82,10 @@ export function githubMcpEgress(deps: {
             (tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`,
           ),
         },
-        toolRefused: "The agent's settings do not offer this GitHub tool",
+        toolRefused: {
+          message: "The agent's settings do not offer this GitHub tool",
+          agent: agentError("FEATURE_OFF"),
+        },
       };
     },
     grantKey: deps.grantKey,

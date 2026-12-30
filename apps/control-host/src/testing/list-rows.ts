@@ -438,8 +438,9 @@ export function listServices(
       channelNames: channelNameGate(startChannels),
       threads: { find: unused },
       sharingOf: unused,
+      guestsIn: unused,
       watchChannel: unused,
-      runs: { placeOf: unused, watched: unused },
+      runs: { placeOf: unused, watched: unused, packageUpdates: unused },
     }),
   };
 }

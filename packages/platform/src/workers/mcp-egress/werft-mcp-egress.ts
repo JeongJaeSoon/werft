@@ -1,4 +1,5 @@
 import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   builtinMcpPath,
   type ClaimedMcpServer,
@@ -34,7 +35,10 @@ export function werftMcpEgress(deps: {
     judge: async () => ({
       kind: "rule",
       rule: { methods: WERFT_MCP_METHODS, tools: "every" },
-      toolRefused: "The werft MCP server does not serve this tool",
+      toolRefused: {
+        message: "The werft MCP server does not serve this tool",
+        agent: agentError("NOT_FOUND", { fill: { what: "tool of that name" } }),
+      },
     }),
     grantKey: deps.grantKey,
     ...(deps.now === undefined ? {} : { now: deps.now }),

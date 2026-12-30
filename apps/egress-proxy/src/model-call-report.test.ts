@@ -37,13 +37,13 @@ const DELTA = event("content_block_delta", {
 });
 const stream = (body: BodyInit) =>
   new Response(body, { headers: { "content-type": "text/event-stream" } });
-/** A stream that sends `text` and then stays open, or breaks. */
-const opened = (text: string, then?: "breaks") =>
+/** A stream that sends `text` and then stays open, or breaks once `at`. */
+const opened = (text: string, then?: "breaks", at?: Promise<void>) =>
   stream(
     new ReadableStream({
       async pull(controller) {
         controller.enqueue(new TextEncoder().encode(text));
-        await Bun.sleep(30);
+        await (at ?? Bun.sleep(30));
         if (then === "breaks") return controller.error(new Error("gone"));
         await new Promise(() => {});
       },
@@ -438,9 +438,10 @@ describe("which calls are told", () => {
   ] as const)(
     "%s call is told with whose it is and its times, answered or failed before an answer",
     async (_, grant, path, whose) => {
+      const headRead = Promise.withResolvers<void>();
       const slow = async () => {
         await Bun.sleep(60);
-        return opened(STARTED, "breaks");
+        return opened(STARTED, "breaks", headRead.promise);
       };
       // Fields of a session are not said beside a billing ref.
       const own =
@@ -453,6 +454,9 @@ describe("which calls are told", () => {
           ...(upstreamPort === undefined ? {} : { upstreamPort }),
         });
         const response = await it.call(path);
+        // From the head as read here, however late it came.
+        await Bun.sleep(30);
+        headRead.resolve();
         await response.text().catch(() => undefined);
         await until(() => it.calls.length === 1);
         const [record] = it.calls;

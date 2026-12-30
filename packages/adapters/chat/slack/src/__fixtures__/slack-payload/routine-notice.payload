@@ -17,7 +17,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "'월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -48,7 +48,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "'월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -79,7 +79,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "'월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -110,7 +110,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -141,7 +141,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -172,7 +172,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "'월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -203,7 +203,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "'월요일 PR 정리' 루틴이 이번 회차에 할 일을 작업에 전하지 않았어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
@@ -250,7 +250,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
         "text": "루틴 · 월요일 PR 정리 · 민수",
         "threadTs": "100.000100",
         "username": "Werft"
@@ -297,7 +297,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "Routine · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Werft · Notes Agent"
@@ -343,7 +343,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "ルーティン · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Werft · Notes Agent"
@@ -389,7 +389,7 @@
             }
           ],
           "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-notice-512.png",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "루틴 · 월요일 PR 정리 · 민수",
           "threadTs": "",
           "username": "Werft · Notes Agent"

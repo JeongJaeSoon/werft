@@ -1,0 +1,113 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { FoundWork, WorkQuery } from "../../extensions/index.ts";
+import type { MemoryAudience } from "../../memory/index.ts";
+import type { SessionViewer } from "./session-share-store.ts";
+
+/** Where an agent tells of its work, by who reads it there. */
+export type WorkPlace = {
+  workspaceId: string;
+  agentId: string;
+  /** Everyone who reads what is said there, place by place. */
+  audiences: readonly MemoryAudience[];
+  /** Whoever asked, each of whom sees what is told. */
+  viewers: readonly SessionViewer[];
+  /** The session that asks, which is none of its own past work. */
+  except: string | null;
+  /**
+   * The conversation a message can be handed on from, to an open task of its
+   * own, and in a DM also to its person's; null where none can be.
+   */
+  handsOnFrom: { conversationId: string; personUserId: string | null } | null;
+};
+
+/** The most characters of a request or answer that are shown and looked in. */
+export const WORK_TEXT_CHARS = 400;
+
+/** A work as it is stored: its texts run on past what is shown of them. */
+export type StoredWork = FoundWork & {
+  /** The stored source sets of the texts shown of it. */
+  sources: readonly unknown[];
+  /** The Slack channels its words were said in; null when not known. */
+  channels: readonly string[] | null;
+  /**
+   * What it says stays its person's, whoever they show the rest to: it may
+   * come from the agent's notes of their talk, or from memory not known.
+   */
+  staysPrivate: boolean;
+};
+
+/** One work as it is read in detail. */
+export type StoredWorkDetail = StoredWork & {
+  /** What its newest events are read by; null of a proposal, which has none. */
+  events: { ownerId: string; after: string | undefined } | null;
+  /** Its readers may be told no words of it, only that it was. */
+  wordless: boolean;
+};
+
+export interface WorkStore {
+  search(
+    place: WorkPlace,
+    query: WorkQuery,
+  ): Promise<{ works: StoredWork[]; more: boolean }>;
+  /** Null for none, and for one the place may not be told of. */
+  read(
+    place: WorkPlace,
+    id: string,
+    events: number,
+  ): Promise<StoredWorkDetail | null>;
+  /**
+   * Those of the session's turns whose answer, or word that it failed, Slack
+   * deleted from a thread.
+   */
+  deletedReplyTurns(input: {
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
+}
+
+/** A work as it is kept that someone was told of it. */
+type ToldWork = Pick<
+  StoredWork,
+  "id" | "channels" | "sources" | "staysPrivate"
+>;
+
+/** Who reads where work is asked for, and what they were told of it. */
+export interface WorkReadStore {
+  /** Everyone who reads what the conversation's turns answer, as last heard. */
+  conversationAudiences(conversation: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: string;
+  }): Promise<MemoryAudience[]>;
+  /**
+   * The turn the attempt runs, by who reads its session and who asked for it;
+   * of a session doing work it was handed, who reads the one that handed it
+   * too. Null for none, and for one a person stops or started over.
+   */
+  callingTurn(call: { sessionId: string; attemptId: string }): Promise<{
+    workspaceId: string;
+    agentId: string;
+    audiences: MemoryAudience[];
+    /** Those of them who read it anywhere but in the session itself. */
+    elsewhere: MemoryAudience[];
+    /** The people whose requests it runs; none of a run no person asked for. */
+    askers: string[];
+    /** Another agent handed the session its work. */
+    handed: boolean;
+  } | null>;
+  /** All of `audiences` and `viewers` may open the session. */
+  openTo(
+    place: Pick<WorkPlace, "workspaceId" | "agentId" | "audiences" | "viewers">,
+    sessionId: string,
+  ): Promise<boolean>;
+  /** False, and nothing kept, once the turn has ended. */
+  keepForTurn(
+    turnId: ConversationTurnId,
+    works: readonly ToldWork[],
+  ): Promise<boolean>;
+  /** The same of the turn the attempt runs, whose session is told of them. */
+  keepForSession(
+    call: { sessionId: string; attemptId: string },
+    works: readonly ToldWork[],
+  ): Promise<boolean>;
+}

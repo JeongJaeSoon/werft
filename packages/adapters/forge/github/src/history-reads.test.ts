@@ -59,22 +59,32 @@ describe("where a branch was days ago", () => {
   });
 });
 
-test("the files under a commit are its blobs, links and submodules left out", async () => {
-  const { history, asked } = historyWith(() => ({
-    tree: [
-      { path: "go.mod", mode: "100644", type: "blob", sha: "s1", size: 3 },
-      { path: "run.sh", mode: "100755", type: "blob", sha: "s2", size: 4 },
-      { path: "apps", mode: "040000", type: "tree", sha: "s3" },
-      { path: "yarn.lock", mode: "120000", type: "blob", sha: "s4", size: 5 },
-      { path: "sub", mode: "160000", type: "commit", sha: "s5" },
-    ],
-  }));
-  expect(await history.files("head")).toEqual([
-    { path: "go.mod", sha: "s1", size: 3 },
-    { path: "run.sh", sha: "s2", size: 4 },
-  ]);
-  expect(asked).toEqual(["git/trees/head?recursive=1"]);
-});
+test.each([
+  [false, true],
+  [true, false],
+])(
+  "the files under a commit are its blobs, links and submodules left out; cut short %s, they are whole: %s",
+  async (truncated, whole) => {
+    const { history, asked } = historyWith(() => ({
+      truncated,
+      tree: [
+        { path: "go.mod", mode: "100644", type: "blob", sha: "s1", size: 3 },
+        { path: "run.sh", mode: "100755", type: "blob", sha: "s2", size: 4 },
+        { path: "apps", mode: "040000", type: "tree", sha: "s3" },
+        { path: "yarn.lock", mode: "120000", type: "blob", sha: "s4", size: 5 },
+        { path: "sub", mode: "160000", type: "commit", sha: "s5" },
+      ],
+    }));
+    expect(await history.files("head")).toEqual({
+      files: [
+        { path: "go.mod", sha: "s1", size: 3 },
+        { path: "run.sh", sha: "s2", size: 4 },
+      ],
+      whole,
+    });
+    expect(asked).toEqual(["git/trees/head?recursive=1"]);
+  },
+);
 
 test("the commits between two are every page of them, and none when there are too many", async () => {
   const { history, asked } = historyWith((url) => {

@@ -17,7 +17,6 @@ import type { Database } from "../queries.ts";
 import {
   catalogRepositories,
   providerConnections,
-  pushRequests,
   type SettingsCredentialSource,
   settingsGeneration,
   workspaces,
@@ -125,32 +124,6 @@ async function ownsStoredValue(
           )
           .for("update");
   return rows.length > 0;
-}
-
-/**
- * Migration 0288 moved an explicit App's key to the repository's own stored
- * value, which changed its binding (carried_binding), and left the push
- * requests made before it on the old one: push_requests grows, so it is not
- * rewritten inside a migration. Setting the key moves them, since only then
- * can a pull request be opened from them again. EXCLUSIVE waits out inserts
- * still to commit; a busy table makes the write fail and the person retry.
- */
-export async function rebindCarriedPushes(
-  tx: Database,
-  repositoryId: string,
-): Promise<void> {
-  const [row] = await tx
-    .select({ carried: catalogRepositories.carriedBinding })
-    .from(catalogRepositories)
-    .where(eq(catalogRepositories.id, repositoryId));
-  const carried = row?.carried;
-  if (carried === null || carried === undefined) return;
-  await tx.execute(sql`SET LOCAL lock_timeout = '5s'`);
-  await tx.execute(sql`LOCK TABLE ${pushRequests} IN EXCLUSIVE MODE`);
-  await tx
-    .update(pushRequests)
-    .set({ repositoryBinding: carried.to })
-    .where(eq(pushRequests.repositoryBinding, carried.from));
 }
 
 /** Installation-owned secrets are kept under the oldest workspace. */
@@ -331,9 +304,6 @@ export function createPostgresInstallationSettingsStore(
           value,
           updatedBy,
         );
-        if (owner.kind === "repository") {
-          await rebindCarriedPushes(tx, owner.id);
-        }
         if (changed) await raiseSettingsGeneration(tx);
       });
     },

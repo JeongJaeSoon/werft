@@ -1117,11 +1117,11 @@ function inTheirLanguage(message: string): string {
 async function converse(scene: Scene, model: string, budget: number) {
   let decided: Called | null = null;
   const tools: Tool[] = [
-    ...(["read_thread", "list_open_tasks"] as const).map((name) => ({
-      name,
-      description: READ_TOOL_DESCRIPTIONS[name],
+    {
+      name: "read_thread",
+      description: READ_TOOL_DESCRIPTIONS.read_thread,
       inputSchema: { type: "object", properties: {} },
-    })),
+    },
     {
       name: "list_repositories",
       description: REPOSITORY_READ_TOOL_DESCRIPTIONS.list_repositories,
@@ -1144,7 +1144,6 @@ async function converse(scene: Scene, model: string, budget: number) {
         ],
       });
     }
-    if (call.tool === "list_open_tasks") return JSON.stringify({ tasks: [] });
     if (call.tool === "list_repositories") {
       const { id, name, branch } = REPOSITORY;
       return JSON.stringify({

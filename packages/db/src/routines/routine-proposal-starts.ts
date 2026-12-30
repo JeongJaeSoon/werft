@@ -117,7 +117,9 @@ export function createPostgresRoutineProposalStarts(db: Database): {
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
-            p.draft, o.thread_ts AS card_thread_ts,
+            p.draft,
+            -- A card in a DM's own talk is pressed as the thread under it.
+            coalesce(nullif(o.thread_ts, ''), o.slack_ts) AS card_thread_ts,
             b.external_shared, b.external_shared_at,
             c.changed_at::text AS team_changed_at
           FROM routine_proposals p

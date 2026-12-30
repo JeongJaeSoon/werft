@@ -15,7 +15,6 @@ import type { RawUiCounts } from "./architecture.raw-ui-values.test.ts";
 export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/components/agent-preview.tsx": { "raw-length": 2 },
   "apps/web/src/components/auth-page.tsx": { "raw-length": 1 },
-  "apps/web/src/components/form-row.tsx": { "raw-length": 1 },
   "apps/web/src/components/new-agent-flow.tsx": { "raw-length": 1 },
   "apps/web/src/components/toast.tsx": { "raw-length": 1 },
   "apps/web/src/routes/achievement-rules.tsx": { "raw-length": 2 },

@@ -170,10 +170,11 @@ describe("worker protocol against the baseline release", () => {
 
   // The routes the control-host registers are the table's (worker.test.ts);
   // a new route the baseline worker never calls is no difference.
-  test("every route of the baseline is still in the route table", () => {
-    expect(Object.keys(current.routes)).toEqual(
-      expect.arrayContaining(Object.keys(baseline.routes)),
-    );
+  test("every route of the baseline its worker calls is still in the route table", () => {
+    const gone = Object.keys(baseline.routes)
+      .filter((path) => !(path in current.routes))
+      .map((path) => `${path}: the route is gone`);
+    expect(unaccepted(gone)).toEqual([]);
   });
 
   // An upgrade keeps the old runtime answering until the control plane is

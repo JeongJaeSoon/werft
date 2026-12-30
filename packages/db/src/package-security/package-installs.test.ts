@@ -100,7 +100,7 @@ describe("recordPackageInstalls", () => {
     for (const packages of [first, first, []]) {
       expect(
         await recordPackageInstalls(db, { tokenHash: one, packages }),
-      ).toEqual({ outcome: "recorded" });
+      ).toEqual({ outcome: "recorded", sessionId: SESSIONS[0] });
     }
     await recordPackageInstalls(db, {
       tokenHash: two,

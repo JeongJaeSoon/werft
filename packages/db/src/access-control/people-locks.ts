@@ -4,7 +4,17 @@ import {
   type Principal,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { readEach } from "../one-read.ts";
@@ -53,6 +63,30 @@ export async function lockedRole(
     .limit(1)
     .for("share", { of: memberships });
   return (row?.role as WorkspaceRole | undefined) ?? null;
+}
+
+/**
+ * Which of the people behind `held` memberships have a suspended account. Ask
+ * once those are locked, as a suspension locks them: a user row joined to them
+ * may be from before one that committed meanwhile.
+ */
+export async function suspendedAmong(
+  tx: Database,
+  held: readonly { userId: string }[],
+): Promise<ReadonlySet<string>> {
+  const rows = await tx
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        inArray(
+          users.id,
+          held.map((row) => row.userId),
+        ),
+        isNotNull(users.disabledAt),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
 }
 
 /**

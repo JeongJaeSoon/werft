@@ -7,6 +7,7 @@ import {
   type Options,
   query,
 } from "@anthropic-ai/claude-agent-sdk";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   type FakeAnthropicServer,
@@ -35,7 +36,7 @@ const SUBAGENT_MARKER = "HARNESS_SUBAGENT";
 const MAIN_MARKER = "HARNESS_MAIN";
 const AGENT_CALL = "toolu_main_spawn_Agent";
 const HANDBACK = "SubagentHandback";
-const OUTSIDE_ALLOWLIST = "Tool is outside the server allowlist";
+const OUTSIDE_ALLOWLIST = agentErrorJson(agentError("TOOL_NOT_GIVEN"));
 const PLUGIN_NAME = "harness";
 const SKILL_NAME = "probe";
 const SKILL_BODY = "HARNESS_SKILL_BODY";
@@ -957,7 +958,7 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
         if (path === "subagent" && MAIN_LOOP_ONLY.has(step.name)) continue;
         expect({ step: step.id, pre: judged.pre?.decision }).toEqual({
           step: step.id,
-          pre: expect.stringContaining("deny: A checkpoint is being saved"),
+          pre: expect.stringMatching(/^deny: .*The session is being saved/),
         });
         if (path === "subagent") expect(judged.pre?.agentId).toBeString();
       }

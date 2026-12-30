@@ -297,7 +297,7 @@ describe("a destination off the lists, asked about", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
-      "egress denied: destination is not allowlisted (api.example.com:443)",
+      "connect to api.example.com: the address is not on this agent's allowed list",
     );
     expect(reported).toEqual([]);
     expect(dialled).toEqual([]);
@@ -316,7 +316,7 @@ describe("a destination off the lists, asked about", () => {
       );
       expect(answer).toStartWith("HTTP/1.1 503");
       expect(answer).toContain("retry-after: 1\r\n");
-      expect(answer).toContain("allow list could not be read");
+      expect(answer).toContain('"code":"address_not_checked"');
     }
     expect(dialled).toEqual([]);
     expect(reported).toEqual([]);
@@ -355,7 +355,7 @@ describe("a destination off the lists, asked about", () => {
       connect("api.example.com:443", token),
     );
     expect(answer).toContain(
-      "egress denied: destination is not allowlisted (api.example.com:443)",
+      "connect to api.example.com: the address is not on this agent's allowed list",
     );
     expect(reported).toEqual([{ token, host: "api.example.com", port: 443 }]);
   });
@@ -375,7 +375,8 @@ describe("a destination off the lists, asked about", () => {
       connect("floor.example.com:443", mint("egressTraceId")),
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("10.0.0.8 is private, not public");
+    expect(answer).toContain('"code":"address_reserved"');
+    expect(answer).not.toContain("10.0.0.8");
     expect(authority.asked).toEqual([]);
     expect(dialled).toEqual([]);
   });
@@ -404,7 +405,8 @@ describe("an allowed row is held to its network", () => {
     for (const host of ["inside.example.com:443", "mixed.example.com:443"]) {
       const answer = await (await client(proxy.port)).send(connect(host));
       expect(answer).toStartWith("HTTP/1.1 403");
-      expect(answer).toContain("10.0.0.7 is private, not public");
+      expect(answer).toContain('"code":"address_reserved"');
+      expect(answer).not.toContain("10.0.0.7");
     }
     expect(dialled).toEqual([]);
   });
@@ -419,9 +421,7 @@ describe("an allowed row is held to its network", () => {
       connect("api.example.com:443"),
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain(
-      "egress denied: the destination is not reachable directly (api.example.com:443)",
-    );
+    expect(answer).toContain('"code":"address_reserved"');
     expect(answer).not.toContain("93.184.216.34");
     expect(dialled).toEqual([]);
   });
@@ -462,7 +462,7 @@ describe("an allowed row is held to its network", () => {
       connect("meta.corp:80"),
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("169.254.169.254");
+    expect(answer).toContain('"code":"address_reserved"');
     expect(dialled).toEqual([]);
   });
 
@@ -760,9 +760,8 @@ describe("an address whose entries name methods or paths", () => {
       plain("POST", "/", "content-length: 0"),
     );
     expect(post).toStartWith("HTTP/1.1 403");
-    expect(post).toContain(
-      "egress denied: method POST is not allowed (api.example.com:80)",
-    );
+    expect(post).toContain("this POST request to api.example.com:");
+    expect(post).toContain('"code":"request_not_allowed"');
     expect(dialled).toEqual(["93.184.216.34"]);
     expect(authority.asked.map((asked) => asked.host)).toEqual([
       "api.example.com",
@@ -791,12 +790,12 @@ describe("an address whose entries name methods or paths", () => {
       plain("POST", "/", "content-length: 0", "x-http-method-override: GET"),
     );
     expect(overridden).toStartWith("HTTP/1.1 403");
-    expect(overridden).toContain("method POST is not allowed");
+    expect(overridden).toContain("this POST request to");
     const tunnelled = await (await client(proxy.port)).send(
       plain("GET", "/", "x-method-override: DELETE"),
     );
     expect(tunnelled).toStartWith("HTTP/1.1 403");
-    expect(tunnelled).toContain("method DELETE is not allowed");
+    expect(tunnelled).toContain("this DELETE request to");
     expect(dialled).toEqual([]);
   });
 
@@ -817,13 +816,13 @@ describe("an address whose entries name methods or paths", () => {
     ]) {
       const answer = await (await client(proxy.port)).send(request);
       expect(answer).toStartWith("HTTP/1.1 403");
-      expect(answer).toContain("is blocked on this path");
+      expect(answer).toContain('"code":"request_not_allowed"');
     }
     const notToken = await (await client(proxy.port)).send(
       plain("GET", "/", "x-http-method-override: DELETE, GET"),
     );
     expect(notToken).toStartWith("HTTP/1.1 403");
-    expect(notToken).toContain("method DELETE, GET is not allowed");
+    expect(notToken).toContain("this DELETE, GET request to");
     expect(dialled).toEqual([]);
   });
 
@@ -836,7 +835,7 @@ describe("an address whose entries name methods or paths", () => {
       plain("GET", "/%61dmin"),
     );
     expect(encoded).toStartWith("HTTP/1.1 403");
-    expect(encoded).toContain("method GET is blocked on this path");
+    expect(encoded).toContain('"code":"request_not_allowed"');
     expect(dialled).toEqual([]);
     for (const path of ["/ADMIN", "/%41dmin"]) {
       expect(
@@ -855,13 +854,13 @@ describe("an address whose entries name methods or paths", () => {
     ).toStartWith("HTTP/1.1 200");
     const off = await (await client(proxy.port)).send(plain("GET", "/admin"));
     expect(off).toStartWith("HTTP/1.1 403");
-    expect(off).toContain("egress denied: the path is not allowed");
+    expect(off).toContain('"code":"request_not_allowed"');
     // The URL parser would send `/admin`; the path as written is refused.
     const back = await (await client(proxy.port)).send(
       plain("GET", "/v1/../admin"),
     );
     expect(back).toStartWith("HTTP/1.1 403");
-    expect(back).toContain("dot or empty segment");
+    expect(back).toContain('"code":"request_path_unclear"');
     expect(dialled).toEqual(["93.184.216.34"]);
   });
 
@@ -874,7 +873,7 @@ describe("an address whose entries name methods or paths", () => {
       plain("GET", `/${"a".repeat(28)}!`),
     );
     expect(blocked).toStartWith("HTTP/1.1 403");
-    expect(blocked).toContain("method GET is blocked on this path");
+    expect(blocked).toContain('"code":"request_not_allowed"');
     expect(dialled).toEqual([]);
   });
 
@@ -886,7 +885,7 @@ describe("an address whose entries name methods or paths", () => {
       ]);
       const answer = await (await client(proxy.port)).send(plain("GET", "/a"));
       expect(answer).toStartWith("HTTP/1.1 403");
-      expect(answer).toContain("an entry's rule could not be read");
+      expect(answer).toContain('"code":"address_not_readable"');
     }
     expect(dialled).toEqual([]);
   });
@@ -897,7 +896,7 @@ describe("an address whose entries name methods or paths", () => {
       connect("api.example.com:443"),
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("which a tunnel does not carry");
+    expect(answer).toContain('"code":"address_not_readable"');
     expect(dialled).toEqual([]);
   });
 
@@ -933,7 +932,7 @@ describe("an address whose entries name methods or paths", () => {
     ]);
     const again = await kept.send(request);
     expect(again).toStartWith("HTTP/1.1 403");
-    expect(again).toContain("method GET is not allowed");
+    expect(again).toContain("this GET request to");
   });
 
   test("rules the proxy cannot read open nothing", async () => {
@@ -997,7 +996,9 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
       );
       expect([served, answer]).toEqual([
         served,
-        "HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain; charset=utf-8\r\nretry-after: 1\r\ncontent-length: 29\r\nconnection: close\r\n\r\nallow list could not be read\n",
+        expect.stringMatching(
+          /^HTTP\/1\.1 503 Service Unavailable\r\nretry-after: 1\r\n[\s\S]*"code":"address_not_checked"/,
+        ),
       ]);
     }
     expect(authority.marked).toHaveLength(7);
@@ -1014,9 +1015,7 @@ describe("a destination on the proxy's own lists, its attempt asked about first"
       connect("registry.example.com:443", token),
     );
     expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
-    expect(answer).toEndWith(
-      "egress denied: destination is not allowlisted (registry.example.com:443)\n",
-    );
+    expect(answer).toContain('"code":"address_not_allowed"');
     expect(dialled).toEqual([]);
     expect(reported).toEqual([]);
   });

@@ -501,21 +501,6 @@ export type ParkDeclinedResult =
   | { outcome: "ok"; reverted: boolean }
   | FenceRejection;
 
-export type RequestParkInput = {
-  fence: WorkerFence;
-  // The public turn id the worker is parking.
-  turnId: string;
-};
-
-// `refused`: the session is not one this park may pause (a person's pause,
-// a close, another state), or the turn has nothing left that only a person
-// can end: no open request, or an answer the worker has not settled yet.
-export type RequestParkResult =
-  | { outcome: "ok"; pauseControlId: string }
-  | { outcome: "not_found" }
-  | { outcome: "refused"; reason: string }
-  | FenceRejection;
-
 export type InvalidateApprovalCheckpointInput = {
   fence: WorkerFence;
   manifestRef: string;
@@ -540,12 +525,6 @@ export type SessionAllowInput = {
   inputHash: string;
   /** Where the call is made: a grant that names its folder allows it there. */
   folder?: string | null;
-  /**
-   * An older worker's /session-allow, which asks before the report of a
-   * grant it spent lands: only a grant it gave up keeps a parked allow from
-   * covering the call.
-   */
-  olderWorker?: true;
 };
 
 // `grant` is null when the request is not such an allow of this session
@@ -592,7 +571,6 @@ export interface WorkerPendingStore {
     input: PendingControlInput & { tokenHash: WorkerTokenHash },
   ): Promise<PendingControlQuiet>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
-  requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(
     input: InvalidateApprovalCheckpointInput,
   ): Promise<InvalidateApprovalCheckpointResult>;

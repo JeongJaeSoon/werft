@@ -18,6 +18,20 @@ export const PACKAGE_ECOSYSTEMS = [
 ] as const;
 export type PackageEcosystem = (typeof PACKAGE_ECOSYSTEMS)[number];
 
+/**
+ * The registries whose packages are judged, by the ecosystem the list files
+ * them in.
+ */
+export const JUDGED_ECOSYSTEMS = {
+  npm: "npm",
+  rubygems: "RubyGems",
+  go: "Go",
+  pypi: "PyPI",
+  crates: "crates.io",
+  maven: "Maven",
+} as const satisfies Record<string, PackageEcosystem>;
+export type JudgedRegistry = keyof typeof JUDGED_ECOSYSTEMS;
+
 export const PACKAGE_ADVISORIES_FORMAT = 1;
 /** The list's file, where it is published and in the images. */
 export const PACKAGE_ADVISORIES_FILE = "package-advisories-v1.gz";
@@ -40,8 +54,26 @@ export type AdvisoryLine = {
       versions: string[];
     }
   // A version a reviewed critical or high advisory names as its fix.
-  | { kind: "fix"; version: string }
+  | { kind: "fix"; version: string; flaw?: PackageFlaw }
 );
+
+export type FlawSeverity = "critical" | "high";
+
+/** What a fix is for. Lists made before it was written say nothing of it. */
+export type PackageFlaw = {
+  severity: FlawSeverity;
+  /** The versions this fix is for, spelled as a malicious line's are. */
+  affected: string[];
+  summary: string;
+};
+
+/** A known serious vulnerability of one version, and what fixes it. */
+export type PackageVulnerability = {
+  id: string;
+  severity: FlawSeverity;
+  summary: string;
+  fixed: string;
+};
 
 export type AdvisoryListHeader = {
   format: typeof PACKAGE_ADVISORIES_FORMAT;
@@ -149,22 +181,73 @@ export function hasVersionSpans(ecosystem: PackageEcosystem): boolean {
 
 const SPAN = /^>=(\S+)(?: (<=?)(\S+))?$/;
 
-function versionIn(entry: string, key: string): boolean {
+function versionIn(
+  ecosystem: PackageEcosystem,
+  entry: string,
+  key: string,
+): boolean {
   if (entry === "*" || entry === key) return true;
   const span = SPAN.exec(entry);
   if (span === null) return false;
   const [, from = "", until, to = ""] = span;
-  if (Bun.semver.order(key, from) < 0) return false;
+  if (packageVersionOrder(ecosystem, key, from) < 0) return false;
   if (until === undefined) return true;
-  const order = Bun.semver.order(key, to);
+  const order = packageVersionOrder(ecosystem, key, to);
   return until === "<=" ? order <= 0 : order < 0;
 }
 
+/**
+ * Which of two versions, spelled as the list spells them, is the later one.
+ * Outside SemVer the numbers are compared and any suffix but a post release
+ * comes before none, which is enough to tell one release line from another.
+ * So are they where either is not SemVer though its ecosystem's are: a
+ * lockfile and an advisory both may hold `1.2.3.4`.
+ */
+export function packageVersionOrder(
+  ecosystem: PackageEcosystem,
+  a: string,
+  b: string,
+): number {
+  if (SEMVER.has(ecosystem)) {
+    try {
+      return Bun.semver.order(a, b);
+    } catch {}
+  }
+  const parts = (version: string) => {
+    const [, epoch = "0", numbers = "", suffix = ""] =
+      /^(?:(\d+)!)?(\d+(?:\.\d+)*)?(.*)$/.exec(version) ?? [];
+    return {
+      numbers: [Number(epoch), ...numbers.split(".").map(Number)],
+      suffix,
+      rank: suffix === "" ? 1 : /^[.-]?(?:post|sp)/i.test(suffix) ? 2 : 0,
+    };
+  };
+  const [x, y] = [parts(a), parts(b)];
+  for (let at = 0; at < Math.max(x.numbers.length, y.numbers.length); at++) {
+    const difference = (x.numbers[at] ?? 0) - (y.numbers[at] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return (
+    x.rank - y.rank || x.suffix.localeCompare(y.suffix, "en", { numeric: true })
+  );
+}
+
+const SEVERITY_LETTER = { critical: "C", high: "H" } as const;
+
 function fieldsOf(line: AdvisoryLine): string {
   const { ecosystem, name, id } = line;
-  return line.kind === "malicious"
-    ? [ecosystem, name, "M", id, line.versions.join(",")].join("\t")
-    : [ecosystem, name, "F", id, line.version].join("\t");
+  if (line.kind === "malicious") {
+    return [ecosystem, name, "M", id, line.versions.join(",")].join("\t");
+  }
+  // What the fix is for comes after the fields v0.7.0 reads, which skips it.
+  const flaw = line.flaw
+    ? [
+        SEVERITY_LETTER[line.flaw.severity],
+        line.flaw.affected.join(","),
+        line.flaw.summary,
+      ]
+    : [];
+  return [ecosystem, name, "F", id, line.version, ...flaw].join("\t");
 }
 
 const zeroCounts = (): AdvisoryCounts => ({
@@ -190,11 +273,17 @@ export function writeAdvisoryList(
   const fixes = zeroCounts();
   const written = new Set<string>();
   for (const line of lines) {
-    const versions = line.kind === "fix" ? [line.version] : line.versions;
+    const versions =
+      line.kind === "fix"
+        ? [line.version, ...(line.flaw?.affected ?? [])]
+        : line.versions;
+    const summary = line.kind === "fix" ? (line.flaw?.summary ?? "") : "";
     if (
       line.name === "" ||
       versions.length === 0 ||
-      [line.name, line.id, ...versions].some((text) => UNSAFE.test(text)) ||
+      [line.name, line.id, summary, ...versions].some((text) =>
+        UNSAFE.test(text),
+      ) ||
       versions.some((version) => version === "" || version.includes(","))
     ) {
       continue;
@@ -281,6 +370,15 @@ export type AdvisoryList = {
     name: string,
     version: string,
   ): { id: string } | null;
+  /**
+   * The serious vulnerabilities of exactly this version that have a fix, each
+   * once, with the nearest version that fixes it.
+   */
+  vulnerabilities(
+    ecosystem: PackageEcosystem,
+    name: string,
+    version: string,
+  ): PackageVulnerability[];
 };
 
 /**
@@ -370,7 +468,8 @@ export function readAdvisoryList(input: Uint8Array): AdvisoryList | null {
         const everyVersion = versions.includes("*");
         if (
           everyVersion ||
-          (key !== null && versions.some((entry) => versionIn(entry, key)))
+          (key !== null &&
+            versions.some((entry) => versionIn(ecosystem, entry, key)))
         ) {
           return { id, everyVersion };
         }
@@ -389,6 +488,31 @@ export function readAdvisoryList(input: Uint8Array): AdvisoryList | null {
         if (fixed === key) return { id };
       }
       return null;
+    },
+    vulnerabilities(ecosystem, name, version) {
+      const key = packageVersionKey(ecosystem, version);
+      const prefix = `${ecosystem}\t${packageNameKey(ecosystem, name)}\tF\t`;
+      const found = new Map<string, PackageVulnerability>();
+      for (const rest of startingWith(prefix)) {
+        const [id = "", fixed = "", letter, affected = "", summary = ""] =
+          rest.split("\t");
+        if (
+          (letter !== "C" && letter !== "H") ||
+          packageVersionOrder(ecosystem, fixed, key) <= 0 ||
+          !affected.split(",").some((entry) => versionIn(ecosystem, entry, key))
+        ) {
+          continue;
+        }
+        const nearest = found.get(id)?.fixed;
+        if (
+          nearest === undefined ||
+          packageVersionOrder(ecosystem, fixed, nearest) < 0
+        ) {
+          const severity = letter === "C" ? "critical" : "high";
+          found.set(id, { id, severity, summary, fixed });
+        }
+      }
+      return [...found.values()];
     },
   };
 }

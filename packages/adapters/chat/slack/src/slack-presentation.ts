@@ -15,6 +15,8 @@ export type SlackMentionPolicy = {
    * cannot hide where a link goes. Default `keep`.
    */
   maskedLinks?: "keep" | "expand";
+  /** Addresses `expand` leaves under their labels. */
+  links?: readonly string[];
 };
 
 export function isSafeUrl(value: string): boolean {
@@ -101,7 +103,10 @@ function escapeControls(
       }
       const bar = control.indexOf("|");
       const url = control.slice(0, bar);
-      return policy?.maskedLinks === "expand" && bar !== -1 && isSafeUrl(url)
+      return policy?.maskedLinks === "expand" &&
+        bar !== -1 &&
+        isSafeUrl(url) &&
+        !policy.links?.includes(url.replaceAll("&amp;", "&"))
         ? `${control.slice(bar + 1)} (${url})`
         : whole;
     },
