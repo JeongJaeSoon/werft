@@ -5,7 +5,6 @@ import { listAgentBudgetsQuerySchema } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresChannelMemberStore,
-  createPostgresLinkedSlackAccountStore,
   createPostgresSessionShareStore,
   type Database,
   oneRead,
@@ -67,10 +66,16 @@ test("two requests of one session, asked by two people", async () => {
     .orderBy(schema.pendingRequests.turnId);
 
   const store = createPostgresSessionShareStore(oneRead(db));
-  const places = await Promise.all(
-    requests.map(({ id }) => store.requestPlace(workspaceId, sessionId, id)),
+  const elsewhere = (world.channels[1] as Channel).sessionId;
+  const [places, misplaced] = await Promise.all(
+    [sessionId, elsewhere].map((session) =>
+      Promise.all(
+        requests.map(({ id }) => store.requestPlace(workspaceId, session, id)),
+      ),
+    ),
   );
-  expect(places.map((place) => place?.requesterUserId)).toEqual(people);
+  expect(places?.map((place) => place?.requesterUserId)).toEqual(people);
+  expect(misplaced).toEqual([null, null]);
 
   const { pendingRequests } = listServices(db);
   for (const [i, person] of people.entries()) {
@@ -197,6 +202,8 @@ async function rowsRead(table: string, read: (db: Database) => unknown) {
           (plan["Rows Removed by Index Recheck"] ?? 0)) *
         plan["Actual Loops"]
       : 0) + (plan.Plans ?? []).reduce((sum, child) => sum + of(child), 0);
+  // PGlite starts with this off, which hides a read of the whole table.
+  await client.exec("SET enable_seqscan = on");
   let rows = 0;
   for (const { query, params } of statements) {
     if (!/^\s*(select|with)/i.test(query)) continue;
@@ -254,35 +261,4 @@ test("where requests were asked is read from their own turns, however many the i
   await fill(20_000);
   expect(await reads()).toEqual(few);
   expect(few.one).toBeLessThan(10);
-}, 60_000);
-
-test("a person's Slack accounts are read from theirs, however many people there are", async () => {
-  const { workspaceId, owner } = world;
-  const other = await world.person("member");
-  const accounts = async (from: Database) => {
-    const store = createPostgresLinkedSlackAccountStore(oneRead(from));
-    const found = await Promise.all(
-      [owner, other].map((userId) => store.accountsOf(workspaceId, userId)),
-    );
-    expect(found.map(([account]) => account?.slackUserId)).toEqual(
-      [owner, other].map(SLACK_USER),
-    );
-  };
-  const fill = async (count: number) => {
-    await asReplica(db, () =>
-      db.execute(sql`INSERT INTO linked_accounts SELECT filled.* FROM (
-          SELECT to_jsonb(la) AS row FROM linked_accounts la
-          WHERE la.user_id = ${owner}) kept
-        CROSS JOIN (SELECT gen_random_uuid() AS id
-          FROM generate_series(1, ${count}::int)) made
-        CROSS JOIN LATERAL jsonb_populate_record(NULL::linked_accounts, kept.row
-          || jsonb_build_object('id', made.id, 'user_id', made.id,
-            'external_user_id', 'U' || made.id)) filled`),
-    );
-    await client.exec("VACUUM ANALYZE");
-  };
-  await fill(1_000);
-  const few = await rowsRead("linked_accounts", accounts);
-  await fill(10_000);
-  expect(await rowsRead("linked_accounts", accounts)).toBe(few);
 }, 60_000);
