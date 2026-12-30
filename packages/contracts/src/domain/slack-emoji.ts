@@ -77,7 +77,7 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
     settledAt:
       "그 답으로 끝난 글이고 새로 할 일이 없으면, 새 작업을 열지 말고 답이 이미 있다고 한두 문장으로만 답하면서 그 답의 링크를 그대로 붙이세요: {url} 그 답의 내용은 요약도 하지 마세요.",
     unsettled:
-      "그 답 뒤에 달라진 것이 있으면 달라진 것만 말하세요. 고치거나 만들어야 하는 글인데 그 답이 방법만 말했거나 끝내지 못했다고 했으면 일은 아직 남아 있으니, 위의 부탁이 말하는 만큼 그 일을 하세요.",
+      "글이 무엇의 지금 상태를 물으면 그 답은 그때의 것이라 아직 끝난 글이 아닙니다. 지금 상태를 다시 확인하세요. 그 답 뒤에 달라진 것이 있으면 달라진 것만 말하세요. 고치거나 만들어야 하는 글인데 그 답이 방법만 말했거나 끝내지 못했다고 했으면 일은 아직 남아 있으니, 위의 부탁이 말하는 만큼 그 일을 하세요.",
   },
   ja: {
     about:
@@ -92,7 +92,7 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
     settledAt:
       "その答えで済んでいて、新しくすることがないなら、新しいタスクは開かず、すでに答えがあると一、二文だけで答え、その答えのリンクをそのまま付けてください: {url} 答えの内容は要約もしないでください。",
     unsettled:
-      "その答えの後に変わったことがあれば、変わったことだけを伝えてください。直すものや作るものがある投稿で、その答えがやり方を述べただけか、終えられなかったと言っているなら、仕事はまだ残っているので、上の依頼が言う範囲でその仕事をしてください。",
+      "投稿が何かの今の状態を尋ねているなら、その答えはその時のものなので、まだ済んでいません。今の状態を確認し直してください。その答えの後に変わったことがあれば、変わったことだけを伝えてください。直すものや作るものがある投稿で、その答えがやり方を述べただけか、終えられなかったと言っているなら、仕事はまだ残っているので、上の依頼が言う範囲でその仕事をしてください。",
   },
   en: {
     about:
@@ -107,7 +107,7 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
     settledAt:
       "If that answer settles it and there is nothing new to do, open no new task: say in a sentence or two that it is answered already, with the link to that answer as it is here: {url} Do not write the answer again, not even summed up.",
     unsettled:
-      "If something has changed since that answer, tell only what changed. If the message needs something fixed or made, and that answer only said how or said it could not finish, the work is still to do: do as much of it as the request above asks for.",
+      "If the message asks how something stands now, that answer was of its time and settles nothing: look again at how it stands. If something has changed since that answer, tell only what changed. If the message needs something fixed or made, and that answer only said how or said it could not finish, the work is still to do: do as much of it as the request above asks for.",
   },
 };
 

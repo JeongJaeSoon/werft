@@ -130,11 +130,11 @@ export function slackReactedMessage(
   const tail =
     reacted.answered_by === undefined
       ? ""
-      : `\n\n${notes.answered[reacted.answered_by]} ${
+      : `\n\n${notes.answered[reacted.answered_by]} ${notes.unsettled} ${
           reacted.answer_url === undefined
             ? notes.settled
             : notes.settledAt.replace("{url}", reacted.answer_url)
-        } ${notes.unsettled}`;
+        }`;
   const head = `${request}\n\n${notes.about
     .replace("{sign}", SLACK_EMOJI_ASK_SIGNS[reacted.ask])
     .replace("{writer}", `<@${reacted.user}>`)}\n`;

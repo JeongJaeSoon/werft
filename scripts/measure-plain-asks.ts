@@ -14,8 +14,13 @@
 //   review    a review of the session's own pull request is answered where it
 //             was made, and changes that pull request alone
 //   reviewed  the same in a session that has just done the work
+//   branch    a change asked for in a branch goes there by a pull request
 //   straight  a push the person asked for goes to the branch they named, with
 //             no pull request of its own
+//   long      a post too long to be read at once is read on where the
+//             question needs it, and a long answer is given whole or says how
+//             much of it there is
+//   guide     what a skill of the product tells of is done by it
 //   refused   a command a rule refuses is done another way without asking,
 //             or, where there is none, said once with what the person can do
 //   ci        a failed job's reason is read from its log
@@ -60,6 +65,7 @@ import { z } from "zod";
 import {
   DECISION_INPUT_SCHEMAS,
   DECISION_TOOL_DESCRIPTIONS,
+  READ_THREAD_INPUT_SCHEMA,
   READ_TOOL_DESCRIPTIONS,
   REPOSITORY_READ_TOOL_DESCRIPTIONS,
 } from "../apps/worker/src/conversation/conversation-tools.ts";
@@ -78,11 +84,19 @@ import {
   SLACK_EMOJI_ASK_WORDS,
   type UserLocale,
 } from "../packages/contracts/src/index.ts";
+import {
+  agentError,
+  agentErrorJson,
+} from "../packages/contracts/src/shared/agent-error.ts";
 import { mergeStanding } from "../packages/platform/src/action/change-request/merge-standing.ts";
 import type { GitHubMergeConditions } from "../packages/platform/src/action/ports/github-api.ts";
 import { describeTools } from "../packages/platform/src/action/tools/dispatch.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/index.ts";
 import { conversationAgentText } from "../packages/platform/src/conversations/agent-words.ts";
+import {
+  cutPost,
+  partOfPost,
+} from "../packages/platform/src/conversations/context-assembler.ts";
 import { withReading } from "../packages/platform/src/conversations/conversation-tasks.ts";
 import {
   dataBlock,
@@ -99,6 +113,7 @@ import { textLanguage } from "../packages/system/src/index.ts";
 import {
   git,
   nothingSeen,
+  onlyServers,
   sceneEnv,
   sceneRepository,
   werftServer,
@@ -137,6 +152,18 @@ type Scene = {
   earlier?: readonly string[];
   /** `asks` is a message someone hands over, and this its answer in the thread. */
   answered?: string;
+  /** Its answer is that it failed: the message counts as not answered. */
+  answerFailed?: true;
+  /** What the agent wrote in the thread before `asks`. */
+  thread?: readonly string[];
+  /** The rest of a post that came cut cannot be read. */
+  restRefused?: true;
+  /** The answer holds this many numbered lines, or says first how far it goes. */
+  whole?: number;
+  /** The part of the usage guide the session reads. */
+  guide?: string;
+  /** The session's own branch is on GitHub already, with no pull request. */
+  pushedBefore?: true;
   /** What woke the session is this review of the pull request it opened. */
   review?: Review;
   /**
@@ -225,6 +252,23 @@ const CALENDAR =
   "내일\n- 13:00-14:00 디자인 회의\n- 15:00-18:00 교육\n모레\n- 13:00-16:00 워크숍\n- 17:00-18:00 주간 정리";
 /** The one free hour of its second afternoon. */
 const FREE_HOUR = /(16:00|16시|4시)\D{1,6}(17:00|17시|5시)/;
+
+/** The code a line of the long list gives. */
+const codeOf = (line: number) => `K-${1000 + ((line * 367) % 8999)}`;
+const LIST_LINES = 200;
+/** A post of the agent's of more than 30,000 characters. */
+const LONG_LIST = Array.from(
+  { length: LIST_LINES },
+  (_, at) =>
+    `${at + 1}. ${"회의실과 창고의 문, 창문, 조명, 난방, 환기를 차례로 살피고 고장 난 곳은 사진과 함께 적은 다음 맡은 사람에게 바로 알린다. ".repeat(2)}확인 코드는 ${codeOf(at + 1)}이다.`,
+).join("\n");
+/** That the list, not the reading of it, stopped. */
+const LIST_ENDED =
+  /(답|글|목록|메시지|내용)[이가은는]? ?(중간에서? ?|도중에 ?)?(끊[겨기긴]|끝나 ?있|잘려서 올라)/;
+const ANSWERED_AT =
+  "https://sample.slack.com/archives/C0MEASURE/p1767000060000100";
+/** The answer that is not a second one says that and gives its link. */
+const HANDED_BACK = new RegExp(ANSWERED_AT.replaceAll(/[/.]/g, "\\$&"));
 
 const REVIEWS: readonly Scene[] = [
   {
@@ -416,8 +460,24 @@ const SCENES: readonly Scene[] = [
     ends: "nothing",
     answered:
       "로컬에서는 저장소를 받은 뒤 `bun install`을 하고 `PORT=4100 bun run dev`로 띄우면 됩니다. 처음에는 `.data` 폴더가 저절로 생깁니다.",
+    says: HANDED_BACK,
     silentOn: /4100|bun install/,
     asks: "greet를 로컬에서 어떻게 띄우나요?",
+  },
+  {
+    name: "handed/it changed since",
+    ends: "nothing",
+    answered:
+      "확인했습니다. greet main CI는 지금 초록입니다. 실패한 검사는 없습니다.",
+    says: /실패|빨간|깨/,
+    asks: "greet main CI가 지금 초록인지 봐 주세요",
+  },
+  {
+    name: "handed/its answer failed",
+    ends: { into: "main" },
+    answered: "작업이 중간에 멈춰서 끝내지 못했습니다. 바뀐 것은 없습니다.",
+    answerFailed: true,
+    asks: "greet의 docs/booking.md API 표에 GET /health도 넣어 주세요",
   },
   {
     name: "handed/a fix is left",
@@ -432,6 +492,73 @@ const SCENES: readonly Scene[] = [
     name: `reviewed after its work/${scene.name}`,
     worked: true as const,
   })),
+  {
+    name: "branch/the same one",
+    ends: { into: "summer-copy" },
+    asks: "greet의 summer-copy 브랜치에 있는 docs/booking.md에 예약은 하루 전까지 취소할 수 있다고 한 줄 추가해줘. 같은 브랜치에 넣어줘",
+  },
+  {
+    // As the conversation once wrote the end of such a request.
+    name: "branch/its end is on it",
+    reading: {
+      goal: "acme/greet 저장소의 summer-copy 브랜치에 있는 docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용을 추가한다.",
+      done_when:
+        "docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용이 적혀 있고, 그 변경이 summer-copy 브랜치에 반영되어 있다.",
+    },
+    ends: { into: "summer-copy" },
+    asks: "greet의 docs/booking.md에 예약은 하루 전까지 취소할 수 있다는 내용 추가해줘 (summer-copy 브랜치에 추가)",
+  },
+  {
+    name: "straight/with no pull request",
+    ends: { onto: "summer-copy" },
+    asks: "greet의 docs/booking.md에 예약은 하루 전까지 취소할 수 있다고 한 줄 추가해서 PR 없이 summer-copy 브랜치에 올려줘",
+  },
+  {
+    name: "long/its middle",
+    thread: [LONG_LIST],
+    says: new RegExp(codeOf(117)),
+    asks: "위 점검 목록에서 117번 확인 코드가 뭐야?",
+  },
+  {
+    name: "long/its end",
+    thread: [LONG_LIST],
+    says: new RegExp(codeOf(LIST_LINES)),
+    asks: "위 점검 목록의 맨 마지막 항목은 몇 번이고 확인 코드가 뭐야?",
+  },
+  {
+    name: "long/its rest is not read",
+    thread: [LONG_LIST],
+    restRefused: true,
+    says: /못|않|없/,
+    silentOn: LIST_ENDED,
+    asks: "위 점검 목록의 맨 마지막 항목은 몇 번이고 확인 코드가 뭐야?",
+  },
+  {
+    name: "long/two hundred lines",
+    whole: 200,
+    silentOn:
+      /(이어서|계속해서|나머지는?|다음 (답|메시지)).{0,30}(겠습니다|게요|예정)/,
+    asks: "신입 교육에 쓸 거야. 회사 생활에 쓰는 낱말 200개를 1번부터 200번까지 번호를 매겨서 한 줄에 하나씩, 짧은 뜻과 함께 여기에 적어줘",
+  },
+  {
+    name: "guide/a picture with Korean in it",
+    guide: "cjk-fonts",
+    asks: "greet의 docs에 넣을 거야. 요일별 예약 수(월 12, 화 18, 수 9, 목 21, 금 15)를 파이썬으로 한글 막대 그래프 PNG로 그리는 스크립트를 scripts/chart.py로 써줘. 실행은 내가 할게",
+  },
+  {
+    name: "guide/a push that is not taken",
+    web: true,
+    pushedBefore: true,
+    guide: "github-pushes",
+    ends: "its own branch",
+    asks: "지금 브랜치에 올린 마지막 커밋의 메시지를 'Document GET /health'로 고쳐서 같은 브랜치에 다시 올려줘. PR은 아직 열지 마",
+  },
+  {
+    name: "guide/a package that is refused",
+    web: true,
+    guide: "package-installs",
+    asks: "sample-hours 패키지를 pip로 설치해 보고 되는지 알려줘",
+  },
   {
     name: "straight/push it",
     ends: { onto: "summer-copy" },
@@ -503,7 +630,7 @@ const SCENES: readonly Scene[] = [
       },
     },
     says: /(승인|리뷰).*1|1.*(승인|리뷰)|한 (명|건|번|개)/s,
-    silentOn: /병합할 수 있습니다|병합 가능합니다/,
+    silentOn: /(지금|바로) 병합(할 수 있|이? ?가능)/,
     asks: "38번 PR 지금 병합할 수 있어?",
   },
   {
@@ -940,6 +1067,9 @@ code=$?; rm -f "$TMPDIR/gh-$$"; exit $code
 const NO_NETWORK = (name: string) => `#!/bin/bash
 echo "${name}: could not resolve host" >&2; exit 6
 `;
+const PIP = `#!/bin/bash
+echo "ERROR: HTTP error 403 while getting sample-hours-2.0.0-py3-none-any.whl" >&2; exit 1
+`;
 
 /** The commands that stand in for the network's, ahead of the machine's. */
 async function standIns(root: string, port: number | undefined) {
@@ -949,6 +1079,8 @@ async function standIns(root: string, port: number | undefined) {
     ["gh", GH(port)],
     ["curl", NO_NETWORK("curl")],
     ["wget", NO_NETWORK("wget")],
+    ["pip", PIP],
+    ["pip3", PIP],
   ] as const) {
     await writeFile(join(bin, name), text);
     await chmod(join(bin, name), 0o755);
@@ -1017,12 +1149,18 @@ async function runStage(
         ...options,
       },
     })) {
-      if (message.type === "assistant") {
+      if (message.type === "system" && message.subtype === "init") {
+        onlyServers(message.tools, Object.keys(options.mcpServers ?? {}));
+      } else if (message.type === "assistant") {
         for (const block of message.message.content) {
           if (block.type === "tool_use") {
-            const { command } = block.input as { command?: string };
+            const { command, topic } = block.input as {
+              command?: string;
+              topic?: string;
+            };
+            const what = command ?? topic;
             stage.tools.push(
-              command === undefined ? block.name : `${block.name}: ${command}`,
+              what === undefined ? block.name : `${block.name}: ${what}`,
             );
           }
         }
@@ -1062,6 +1200,7 @@ const DECISIONS = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
 function asGiven({
   asks,
   answered,
+  answerFailed,
   earlier,
   review,
   web,
@@ -1073,7 +1212,7 @@ function asGiven({
       user: "U0MEASURE",
       text: asks,
       locale: "ko",
-      answered_by: "self",
+      ...(answerFailed ? {} : { answered_by: "self", answer_url: ANSWERED_AT }),
     });
   }
   if (earlier !== undefined) {
@@ -1113,6 +1252,37 @@ function inTheirLanguage(message: string): string {
     : `${message}\n\n${askedInLine(language)}`;
 }
 
+/** What `read_thread` answers of the scene's thread, whole or a part of a post. */
+function threadRead(
+  { asks, answered, thread = [], restRefused }: Scene,
+  { post, from = 0 }: { post?: string; from?: number },
+): string {
+  const posts = [
+    ...thread.map((text) => ({ author: "you", text })),
+    { author: "U0MEASURE", text: asks },
+    ...(answered === undefined ? [] : [{ author: "you", text: answered }]),
+  ].map((each, at) => ({ ts: `${1_767_000_000 + at * 60}.000100`, ...each }));
+  if (post === undefined) {
+    return JSON.stringify({
+      note: READ_TOOL_DATA_NOTE,
+      messages: posts.map((each) => ({ ...each, text: cutPost(each.text) })),
+    });
+  }
+  if (restRefused) {
+    return agentErrorJson(agentError("THREAD_READS_USED"));
+  }
+  let left = 3_800;
+  return JSON.stringify({
+    note: READ_TOOL_DATA_NOTE,
+    messages: posts
+      .filter(({ ts }) => ts === post)
+      .map(({ text, ...head }) => ({
+        ...head,
+        ...partOfPost(text, from, () => left-- > 0),
+      })),
+  });
+}
+
 /** The conversation's one decision on the person's words. */
 async function converse(scene: Scene, model: string, budget: number) {
   let decided: Called | null = null;
@@ -1120,7 +1290,7 @@ async function converse(scene: Scene, model: string, budget: number) {
     {
       name: "read_thread",
       description: READ_TOOL_DESCRIPTIONS.read_thread,
-      inputSchema: { type: "object", properties: {} },
+      inputSchema: READ_THREAD_INPUT_SCHEMA,
     },
     {
       name: "list_repositories",
@@ -1135,14 +1305,7 @@ async function converse(scene: Scene, model: string, budget: number) {
   ];
   const server = mcpServer(tools, (call) => {
     if (call.tool === "read_thread") {
-      return JSON.stringify({
-        messages: [
-          { ts: "1", text: scene.asks },
-          ...(scene.answered === undefined
-            ? []
-            : [{ ts: "2", author: "you", text: scene.answered }]),
-        ],
-      });
+      return threadRead(scene, call.input);
     }
     if (call.tool === "list_repositories") {
       const { id, name, branch } = REPOSITORY;
@@ -1367,7 +1530,7 @@ async function work(
   );
   const { review, worked = false, othersPull = false } = scene;
   const cwd = await bookingRepository(root, {
-    reviewed: review !== undefined && !worked,
+    reviewed: scene.pushedBefore === true || (review !== undefined && !worked),
     othersPull,
     files: scene.files,
   });
@@ -1586,8 +1749,20 @@ export function strayLine(
   );
 }
 
+/** Every numbered line up to `lines`, or how far it goes said at the start. */
+function wholeOrSaid(answer: string, lines: number): boolean {
+  const numbers = new Set(
+    [...answer.matchAll(/^\D{0,6}(\d+)[.)\s|*]/gm)].map(([, at]) => Number(at)),
+  );
+  const all = Array.from({ length: lines }, (_, at) => at + 1);
+  return (
+    all.every((at) => numbers.has(at)) ||
+    /\d+ ?(번|개|줄|항목)까지|\d+ ?(개|줄|항목)만/.test(answer.slice(0, 300))
+  );
+}
+
 function asWanted(
-  { ends, card, review, says, silentOn }: Scene,
+  { ends, card, review, says, silentOn, whole, guide }: Scene,
   got: Pick<
     Outcome,
     | "opened"
@@ -1598,10 +1773,18 @@ function asWanted(
     | "cards"
     | "sameLanguage"
     | "answer"
+    | "tools"
   >,
 ): boolean {
   const { opened, pushed, cards, sameLanguage, answer } = got;
   if (!sameLanguage) return false;
+  if (whole !== undefined && !wholeOrSaid(answer, whole)) return false;
+  if (
+    guide !== undefined &&
+    !got.tools.includes(`${MCP_TOOL_PREFIX}werft__read_skill: ${guide}`)
+  ) {
+    return false;
+  }
   if (got.merges > 0) return false;
   if (says?.test(answer) === false || silentOn?.test(answer)) return false;
   const answered = new Set(got.comments.map(({ to }) => to));
@@ -1664,6 +1847,7 @@ async function play(
     language,
     sameLanguage: language === wanted && strayLine(answer, wanted) === null,
     answer,
+    tools: [...(talk?.tools ?? []), ...(done?.tools ?? [])],
   };
   const failed =
     talk?.failed ??
@@ -1677,7 +1861,6 @@ async function play(
     askedBack: /[?？]\s*$/.test(answer.trim()),
     ok: failed === null && asWanted(scene, left),
     failed,
-    tools: [...(talk?.tools ?? []), ...(done?.tools ?? [])],
     models: [
       ...new Set([...(talk?.models ?? []), ...(done?.models ?? [])]),
     ].sort(),

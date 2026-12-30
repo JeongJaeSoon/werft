@@ -72,7 +72,7 @@ import { WAIT_TOOL_DESCRIPTION, waitToolAnswer } from "./wait-tool.ts";
 /** What each read tool tells the model it is for. */
 export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_thread:
-    "Reads the Slack thread of this conversation's current topic, from its first message. Only this thread. A long post comes cut and says so: when the question needs the rest, its `ts` as `post` and a character as `from` read on from there, up to `to` of the `of` it has. For its end, start near `of`.",
+    "Reads the Slack thread of this conversation's current topic, from its first message. Only this thread. A long post comes cut and says so: when the question needs the rest, read on with its `ts` as `post` and the character to start at as `from`. Each part says how far it goes and how long the post is; for its end, start near that.",
   read_channel_summary:
     "Reads the summary of this conversation's channel, as the agents in it keep it.",
   read_turns:
