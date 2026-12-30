@@ -1094,6 +1094,25 @@ export const turnRequestersOf = (
     turn.quoted,
   );
 
+/**
+ * The people whose requests a turn takes in, and whether anyone whose words it
+ * takes in is outside the company, or not known to be of it (`anyOutside`).
+ */
+export async function turnAskersOf(
+  db: Database,
+  turn: Parameters<typeof turnRequestersOf>[1],
+): Promise<{ askers: string[]; outside: boolean }> {
+  const counted = await turnRequestersOf(db, turn);
+  const askers = counted.flatMap((one) => {
+    const { kind, id } = askerOf(one);
+    return kind === "user" && id !== null ? [id] : [];
+  });
+  return {
+    askers: [...new Set(askers)],
+    outside: await anyOutside(db, counted),
+  };
+}
+
 /** What Slack last told of these people, each kind once, as `storedRequester`. */
 async function slackKindsOf(
   db: Database,

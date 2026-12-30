@@ -154,7 +154,7 @@ describe("the forward port reports what it refused", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
-      "egress denied: destination is not allowlisted (blocked.test:443)",
+      "connect to blocked.test: the address is not on this agent's allowed list",
     );
     expect(reported).toEqual([
       { token: TOKEN, host: "blocked.test", port: 443 },
@@ -168,7 +168,7 @@ describe("the forward port reports what it refused", () => {
       `GET http://Blocked.test/private/path?key=hidden HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("(blocked.test:80)");
+    expect(answer).toContain("connect to blocked.test:");
     expect(answer).not.toContain("private/path");
     expect(answer).not.toContain("hidden");
     expect(reported).toEqual([
@@ -184,7 +184,7 @@ describe("the forward port reports what it refused", () => {
         proxy.port,
         `CONNECT blocked.test:443 HTTP/1.1${extra}`,
       );
-      expect(answer).toContain("destination is not allowlisted");
+      expect(answer).toContain('"code":"address_not_allowed"');
     }
     expect(reported).toEqual([]);
   });
@@ -215,7 +215,7 @@ describe("the forward port reports what it refused", () => {
       `CONNECT private.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("10.0.0.7 is private");
+    expect(answer).toContain('"code":"address_reserved"');
     expect(reported).toEqual([]);
   });
 
@@ -230,7 +230,7 @@ describe("the forward port reports what it refused", () => {
         `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
       );
       expect(answer).toStartWith("HTTP/1.1 403");
-      expect(answer).toContain("destination is not allowlisted");
+      expect(answer).toContain('"code":"address_not_allowed"');
       expect(answer).not.toContain(raw);
     }
     const portZero = await exchange(
@@ -261,7 +261,7 @@ describe("the forward port reports what it refused", () => {
       proxy.port,
       `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
-    expect(answer).toContain("([2001:db8::1]:443)");
+    expect(answer).toContain("connect to [2001:db8::1]:");
     expect(reported).toEqual([
       { token: TOKEN, host: "2001:db8::1", port: 443 },
     ]);

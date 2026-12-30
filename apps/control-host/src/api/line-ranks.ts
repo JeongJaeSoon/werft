@@ -23,6 +23,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/memory-harvest": "other",
   "/session-file": "other",
   "/sent-files": "finishing",
+  "/told-errors": "other",
   "/restore-plan": "other",
   "/ready": "other",
   "/allow-check": "finishing",

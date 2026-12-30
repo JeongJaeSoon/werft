@@ -9,6 +9,8 @@ import {
 import {
   type ConnectionWaitDue,
   type ConnectionWaitStore,
+  type StatusAsk,
+  type StatusWait,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -28,6 +30,7 @@ import { accountsOfWork } from "./account-use.ts";
 import {
   fromWaits,
   type McpAccountOwner,
+  waitGoesOn,
   waitMendedBy,
   waitMovedOn,
   waitWorkGoing,
@@ -46,6 +49,40 @@ const connectedSince = (db: Database) => sql`ARRAY(
       WHEN 'agent:' || r.agent_id THEN ${waitMendedBy(db, "agent")}
       WHEN 'workspace' THEN ${waitMendedBy(db, "workspace")}
       ELSE false END)`;
+
+/**
+ * What of the session's work goes on by itself once a server is connected. The
+ * server is named to its person alone, whom Slack told of it.
+ */
+export async function connectionWaitsOf(
+  db: Database,
+  { workspaceId, agentId, sessionId, alone }: StatusAsk,
+): Promise<StatusWait[]> {
+  if (sessionId === null) return [];
+  const rows = rowsOf<{
+    server: string;
+    userId: string;
+    since: string | Date;
+    until: string | Date;
+  }>(
+    await db.execute(sql`
+      SELECT sv.name AS server, w.requester_user_id AS "userId", w.since,
+        w.expires_at AS until
+      ${fromWaits()}
+      WHERE w.session_id = ${sessionId}::uuid
+        AND l.workspace_id = ${workspaceId}::uuid
+        AND r.agent_id = ${agentId}::uuid AND ${waitGoesOn(db)}
+      ORDER BY w.since, w.id`),
+  );
+  return rows.map((row) => ({
+    for: "mcp_connection",
+    on: row.userId === alone ? row.server : null,
+    note: null,
+    state: "waiting",
+    since: new Date(row.since),
+    until: new Date(row.until),
+  }));
+}
 
 /** The work that waits for an account, for the pass that goes on with it. */
 export function createPostgresConnectionWaitStore(

@@ -128,7 +128,7 @@ describe("a card that cannot show what a GitHub call does", () => {
           retry: undefined,
           message: expect.stringMatching(
             new RegExp(
-              `: ${fields.join(", ")} holds .*do not repeat it.*on GitHub`,
+              `"approval_field_hidden".*: ${fields.join(", ")} holds .*"next":"ask_person"`,
             ),
           ),
         }),

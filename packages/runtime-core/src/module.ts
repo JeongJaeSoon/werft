@@ -64,7 +64,18 @@ export type RuntimeHostDeps = {
    * model call on the result. The session goes on with its next input.
    */
   endsTurn?: () => boolean;
+  /**
+   * Told of each shell command as it ends, failed or not: what it answers
+   * goes under the command's result, for the model alone. The result waits
+   * for it.
+   */
+  commandEnded?: CommandEnded;
 };
+
+export type EndedCommand = { command: string; output: string; tookMs: number };
+export type CommandEnded = (
+  command: EndedCommand,
+) => Promise<string | undefined>;
 
 export type ToolPrecheck = (
   tool: string,

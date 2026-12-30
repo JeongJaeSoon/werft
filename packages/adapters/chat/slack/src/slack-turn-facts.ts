@@ -144,14 +144,24 @@ export function slackTurnFacts(
       });
     }
   }
-  if (turn.egressDenied?.length) {
+  // An address its card names already is not named again.
+  const offered = new Set(
+    turn.egressOffered?.map(({ host, port }) => `${host}:${port}`),
+  );
+  const denied = turn.egressDenied?.filter(
+    ({ host, port }) => !offered.has(`${host}:${port}`),
+  );
+  if (!direct && turn.egressDenied?.length && !denied?.length) {
+    went.push({ everyone: line("addressesUnopened"), asker: null });
+  }
+  if (denied?.length) {
     const withheld = {
       tells: "egressDeniedWithheld",
       text: SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld,
     } as const;
     const named = turn.egressWithheld
       ? null
-      : egressDeniedText(locale, turn.egressDenied, access);
+      : egressDeniedText(locale, denied, access);
     went.push({
       everyone: line("addressesUnopened"),
       asker:

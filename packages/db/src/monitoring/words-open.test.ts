@@ -16,7 +16,11 @@ import {
   conversationTurnLeaseIdSchema,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
-import type { ContextFragment } from "@werft-ai/platform";
+import {
+  type ContextFragment,
+  FIND_WORK_TOOL,
+  WERFT_STATUS_TOOL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -382,6 +386,8 @@ describe("[보안] the words of what read only what every owner may open leave W
       (tool) => !["read_thread", "read_channel_summary"].includes(tool),
     ),
     SCHEDULED_WORK_TOOL,
+    FIND_WORK_TOOL,
+    WERFT_STATUS_TOOL,
     "read_handoffs",
     "a_tool_of_a_later_release",
   ])(
@@ -423,7 +429,7 @@ describe("[보안] the words of what read only what every owner may open leave W
     await db.execute(sql`UPDATE sessions SET title = 'a name'
       WHERE id = ${named}::uuid`);
     const reading = await called(await hidingThread(db, world, thread()), [
-      "list_open_tasks",
+      FIND_WORK_TOOL,
     ]);
     expect(await session(named)).toBe(false);
     expect(await open(reading)).toEqual([false]);
@@ -650,6 +656,19 @@ describe("[보안] the words of what read only what every owner may open leave W
     await db.execute(sql`UPDATE turns SET memory_access = NULL
       WHERE session_id = ${sessionId}::uuid`);
     expect(await session(sessionId)).toBe(false);
+  });
+
+  test("not of a session that found other work of its agent", async () => {
+    const { sessionId } = await hidingThread(db, world, thread());
+    const found = await hidingThread(db, world, thread());
+    expect(await session(sessionId)).toBe(true);
+    await db.insert(schema.agentWorkReads).values({
+      sessionId,
+      workId: found.sessionId,
+      channelIds: [],
+    });
+    expect(await session(sessionId)).toBe(false);
+    expect(await session(found.sessionId)).toBe(true);
   });
 
   test("of a session told of other channels, while they are known and public", async () => {
@@ -941,7 +960,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         // The tools it is given: each call is counted on its permit.
         ..."decision_tools repository_read_tools follow_up_tools".split(" "),
         ..."wait_tools scheduled_work_tools handoff_tools".split(" "),
-        ..."channel_read_tools left_out_tools reads_first".split(" "),
+        ..."channel_read_tools reads_first".split(" "),
         ..."tasks_read_files draft_unclear_tasks".split(" "),
       ].sort(),
     );

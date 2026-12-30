@@ -250,30 +250,42 @@ describe("app Dockerfiles", () => {
     // to either must be copied with it.
     const manifest = JSON.parse(read("apps/egress-proxy/package.json"));
     expect(manifest.dependencies).toEqual({
+      "@werft-ai/contracts": "workspace:*",
       "@werft-ai/system": "workspace:*",
     });
     expect(
       JSON.parse(read("packages/system/package.json")).dependencies,
     ).toEqual({ "@94soon/secret-filter": "0.4.0" });
     const proxy = "apps/egress-proxy/src";
-    const imported = [...new Bun.Glob("**/*.ts").scanSync(proxy)]
-      .filter((file) => !/\.test\.ts$|^testing\//.test(file))
-      .flatMap((file) => [
-        ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
-      ])
-      .map((match) => `packages/system/src${match[1]}.ts`);
-    // What a copied file imports beside it is copied too. A Set visits what is
-    // added to it on the way.
-    const files = new Set(imported);
-    for (const file of files) {
-      for (const [, from = ""] of read(file).matchAll(/from "([^"]+)"/g)) {
-        if (from.startsWith("./"))
-          files.add(`packages/system/src/${from.slice(2)}`);
-        else if (from !== "@94soon/secret-filter")
-          expect(from).toStartWith("node:");
+    // The files of one workspace package the proxy runs, those that the ones
+    // it imports import beside them included.
+    const shippedOf = (name: "contracts" | "system") => {
+      const { exports } = JSON.parse(read(`packages/${name}/package.json`));
+      const files = new Set(
+        [...new Bun.Glob("**/*.ts").scanSync(proxy)]
+          .filter((file) => !/\.test\.ts$|^testing\//.test(file))
+          .flatMap((file) => [
+            ...read(`${proxy}/${file}`).matchAll(
+              new RegExp(`"@werft-ai/${name}([^"]*)"`, "g"),
+            ),
+          ])
+          .map(([, path]) => join(`packages/${name}`, exports[`.${path}`])),
+      );
+      // A Set visits what is added to it on the way.
+      for (const file of files) {
+        for (const [, type, from = ""] of read(file).matchAll(
+          /^(?:import|export|\}) ?(type )?[^;"]*from "([^"]+)"/gm,
+        )) {
+          if (type !== undefined) continue;
+          if (from.startsWith("./")) files.add(join(dirname(file), from));
+          else if (from !== "@94soon/secret-filter")
+            expect(from).toStartWith("node:");
+        }
       }
-    }
-    const system = [...files].sort();
+      return [...files].sort();
+    };
+    const system = shippedOf("system");
+    const contracts = shippedOf("contracts");
     const { source } = basePins["egress-proxy"];
     expect(source).toContain(
       "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app egress-proxy\n",
@@ -288,6 +300,8 @@ describe("app Dockerfiles", () => {
       "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./",
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
+      "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
+      `COPY ${contracts.join(" ")} ./node_modules/@werft-ai/contracts/src/shared/`,
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);

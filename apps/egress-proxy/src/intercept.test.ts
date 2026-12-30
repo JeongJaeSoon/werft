@@ -9,6 +9,11 @@ import {
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { mint } from "@werft-ai/system/wire-values";
 import type { AccessCounts, AccessKey } from "./access-report.ts";
 import { createConnectionRequests } from "./connection-request.ts";
@@ -126,6 +131,8 @@ const dialled: string[] = [];
 /** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
 const dialledTls: unknown[] = [];
 const reported: EgressDenial[] = [];
+/** What the agent was told: by whose token, the code and what it names. */
+const kept: string[][] = [];
 /** Each exchange the proxy counted, with the bytes counted for it. */
 const counted: Array<{ key: AccessKey; sent: number; received: number }> = [];
 const access: AccessCounts = {
@@ -170,6 +177,10 @@ const startProxy = (
       });
     },
     reportDenial: (denial) => reported.push(denial),
+    tellAgent: async (of, told) => {
+      for (const { error, names } of told)
+        kept.push([of, error.code, ...names]);
+    },
     access,
     leaves: createLeafCerts({
       authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
@@ -344,6 +355,7 @@ beforeEach(() => {
   dialled.length = 0;
   dialledTls.length = 0;
   reported.length = 0;
+  kept.length = 0;
   counted.length = 0;
   received.length = 0;
   receivedHosts.length = 0;
@@ -450,10 +462,13 @@ async function ask(request: string): Promise<string> {
   return text;
 }
 
-const refusal = (message: string) => {
-  const body = `egress denied: ${message}\n`;
-  return `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
+const refusal = (error: AgentError) => {
+  const body = `${agentErrorJson(error)}\n`;
+  return `HTTP/1.1 403 Forbidden\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
 };
+const host = "api.example.com";
+const notAllowed = (method: string) =>
+  refusal(agentError("REQUEST_NOT_ALLOWED", { fill: { method, host } }));
 
 describe("a tunnel to an API connection's address", () => {
   beforeEach(() => {
@@ -528,7 +543,7 @@ describe("a tunnel to an API connection's address", () => {
     authority.rules = { "api.example.com": [READ_ONLY] };
     expect(
       await ask(post("/v1/items").replace("\r\n", "\r\nauthorization: x\r\n")),
-    ).toBe(refusal("method POST is not allowed (api.example.com:443)"));
+    ).toBe(notAllowed("POST"));
     expect(authority.asked).toEqual([]);
     expect(dialled).toEqual([]);
   });
@@ -590,7 +605,15 @@ describe("a tunnel to an API connection's address", () => {
       body: { decision: "deny", reason: "foreign_key" },
     });
     expect(await ask(withStandIn("/"))).toBe(
-      refusal("this address takes only the key Werft gave the session"),
+      refusal(
+        agentError("CONNECTION_KEY_NOT_USED", {
+          next: "fix_call",
+          fill: {
+            host,
+            why: "this address takes only the key Werft gave the session",
+          },
+        }),
+      ),
     );
     for (const served of [
       { status: 503 },
@@ -1063,6 +1086,9 @@ describe("a tunnel to an API connection's address", () => {
       expect(answer).not.toContain("content-encoding");
     }
     expect(lines.join("\n")).not.toContain(realKey);
+    // The client may see no more than a closed connection.
+    expect(kept[0]).toEqual([token, "answer_held_secret", "api.example.com"]);
+    expect(JSON.stringify(kept)).not.toContain(realKey.slice(0, 20));
   });
 
   test("an answer the upstream's close ends arrives whole, though its tail could begin the key", async () => {
@@ -1134,9 +1160,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
   });
 
   test("[보안] read only: a POST inside the TLS is answered 403 and nothing is dialled", async () => {
-    expect(await ask(post("/v1/items"))).toBe(
-      refusal("method POST is not allowed (api.example.com:443)"),
-    );
+    expect(await ask(post("/v1/items"))).toBe(notAllowed("POST"));
     expect(dialled).toEqual([]);
     expect(received).toEqual([]);
     expect(reported).toEqual([
@@ -1152,14 +1176,12 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
 
   test("[보안] a method override header makes a POST no GET, and a GET nothing else", async () => {
     expect(await ask(post("/", "x-http-method-override: GET"))).toBe(
-      refusal("method POST is not allowed (api.example.com:443)"),
+      notAllowed("POST"),
     );
     expect(await ask(get("/", "x-method-override: DELETE"))).toBe(
-      refusal("method DELETE is not allowed (api.example.com:443)"),
+      notAllowed("DELETE"),
     );
-    expect(await ask(get("/", "x-http-method: PUT"))).toBe(
-      refusal("method PUT is not allowed (api.example.com:443)"),
-    );
+    expect(await ask(get("/", "x-http-method: PUT"))).toBe(notAllowed("PUT"));
     expect(dialled).toEqual([]);
   });
 
@@ -1202,9 +1224,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     const second = await exchange(socket, get("/b", "connection: keep-alive"));
     expect(second).toStartWith("HTTP/1.1 200 OK\r\n");
     const third = await exchange(socket, post("/", "connection: keep-alive"));
-    expect(third).toBe(
-      refusal("method POST is not allowed (api.example.com:443)"),
-    );
+    expect(third).toBe(notAllowed("POST"));
     socket.destroy();
     expect(received).toEqual(["GET /", "GET /b"]);
     // The upstream connection is kept for this client connection.
@@ -1220,7 +1240,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       "HTTP/1.1 200 OK\r\n",
     );
     expect(await ask(post("/acme/tools.git/git-receive-pack"))).toBe(
-      refusal("the path is not allowed (api.example.com:443)"),
+      notAllowed("POST"),
     );
     expect(received).toEqual([
       "GET /acme/tools.git/info/refs?service=git-upload-pack",
@@ -1239,7 +1259,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
 
   test("a git fetch refused on a read only address is reported with its hint, and never its path", async () => {
     expect(await ask(post("/acme/tools.git/git-upload-pack"))).toBe(
-      refusal("method POST is not allowed (api.example.com:443)"),
+      notAllowed("POST"),
     );
     expect(reported).toEqual([
       {
@@ -1257,7 +1277,10 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     const answer = await ask(
       "GET / HTTP/1.1\r\nhost: plain.example.com\r\n\r\n",
     );
-    expect(answer).toBe(refusal("the host field is not the CONNECT authority"));
+    expect(answer).toStartWith("HTTP/1.1 403 Forbidden\r\n");
+    expect(answer).toEndWith(
+      "egress denied: the host field is not the CONNECT authority\n",
+    );
     expect(dialled).toEqual([]);
   });
 
@@ -1281,9 +1304,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     );
     socket.destroy();
     expect(answer).toStartWith("HTTP/1.1 502 Bad Gateway\r\n");
-    expect(answer).toEndWith(
-      "upstream connection failed: the upstream's certificate could not be verified\n",
-    );
+    expect(answer).toContain('"code":"address_certificate_unverified"');
     expect(received).toEqual([]);
   });
 
@@ -1322,12 +1343,8 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       { kind: "block", methods: null, path_patterns: ["^/admin"] },
       { kind: "allow", methods: ["GET"], path_patterns: ["^/"] },
     ];
-    expect(await ask(get("/%61dmin"))).toBe(
-      refusal("method GET is blocked on this path (api.example.com:443)"),
-    );
-    expect(await ask(get("/admin"))).toBe(
-      refusal("method GET is blocked on this path (api.example.com:443)"),
-    );
+    expect(await ask(get("/%61dmin"))).toBe(notAllowed("GET"));
+    expect(await ask(get("/admin"))).toBe(notAllowed("GET"));
     expect(received).toEqual([]);
     expect(reported.map((denial) => denial.reason)).toEqual([
       "blocked",
@@ -1381,6 +1398,9 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
         reason: "tls_handshake_failed",
       },
     ]);
+    expect(kept).toEqual([
+      [token, "local_certificate_refused", "api.example.com"],
+    ]);
   });
 
   test("an upgrade off HTTP is refused there and reported as a websocket", async () => {
@@ -1397,9 +1417,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       ),
     );
     expect(answer).toBe(
-      refusal(
-        "a connection upgrade is not carried on an address whose requests are read (api.example.com:443)",
-      ),
+      refusal(agentError("CONNECTION_UPGRADE_REFUSED", { fill: { host } })),
     );
     expect(received).toEqual([]);
     expect(reported).toEqual([
@@ -1432,17 +1450,16 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     try {
       authority.leaf = () => ({ status: 503 });
       const { answer } = await tunnel("api.example.com:443", fresh);
-      expect(answer).toBe(
-        "HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain; charset=utf-8\r\nretry-after: 1\r\ncontent-length: 44\r\nconnection: close\r\n\r\nthis address's certificate could not be had\n",
+      expect(answer).toStartWith(
+        "HTTP/1.1 503 Service Unavailable\r\nretry-after: 1\r\n",
       );
+      expect(answer).toContain('"code":"address_not_checked"');
       expect(dialled).toEqual([]);
       // No certificate is signed for this host at all: not to be asked again.
       authority.leaf = () => ({ status: 400 });
       const refused = await tunnel("api.example.com:443", fresh);
       expect(refused.answer).toStartWith("HTTP/1.1 403 Forbidden\r\n");
-      expect(refused.answer).toEndWith(
-        "no certificate is made for it (api.example.com:443)\n",
-      );
+      expect(refused.answer).toContain('"code":"address_not_readable"');
     } finally {
       fresh.stop();
     }
@@ -1580,7 +1597,9 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
 describe("a tunnel of an attempt that only reads", () => {
   const send = (method: string, path = "/v1/items", ...headers: string[]) =>
     ask(post(path, ...headers).replace("POST", method));
-  const reads = "a look-around run only reads, and method";
+  const readsOnly = refusal(
+    agentError("ADDRESS_LOOK_AROUND", { fill: { host } }),
+  );
 
   test("[보안] passes a request that reads to an address allowed whole, and refuses each that writes with one report", async () => {
     delete authority.rules["api.example.com"];
@@ -1593,9 +1612,7 @@ describe("a tunnel of an attempt that only reads", () => {
 
     const writes = ["POST", "PUT", "PATCH", "DELETE", "PROPFIND"];
     for (const method of writes) {
-      expect(await send(method)).toBe(
-        refusal(`${reads} ${method} may write (api.example.com:443)`),
-      );
+      expect(await send(method)).toBe(readsOnly);
     }
     expect(received).toHaveLength(3);
     expect(reported).toEqual(
@@ -1626,11 +1643,11 @@ describe("a tunnel of an attempt that only reads", () => {
     delete authority.rules["api.example.com"];
     authority.readsOnly = true;
     expect(await send("GET", "/", "x-http-method-override: DELETE")).toBe(
-      refusal(`${reads} DELETE may write (api.example.com:443)`),
+      readsOnly,
     );
     expect(
       await send("POST", "/a/b/git-upload-pack", "x-http-method: PUT"),
-    ).toBe(refusal(`${reads} POST may write (api.example.com:443)`));
+    ).toBe(readsOnly);
     expect(dialled).toEqual([]);
   });
 
@@ -1661,7 +1678,7 @@ describe("a tunnel of an attempt that only reads", () => {
             path,
             "content-type: application/x-git-upload-pack-request",
           ),
-        ).toBe(refusal(`${reads} POST may write (api.example.com:443)`));
+        ).toBe(readsOnly);
       }
     }
     expect(dialled).toEqual([]);
@@ -1676,9 +1693,7 @@ describe("a tunnel of an attempt that only reads", () => {
     }
     expect(authority.asked).toHaveLength(3);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
-      expect(await send(method)).toBe(
-        refusal(`${reads} ${method} may write (api.example.com:443)`),
-      );
+      expect(await send(method)).toBe(readsOnly);
     }
     expect(authority.asked).toHaveLength(3);
     expect(received).toHaveLength(3);
@@ -1746,10 +1761,14 @@ describe("a tunnel to an address no entry narrows", () => {
     expect(received).toEqual(["GET /socket"]);
   });
 
-  test("a destination off the lists is refused at the CONNECT, in the same words", async () => {
+  test("a destination off the lists is refused at the CONNECT, in the same shape", async () => {
     const { answer } = await tunnel("unlisted.example.org:443");
     expect(answer).toBe(
-      "HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: 73\r\nconnection: close\r\n\r\negress denied: destination is not allowlisted (unlisted.example.org:443)\n",
+      refusal(
+        agentError("ADDRESS_NOT_ALLOWED", {
+          fill: { host: "unlisted.example.org" },
+        }),
+      ),
     );
     expect(authority.leafAsked).toEqual([]);
     expect(dialled).toEqual([]);

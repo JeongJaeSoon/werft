@@ -51,6 +51,10 @@ import {
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
 import { createMcpAskPress, type McpAsks } from "./slack-account-ask-press.ts";
+import {
+  type AddressAsker,
+  createAddressAskPress,
+} from "./slack-address-ask.ts";
 import { createAlonePress, goesByDm } from "./slack-alone-press.ts";
 import { createAskMenuPress } from "./slack-ask-menu.ts";
 import {
@@ -101,6 +105,7 @@ import {
 import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
 import { slackAlreadySaid, slackUnavailableSaid } from "./slack-prompt-said.ts";
 import {
+  CARD_ACTIONS,
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
   slackQuestionAnswers,
@@ -163,6 +168,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
   docker?: DockerBlocker;
+  /** Asks for an address for whoever pressed [Ask to allow]. */
+  addresses?: AddressAsker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Ends a wait for whoever pressed [Turn off] on its line. */
   waits?: WaitTurner;
@@ -220,14 +227,6 @@ export type SlackInteractionDeps = WorkPressDeps & {
 
 const OK: SlackInteractionResponse = { ok: true };
 const CLEAR: SlackInteractionResponse = { response_action: "clear" };
-// The buttons of a request's card, each judged against the card pressed.
-const CARD_ACTIONS: ReadonlySet<string> = new Set([
-  SLACK_INTERACTION_ACTIONS.permissionAllow,
-  SLACK_INTERACTION_ACTIONS.permissionAllowSession,
-  SLACK_INTERACTION_ACTIONS.permissionAllowChoice,
-  SLACK_INTERACTION_ACTIONS.permissionDeny,
-  SLACK_INTERACTION_ACTIONS.questionOption,
-]);
 
 const REQUEST_GONE_CODES = new Set([
   "REQUEST_EXPIRED",
@@ -723,6 +722,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   });
   const pressAlone = createAlonePress(pressHost, {
     ...deps,
+    addressAsk: createAddressAskPress(pressHost, { ...deps, closeCard }),
     ownerCard: owner.press,
     seeAll: (agentId, app, payload) => {
       const { container, response_url: responseUrl } = payload;

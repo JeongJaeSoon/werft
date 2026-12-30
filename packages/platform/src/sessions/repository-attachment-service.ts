@@ -386,6 +386,9 @@ export function createRepositoryAttachmentService(deps: {
           reason_code: reason,
           receipt_id: receiptId,
           ...(hint === undefined ? {} : { hint }),
+          ...(reason === "allowed_in_newer_settings"
+            ? { in_new_session: !follows }
+            : {}),
         });
       };
       const requireNamed = async (url: string | undefined): Promise<void> => {

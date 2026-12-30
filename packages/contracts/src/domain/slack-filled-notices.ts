@@ -1,6 +1,25 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import { SLACK_NOTICE_MESSAGES, slackNoticeText } from "./slack-notices.ts";
 
+/** An address as code, so Slack makes no link of a host the session chose. */
+const addressCode = ({ host, port }: { host: string; port: number }) =>
+  `\`${host.includes(":") ? `[${host}]` : host}:${port}\``;
+
+/** One of the lines about asking for an address, the address filled in. */
+export const addressAskText = (
+  locale: UserLocale,
+  message:
+    | "addressAsk"
+    | "addressAsked"
+    | "addressAskedBefore"
+    | "addressAskOpen"
+    | "addressAskShut",
+  address: { host: string; port: number },
+): string =>
+  SLACK_NOTICE_MESSAGES[locale][message].replace("{address}", () =>
+    addressCode(address),
+  );
+
 /** How many refused addresses a turn's line names before it counts the rest. */
 export const EGRESS_DENIED_NAMED = 5;
 
@@ -17,10 +36,7 @@ export function egressDeniedText(
   const copy = SLACK_NOTICE_MESSAGES[locale];
   const named = addresses
     .slice(0, EGRESS_DENIED_NAMED)
-    .map(
-      ({ host, port }) =>
-        `\`${host.includes(":") ? `[${host}]` : host}:${port}\``,
-    )
+    .map(addressCode)
     .join(", ");
   const rest = addresses.length - EGRESS_DENIED_NAMED;
   const hosts =

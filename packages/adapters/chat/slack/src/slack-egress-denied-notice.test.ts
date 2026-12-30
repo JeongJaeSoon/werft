@@ -126,6 +126,49 @@ test("a turn the egress refused addresses in says so under its answer, and which
   ]);
 });
 
+test("an address a card names already is left out of the line, and with none left only the thread is told", async () => {
+  const [open, card] = ["db.example", "api.example"].map((host) => ({
+    host,
+    port: 443,
+  }));
+  if (open === undefined || card === undefined) throw new Error("no address");
+  const offered = { egressDenied: [card], egressOffered: [card] };
+  const both = { egressDenied: [open, card], egressOffered: [card] };
+  const said = await textsFor([
+    turn(1, offered),
+    turn(2, { ...offered, channelId: "D0ASKER" }),
+    turn(3, both),
+    // The same host at another port is another address.
+    turn(4, {
+      egressDenied: [{ ...card, port: 8443 }],
+      egressOffered: [card],
+    }),
+  ]);
+  expect(said).toEqual([
+    {
+      kind: "reply",
+      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
+    },
+    { kind: "reply", text: "done" },
+    {
+      kind: "reply",
+      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
+    },
+    {
+      kind: "notice",
+      text: expect.stringContaining("막힌 주소: `db.example:443`. "),
+    },
+    {
+      kind: "reply",
+      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
+    },
+    {
+      kind: "notice",
+      text: expect.stringContaining("막힌 주소: `api.example:8443`. "),
+    },
+  ]);
+});
+
 test("a page Werft links is shown by its name, alone and in a direct message, and the agent's own link still says where it goes", async () => {
   const went = {
     egressDenied: [{ host: "api.example.com", port: 443 }],

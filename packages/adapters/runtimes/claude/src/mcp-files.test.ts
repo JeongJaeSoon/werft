@@ -100,12 +100,12 @@ test("a call without a file is left as it is", async () => {
 });
 
 for (const [what, path, why] of [
-  ["a path above the workspace", "../outside.txt", 'has a ".." segment'],
+  ["a path above the workspace", "../outside.txt", 'has a \\"..\\" segment'],
   ["an absolute path elsewhere", "/etc/hosts", "is absolute"],
   [
     "a path that leaves and comes back",
     "a/../../workspace/a.txt",
-    'has a ".." segment',
+    'has a \\"..\\" segment',
   ],
   ["the repository's own state", ".git/config", "is not read for a call"],
   ["a file whose name holds secrets", ".env", "is not read for a call"],
@@ -237,7 +237,7 @@ describe.skipIf(process.platform !== "linux")("files of the workspace", () => {
           { base64Content: `workspace-file:${path}` },
           { workspaceRoot },
         ),
-      ).rejects.toThrow("Not sent");
+      ).rejects.toThrow("mcp_file_not_sent");
     }
   });
 
@@ -254,7 +254,7 @@ describe.skipIf(process.platform !== "linux")("files of the workspace", () => {
         { base64Content: half, parts: [{ "a/b": half }] },
         { workspaceRoot },
       ),
-    ).rejects.toThrow("Not sent");
+    ).rejects.toThrow("mcp_file_not_sent");
   });
 
   test("an answer's file is saved once under a name that stays in downloads, beside one already there", async () => {

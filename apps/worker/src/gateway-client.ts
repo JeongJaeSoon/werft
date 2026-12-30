@@ -74,6 +74,9 @@ import {
   sentFilesResponseSchema,
   sessionFileAnswerSchema,
   startupReportResponseSchema,
+  type ToldErrorsRequest,
+  type ToldErrorsResponse,
+  toldErrorsResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -380,6 +383,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     return this.post("/sent-files", request, sentFilesResponseSchema);
   }
 
+  toldErrors(request: ToldErrorsRequest): Promise<ToldErrorsResponse> {
+    return this.post("/told-errors", request, toldErrorsResponseSchema);
+  }
+
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {
     return this.post("/memory-harvest", request, memoryHarvestResponseSchema);
   }
@@ -596,9 +603,8 @@ function failure(
 ): WorkerGatewayRequestError {
   const error = readApiError(status, payload);
   if (error === null) {
-    // Not the gateway's answer. A proxy on the way says why in plain text
-    // (`egress denied: destination is not allowlisted`), and this message is
-    // the only place that reason shows.
+    // Not the gateway's answer. A proxy of an earlier version says why in
+    // plain text, and this message is the only place that reason shows.
     const said = (body.split("\n", 1)[0] ?? "")
       .replace(/\p{Cc}+/gu, " ")
       .trim()

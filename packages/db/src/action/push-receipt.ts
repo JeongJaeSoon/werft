@@ -4,7 +4,7 @@ import {
   parseRequestId,
   type SessionPushFoundReason,
 } from "@werft-ai/contracts";
-import { pushRefusalError, type SessionPushRecord } from "@werft-ai/platform";
+import { pushRefusalCode, type SessionPushRecord } from "@werft-ai/platform";
 import { routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { insertRequestReceipt } from "../sessions/index.ts";
@@ -78,7 +78,7 @@ export async function insertPushReceipt(
       ...push.policyFields,
     } satisfies PushReceiptResult,
     error: failure && {
-      code: pushRefusalError(failure.refusal, failure.reasonCode).code,
+      code: pushRefusalCode(failure.refusal, failure.reasonCode),
       message: push.reason,
     },
     actor,

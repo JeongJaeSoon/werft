@@ -353,6 +353,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO told_errors (session_id, attempt_id, digest, error)
+    VALUES (${id}, ${attemptId}, '\\x01', '{"code":"address_not_allowed"}')`);
+  await db.execute(sql`
     INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
       call_key, phase, tool_name, decision, basis, source, record_version)
     VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},

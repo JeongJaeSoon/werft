@@ -223,7 +223,8 @@ describe("propose_task", () => {
       });
       const refused = await tool.call({ ...ARGS, offer }, CALL);
       expect(refused.isError).toBe(true);
-      expect(refused.content[0]?.text).toContain("Not proposed: `offer`");
+      expect(refused.content[0]?.text).toContain('"next":"fix_call"');
+      expect(refused.content[0]?.text).toContain("`offer`");
       expect(refused.content[0]?.text).not.toContain(offer);
       expect(asked).toEqual([]);
       const said = await tool.call({ ...ARGS, offer: ` ${two}\n` }, CALL);
@@ -245,7 +246,7 @@ describe("propose_task", () => {
       });
       const result = await tool.call({ ...ARGS, ...extra }, CALL);
       expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toContain("Invalid arguments");
+      expect(result.content[0]?.text).toContain('"code":"bad_request"');
       expect(asked).toEqual([]);
     });
   }
@@ -264,7 +265,7 @@ describe("propose_task", () => {
       reason: "not_look_around",
     }).tool.call(ARGS, CALL);
     expect(refused.isError).toBe(true);
-    expect(refused.content[0]?.text).toStartWith("Refused");
+    expect(refused.content[0]?.text).toContain('"code":"look_around_only"');
   });
 });
 

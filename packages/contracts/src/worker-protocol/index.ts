@@ -92,8 +92,6 @@ import {
 import { claimTelemetryShape, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
-  sentFilesRequestSchema,
-  sentFilesResponseSchema,
   sessionFileAnswerSchema,
   sessionFileRequestSchema,
   turnFileSchema,
@@ -120,6 +118,7 @@ export * from "./ready-left-out.ts";
 export * from "./repository-pins.ts";
 export * from "./startup-report.ts";
 export * from "./telemetry.ts";
+export * from "./told-errors.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
@@ -1685,10 +1684,6 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-file": {
     request: sessionFileRequestSchema,
     response: sessionFileAnswerSchema,
-  },
-  "/sent-files": {
-    request: sentFilesRequestSchema,
-    response: sentFilesResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

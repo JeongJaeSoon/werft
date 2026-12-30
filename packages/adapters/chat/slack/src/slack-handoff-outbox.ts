@@ -6,6 +6,7 @@ import {
   type HandoffLineReaders,
   type HandoffLineStore,
   handoffLineHead,
+  handoffLineOutside,
   type SurfaceOutboxClaim,
 } from "@werft-ai/platform";
 import {
@@ -89,8 +90,13 @@ export function slackHandoffLines(deps: {
 
     /** Null for a line that is gone. */
     async draw(row: SurfaceOutboxClaim): Promise<Drawn | null> {
-      const line = await lines.toSend(row, await readersOf(row));
-      if (line === null) return null;
+      const readers = await readersOf(row);
+      const whole = await lines.toSend(row, readers);
+      if (whole === null) return null;
+      const line =
+        readers === "members" || row.channelId.startsWith("D")
+          ? whole
+          : handoffLineOutside(whole);
       const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
       return {
         line,

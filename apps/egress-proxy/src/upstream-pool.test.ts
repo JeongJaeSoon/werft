@@ -191,8 +191,9 @@ describe("upstream connection reuse", () => {
     return `${response.status} ${(await response.text()).trim()}`;
   }
 
-  const unanswered =
-    "502 upstream closed before its response head was complete";
+  const unanswered = expect.stringMatching(
+    /^502 .*"code":"address_unreached".*"next":"check_first"/,
+  );
 
   test("a PUT to the control API sent down a kept connection its upstream ends unread is sent again, body and all, down a new connection", async () => {
     const upstream = endingKeptAtNextRequest();
@@ -207,7 +208,7 @@ describe("upstream connection reuse", () => {
     const upstream = endingKeptAtNextRequest();
     const proxy = await proxyTo(upstream, true);
     expect(await send(proxy, upstream, "POST", "/one", "poll")).toBe("200 4");
-    expect(await send(proxy, upstream, "POST", "/two", "poll")).toBe(
+    expect(await send(proxy, upstream, "POST", "/two", "poll")).toEqual(
       unanswered,
     );
     expect(await send(proxy, upstream, "POST", "/three", "poll")).toBe("200 4");
@@ -219,7 +220,7 @@ describe("upstream connection reuse", () => {
     const upstream = endingKeptAtNextRequest();
     const proxy = await proxyTo(upstream);
     expect(await send(proxy, upstream, "GET", "/one")).toBe("200 0");
-    expect(await send(proxy, upstream, "GET", "/two")).toBe(unanswered);
+    expect(await send(proxy, upstream, "GET", "/two")).toEqual(unanswered);
     expect(upstream.seen).toEqual(["/one 0"]);
   });
 
@@ -229,7 +230,7 @@ describe("upstream connection reuse", () => {
     expect(await send(proxy, upstream, "PUT", "/one", "poll")).toBe("200 4");
     expect(
       await send(proxy, upstream, "PUT", "/large", "x".repeat(32 * 1024)),
-    ).toBe(unanswered);
+    ).toEqual(unanswered);
     expect(await send(proxy, upstream, "PUT", "/three", "poll")).toBe("200 4");
     expect(upstream.seen).toEqual(["/one 4", "/three 4"]);
     expect(upstream.opened()).toBe(2);
