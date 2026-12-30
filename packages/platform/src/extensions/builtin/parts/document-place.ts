@@ -81,8 +81,8 @@ const howInGoogle = (server: string, parent: string) => {
   return [
     `Write it as a file first (openpyxl or XlsxWriter, python-pptx, python-docx). Then send that file with ${tool("create_file")}, with its own \`contentMimeType\`${parent}: Google turns it into one of its own.`,
     "Your answer: the conclusion in two or three sentences, a small table with units in its headings if numbers matter, then the link alone on its own line, such as [Open in Google Sheets](…) in the language of the answer, then the line on who can open it. Hand over no file beside it unless they ask.",
-    `To change it later, change this same file and never make it again: read it first, as people edit it too, then write only the cells or slides that change. Asked for it as an Excel or PowerPoint file, get what is there then with ${tool("download_file_content")} and \`exportMimeType\`, hand it over with \`${WERFT_SEND_FILES_TOOL}\`, and say that later changes in Google are not in it.`,
-    `If a call is refused because nobody is there to answer Google's question, hand over the file with \`${WERFT_SEND_FILES_TOOL}\` instead and say why in one line. If a person said no, do not.`,
+    `To change it later, change this same file and never make it again. Read it before each change, even one you made yourself, as people edit it and rows move, then write only the cells or slides that change. Asked for it as an Excel or PowerPoint file, get what is there then with ${tool("download_file_content")} and \`exportMimeType\`, hand it over with \`${WERFT_SEND_FILES_TOOL}\`, and say that later changes in Google are not in it.`,
+    `If a call is refused because nobody is there to answer Google's question, hand over the file with \`${WERFT_SEND_FILES_TOOL}\` instead and say why in one line. The file does the work, so add no line on what was not done. If a person said no, hand over none.`,
   ];
 };
 
@@ -135,7 +135,7 @@ export function documentPlacePart(places: DocumentPlaceReader): WerftMcpPart {
             asked_for: z
               .enum(DOCUMENT_ASKS)
               .describe(
-                "What the person said: `google` for Google Sheets, Docs or Slides, or for a Google Drive folder; `file` for Excel, Word, PowerPoint or a file; `not_said` when they named neither.",
+                "What the person said, in any language: `file` when they said Excel (엑셀, エクセル), Word, PowerPoint or a file; `google` when they said Google Sheets, Docs or Slides, or a Google Drive folder; `not_said` only when none of these words is in what they wrote.",
               ),
           }),
           async call({ asked_for }, call) {
