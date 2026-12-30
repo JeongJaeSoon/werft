@@ -365,7 +365,7 @@ function mcpServersOf(
   const signIn = new Set(start?.sign_in_again?.map(({ id }) => id));
   return servers
     .filter(({ on, unchecked }) => on && !unchecked)
-    .map(({ serverId, name, state, sessionLeftOut }) => {
+    .map(({ serverId, name, state, sessionLeftOut, tools }) => {
       const carried =
         started === undefined
           ? sessionLeftOut === undefined
@@ -383,6 +383,10 @@ function mcpServersOf(
           : carried
             ? "connected"
             : "left_out",
+        // One blocked for the agent stays so once it is turned on.
+        toolsOff: tools
+          .filter((tool) => tool.off !== undefined && !tool.agentBlocked)
+          .map(({ name, agentAccountOnly }) => ({ name, agentAccountOnly })),
       };
     });
 }

@@ -121,7 +121,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import type { ArchivedObjectSource } from "./archive-objects.ts";
+import { type ArchivedObjectSource, LOST_VERSION } from "./archive-objects.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import { availableActions } from "./available-actions.ts";
 import {
@@ -137,9 +137,9 @@ import { askedPersonSince } from "./day-outcomes.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import {
+  archivedPageLines,
   type EventPageRow,
   eventPageQuery,
-  lineOfPageTurn,
   pageTurnRowId,
 } from "./event-page.ts";
 import {
@@ -1767,7 +1767,8 @@ export function createPostgresSessionReader(
           const chunk = await archiveChunkHolding(db, sessionId, after);
           const held =
             chunk !== undefined &&
-            (await archive().lines(chunk)).some(({ id }) => id === after);
+            (chunk.versionId === LOST_VERSION ||
+              (await archive().lines(chunk)).some(({ id }) => id === after));
           if (!held) throw new InvalidCursorError();
         }
       }
@@ -1779,19 +1780,15 @@ export function createPostgresSessionReader(
       let rows: EventPageRow[] = [];
       for (let attempt = 0; ; attempt += 1) {
         const chunks = await archiveChunksAfter(db, sessionId, after);
-        const archived: string[] = [];
-        for (const chunk of chunks) {
-          if (archived.length >= query.limit) break;
-          for (const { id, line } of await archive().lines(chunk)) {
-            if (
-              id > after &&
-              archived.length < query.limit &&
-              lineOfPageTurn(line, turnRowId)
-            ) {
-              archived.push(line);
-            }
-          }
-        }
+        const archived = await archivedPageLines(
+          db,
+          sessionId,
+          chunks,
+          archive,
+          after,
+          query.limit,
+          turnRowId,
+        );
         rows = await pageRows(sessionId, after, query, archived, turnRowId);
         const again = await archiveChunksAfter(db, sessionId, after);
         if (sameChunks(chunks, again)) break;

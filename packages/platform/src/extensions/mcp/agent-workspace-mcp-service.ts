@@ -20,9 +20,10 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../../access-control/index.ts";
-import type {
-  AgentWorkspaceMcpServerRow,
-  AgentWorkspaceMcpStore,
+import {
+  type AgentWorkspaceMcpServerRow,
+  type AgentWorkspaceMcpStore,
+  agentMcpToolsShown,
 } from "../ports/agent-workspace-mcp-store.ts";
 import type {
   WorkspaceMcpServerRecord,
@@ -30,7 +31,12 @@ import type {
 } from "../ports/workspace-mcp-store.ts";
 import { SAVED_SINCE } from "./refusals.ts";
 import { iconView } from "./server-icon.ts";
-import { accountView, heldToolCount, signInReady } from "./server-view.ts";
+import {
+  accountView,
+  heldToolCount,
+  signInReady,
+  toolsUnreadView,
+} from "./server-view.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -93,6 +99,7 @@ function connectionOf(
     ...(manages ? accountView(connection) : {}),
     sign_in_ready: signInReady(record),
     tool_count: heldToolCount(record),
+    ...(manages ? toolsUnreadView(connection) : {}),
   };
 }
 
@@ -121,6 +128,7 @@ const listOf = (
       read_only: tool.readOnly,
       workspace_allowed: tool.workspaceAllowed,
       agent_blocked: tool.agentBlocked,
+      ...(tool.off === undefined ? {} : { off: tool.off }),
       ...(tool.agentAccountOnly ? { agent_account_only: true as const } : {}),
     })),
     ...(row.sessionLeftOut === undefined
@@ -172,14 +180,15 @@ export function createAgentWorkspaceMcpService(deps: {
     const records = await connections.list(workspaceId, subject);
     const seesAll =
       (!all.some((row) => row.tools.some((tool) => tool.agentAccountOnly)) &&
-        records.every(({ connection }) => connection.account === null)) ||
+        records.every(
+          ({ connection }) =>
+            connection.account === null && connection.toolsUnread === null,
+        )) ||
       (await manages());
-    const rows = seesAll
-      ? all
-      : all.map((row) => ({
-          ...row,
-          tools: row.tools.filter((tool) => !tool.agentAccountOnly),
-        }));
+    const rows = all.map((row) => ({
+      ...row,
+      tools: agentMcpToolsShown(row.tools, seesAll),
+    }));
     return listOf(rows, records, seesAll);
   }
 

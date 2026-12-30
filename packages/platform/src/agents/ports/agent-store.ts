@@ -197,6 +197,8 @@ export interface AgentStore {
   ): Promise<
     AgentRelease | { unreadable: UnreadableRelease; agent_id: string } | null
   >;
+  /** The same for one read, dropped with it: many go together. */
+  forOneRead?(): Pick<AgentStore, "findRelease">;
   /** The agent's status alone, for a check that must not read its releases. */
   agentStatus(
     workspaceId: string,

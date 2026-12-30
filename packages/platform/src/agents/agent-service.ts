@@ -1100,12 +1100,13 @@ export function createAgentService(deps: {
       });
       const who = { userId: caller.actor?.userId ?? null, keyAgentId };
       const pageSize = TEAM_LIST_LIMIT;
+      const reading = store.forOneRead?.() ?? store;
       const usable = async (agent: Agent): Promise<UsableAgent | null> => {
         const releaseId = agent.active_settings_id;
         if (releaseId === null) return null;
         try {
           await resolveAgentRelease(
-            { store, catalog },
+            { store: reading, catalog },
             caller.ownerId,
             releaseId,
           );
@@ -1130,11 +1131,11 @@ export function createAgentService(deps: {
           after,
           size: pageSize + 1,
         });
-        for (const row of rows) {
-          const item = await usable(row.agent);
-          if (item) found.push({ item, cursor: row.cursor });
-          if (found.length > pageSize) break;
-        }
+        const items = await Promise.all(rows.map((row) => usable(row.agent)));
+        rows.forEach(({ cursor }, index) => {
+          const item = items[index];
+          if (item) found.push({ item, cursor });
+        });
         const last = rows.at(-1);
         if (last === undefined || rows.length <= pageSize) break;
         after = last.cursor;

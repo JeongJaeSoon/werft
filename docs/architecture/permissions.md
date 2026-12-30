@@ -308,7 +308,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 ## 담당 팀을 바꾸면
 
-사용자 문서의 [담당 팀을 바꾸면](../../apps/docs/content/docs/agents/permissions.mdx)과 같은 표다. `tests/docs-permission-tables.test.ts`가 두 표가 같은지 본다.
+사용자 문서의 [담당 팀을 바꾸면](../../apps/docs/content/docs/agents/managers.mdx)과 같은 표다. `tests/docs-permission-tables.test.ts`가 두 표가 같은지 본다.
 
 | 무엇 | 바꾸면 | 옛 팀 | 새 팀 |
 | --- | --- | --- | --- |

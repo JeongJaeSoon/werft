@@ -16,10 +16,10 @@ Which folders a turn reads, and where it writes, follow from **who can see the a
 The folders each place reads and writes are in the table of [Connections and memory by place](/agents/access-by-place#places-table).
 
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
-- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/permissions#slack-account-card) are judged this way too.
+- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/mcp-servers#slack-account-card) are judged this way too.
 - **Routines** follow the place they post to. A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
 - **Sessions started with [Start update](/integrations/slack#guest-use)** write to no folder a guest may read: everyone's, the managing team's, or that of a channel with someone from outside the company. The same holds for a session copied from one or carried on from one, and for a session told the answers or results of one, from then on. Asked to remember something, the agent answers why it was not saved.
-- **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/permissions#change-team)).
+- **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/managers#change-team)).
 
 Inside a session the folders are directories named `everyone`, `team` (managing team), `me` and `channel` (that channel). The server writes the index, `MEMORY.md`, from the names of the files in those folders and the `description` in each file's front matter. Changes the agent makes to the index are not saved.
 
@@ -182,5 +182,5 @@ Erasing overwrites the body and unmerged content with empty values in the databa
 
 ## Read next
 
-- [Permissions](/agents/permissions): agent managers and managing team boundaries
+- [Agent managers](/agents/managers): agent managers and managing team boundaries
 - [Status and lifecycle](/sessions/lifecycle): sessions and run attempt lifecycle

@@ -36,7 +36,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-The first upgrade from a bundle to a checkout (or a LocalStack definition change) can recreate containers. `postgres` keeps `postgres-data`, while in-memory LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) loses objects on recreate, so `upgrade` stops writers, copies uncollected checkpoint objects and the files of moved session records and model calls into `upgrade-objects` under the state directory, restores them after recreate, and re-pins them. If disk space is insufficient, `upgrade` recreates nothing and reopens the deployed release (take a fresh `backup --stop`). If the LocalStack bucket is already empty, `upgrade` stops so you can restore via `reseed` ([Local trial troubleshooting](/run-server/self-hosting/try-locally#자주-막히는-곳)) or abandon checkpoints with `start`. `start` does not abandon moved session records or model calls; only `reseed` brings those back. AWS S3 (`TEST_OPS_OBJECT_STORE=s3`) installations do not require this step.
+The first upgrade from a bundle to a checkout (or a LocalStack definition change) can recreate containers. `postgres` keeps `postgres-data`, while in-memory LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) loses objects on recreate, so `upgrade` stops writers, copies uncollected checkpoint objects and the files of moved session records and model calls into `upgrade-objects` under the state directory, restores them after recreate, and re-pins them. If disk space is insufficient, `upgrade` recreates nothing and reopens the deployed release (take a fresh `backup --stop`). If the LocalStack bucket is already empty, `upgrade` stops and names the commands that bring them back from a backup. A backup taken with `backup --stop` right before the restart brings everything back with `reseed` ([Local trial troubleshooting](/run-server/self-hosting/try-locally#자주-막히는-곳)). With any other backup, abandon the checkpoints with `stop` and `start`, then bring back the moved session records and model calls with `repin-moved-calls <backup-dir>`. Without a backup, abandon the checkpoints with `start` and go on. `start` does not abandon the moved files: `upgrade` lists what was lost and asks you to confirm it. AWS S3 (`TEST_OPS_OBJECT_STORE=s3`) installations do not require this step.
 
 ### 2. Order: control-host → egress proxy → worker [#2-control-host--egress-proxy--worker-순서]
 
@@ -375,7 +375,7 @@ If the object store still has the content of the files after the rollback, corre
 2. In the console, check that the model calls of a moved day open. You can keep using the earlier release from here.
 3. To upgrade again, run `upgrade` from the same checkout with the release file of `v0.8.0`.
 
-If the content of any file differs or a file is missing, the command names it and changes nothing. It cannot bring that file back. If an `upgrade` of the earlier release recreates LocalStack again after this, the same thing happens, so start again from step 1.
+If the content of any file differs or a file is missing, the command names it and changes nothing. In `v0.8.0` this command cannot bring that file back. In releases after `v0.8.0`, `repin-moved-calls <backup-dir>` puts missing files back from a backup. If an `upgrade` of the earlier release recreates LocalStack again after this, the same thing happens, so start again from step 1.
 
 ##### What looks empty after a rollback to `v0.6.21` [#moved-calls-v0621]
 

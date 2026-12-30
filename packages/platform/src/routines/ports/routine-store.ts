@@ -360,6 +360,8 @@ export interface RoutineStore {
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
   teamOf(routineId: string): Promise<RoutineTeam>;
+  /** The same two for one read, dropped with it: many go together. */
+  forOneRead?(): Pick<RoutineStore, "holdOf" | "teamOf">;
   /** When the agent's managing team last changed; null when it never did. */
   teamChangedAt(agentId: string): Promise<string | null>;
   /**

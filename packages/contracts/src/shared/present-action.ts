@@ -1,5 +1,6 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
 import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import { mcpToolParts } from "../api/tool-names.ts";
 import { isRecord } from "./record.ts";
 
 /*
@@ -507,19 +508,9 @@ function lineOf(
       excerpt: null,
     };
   }
-  if (tool.startsWith(MCP_TOOL_PREFIX)) {
-    const rest = tool.slice(MCP_TOOL_PREFIX.length);
-    const split = rest.indexOf("__");
-    if (split > 0 && split < rest.length - 2) {
-      return {
-        verb: verb("useMcpTool", {
-          server: rest.slice(0, split),
-          tool: rest.slice(split + 2),
-        }),
-        target: null,
-        excerpt: null,
-      };
-    }
+  const named = mcpToolParts(tool);
+  if (named !== null) {
+    return { verb: verb("useMcpTool", named), target: null, excerpt: null };
   }
   return { verb: verb("useTool", { tool }), target: null, excerpt: null };
 }

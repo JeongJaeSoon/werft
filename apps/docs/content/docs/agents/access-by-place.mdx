@@ -3,7 +3,7 @@ title: "자리마다 쓰는 연결과 기억"
 description: 부탁한 자리에 따라 에이전트가 어느 MCP 연결과 기억을 쓰고, 답이 어디로 가고 누가 보는지 눌러 보며 확인합니다.
 ---
 
-이 페이지에서는 에이전트에게 일을 맡기는 사람과 에이전트 관리자가, 부탁한 자리마다 에이전트가 무엇을 쓰고 답을 누가 보는지 확인하는 방법을 설명한다. 연결하고 켜는 방법은 [권한](/agents/permissions)과 [기억](/agents/memory)에 있다.
+이 페이지에서는 에이전트에게 일을 맡기는 사람과 에이전트 관리자가, 부탁한 자리마다 에이전트가 무엇을 쓰고 답을 누가 보는지 확인하는 방법을 설명한다. 연결하고 켜는 방법은 [MCP 서버 연결](/agents/mcp-servers)과 [기억](/agents/memory)에 있다.
 
 이 페이지에서 **안쪽 사람**은 그 에이전트의 담당 팀과 추가한 팀의 사람, 에이전트 관리자, 워크스페이스 오너다.
 
@@ -44,11 +44,11 @@ description: 부탁한 자리에 따라 에이전트가 어느 MCP 연결과 기
 
 <AccessTable name="places" />
 
-- **에이전트 계정**은 웹 세션과 DM에서 시작한 사람과 지금 실행에 말을 보탠 사람이 모두 안쪽 사람일 때만 쓴다. 한 사람이라도 아니면 워크스페이스 연결을 쓴다. 채널에서는 [채널마다 켠 스위치](/agents/permissions#workspace-mcp-agent-account)를 따른다.
-- **내 계정**은 나만 보는 세션에서 지금 실행에 말한 사람이 나뿐일 때 쓴다. 그 밖의 조건은 [내 계정](/agents/permissions#workspace-mcp-personal-account)에 있다. 채널 스레드에서는 [먼저 묻는다](#own-account).
+- **에이전트 계정**은 웹 세션과 DM에서 시작한 사람과 지금 실행에 말을 보탠 사람이 모두 안쪽 사람일 때만 쓴다. 한 사람이라도 아니면 워크스페이스 연결을 쓴다. 채널에서는 [채널마다 켠 스위치](/agents/mcp-servers#workspace-mcp-agent-account)를 따른다.
+- **내 계정**은 나만 보는 세션에서 지금 실행에 말한 사람이 나뿐일 때 쓴다. 그 밖의 조건은 [내 계정](/agents/mcp-servers#workspace-mcp-personal-account)에 있다. 채널 스레드에서는 [먼저 묻는다](#own-account).
 - **채널에 올라간 답**은 Slack에서 그 채널의 사람이 모두 본다. 게스트와 다른 조직 사람도 본다. 표의 마지막 칸은 Werft 웹에서 보는 사람이다.
 - **게스트나 다른 조직이 있는 비공개 채널**의 세션은 멤버만 있는 비공개 채널처럼 지금 그 채널에 있는 사람만 Werft에서 본다.
-- **게스트와 다른 조직 사람**은 Slack에서 [에이전트를 부를 수 없다](/integrations/slack#guest-use). 멤버가 부탁했어도 그 사람들의 글이나 답이 함께 들어간 일은 그 일을 하던 실행이 끝날 때까지 MCP 연결을 쓰지 않는다. 그 뒤에도 에이전트가 스스로 이어 간 턴에서는 쓰지 않고, 제한이 없는 멤버가 이어서 부르면 다시 쓴다. 자세한 조건은 [거절되는 자리](/agents/permissions#신원-경계와-외부-slack-차단)에 있다.
+- **게스트와 다른 조직 사람**은 Slack에서 [에이전트를 부를 수 없다](/integrations/slack#guest-use). 멤버가 부탁했어도 그 사람들의 글이나 답이 함께 들어간 일은 그 일을 하던 실행이 끝날 때까지 MCP 연결을 쓰지 않는다. 그 뒤에도 에이전트가 스스로 이어 간 턴에서는 쓰지 않고, 제한이 없는 멤버가 이어서 부르면 다시 쓴다. 자세한 조건은 [거절되는 자리](/agents/mcp-servers#identity-boundary)에 있다.
 - **그 채널(외부용)** 기억은 그 채널에 회사 밖 사람이 있는 동안만 쓰는 폴더다. 모두 나가면 전에 쓰던 폴더를 다시 쓴다. 회사 밖 사람이 있는 비공개 채널과 여러 명의 DM도 이 폴더만 읽고 적는다.
 - **비공개 채널에 결과를 올리는 루틴**은 비공개 채널의 줄을 따른다.
 - **멤버만 있는 여러 명의 DM**에서 읽고 적는 기억은 멤버만 있는 비공개 채널과 같다.
@@ -62,9 +62,9 @@ description: 부탁한 자리에 따라 에이전트가 어느 MCP 연결과 기
 
 - 채널 스레드에서 내 계정으로 이어 하는 세션은 다른 에이전트에게 일을 맡기지 않는다.
 - GitHub에 쓰는 일을 어떻게 판단하는지는 [권한 모드](/agents/permissions#권한-모드)에 있다. 설정을 바꾸는 사람은 에이전트의 GitHub 화면에서 저장소를 켜고 끄는 사람이다.
-- 허용하지 않은 주소 가운데 [공개 패키지 레지스트리](/agents/network-access#package-registries)에서 받는 일은 따로 정한다.
-- [공개 웹 읽기](/agents/network-access#public-web-read)는 기본으로 꺼져 있다.
-- 비밀 값은 워크스페이스의 것을 오너가, 에이전트의 것을 에이전트 관리자와 오너가 [등록한다](/agents/network-access#api-connections).
+- 허용하지 않은 주소 가운데 [공개 패키지 레지스트리](/agents/web-reading#package-registries)에서 받는 일은 따로 정한다.
+- [공개 웹 읽기](/agents/web-reading#public-web-read)는 기본으로 꺼져 있다.
+- 비밀 값은 워크스페이스의 것을 오너가, 에이전트의 것을 에이전트 관리자와 오너가 [등록한다](/agents/secrets#api-connections).
 
 ## 여럿이 겹칠 때 [#overlaps]
 
@@ -74,7 +74,7 @@ description: 부탁한 자리에 따라 에이전트가 어느 MCP 연결과 기
 
 ## 채널에서 내 계정을 쓰는 차례 [#own-account]
 
-채널 스레드에서 부탁한 일에 내 계정이 필요할 때의 차례다. 버튼과 예외는 [채널 스레드에서 내 계정 쓰기](/agents/permissions#slack-account-card)에 있다.
+채널 스레드에서 부탁한 일에 내 계정이 필요할 때의 차례다. 버튼과 예외는 [채널 스레드에서 내 계정 쓰기](/agents/mcp-servers#slack-account-card)에 있다.
 
 <Flow>
 
@@ -97,6 +97,6 @@ description: 부탁한 자리에 따라 에이전트가 어느 MCP 연결과 기
 
 ## 다음에 읽을 곳
 
-- [권한](/agents/permissions): MCP 서버를 등록하고, 에이전트 계정과 내 계정을 연결하기
+- [MCP 서버 연결](/agents/mcp-servers): MCP 서버를 등록하고, 에이전트 계정과 내 계정을 연결하기
 - [기억](/agents/memory): 기억의 폴더와 파일을 관리하기
 - [역할과 권한](/roles-and-permissions#session-acts): 세션을 본 사람이 할 수 있는 일

@@ -26,6 +26,7 @@ import {
   type SessionAccess,
 } from "./policy.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { wouldAllow } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
 // Design 9-3 on a private channel's sessions (94S-1999): a person who may
@@ -625,20 +626,21 @@ describe("the private channels a read across sessions takes", () => {
     ]);
   });
 
-  test("read at most 8 channels' members at once", async () => {
+  test("are read all at once from the cached lists, and 8 at most where Slack may be asked", async () => {
     let running = 0;
     let most = 0;
+    const answer = async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return "member" as const;
+    };
     const check: ChannelMemberCheckable = {
-      isMember: async () => true,
-      membership: async () => "member",
-      answerMembership: async () => "member",
-      async cachedMembership() {
-        running += 1;
-        most = Math.max(most, running);
-        await new Promise((resolve) => setTimeout(resolve, 1));
-        running -= 1;
-        return "member";
-      },
+      isMember: async () => (await answer()) === "member",
+      membership: answer,
+      answerMembership: answer,
+      cachedMembership: answer,
     };
     const places = Array.from({ length: 20 }, (_, i) => ({
       conversationId: `019a0000-0000-7000-8000-${String(i).padStart(12, "0")}`,
@@ -653,9 +655,15 @@ describe("the private channels a read across sessions takes", () => {
     });
     const caller = person("member");
     expect(
-      (await policy.privateChannelsOf?.(caller.subject, WORKSPACE))
-        ?.conversationIds,
+      (await policy.privateChannelsOf(caller.subject, WORKSPACE))
+        .conversationIds,
     ).toHaveLength(20);
+    expect(most).toBe(20);
+    most = 0;
+    await wouldAllow(policy, caller, "session.read", {
+      kind: "session",
+      id: PRIVATE_SESSION,
+    });
     expect(most).toBe(8);
   });
 });

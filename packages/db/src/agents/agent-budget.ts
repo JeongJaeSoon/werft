@@ -18,6 +18,7 @@ import {
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/index.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, memberTeams } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
@@ -213,25 +214,27 @@ export function createPostgresAgentBudgetStore(
           .orderBy(asc(agents.name), asc(agents.id))
           .limit(query.limit + 1);
         const page = rows.slice(0, query.limit);
-        const items = [];
-        for (const row of page) {
-          const read = await budgetIn(tx, workspaceId, row);
-          items.push({
-            ...read,
-            id: row.id,
-            name: row.name,
-            team:
-              row.teamId === null || row.teamName === null
-                ? null
-                : { id: row.teamId, name: row.teamName },
-            days: await budgetDaysOf(
-              tx,
-              workspaceId,
-              { kind: "agent", agentId: row.id },
-              read.usage.periodStart,
-            ),
-          });
-        }
+        const one = oneRead(tx);
+        const items = await Promise.all(
+          page.map(async (row) => {
+            const read = await budgetIn(one, workspaceId, row);
+            return {
+              ...read,
+              id: row.id,
+              name: row.name,
+              team:
+                row.teamId === null || row.teamName === null
+                  ? null
+                  : { id: row.teamId, name: row.teamName },
+              days: await budgetDaysOf(
+                one,
+                workspaceId,
+                { kind: "agent", agentId: row.id },
+                read.usage.periodStart,
+              ),
+            };
+          }),
+        );
         const last = page.at(-1);
         return {
           items,

@@ -71,4 +71,5 @@ export {
   ThreadsHead,
   type ThreadTalk,
 } from "./talk-threads.tsx";
+export { toolLabel } from "./tool-line.ts";
 export { WithheldFiles } from "./turn-words.tsx";

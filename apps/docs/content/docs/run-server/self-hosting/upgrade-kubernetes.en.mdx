@@ -378,6 +378,9 @@ helm -n werft history werft   # the last line is deployed, with the APP VERSION 
 ```bash
 kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
 kubectl -n werft get deploy werft-api werft-conversation-runtime   # repeat until READY is full (about a minute for the runtime)
+```
+
+```bash
 helm -n werft rollback werft <revision>                            # the same revision as the first time, without --wait
 for d in api slack scheduler reconciler conversation-runtime egress-proxy; do
   kubectl -n werft rollout status "deploy/werft-$d" --timeout=600s

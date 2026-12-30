@@ -39,19 +39,31 @@ function askedIn(turn: TurnSummary): string | null {
   return text?.trim() ? text : null;
 }
 
+/** The turns an event says may have lost some of their own; none for others. */
+function lostTurns(data: unknown): readonly string[] {
+  const { subtype, turn_ids } = (data ?? {}) as {
+    subtype?: unknown;
+    turn_ids?: readonly string[];
+  };
+  return subtype === "archived_events_lost" ? (turn_ids ?? []) : [];
+}
+
 /**
  * The words of a session that one carrying it on takes, oldest first: what
  * people wrote and the agent answered, as `turns` and `events` show them to
  * whoever carries it on. Left out are tool calls and what they returned, a
  * subagent's words, what the platform wrote, input nobody has begun on, and a
- * turn whose message was deleted.
+ * turn whose message was deleted. A turn whose answer may have been in a lost
+ * file says so: it is not one the agent left without an answer.
  */
 export function carriedWords(
   turns: readonly TurnSummary[],
   events: Iterable<SseEvent>,
 ): CarriedTurn[] {
   const answers = new Map<string, string[]>();
+  const lost = new Set<string>();
   for (const { event, data } of events) {
+    for (const id of lostTurns(data.data)) lost.add(id);
     if (event !== "assistant" || data.turn_id == null) continue;
     const own = data.data as { parent_tool_use_id?: unknown } | null;
     if (own?.parent_tool_use_id != null) continue;
@@ -67,8 +79,12 @@ export function carriedWords(
       asked: askedIn(turn),
       askedBy: turn.created_by?.display_name ?? turn.requester?.name ?? null,
       answered: answers.get(turn.turn_id)?.join("\n\n") ?? null,
+      answerLost: lost.has(turn.turn_id),
     }))
-    .filter(({ asked, answered }) => asked !== null || answered !== null);
+    .filter(
+      ({ asked, answered, answerLost }) =>
+        asked !== null || answered !== null || answerLost,
+    );
 }
 
 /** Carrying a session on in a new one: its words go along and nothing else. */
@@ -103,7 +119,12 @@ export function sessionCarry(
         maxBytes: EVENT_PAGE_BYTES,
         ...(after === undefined ? {} : { after }),
       });
-      answers.push(...page.items.filter(({ event }) => event === "assistant"));
+      answers.push(
+        ...page.items.filter(
+          ({ event, data }) =>
+            event === "assistant" || lostTurns(data.data).length > 0,
+        ),
+      );
       after = page.items.at(-1)?.id;
       if (!page.more || after === undefined) return answers;
     }

@@ -439,6 +439,7 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
+export { oneRead } from "./one-read.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -1355,6 +1356,7 @@ export type {
   ArchivedObjectSource,
   ArchiveObjectStore,
 } from "./sessions/archive-objects.ts";
+export { LOST_VERSION } from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

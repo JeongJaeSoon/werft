@@ -1034,21 +1034,28 @@ test("a connection to be signed in to again: the next is used in place of a pers
 test("a tool is blocked by the first of its rules that says anything", () => {
   const by = {
     agent: "agent",
+    not_turned_on: "not_turned_on",
     admin: "owner",
     server_default: "server_default",
   };
-  const rules = (choice?: "allow" | "block") => ({
-    toolDefault: "read_only",
-    readOnly: [],
-    choices: choice === undefined ? {} : { write: choice },
-  });
-  const blocker = (choice: "allow" | "block" | undefined, agent: string[]) => {
-    const found = workspaceMcpToolBlocker(rules(choice), "write", agent);
+  const blocker = (
+    choice: "allow" | "block" | undefined,
+    agent: string[],
+    off: string[] = [],
+  ) => {
+    const rules = {
+      toolDefault: "read_only",
+      readOnly: [],
+      choices: choice === undefined ? {} : { write: choice },
+      off,
+    };
+    const found = workspaceMcpToolBlocker(rules, "write", agent);
     return found === null ? null : by[found as keyof typeof by];
   };
-  const [first, second, last] = OVERLAPS.tool;
-  expect(blocker("allow", ["write"])).toBe(first);
-  expect(blocker("block", [])).toBe(second);
+  const [first, second, third, last] = OVERLAPS.tool;
+  expect(blocker("allow", ["write"], ["write"])).toBe(first);
+  expect(blocker("allow", [], ["write"])).toBe(second);
+  expect(blocker("block", [])).toBe(third);
   expect(blocker("allow", [])).toBeNull();
   expect(blocker(undefined, [])).toBe(last);
 });

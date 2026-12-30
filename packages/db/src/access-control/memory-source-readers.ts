@@ -14,6 +14,7 @@ import {
 import {
   onceBehindPrivateChannel,
   scopeOnceRead,
+  type sessionShownTo,
   sessionStarter,
   sessionVisibleTo,
 } from "./session-shares.ts";
@@ -125,7 +126,7 @@ const sourcesOf = sql`jsonb_array_elements(
 const readFrom = (test: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${sourcesOf} WHERE ${test})`;
 
-type Viewer = Parameters<typeof sessionVisibleTo>[1];
+type Viewer = Parameters<typeof sessionShownTo>[1];
 
 /**
  * Whether `at` is the direct message of the person `userId` with the agent.

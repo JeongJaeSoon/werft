@@ -539,6 +539,34 @@ describe("the agent's own MCP connection API", () => {
     expect(saved.text).not.toContain(token);
   });
 
+  test("reading the tools again answers what changed on that server's agent connection alone", async () => {
+    const tool_changes = {
+      added: ["export_issues"],
+      now_writes: [],
+      now_reads: [],
+      removed: ["old_search"],
+    };
+    const { call } = appWith(
+      [],
+      { refreshAgentTools: async () => ({ tool_changes }) },
+      [agentConnected, { ...agentConnected, id: WIKI }],
+    );
+    const read = await call("POST", connectionPath("tools/refresh"), {
+      cookie: cookieFor("owner"),
+    });
+    expect(read.status).toBe(200);
+    const { items } = agentMcpConnectionResponseSchema.parse(read.json).servers;
+    expect(
+      items.map((item) => [
+        item.server_id,
+        item.agent_connection?.tool_changes,
+      ]),
+    ).toEqual([
+      [TRACKER, tool_changes],
+      [WIKI, undefined],
+    ]);
+  });
+
   test("a service account's key, its folders and what uses it go to the writer with the agent and the server", async () => {
     const seen: unknown[][] = [];
     const { call } = appWith([], {
