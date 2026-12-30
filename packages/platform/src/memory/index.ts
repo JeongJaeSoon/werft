@@ -25,6 +25,7 @@ export {
   memoryFileNeedsLineUp,
   memoryHarvestDeletion,
   memoryHarvestWrite,
+  memoryPathBeside,
   storedMemoryHarvestAnswer,
 } from "./harvest-plan.ts";
 export { mergeMemoryLines, newIndexLines } from "./index-merge.ts";

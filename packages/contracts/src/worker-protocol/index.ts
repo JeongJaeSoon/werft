@@ -1199,7 +1199,11 @@ export const memoryHarvestRequestSchema = workerScopeSchema
 // session's next change starts from it. A deletion of a file another session
 // wrote since this one's copy was laid out is not carried out: it is answered
 // `accepted` with that session's revision and the file's body, which the worker
-// lays out and tells its next turn of. The new fields are optional and no
+// lays out and tells its next turn of. Two sessions' new files of one name are
+// not merged: the later one is kept whole under the name in `beside`, and
+// `revision` and `body` are the first one's, which keeps the name. A worker
+// that does not read `beside` lays out the first one alone, and its session's
+// next attempt is handed both. The new fields are optional and no
 // outcome or reason is new: a worker from before them reads the answer. A
 // request sent again after its answer was lost is answered as it was, whatever
 // its files' outcomes were and whoever wrote them since.
@@ -1214,6 +1218,12 @@ export const memoryHarvestResponseSchema = z.union([
           revision: z.number().int().positive(),
           body: z.string().nullable(),
           unmerged: z.array(z.string()).optional(),
+          beside: z
+            .object({
+              path: z.string(),
+              revision: z.number().int().positive(),
+            })
+            .optional(),
         }),
         z.object({
           path: z.string(),

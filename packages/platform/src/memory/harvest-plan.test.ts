@@ -1,13 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { MEMORY_BODY_MAX_BYTES } from "@werft-ai/contracts";
+import { MEMORY_BODY_MAX_BYTES, memoryPathSchema } from "@werft-ai/contracts";
 import {
   lineUpMemoryFile,
   memoryFileNeedsLineUp,
   memoryHarvestDeletion,
   memoryHarvestWrite,
+  memoryPathBeside,
   storedMemoryHarvestAnswer,
 } from "./harvest-plan.ts";
 import { mergeMemoryLines } from "./index-merge.ts";
+
+test("the name beside another stays in its directory, and is cut between characters to what a path may be long", () => {
+  expect(memoryPathBeside("ops/logs.md", 2)).toBe("ops/logs-2.md");
+  const long = `${"a".repeat(194)}😀b.md`;
+  expect(long).toHaveLength(200);
+  expect(memoryPathBeside(long, 2)).toBe(`${"a".repeat(194)}-2.md`);
+  expect(memoryPathSchema.safeParse(memoryPathBeside(long, 10)).success).toBe(
+    true,
+  );
+});
 
 describe("a harvested deletion", () => {
   const deletion = (
