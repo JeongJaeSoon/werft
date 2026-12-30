@@ -96,9 +96,9 @@ function withMarks(
 }
 
 /**
- * Keeps a tool `found` newly off in a shared list on for each other account
- * it was already on for, connected now or not, and takes that away of one
- * found to write.
+ * A tool `found` newly off in a shared list goes on by the rules that stood
+ * for each other account listed it before, connected now or not. One found to
+ * write is off for them too.
  */
 async function keepOnElsewhere(
   tx: Database,
@@ -125,17 +125,15 @@ async function keepOnElsewhere(
     .for("update");
   for (const { subject: other, toolList } of others) {
     if (toolList === null) continue;
-    const marks = listToolMarks(toolList);
+    const listed = listToolMarks(toolList);
     const { off = {}, on: before = [] } = toolList;
-    const stays = marked.flatMap(([name, reason]) =>
-      marks.has(name) &&
-      !Object.hasOwn(off, name) &&
-      (reason === "new" || (reason === "now_reads" && marks.get(name) === true))
-        ? [name]
-        : [],
-    );
     const names = new Set(marked.map(([name]) => name));
-    const on = [...before.filter((name) => !names.has(name)), ...stays];
+    const on = [
+      ...before.filter((name) => !names.has(name)),
+      ...marked.flatMap(([name, reason]) =>
+        listed.has(name) && reason !== "now_writes" ? [name] : [],
+      ),
+    ];
     if (isDeepStrictEqual(on, before)) continue;
     await tx
       .update(workspaceMcpConnections)

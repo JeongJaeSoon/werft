@@ -1047,9 +1047,13 @@ describe("the tools a server lists to each account", () => {
     await common.refresh();
     own.list(...now);
     await own.refresh();
+    const later = await PLACES.person({ ...at, ada: at.bo });
     common.list(read("search"));
     await common.refresh();
     expect(await callable(at, own)).toEqual(["search"]);
+    later.list(...now);
+    await later.refresh();
+    expect(await callable(at, later)).toEqual(["search"]);
 
     const settings = await settingsOf(at);
     expect(settings?.tools.map(({ name }) => name)).toEqual(["search"]);
@@ -1057,7 +1061,9 @@ describe("the tools a server lists to each account", () => {
       { name: "wipe", reason: "new" },
     ]);
     await rule(at, "allow_all", { wipe: "allow" });
-    expect(await callable(at, own)).toEqual(["search", "wipe"]);
+    for (const one of [own, later]) {
+      expect(await callable(at, one)).toEqual(["search", "wipe"]);
+    }
     expect((await settingsOf(at))?.unlisted_tools_off).toBeUndefined();
   });
 
@@ -1132,10 +1138,10 @@ describe("the tools a server lists to each account", () => {
         .update(workspaceMcpConnections)
         .set({ toolList: null })
         .where(eq(workspaceMcpConnections.subject, own.subject));
-      const now = [read("search"), read("look"), read("peek")];
+      const now = [read("search"), read("look"), read("peek"), read("tidy")];
       own.list(...now);
       await own.refresh();
-      const all = ["search", "look", "peek"];
+      const all = ["search", "look", "peek", "tidy"];
       expect(await callable(at, own)).toEqual(all);
 
       common.list(...now);
@@ -1146,18 +1152,15 @@ describe("the tools a server lists to each account", () => {
       expect(await callable(at, own)).toEqual(all);
       if (place === "agent") {
         const tab = (await at.agentTab.list(at.admin, at.agentId)).items[0];
-        expect(tab?.tools.map(({ off }) => off)).toEqual([
-          undefined,
-          undefined,
-          undefined,
-        ]);
+        expect(tab?.tools.flatMap(({ off }) => off ?? [])).toEqual([]);
         expect(tab?.tools.every((tool) => tool.workspace_allowed)).toBe(true);
       } else {
         const [mine] = (await at.service.listPersonal(at.ada)).items;
         expect(mine?.tools_off).toBeUndefined();
       }
 
-      own.list(read("search"), read("look"));
+      // One gone and back, and one that wrote for a while.
+      own.list(read("search"), read("look"), write("tidy"));
       await own.refresh();
       own.list(...now);
       await own.refresh();
