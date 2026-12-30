@@ -66,7 +66,7 @@ export type AdmissionFacts = {
   work_to_lose: boolean;
   /** Nothing of this context is saved, and its last turn gave no answer. */
   unanswered: boolean;
-  /** Failed restores of its checkpoint are what stopped it. */
+  /** Failed restores of its checkpoint, or a failed resume, are what stopped it. */
   restore_failed: boolean;
   /** The worker never got ready, and was the last one to be tried. */
   last_try: boolean;
@@ -466,6 +466,7 @@ export const ADMISSION_MOVES: Readonly<
     ),
     retry_restore: [
       { when: ["not restore_failed"], ...refuse("not_restore_failed") },
+      { when: ["worker_bound"], ...refuse("execution_unconfirmed") },
       go("active", ["recovery_decision succeeded"]),
     ],
     ...workerStays("recovery_required"),

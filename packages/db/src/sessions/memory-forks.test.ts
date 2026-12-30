@@ -8,12 +8,23 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
+import { createWorkReadStoreWith } from "../conversations/work-reads.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessions } from "../schema.ts";
+import {
+  agentWorkReads,
+  attempts,
+  sessionCarriedTurns,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { oldMemoryScene } from "../testing/old-memory.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import { heldByWorker, memorySince, type TurnMemory } from "./memory-turns.ts";
+import { unsavedMemoryLine } from "./turn-handoff.ts";
 
 let client: PGlite;
 let db: Database;
@@ -116,6 +127,252 @@ describe("the folder a forked session writes", () => {
     const source = await s.session({ under, scope: "private_channel" });
     await s.turn(source, [EVERYONE], EVERYONE);
     expect(await s.writes(await s.forkOf(source))).toBeNull();
+  });
+});
+
+describe("[보안] the folder a session that updates a repository's packages writes", () => {
+  type Scene = Awaited<ReturnType<typeof scene>>;
+  const team = (s: Scene): MemoryFolderKey => ({
+    kind: "team",
+    teamId: s.team,
+  });
+  /** A session handed the updates, closed to guests and told of no channel. */
+  const updating = async (
+    s: Scene,
+    of: Parameters<Scene["session"]>[0] = {},
+  ) => {
+    const id = await s.session(of);
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true, toldChannelIds: [] })
+      .where(eq(sessions.id, id));
+    await recordUpdateSession(
+      db,
+      id,
+      await packagesRepository(db, `app-${randomUUID()}`),
+    );
+    return id;
+  };
+  const forkOf = (id: string, source: string) =>
+    db
+      .update(sessions)
+      .set({ forkedFromSessionId: source, forkedFromRevision: 1 })
+      .where(eq(sessions.id, id));
+  const carriedFrom = (id: string, source: string) =>
+    db.insert(sessionCarriedTurns).values({
+      sessionId: id,
+      position: 0,
+      fromSessionId: source,
+      saidAt: new Date(),
+    });
+
+  test("is none a guest may read: its person's own as ever, and what the others are told stays", async () => {
+    const s = await scene();
+    const handed = await updating(s);
+    const shown = await updating(s, { scope: "private" });
+    const other = await s.session();
+    for (const id of [handed, shown, other]) await s.turn(id);
+    expect([
+      await s.writes(handed),
+      await s.writes(shown),
+      await s.writes(other),
+    ]).toEqual([null, "person", "team"]);
+    const memory = await memorySince(db, handed, 1, s.readers);
+    expect(memory.read.map(({ key }) => key.kind)).toEqual([
+      "everyone",
+      "team",
+    ]);
+    // Asked to remember something, it says that it was not saved, and why.
+    expect(memory.saving).toBe("update");
+    expect((await memorySince(db, shown, 1, s.readers)).saving).toBe("here");
+  });
+
+  /** Has the session read of `source`, by its words or how it stands alone. */
+  const told = async (
+    { readers }: Scene,
+    id: string,
+    source: string,
+    statusOnly = false,
+  ) => {
+    const attemptId = `attempt-${randomUUID()}`;
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId })
+      .where(eq(turns.sessionId, id));
+    const reads = createWorkReadStoreWith(db, readers);
+    const work = {
+      id: source,
+      channels: [],
+      sources: [],
+      staysPrivate: false,
+      ...(statusOnly && { statusOnly: true as const }),
+    };
+    expect(
+      await reads.keepForSession({ sessionId: id, attemptId }, [work]),
+    ).toBe(true);
+    return reads.updateNotSaved({ sessionId: id, attemptId });
+  };
+
+  test("is none a guest may read from when the session is told its words, however many others passed them on", async () => {
+    const s = await scene();
+    const source = await updating(s);
+    const [first, second, own, listed] = [
+      await s.session(),
+      await s.session(),
+      await s.session({ scope: "private" }),
+      await s.session(),
+    ];
+    const ids = [first, second, own, listed];
+    for (const id of ids) await s.turn(id);
+    const writes = () => Promise.all(ids.map((id) => s.writes(id)));
+    expect(await writes()).toEqual(["team", "team", "person", "team"]);
+    // The turn that reads it is told that it saves no more.
+    expect([
+      await told(s, first, source),
+      await told(s, second, first),
+      await told(s, own, source),
+      await told(s, listed, source, true),
+    ]).toEqual([true, true, false, false]);
+    expect(await writes()).toEqual([null, null, "person", "team"]);
+    // The list a session was shown first takes nothing from what it reads next.
+    expect(await told(s, listed, source)).toBe(true);
+    expect(await s.writes(listed)).toBeNull();
+  });
+
+  test("and one told of other work closed to guests writes as before", async () => {
+    const s = await scene();
+    const other = await s.session();
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C1"] })
+      .where(eq(sessions.id, other));
+    const id = await s.session();
+    await s.turn(id);
+    expect(await told(s, id, other)).toBe(false);
+    expect(await s.writes(id)).toBe("team");
+  });
+
+  test.each([
+    ["kept as they are", null],
+    ["kept before what they were of was written down", { ofUpdate: null }],
+  ] as const)(
+    "stays as the work it was told of is cleaned up or hidden, its reads %s",
+    async (_, reads) => {
+      const s = await scene();
+      const other = await s.session();
+      await db
+        .update(sessions)
+        .set({ closedToGuests: true, toldChannelIds: ["C1"] })
+        .where(eq(sessions.id, other));
+      for (const [source, written] of [
+        [await updating(s), [null, "update"]],
+        [other, ["team", "here"]],
+      ] as const) {
+        const id = await s.session();
+        await s.turn(id);
+        await told(s, id, source);
+        if (reads !== null) await db.update(agentWorkReads).set(reads);
+        const memory = async () => {
+          const { write, saving } = await memorySince(db, id, 1, s.readers);
+          return [write?.key.kind ?? null, saving];
+        };
+        expect(await memory()).toEqual([...written]);
+        await insertHiddenConversation(db, {
+          id: randomUUID(),
+          workspaceId: s.workspaceId,
+          sessionId: source,
+          topicId: null,
+          thread: null,
+          reason: "mistake",
+          userId: null,
+          saw: true,
+          at: new Date(),
+        });
+        expect(await memory()).toEqual([...written]);
+        await s.purge(source);
+        expect(await memory()).toEqual([...written]);
+      }
+    },
+  );
+
+  test("its turn is told to say that nothing was saved, and why", () => {
+    for (const place of ["session", "thread"] as const) {
+      const line = unsavedMemoryLine("update", place);
+      expect(line).toContain("package update");
+      expect(line).toContain("not saved");
+      expect(line).toContain("this is why");
+    }
+  });
+
+  test("is the channel's own only while nobody from outside is in it", async () => {
+    const s = await scene();
+    for (const [channelId, audience, written] of [
+      ["C0PUBLIC", { kind: "workspace" }, null],
+      ["C0GUESTS", { kind: "shared_channel" }, null],
+      ["C0MEMBERS", { kind: "channel" }, "channel"],
+    ] as const) {
+      const under = await s.channel(channelId, {
+        slackTeamId: "T1",
+        channelId,
+        ...audience,
+      });
+      const scope = audience.kind === "channel" ? "private_channel" : undefined;
+      const handed = await updating(s, { under, ...(scope && { scope }) });
+      const other = await s.session({ under, ...(scope && { scope }) });
+      for (const id of [handed, other]) await s.turn(id);
+      expect([channelId, await s.writes(handed)]).toEqual([channelId, written]);
+      expect(await s.writes(other)).not.toBeNull();
+    }
+  });
+
+  test.each([
+    ["copied", forkOf],
+    ["carried on", carriedFrom],
+  ])(
+    "is none a guest may read once %s, twice over and after the first is cleaned up",
+    async (_, goOn) => {
+      const s = await scene();
+      const updated = await updating(s);
+      const plain = await s.session();
+      for (const [source, written] of [
+        [updated, null],
+        [plain, "team"],
+      ] as const) {
+        // As a turn that wrote is kept, so nothing else holds its copy back.
+        await s.turn(source, [EVERYONE, team(s)], team(s));
+        const [next, last] = [await s.session(), await s.session()];
+        await goOn(next, source);
+        await goOn(last, next);
+        await s.turn(next, [EVERYONE, team(s)], team(s));
+        await s.turn(last);
+        expect([await s.writes(next), await s.writes(last)]).toEqual([
+          written,
+          written,
+        ]);
+        if (goOn !== carriedFrom) continue;
+        await s.purge(source);
+        expect([await s.writes(next), await s.writes(last)]).toEqual([
+          written,
+          written,
+        ]);
+      }
+    },
+  );
+
+  test("is as before for another session closed to guests, and one that goes on from it", async () => {
+    const s = await scene();
+    const closed = await s.session();
+    await db
+      .update(sessions)
+      .set({ closedToGuests: true, toldChannelIds: ["C1"] })
+      .where(eq(sessions.id, closed));
+    const next = await s.session();
+    await carriedFrom(next, closed);
+    for (const id of [closed, next]) await s.turn(id);
+    expect([await s.writes(closed), await s.writes(next)]).toEqual([
+      "team",
+      "team",
+    ]);
   });
 });
 

@@ -73,6 +73,11 @@ export async function claimPackageAdvisoryFetch(
   return claimed.length > 0;
 }
 
+/** Leaves a try that was cut short to be made again at the next look. */
+export async function releasePackageAdvisoryFetch(db: Database): Promise<void> {
+  await db.update(list).set({ triedAt: null });
+}
+
 /** How the try went; true when that is not how the one before went. */
 export async function settlePackageAdvisoryFetch(
   db: Database,

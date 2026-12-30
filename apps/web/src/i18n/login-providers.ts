@@ -183,6 +183,17 @@ export const loginProvidersKo = {
   "loginProviders.deleteTitle": "{name} 공급자를 지울까요?",
   "loginProviders.deleteConsequence":
     "설정과 client secret이 지워지고 되돌릴 수 없습니다. 사람들의 계정은 남습니다.",
+  "loginProviders.toConnect.title":
+    "새 로그인 서비스를 직접 연결해야 하는 사람이 있습니다",
+  "loginProviders.toConnect.person": "{name} ({email})",
+  "loginProviders.toConnect.personStuck":
+    "{name} ({email}): 다른 로그인 수단 없음",
+  "loginProviders.toConnect.how":
+    "이 사람들이 새 로그인 서비스를 쓰려면 먼저 Werft에 로그인해 내 계정 > 로그인 수단에서 그 서비스를 연결해야 합니다.",
+  "loginProviders.toConnect.first":
+    "다른 로그인 수단이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+  "loginProviders.toConnect.unknown":
+    "새 로그인 서비스를 직접 연결해야 하는 사람이 있는지 확인하지 못했습니다. 창을 닫고 다시 열어 보세요.",
   "loginProviders.deleteReason": "켜진 공급자는 끈 뒤에 지울 수 있습니다.",
   "loginProviders.done.saved": "저장했습니다.",
   "loginProviders.done.secretPending":
@@ -481,6 +492,17 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.deleteTitle": "Delete {name}?",
   "loginProviders.deleteConsequence":
     "The settings and the client secret are deleted and cannot be brought back. People's accounts stay.",
+  "loginProviders.toConnect.title":
+    "Some people have to connect the new sign-in service themselves",
+  "loginProviders.toConnect.person": "{name} ({email})",
+  "loginProviders.toConnect.personStuck":
+    "{name} ({email}): no other sign-in method",
+  "loginProviders.toConnect.how":
+    "To use a new sign-in service, they first log in to Werft and connect it under My account > Sign-in methods.",
+  "loginProviders.toConnect.first":
+    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, invite another email address of theirs. They start as a new member.",
+  "loginProviders.toConnect.unknown":
+    "Could not check whether anybody has to connect the new sign-in service themselves. Close this and open it again.",
   "loginProviders.deleteReason":
     "A provider that is on is turned off before it is deleted.",
   "loginProviders.done.saved": "Saved.",
@@ -785,6 +807,17 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.deleteTitle": "{name} を削除しますか？",
   "loginProviders.deleteConsequence":
     "設定と client secret が削除され、元に戻せません。人々のアカウントは残ります。",
+  "loginProviders.toConnect.title":
+    "新しいログインサービスを自分で連携する必要がある人がいます",
+  "loginProviders.toConnect.person": "{name}（{email}）",
+  "loginProviders.toConnect.personStuck":
+    "{name}（{email}）: 別のログイン方法なし",
+  "loginProviders.toConnect.how":
+    "この人たちが新しいログインサービスを使うには、先に Werft にログインし、アカウント > ログイン方法でそのサービスを連携する必要があります。",
+  "loginProviders.toConnect.first":
+    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+  "loginProviders.toConnect.unknown":
+    "新しいログインサービスを自分で連携する必要がある人がいるか確認できませんでした。閉じてからもう一度開いてください。",
   "loginProviders.deleteReason":
     "オンのプロバイダーは、オフにしてから削除できます。",
   "loginProviders.done.saved": "保存しました。",

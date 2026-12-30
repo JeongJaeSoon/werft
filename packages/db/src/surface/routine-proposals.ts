@@ -22,6 +22,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { openRoutineProposal } from "../routines/index.ts";
+import { turnToldOfUpdate } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cardLocale, turnNoticeLocale } from "./notice-locale.ts";
@@ -70,6 +71,7 @@ export function createPostgresConversationRoutineProposals(
           fixed_locale: UserLocale | null;
           person_locale: UserLocale | null;
           muted: boolean;
+          of_update: boolean;
           private_channel: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
@@ -89,6 +91,7 @@ export function createPostgresConversationRoutineProposals(
               ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
               u.locale AS person_locale,
               tp.muted_at IS NOT NULL AS muted,
+              ${turnToldOfUpdate(sql`t.id`)} AS of_update,
               EXISTS (SELECT 1 FROM surface_bindings b
                 WHERE b.installation_id = t.slack_installation_id
                   AND b.external_surface_id = tp.slack_channel_id
@@ -201,6 +204,11 @@ export function createPostgresConversationRoutineProposals(
               on_count: card.counts.on,
               runs_within_day: card.counts.runsWithinDay,
               run_token_max: draft.runTokenMax,
+              // A direct message is its person's alone.
+              ...(turn.of_update &&
+                !turn.channel_id.startsWith("D") && {
+                  members_only: true as const,
+                }),
               sources: sources?.map((source) =>
                 source.kind === "past_tasks"
                   ? source

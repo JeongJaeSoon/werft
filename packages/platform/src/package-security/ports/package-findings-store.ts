@@ -1,4 +1,6 @@
 import type {
+  DependabotAlertsState,
+  DependabotPackage,
   PullRequestChecks,
   RepositoryLockedVersion,
   VulnerablePackage,
@@ -61,6 +63,23 @@ export type PackageFindingsStore = {
   /** Remembers that no list says which of its packages are vulnerable. */
   forgetChecked(
     of: LockfileRepositoryKey & { commitSha: string },
+  ): Promise<void>;
+
+  /**
+   * The repositories whose Dependabot alerts are due a read, taken by this
+   * caller alone: those an agent uses, and any other only as it was asked for.
+   */
+  claimDependabotReads(limit: number): Promise<LockfileRepositoryKey[]>;
+  /** One claimed was not read after all: it is due at once. */
+  releaseDependabotRead(key: LockfileRepositoryKey): Promise<void>;
+  /**
+   * `packages` go with `read` alone. A failed read keeps those of the last,
+   * and leaves one that was not permitted as it was.
+   */
+  saveDependabotAlerts(
+    key: LockfileRepositoryKey,
+    state: DependabotAlertsState,
+    packages?: readonly DependabotPackage[],
   ): Promise<void>;
 
   /** Open pull requests of update sessions whose checks are due a look. */

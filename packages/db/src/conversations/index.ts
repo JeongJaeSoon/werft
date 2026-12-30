@@ -174,9 +174,9 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  keptFromGuests,
   liveHome,
   lookedAtChannels,
-  watchedOtherChannels,
 } from "./look-around-channels.ts";
 export {
   deleteProposalRows,
@@ -287,3 +287,4 @@ export {
   recordTaskDraft,
   webTaskDrafted,
 } from "./web-task-drafts.ts";
+export { takeWords, updatesHeld } from "./work-reads.ts";

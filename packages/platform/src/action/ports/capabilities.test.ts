@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type {
   ChangeReadable,
   Commentable,
+  DependabotAlertsReadable,
   HistoryReadable,
   PullRequestMergeable,
   PullRequestReadable,
@@ -30,6 +31,7 @@ type Sum = RepositoryReadable &
   WorkflowRunnable &
   ChangeReadable &
   HistoryReadable &
+  DependabotAlertsReadable &
   WorkflowLogReadable;
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B

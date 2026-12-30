@@ -116,10 +116,9 @@ integration(`package security over ${SESSIONS} sessions`, () => {
       updates: async () => (await store.updates(reader)).repositories.length,
       update: async () =>
         (await store.updates({ ...reader, repositoryId })).repositories.length,
-      automatic: async () => {
-        const found = await store.automaticUpdates(workspaceId, repositoryId);
-        return found === "unread" ? 0 : (found?.packages.length ?? 0);
-      },
+      automatic: async () =>
+        (await store.automaticUpdates(workspaceId, repositoryId))?.packages
+          .length ?? 0,
       blocks: async () => (await store.blocks(page)).items.length,
       installs: async () => (await store.installs(page)).items.length,
       install: async () =>

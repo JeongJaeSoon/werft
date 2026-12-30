@@ -10,6 +10,7 @@ import type {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
+import type { WordsOf } from "./handed-participation.ts";
 import type { TalkGiven } from "./schema-told-first.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -194,6 +195,16 @@ export type SessionInputParticipation<Part = unknown> = {
     tx: Database,
     input: { askId: string; sessionId: string; userId: string | null },
   ): Promise<void>;
+  /**
+   * The session, its row held, is given another agent's words: closes it to
+   * whom those are closed to by now.
+   */
+  takeWords(
+    tx: Database,
+    sessionId: string,
+    /** Absent where the input is of no agent's words. */
+    of: WordsOf | undefined,
+  ): Promise<void>;
 };
 
 /**
@@ -308,4 +319,5 @@ export const withoutSurface: SessionInputParticipation = {
   async taskInput() {
     return undefined;
   },
+  async takeWords() {},
 };

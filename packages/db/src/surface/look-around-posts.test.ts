@@ -25,18 +25,25 @@ import {
   insertHiddenConversation,
 } from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import {
+  goesOnFromUpdate,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { removeConversationRecords } from "./conversation-records.ts";
 import {
   createPostgresLookAroundPosts,
@@ -897,6 +904,68 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     expect(await statesOf(waiting.runId)).toEqual([taken, taken]);
     expect(await rows()).toHaveLength(3);
   });
+
+  test.each([
+    ["channels known", ["C1", "C3"], ["C3"]],
+    ["channels not all known", null, null],
+  ] as const)(
+    "[보안] so does a run told what a package update closed to guests says, and its task is told of the same: %s",
+    async (_, startedWith, toldChannelIds) => {
+      await home();
+      const { runId } = await watching("C1");
+      const update = await newPartitionedSession(db, "update");
+      await recordUpdateSession(
+        db,
+        update.sessionId,
+        await packagesRepository(db, "payments"),
+      );
+      await client.query(
+        "UPDATE sessions SET closed_to_guests = true, told_channel_ids = $2 WHERE id = ANY($1)",
+        [[update.sessionId, world.sessionId], toldChannelIds],
+      );
+      await db.insert(schema.agentWorkReads).values({
+        sessionId: world.sessionId,
+        workId: update.sessionId,
+        ofUpdate: true,
+      });
+      await client.query(
+        "UPDATE routine_runs SET session_id = $2 WHERE id = $1",
+        [runId, world.sessionId],
+      );
+      const id = await proposal(runId, "update zlib");
+      await post();
+      expect(
+        (await rows()).map(({ channel_id, body }) => [
+          channel_id,
+          (body as SurfaceOutboxBody).members_only,
+        ]),
+      ).toEqual([["C0HOME", true]]);
+      await sent(lookAroundProposalKey(id), "100.000600");
+      expect((await startable(id))?.lookAround).toMatchObject({
+        closedToGuests: true,
+        channels: startedWith === null ? null : [...startedWith],
+      });
+      // Whoever is told of the proposal is told what the update says.
+      const { rows: judged } = (await db.execute(
+        sql`SELECT ${updateWorkClosedToGuests(sql`${id}::uuid`)} AS closed`,
+      )) as unknown as { rows: unknown[] };
+      expect(judged).toEqual([{ closed: true }]);
+      // The task its [Start] opened goes by the same words.
+      const task = await newPartitionedSession(db, "task");
+      await client.query(
+        "UPDATE task_proposals SET state = 'started', started_at = now(), started_by_user_id = $2 WHERE id = $1",
+        [id, await person()],
+      );
+      expect(
+        await createPostgresTaskProposalStore(db).recordSession({
+          proposalId: id,
+          agentId: world.agentId,
+          sessionId: task.sessionId,
+        } as never),
+      ).toBe(true);
+      expect(await goesOnFromUpdate(db, task.sessionId)).toBe(true);
+    },
+  );
 
   test.each([
     ["there is none", null, "no_home"],

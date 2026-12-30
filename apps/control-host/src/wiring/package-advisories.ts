@@ -4,6 +4,7 @@ import type { Database } from "@werft-ai/db";
 import {
   claimPackageAdvisoryFetch,
   readPackageAdvisoryList,
+  releasePackageAdvisoryFetch,
   settlePackageAdvisoryFetch,
   storePackageAdvisoryList,
 } from "@werft-ai/db/package-security";
@@ -43,9 +44,12 @@ export function packageAdvisoriesUrlFromEnv(
   return value;
 }
 
-async function fetchList(url: string): Promise<Uint8Array> {
+async function fetchList(
+  url: string,
+  stopped: AbortSignal,
+): Promise<Uint8Array> {
   const answer = await fetch(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    signal: AbortSignal.any([stopped, AbortSignal.timeout(FETCH_TIMEOUT_MS)]),
   });
   if (!answer.ok || answer.body === null) {
     await answer.body?.cancel();
@@ -65,17 +69,19 @@ async function fetchList(url: string): Promise<Uint8Array> {
  * Keeps the list of known-malicious packages the egress proxies judge by:
  * the one this image came with, then the newest published, looked for every
  * six hours. One that cannot be had, cannot be read, is older than the one
- * in use or lost more than half of it leaves that one in place.
+ * in use or lost more than half of it leaves that one in place. `stop` cuts
+ * a fetch short, and the next start makes it again.
  */
 export function startPackageAdvisories(deps: {
   db: Database;
   logger: Pick<StructuredLogger, "info" | "warn">;
   url: string;
   bundled?: string;
-  fetchList?: (url: string) => Promise<Uint8Array>;
+  fetchList?: typeof fetchList;
   lookMs?: number;
-}): ReturnType<typeof startPolling> {
+}): Pick<ReturnType<typeof startPolling>, "stop"> {
   const { db, logger } = deps;
+  const stopping = new AbortController();
   let bundledSeen = false;
 
   async function take(
@@ -123,8 +129,12 @@ export function startPackageAdvisories(deps: {
     if (!(await claimPackageAdvisoryFetch(db, EVERY))) return;
     let failure: { error: unknown } | null = null;
     try {
-      await take(await (deps.fetchList ?? fetchList)(deps.url), "published");
+      const fetching = deps.fetchList ?? fetchList;
+      await take(await fetching(deps.url, stopping.signal), "published");
     } catch (error) {
+      if (stopping.signal.aborted && error === stopping.signal.reason) {
+        return await releasePackageAdvisoryFetch(db);
+      }
       failure = { error };
     }
     const turned = await settlePackageAdvisoryFetch(db, failure !== null);
@@ -141,5 +151,10 @@ export function startPackageAdvisories(deps: {
     logger.warn("Package advisory list pass failed", { error });
   });
   polling.wake();
-  return polling;
+  return {
+    stop() {
+      stopping.abort();
+      return polling.stop();
+    },
+  };
 }

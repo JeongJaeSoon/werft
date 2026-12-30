@@ -130,7 +130,8 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api、reconciler、清掃ジョブ | object store（S3）の endpoint | 通常 `443` | checkpoint を使うとき。IAM ロールを使う場合に AWS SDK が呼ぶアドレスは未確認です。 |
 | 外向き | scheduler | Kubernetes API または Docker socket | クラスターの設定 | 常に |
 | 外向き | api | SSO の OIDC issuer（discovery、key、token） | 通常 `443` | SSO を設定したとき |
-| 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
+| 外向き | api | `admin.googleapis.com`、`oauth2.googleapis.com`（各アカウントが無効になっているか。読み取りのみ） | `443` | Google ログインサービスの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)を接続したとき。1 時間ごと |
+| 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、lockfile と Dependabot アラートの読み取り、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
 | 外向き | api | `raw.githubusercontent.com`（悪意があると知られているパッケージの一覧。取得するだけで、インストールの情報は送りません。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。失敗したら 30 分後 |
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
 | 外向き | api | `files.slack.com` | `443` | 作業が Slack に添付されたファイルを読むとき、または作ったファイルを上げるとき |
@@ -143,6 +144,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
 | 内向き | GitHub | api の webhook アドレス | 入口のポート | GitHub App を登録したとき |
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |
+| 内向き | SCIM を送るログインサービス | api の `/v1/scim/v2/` の下 | 入口のポート | SCIM プロバイダーの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)をオンにしたとき |
 | 内向き | ユーザーのブラウザーと API client | api（`3000`） | 入口のポート | 常に |
 
 egress proxy のセキュリティグループは、エージェント（セッション）の外向き通信が通る場所です。イメージの取得は通りません。NetworkPolicy がオフ、または CNI が適用しない場合、worker を proxy 経由にする強制手段はありません。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。

@@ -8,7 +8,10 @@ import {
 } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { PackageSecurityStore } from "@werft-ai/platform";
+import type {
+  DependabotPackage,
+  PackageSecurityStore,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -20,11 +23,14 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
+  agentGitHubSettings,
   agentReleases,
+  agents,
   agentUsage,
   channelContexts,
   codeChannels,
   conversations,
+  repositoryDependabotAlerts,
   routines,
   sessions,
   slackInstallations,
@@ -79,7 +85,24 @@ beforeEach(async () => {
   ] as const) {
     places[channelId] = await channel(channelId, kind);
   }
+  await setAgent({ githubEnabled: true });
+  await db.insert(agentGitHubSettings).values({
+    agentId: world.agentId,
+    workspaceId: world.workspaceId,
+    repositories: [repositoryId],
+    features: {} as never,
+    actionsAllow: [],
+  });
 });
+
+const setAgent = (values: Partial<typeof agents.$inferInsert>) =>
+  db.update(agents).set(values).where(eq(agents.id, world.agentId));
+/** The repositories on for the routine's agent. */
+const turnOn = (...repositories: string[]) =>
+  db
+    .update(agentGitHubSettings)
+    .set({ repositories })
+    .where(eq(agentGitHubSettings.agentId, world.agentId));
 
 async function installation(teamId: string): Promise<string> {
   const id = randomUUID();
@@ -162,7 +185,10 @@ async function took(
   return sessionId;
 }
 
-async function routineIn(channelId: string): Promise<void> {
+async function routineIn(
+  channelId: string,
+  includesDependabotAlerts = false,
+): Promise<void> {
   await createPostgresRoutineStore(db).create(
     routineInput(
       {
@@ -171,7 +197,11 @@ async function routineIn(channelId: string): Promise<void> {
         installationId,
         sessionId: "",
       },
-      { channelId, updatesRepositoryId: repositoryId },
+      {
+        channelId,
+        updatesRepositoryId: repositoryId,
+        includesDependabotAlerts,
+      },
     ),
   );
 }
@@ -200,7 +230,6 @@ async function told(...names: string[]): Promise<string[]> {
     })),
   );
   const found = await store.automaticUpdates(world.workspaceId, repositoryId);
-  if (found === "unread") throw new Error("the lockfiles were read");
   return (found?.packages ?? []).map(({ name }) => name).sort();
 }
 
@@ -333,7 +362,11 @@ describe("a routine that updates a repository is told", () => {
       // The screen says so to who may see the sessions themselves.
       expect(await shown()).toMatchObject({
         packages: listed.map((name) => expect.objectContaining({ name })),
-        automatic: { leftOut: listed.length },
+        automatic: {
+          untold: expect.arrayContaining(
+            listed.map((name) => ["npm", name, "2.3.0"]),
+          ),
+        },
       });
     },
   );
@@ -343,31 +376,170 @@ describe("a routine that updates a repository is told", () => {
     await took("own", PUBLIC);
     const findings = createPostgresPackageFindingsStore(db);
     const key = { workspaceId: world.workspaceId, repositoryId };
-    const now = () => store.automaticUpdates(world.workspaceId, repositoryId);
+    const unread = async () =>
+      (await store.automaticUpdates(world.workspaceId, repositoryId))?.unread;
     await findings.trackRepositories();
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
     const commitSha = createHash("sha1").update(repositoryId).digest("hex");
     const list = createHash("sha256").update("list").digest("hex");
     await findings.saveLockfiles(key, { commitSha, versions: [], whole: true });
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
     await findings.saveVulnerable({ ...key, commitSha }, list, []);
-    expect(await now()).toBeNull();
+    expect(await unread()).toBe(false);
     // Another workspace, whose lockfiles of the same repository are not read.
     const mine = world;
     world = await packagesWorld(db);
     await took("own", null);
     await findings.trackRepositories();
-    const theirs = world.workspaceId;
     world = mine;
-    expect(await store.automaticUpdates(theirs, repositoryId)).toBe("unread");
-    expect(await now()).toBeNull();
+    expect(await unread()).toBe(false);
     await findings.saveLockfiles(key, {
       commitSha,
       versions: [],
       whole: false,
     });
     await findings.saveVulnerable({ ...key, commitSha }, list, []);
-    expect(await now()).toBe("unread");
+    expect(await unread()).toBe(true);
+  });
+
+  test("what Dependabot found and whether to tell it, of its own workspace's repository", async () => {
+    await routineIn(PUBLIC, true);
+    const findings = createPostgresPackageFindingsStore(db);
+    const key = { workspaceId: world.workspaceId, repositoryId };
+    const found: DependabotPackage = {
+      registry: "npm",
+      name: "lib",
+      version: "2.3.0",
+      exact: true,
+      severity: "high",
+      fixed: "2.3.2",
+      advisories: [],
+      pullRequest: null,
+    };
+    const now = () => store.automaticUpdates(world.workspaceId, repositoryId);
+    await took("own", PUBLIC);
+    await told();
+    const other = await packagesWorld(db);
+    const triedAt = new Date();
+    await db.insert(repositoryDependabotAlerts).values({
+      workspaceId: other.workspaceId,
+      repositoryId,
+      triedAt,
+      state: "read",
+      packages: [{ ...found, name: "theirs" }],
+    });
+    // Only an answer says whether there is anything.
+    expect(await now()).toMatchObject({ alerts: [], unread: true });
+    await db.insert(repositoryDependabotAlerts).values({ ...key, triedAt });
+    expect(await now()).toMatchObject({ alerts: [], unread: true });
+    for (const [state, unread] of [
+      ["not_permitted", true],
+      ["off", false],
+      ["failed", true],
+    ] as const) {
+      await findings.saveDependabotAlerts(key, state);
+      expect([state, await now()]).toMatchObject([
+        state,
+        { alerts: [], unread },
+      ]);
+    }
+    await findings.saveDependabotAlerts(key, "read", [found]);
+    expect(await now()).toMatchObject({
+      alerts: [found],
+      includesAlerts: true,
+      stale: false,
+      unread: false,
+    });
+    await findings.saveDependabotAlerts(key, "failed");
+    expect(await now()).toMatchObject({
+      alerts: [found],
+      stale: true,
+      unread: true,
+    });
+    // A routine that is not told of them misses nothing.
+    await db
+      .update(routines)
+      .set({ includesDependabotAlerts: false })
+      .where(eq(routines.updatesRepositoryId, repositoryId));
+    expect(await now()).toMatchObject({ includesAlerts: false, unread: false });
+  });
+
+  test("anything only while its agent has GitHub and the repository on, and that it is not known else", async () => {
+    await routineIn(PUBLIC, true);
+    await took("own", PUBLIC);
+    await told("own");
+    const alert: DependabotPackage = {
+      registry: "npm",
+      name: "lib",
+      version: "2.3.0",
+      exact: true,
+      severity: "high",
+      fixed: "2.3.2",
+      advisories: [],
+      pullRequest: null,
+    };
+    await db.insert(repositoryDependabotAlerts).values({
+      workspaceId: world.workspaceId,
+      repositoryId,
+      triedAt: new Date(),
+      state: "read",
+      packages: [alert],
+    });
+    // Another agent, and another workspace's, have it on throughout.
+    const others = await packagesWorld(db);
+    const release = await makeFixtureRelease(db, {
+      workspaceId: world.workspaceId,
+    });
+    for (const [workspaceId, releaseId] of [
+      [others.workspaceId, others.releaseId],
+      [world.workspaceId, release],
+    ] as const) {
+      const [{ agentId } = { agentId: "" }] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      await db
+        .update(agents)
+        .set({ githubEnabled: true, activeReleaseId: releaseId })
+        .where(eq(agents.id, agentId));
+      await db.insert(agentGitHubSettings).values({
+        agentId,
+        workspaceId,
+        repositories: [repositoryId],
+        features: {} as never,
+        actionsAllow: [],
+      });
+    }
+    const now = async () => {
+      const read = await store.automaticUpdates(
+        world.workspaceId,
+        repositoryId,
+      );
+      return [
+        read?.packages.map(({ name }) => name),
+        read?.alerts.map(({ name }) => name),
+        read?.unread,
+      ];
+    };
+    const [all, none] = [
+      [["own"], ["lib"], false],
+      [[], [], true],
+    ];
+    expect(await now()).toEqual(all);
+    await turnOn(await packagesRepository(db, `app-${randomUUID()}`));
+    expect(await now()).toEqual(none);
+    await turnOn(repositoryId);
+    expect(await now()).toEqual(all);
+    await setAgent({ githubEnabled: false });
+    expect(await now()).toEqual(none);
+    // A routine without what Dependabot found is held to the same.
+    await db
+      .update(routines)
+      .set({ includesDependabotAlerts: false })
+      .where(eq(routines.updatesRepositoryId, repositoryId));
+    expect(await now()).toEqual(none);
+    await setAgent({ githubEnabled: true });
+    expect((await now())[0]).toEqual(["own"]);
   });
 
   test("nothing of a deleted session, or one that moved to a private code channel", async () => {
@@ -441,12 +613,17 @@ describe("the screen says of a routine's updates", () => {
         expect.objectContaining({ name: "told" }),
         expect.objectContaining({ name: "web" }),
       ]),
-      automatic: { agentId: world.agentId, channelId: PRIVATE, leftOut: 1 },
+      automatic: {
+        agentId: world.agentId,
+        channelId: PRIVATE,
+        untold: [["npm", "web", "2.3.0"]],
+        includesAlerts: false,
+      },
     });
     // The reader is not in the channel: that it is told of this one after all
     // would say what a session there took.
     await took("web", PRIVATE, "private_channel");
     expect(await told("told", "web")).toEqual(["told", "web"]);
-    expect((await shown())?.automatic?.leftOut).toBe(1);
+    expect((await shown())?.automatic?.untold).toHaveLength(1);
   });
 });

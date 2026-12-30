@@ -14,6 +14,7 @@ import {
   AlertDescription,
   Badge,
   Button,
+  ConfirmDialog,
   EmptyState,
   FilterBar,
   LinkTab,
@@ -51,6 +52,7 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { CompanyAccountApart } from "../components/company-account-apart.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -59,7 +61,10 @@ import {
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
-import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
+import {
+  NoPrimaryOwner,
+  PrimaryOwnerNotice,
+} from "../components/no-primary-owner.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
@@ -104,12 +109,21 @@ const REASONS: Record<
   unblock: {},
 };
 
+/** Turning them on here cannot work yet, and choosing it says what would. */
+const waitsForCompany = (verdict: MemberVerdict | undefined) =>
+  verdict?.allowed === false && verdict.reason === "company_account_off";
+
 function reasonOf(
   t: Translate,
   action: MemberAction,
   verdict: MemberVerdict,
 ): string | undefined {
-  if (verdict.allowed || verdict.reason === "unchanged") return undefined;
+  if (
+    verdict.allowed ||
+    verdict.reason === "unchanged" ||
+    waitsForCompany(verdict)
+  )
+    return undefined;
   const key = REASONS[action][verdict.reason];
   return t(key ?? errorKey(verdict.reason.toUpperCase()));
 }
@@ -129,6 +143,12 @@ export function memberRefusal(
     return permissionReason(t, "member.manage", role);
   if (reasonCode(error) === "primary_owner")
     return t("members.primaryOwnerKept");
+  if (reasonCode(error) === "company_account_off")
+    return t("members.companyAccount.off");
+  if (reasonCode(error) === "address_stays")
+    return t("members.invite.disabledHint", {
+      name: (error.details as { member_name: string }).member_name,
+    });
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));
@@ -328,6 +348,12 @@ export function MembersScreen() {
     toFirstPage();
   };
   const items = members.data?.pages.flatMap((page) => page.items) ?? [];
+  const kept = items.find(
+    (member) =>
+      member.primary_owner &&
+      member.blocked_at &&
+      member.company_account?.ended_by,
+  );
   const shown = listed.items.map((member) => ({
     ...member,
     actions: offeredActions(member),
@@ -340,6 +366,12 @@ export function MembersScreen() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <NoPrimaryOwner />
+      {kept ? (
+        <PrimaryOwnerNotice
+          text={t("members.companyAccount.kept", { name: kept.display_name })}
+          link={t("members.companyAccount.keptHow")}
+        />
+      ) : null}
       <PeopleToolbar
         searchLabel={t("members.search")}
         query={query}
@@ -444,6 +476,9 @@ function MemberTable({
   const [tokensOf, setTokensOf] = useState<string>();
   const [tokensOpen, setTokensOpen] = useState(false);
   const [left, setLeft] = useState<LeftWithoutAdmin | null>(null);
+  // Whose company account is still off, kept like `asked` while it closes.
+  const [waiting, setWaiting] = useState<MemberRow | null>(null);
+  const [waitingOpen, setWaitingOpen] = useState(false);
 
   const reload = () =>
     queryClient.invalidateQueries({ queryKey: queryKeysOf(client).members });
@@ -493,18 +528,16 @@ function MemberTable({
     { member: MemberRow; enable: boolean }
   >({
     mutationFn: ({ member, enable }) => {
-      const params = {
-        params: { path: { user_id: member.user_id } },
-        body: {},
-      };
+      const params = { path: { user_id: member.user_id } };
       return unwrap(
         enable
-          ? client.POST("/v1/members/{user_id}/enable", params)
-          : client.POST("/v1/members/{user_id}/disable", params),
+          ? client.POST("/v1/members/{user_id}/enable", { params, body: {} })
+          : client.POST("/v1/members/{user_id}/disable", { params, body: {} }),
       );
     },
-    onSuccess: async (result, { enable }) => {
+    onSuccess: async (result, { member, enable }) => {
       setAsking(false);
+      setAsked({ member, to: enable ? "enable" : "disable" });
       const name = result.member.display_name;
       const agents = result.agents_left_without_manager;
       // Never refused: the person is cut off, and these agents wait for a new
@@ -541,6 +574,10 @@ function MemberTable({
     setAsked(next);
     setAsking(true);
   };
+  const waitForCompany = (member: MemberRow) => {
+    setWaiting(member);
+    setWaitingOpen(true);
+  };
   const busy = changeRole.isPending || setAccess.isPending || unblock.isPending;
 
   return (
@@ -570,6 +607,22 @@ function MemberTable({
                 )}
               </StatusText>
             );
+            const endedBy =
+              (disabled || blocked) && member.company_account?.ended_by
+                ? t("members.companyAccount.from", {
+                    provider: member.company_account.ended_by,
+                  })
+                : null;
+            const apart =
+              (member.company_account?.unlinked_from ??
+              member.company_account?.to_connect) ? (
+                <CompanyAccountApart
+                  name={member.display_name}
+                  provider={member.company_account.unlinked_from}
+                  off={disabled || blocked}
+                  wayIn={member.company_account.way_in}
+                />
+              ) : null;
             const tokens = member.token_revocations ?? [];
             const settling = tokens.some(
               (token) => token.state === "unconfirmed",
@@ -621,10 +674,12 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      {disabled || blocked || teams ? (
+                      {disabled || blocked || apart || teams ? (
                         <TableFacts
                           facts={[
                             disabled || blocked ? state : null,
+                            endedBy,
+                            apart,
                             settling,
                             teams,
                           ]}
@@ -660,6 +715,12 @@ function MemberTable({
                 <TableCell>
                   <span className="flex flex-wrap items-center gap-x-2">
                     {state}
+                    {endedBy ? (
+                      <Text as="span" variant="meta" className="basis-full">
+                        {endedBy}
+                      </Text>
+                    ) : null}
+                    {apart ? <span className="basis-full">{apart}</span> : null}
                     {settling}
                   </span>
                 </TableCell>
@@ -744,7 +805,9 @@ function MemberTable({
                             )}
                             onSelect={() => {
                               close();
-                              unblock.mutate(member);
+                              if (waitsForCompany(member.actions.unblock))
+                                waitForCompany(member);
+                              else unblock.mutate(member);
                             }}
                           >
                             {t("members.unblock")}
@@ -759,7 +822,9 @@ function MemberTable({
                             )}
                             onSelect={() => {
                               close();
-                              ask({ member, to: "enable" });
+                              if (waitsForCompany(member.actions.enable))
+                                waitForCompany(member);
+                              else ask({ member, to: "enable" });
                             }}
                           >
                             {t("members.enable")}
@@ -805,6 +870,20 @@ function MemberTable({
           else changeRole.mutate({ member, role: to });
         }}
         fallbackFocus={() => menuButtonOf(asked?.member.user_id)}
+      />
+      <ConfirmDialog
+        open={waitingOpen}
+        onOpenChange={setWaitingOpen}
+        title={t("members.companyAccount.title", {
+          provider: waiting?.company_account?.off_at ?? "",
+        })}
+        consequence={t("members.companyAccount.why", {
+          name: waiting?.display_name ?? "",
+        })}
+        confirmLabel={t("members.companyAccount.ok")}
+        cancelLabel={null}
+        onConfirm={() => setWaitingOpen(false)}
+        fallbackFocus={() => menuButtonOf(waiting?.user_id)}
       />
       <UnconfirmedTokensDialog
         member={items.find((one) => one.user_id === tokensOf)}

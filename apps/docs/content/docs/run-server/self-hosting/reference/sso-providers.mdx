@@ -100,7 +100,7 @@ IdP에서 만들 것: OneLogin 관리 화면에서 OpenID Connect 앱을 만든�
 | 검증된 이메일 | 기본 설정에서는 **요구하지 않음**. 요구하면 모든 로그인이 `email_unverified`로 거절된다 |
 | 허용 도메인 | 기본 설정에서는 비운다 |
 
-OneLogin은 기본으로 `email_verified`를 보내지 않는다. 그래서 기본 설정의 OneLogin 사람은 주소가 증명되지 않는다. 초대 링크로 가입하고, 기존 계정은 로그인한 뒤 연결한다. **초대 없이 가입**은 쓸 수 없다. OneLogin 관리자가 사용자 정의 속성 `email_verified`(값 `true`)를 만들어 앱의 parameter로 id_token에 넣으면, 주소가 증명되어 **검증된 이메일**을 요구하고 허용 도메인과 **초대 없이 가입**을 쓸 수 있다. 테스트 로그인 결과의 `email_verified`로 어느 쪽인지 본다.
+OneLogin은 기본으로 `email_verified`를 보내지 않는다. 그래서 기본 설정의 OneLogin 사람은 주소가 증명되지 않는다. 초대 링크로 가입하고, 기존 계정은 로그인한 뒤 연결한다. **초대 없이 가입**은 쓸 수 없다. OneLogin 관리자가 사용자 정의 속성 `email_verified`(값 `true`)를 만들어 앱의 parameter로 id_token에 넣으면, 주소가 증명되어 **검증된 이메일**을 요구하고 허용 도메인과 **초대 없이 가입**을 쓸 수 있다. 이 속성은 OneLogin에서 사용자가 자기 이메일을 스스로 바꿀 수 없을 때만 넣는다. 테스트 로그인 결과의 `email_verified`로 어느 쪽인지 본다.
 
 ### Microsoft Entra ID
 
@@ -246,6 +246,8 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `refresh_login_provider_discovery` | 설정 문서 다시 읽기 |
 | `test_login_provider` | 테스트 로그인 통과 |
 | `enable_login_provider`, `disable_login_provider` | 켜기, 끄기(끊은 세션 수) |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation) 켜기(토큰을 새로 만들거나 Google 관리자로 연결한 것 포함), 이미 비활성화된 사람을 확인하고 켜기, 끄기. 토큰의 값은 남기지 않는다. 다른 회사의 Google로 연결해 회사 계정과 끊긴 활성 멤버가 있으면 `connect_login_directory`의 `result`에 그 수가 `members_unlinked`로 남는다 |
+| `unlink_company_account` | 이어져 있던 회사 계정과 멤버가 끊김. 다시 이어질 때까지 한 번 남는다. 다른 회사의 Google로 연결해 끊긴 사람은 위의 수로만 남는다 |
 | `set_password_login` | 비밀번호 로그인 열기·닫기 |
 | `set_emergency_admin` | 비상 로그인 담당(이전 설정) 바꾸기. 지금은 남지 않으며 앞 판의 기록에만 있다 |
 | `set_credential_lifetimes` | 로그인과 API key의 최대 수명 바꾸기 |

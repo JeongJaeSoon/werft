@@ -916,6 +916,58 @@ describe("로그인 공급자 상세", () => {
     expect(writes(api.calls).map((call) => call.method)).toEqual(["DELETE"]);
   });
 
+  const HOW = "내 계정 > 로그인 수단에서 그 서비스를 연결해야 합니다";
+  const FIRST = "삭제하기 전에 이 공급자를 다시 켜고";
+  test.each([
+    ["nobody", [], []],
+    ["whoever has another way to log in", [false], [HOW]],
+    ["whoever has none", [false, true], [HOW, FIRST]],
+  ] as const)(
+    "the window that deletes a provider names %s to connect the next one, and what comes first",
+    async (_who, stuck, says) => {
+      const people = stuck.map((none, index) => ({
+        user_id: crypto.randomUUID(),
+        display_name: `Kim ${index}`,
+        email: `kim${index}@example.com`,
+        stuck: none,
+      }));
+      renderAt(PAGE, {
+        ...routes([filled()]),
+        [`GET ${API}/${ID}/directory`]: () =>
+          json(200, {
+            kind: "scim",
+            scim_url: null,
+            directory: null,
+            to_connect: people,
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "이 공급자 삭제" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      const confirm = within(dialog).getByRole("button", { name: "삭제" });
+      await waitFor(() =>
+        expect((confirm as HTMLButtonElement).disabled).toBe(false),
+      );
+      expect(
+        within(dialog)
+          .queryAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(
+        people.map(
+          ({ display_name, email, stuck: none }) =>
+            `${display_name} (${email})${none ? ": 다른 로그인 수단 없음" : ""}`,
+        ),
+      );
+      const text = dialog.textContent ?? "";
+      expect([HOW, FIRST].filter((said) => text.includes(said))).toEqual([
+        ...says,
+      ]);
+      expect(text).not.toContain("확인하지 못했습니다");
+    },
+  );
+
   const openRules = async (user: Awaited<ReturnType<typeof setupUser>>) => {
     await user.click(
       await screen.findByRole("button", { name: "규칙 바꾸기" }),

@@ -49,6 +49,7 @@ import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
+import { loginDirectoryJa } from "./login-directory.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
@@ -533,6 +534,7 @@ export const ja: Record<MessageKey, string> = {
   ...personalMcpJa,
   ...mcpToolChangesJa,
   ...loginMethodsJa,
+  ...loginDirectoryJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,

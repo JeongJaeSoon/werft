@@ -16,6 +16,7 @@ import type {
   RoutinePausedReason,
   RoutineRunState,
   RoutineState,
+  RoutineToldUpdate,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -133,6 +134,10 @@ export const routines = pgTable(
     // The channels a search found the posts in that the instructions were
     // written from; null once a person changes them.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // The package updates the turn that proposed it was told of: their ids and
+    // channels, never the words; null for none. No guest is to know of such a
+    // routine, whatever a person changes in it since.
+    toldUpdates: jsonb("told_updates").$type<RoutineToldUpdate[]>(),
     // Counts the saves of what a person edits, so one of an older read is
     // refused.
     revision: integer().notNull().default(0),
@@ -150,6 +155,11 @@ export const routines = pgTable(
     updatesRepositoryId: text("updates_repository_id").references(
       () => catalogRepositories.id,
     ),
+    // Whether its runs are told of what Dependabot found too. True only once
+    // an owner saved it having been told that its channel then reads of it.
+    includesDependabotAlerts: boolean("includes_dependabot_alerts")
+      .notNull()
+      .default(false),
     state: text().$type<RoutineState>().notNull(),
     pausedReason: text("paused_reason").$type<StoredPausedReason>(),
     // When a share of its channel last paused it: why it is paused, until it

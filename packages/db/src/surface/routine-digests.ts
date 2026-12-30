@@ -15,9 +15,9 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  keptFromGuests,
   liveHome,
   proposalOfHidden,
-  watchedOtherChannels,
 } from "../conversations/index.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -78,11 +78,12 @@ const refused = sql`${unansweredInRun({
   agentId: sql`r.agent_id`,
 })} > 0`;
 
-const place = sql`JOIN LATERAL (SELECT watched.others,
+// A look-around kept from guests is of the home channel; a task, of its own.
+const place = () => sql`JOIN LATERAL (SELECT kept.from_guests,
     r.workspace_id, r.installation_id,
-    CASE WHEN watched.others THEN ${liveHome} ELSE r.channel_id END
-      AS channel_id
-  FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+    CASE WHEN kept.from_guests AND r.kind = 'look_around' THEN ${liveHome}
+      ELSE r.channel_id END AS channel_id
+  FROM (SELECT ${keptFromGuests()} AS from_guests) kept) place
   ON place.channel_id IS NOT NULL`;
 
 const writer = sql`JOIN agents a ON a.id = r.agent_id AND a.deleted_at IS NULL
@@ -259,7 +260,7 @@ export function createPostgresRoutineDigestStore(
                 AND p.created_at <= coalesce(rr.ended_at, now()))
               AS pull_requests
           FROM routines r JOIN routine_runs rr ON rr.routine_id = r.id
-          ${writer} ${place}
+          ${writer} ${place()}
           JOIN LATERAL (SELECT count(*)::int AS proposals,
               coalesce(min(post.slack_ts), min(card.slack_ts)) AS ts
             FROM task_proposals p
@@ -325,7 +326,12 @@ export function createPostgresRoutineDigestStore(
     async leftUndone(limit) {
       const starts = Object.values(NOT_DONE_LINE_STARTS);
       const rows = rowsOf<
-        PlaceRow & { run_id: string; thread_ts: string; answer: string }
+        PlaceRow & {
+          run_id: string;
+          thread_ts: string;
+          answer: string;
+          from_guests: boolean;
+        }
       >(
         await db.execute(sql`
           -- Materialized: few runs a day were refused a call, which the
@@ -339,11 +345,11 @@ export function createPostgresRoutineDigestStore(
               AND NOT EXISTS (SELECT 1 FROM slack_outbox told
                 WHERE told.dedupe_key = ${routineContinueKey("")}::text || run.id))
           SELECT ${placeColumns}, rr.id AS run_id,
-            answer.thread_ts, answer.text AS answer
+            answer.thread_ts, answer.text AS answer, place.from_guests
           FROM rr JOIN routines r ON r.id = rr.routine_id
             AND r.state <> 'deleted'
           JOIN sessions s ON s.id = rr.session_id
-          ${writer} ${place}
+          ${writer} ${place()}
           JOIN LATERAL ${answered} answer ON answer.thread_ts <> ''
           WHERE ${refused} AND NOT ${kept}
             -- As workLeftUndone: any other row would come back all day.
@@ -357,6 +363,7 @@ export function createPostgresRoutineDigestStore(
         place: placeOf(row),
         threadTs: row.thread_ts,
         answer: row.answer,
+        membersOnly: row.from_guests && !row.channel_id.startsWith("D"),
       }));
     },
   };

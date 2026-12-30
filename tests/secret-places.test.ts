@@ -66,8 +66,16 @@ const PLACES: Readonly<Record<string, Place>> = {
     "names every table a move of the key goes through",
   ),
   "packages/db/src/access-control/login-providers.ts": at(
-    11,
-    "login providers' client secrets",
+    13,
+    "login providers' client secrets, and the consent Google's accounts are read by",
+  ),
+  "packages/db/src/surface/access-ends-stores.ts": at(
+    0,
+    "hands the box to the stores that follow a login provider's accounts",
+  ),
+  "apps/control-host/src/wiring/login-providers.ts": at(
+    0,
+    "hands the box to login providers' stores",
   ),
   "packages/db/src/extensions/api-connections/api-connections.ts": at(
     4,

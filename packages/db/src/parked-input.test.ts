@@ -50,6 +50,7 @@ import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
 import { createPostgresSlackSourceMarkStore } from "./surface/slack-source-marks.ts";
+import { failResumeOf, retryRestoreOf } from "./testing/failed-resume.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -138,6 +139,8 @@ type AskedCall = {
   command?: string;
   /** What the verifier reads from a light checkpoint's manifest. */
   remoteBaseCommit?: string;
+  /** What the turn asks instead of a permission. */
+  question?: Extract<RegisterPendingRequest["request"], { kind: "question" }>;
   tool?: string;
 };
 
@@ -164,6 +167,7 @@ async function register(
   {
     command = "ls",
     remoteBaseCommit,
+    question,
     tool = "Bash",
     ...refused
   }: AskedCall = {},
@@ -174,7 +178,7 @@ async function register(
     ...scope,
     request_id: requestId,
     input_hash: approvalInputHash(tool, { command }),
-    request: {
+    request: question ?? {
       kind: "permission",
       tool,
       input: { command },
@@ -450,7 +454,7 @@ async function resumed(sessionId: string) {
     });
     return next.input.turn_id;
   };
-  return { runNext };
+  return { attemptId: worker.scope.attempt_id, runNext };
 }
 
 describe("input sent to a session a park holds for a person's answer", () => {
@@ -1390,5 +1394,125 @@ describe("a park every request of which expired unanswered", () => {
         turn.sessionId,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("a park whose answer resumed a session that then failed to restore", () => {
+  /** The resume fails; the session is brought back and runs its line. */
+  async function broughtBack(sessionId: string) {
+    await failResumeOf(db, gateway(), sessionId);
+    expect(await retryRestoreOf(db, owner, sessionId)).toEqual({
+      stopped: "recovery_required",
+      offered: true,
+      outcome: "accepted",
+    });
+    return resumed(sessionId);
+  }
+
+  test("allowed: the retry runs the turn that carries the answer, then the input held behind it, each once, and hands the new worker the grant", async () => {
+    const turn = await parked();
+    await send(turn.sessionId, "and one more thing");
+    await allow(turn.sessionId, turn.requestId);
+
+    const worker = await broughtBack(turn.sessionId);
+
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+      [2, "queued", "carries the answer"],
+      [3, "queued", "and one more thing"],
+    ]);
+    expect(
+      await db
+        .select({
+          requestId: permissionGrants.requestId,
+          attemptId: permissionGrants.attemptId,
+          consumedAt: permissionGrants.consumedAt,
+        })
+        .from(permissionGrants)
+        .where(eq(permissionGrants.sessionId, turn.sessionId)),
+    ).toEqual([
+      {
+        requestId: turn.requestId,
+        attemptId: worker.attemptId,
+        consumedAt: null,
+      },
+    ]);
+    expect(await worker.runNext()).toBe("2");
+    expect(await worker.runNext()).toBe("3");
+    expect(await worker.runNext()).toBeNull();
+  });
+
+  test("a question answered: the retry runs the turn that carries the answer, once", async () => {
+    const turn = await parked({
+      question: {
+        kind: "question",
+        questions: [
+          {
+            question_id: "q0",
+            prompt: "Which environment?",
+            options: [
+              { option_id: "q0o0", label: "staging" },
+              { option_id: "q0o1", label: "production" },
+            ],
+            multi_select: false,
+            allow_free_text: false,
+          },
+        ],
+      },
+    });
+    await createPendingRequestService({
+      authorization: databasePolicy(db),
+      store: createPostgresPendingRequests(db),
+    }).answer(owner.admin, turn.sessionId, {
+      idempotencyKey: crypto.randomUUID(),
+      body: {
+        request_id: turn.requestId,
+        kind: "question",
+        answers: [{ question_id: "q0", selected_option_ids: ["q0o1"] }],
+      },
+    });
+
+    const worker = await broughtBack(turn.sessionId);
+
+    expect(await carriedOn(await parkedTurnOf(turn.requestId))).toEqual([
+      expect.stringContaining("production"),
+    ]);
+    expect(await worker.runNext()).toBe("2");
+    expect(await worker.runNext()).toBeNull();
+  });
+
+  test("denied, then woken by a person's input: the retry runs that input once, and no turn carries the denied call on", async () => {
+    const turn = await parked();
+    expect(await answerCode(turn.sessionId, turn.requestId, "deny")).toBe(
+      "accepted",
+    );
+    await sendAs(await person(), turn.sessionId, "go on");
+
+    const worker = await broughtBack(turn.sessionId);
+
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+      [3, "queued", "go on"],
+    ]);
+    expect(await worker.runNext()).toBe("3");
+    expect(await worker.runNext()).toBeNull();
+  });
+
+  test("expired and woken by a person's input: the retry runs the denial, then the input, each once", async () => {
+    const turn = await parked();
+    await lapse(turn.requestId);
+    await expireParkedGroups(db, EXPIRY_PASS);
+    await sendAs(await person(), turn.sessionId, "go on");
+
+    const worker = await broughtBack(turn.sessionId);
+
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+      [2, "queued", "carries the answer"],
+      [3, "queued", "go on"],
+    ]);
+    expect(await worker.runNext()).toBe("2");
+    expect(await worker.runNext()).toBe("3");
+    expect(await worker.runNext()).toBeNull();
   });
 });

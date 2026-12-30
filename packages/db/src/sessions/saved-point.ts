@@ -387,19 +387,20 @@ export const cutTurnAtSave = (
 };
 
 /**
- * Whether `session`, in recovery_required, waits at its last save: not over
- * a turn an operator settled, once a later one ran. Declared, not a constant:
+ * Whether `session`, in recovery_required, waits at its last save: `idle`, as
+ * waitAtSave leaves it, for the row outlives a wait an operator settled, and
+ * not over such a turn once a later one ran. Declared, not a constant:
  * a module that imports this one in a cycle calls it as it loads.
  */
 export function waitsAtSave(session: SessionAlias) {
-  return sql`EXISTS (
+  return sql`(${session}.status = 'idle' AND EXISTS (
   SELECT 1 FROM session_endings se JOIN turns gone ON gone.id = se.turn_id
   WHERE se.session_id = ${session}.id AND se.saved_at IS NOT NULL
     AND se.continued_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM turns later
       WHERE later.session_id = gone.session_id
         AND later.sequence > gone.sequence
-        AND later.delivery_started_at IS NOT NULL))`;
+        AND later.delivery_started_at IS NOT NULL)))`;
 }
 
 /**

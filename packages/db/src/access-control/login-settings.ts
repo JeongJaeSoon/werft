@@ -43,6 +43,8 @@ import {
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdAsTheyReturn } from "./company-accounts.ts";
+import { BLOCK_OFF } from "./member-blocks.ts";
 import { holdPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -58,7 +60,7 @@ export async function liftBlockAsSystem(
 ): Promise<void> {
   const lifted = await tx
     .update(memberships)
-    .set({ blockedAt: null, blockedVia: null })
+    .set(BLOCK_OFF)
     .where(
       and(
         eq(memberships.workspaceId, workspaceId),
@@ -69,6 +71,7 @@ export async function liftBlockAsSystem(
     )
     .returning({ userId: memberships.userId });
   if (lifted.length === 0) return;
+  await holdAsTheyReturn(tx, userId);
   await insertSystemReceipt(tx, {
     id: randomUUID(),
     ownerId: workspaceId,

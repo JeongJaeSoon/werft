@@ -71,10 +71,14 @@ export interface ManagingTeamStore {
       privateChannels: readonly string[];
     };
   }): Promise<PreviewManagingTeamResult>;
-  /** The agent's last change of managing team; null when it had none. */
+  /**
+   * The agent's last change of managing team; null when it had none. A
+   * `guest` is told of no routine kept from them.
+   */
   review(
     workspaceId: string,
     agentId: string,
+    guest?: boolean,
   ): Promise<ManagingTeamReview | null>;
   /**
    * Marks a part of the change made at `changedAt` as gone through; one that
@@ -86,6 +90,7 @@ export interface ManagingTeamStore {
     agentId: string;
     part: ManagingTeamReviewPart;
     changedAt: string;
+    guest?: boolean;
   }): Promise<
     | { outcome: "reviewed"; review: ManagingTeamReview | null }
     | { outcome: "not_found" | "actor_inactive" }
