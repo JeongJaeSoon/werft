@@ -65,11 +65,14 @@ export interface ApiConnectionStore {
       | "credential_route_host"
     >
   >;
-  /** Changes which requests a connection of the workspace's goes with. */
+  /**
+   * Changes which requests a connection of the workspace's goes with. A value
+   * the change leaves out stays as it is stored.
+   */
   setRules(
     caller: Caller,
     connectionId: string,
-    rules: ApiConnectionRules,
+    change: Partial<ApiConnectionRules>,
   ): Promise<Result<{ id: string }>>;
   putKey(
     caller: Caller,
@@ -203,12 +206,14 @@ export function createApiConnectionService(deps: {
       request: UpdateApiConnectionRequest,
     ) {
       await requireManager(caller, null);
+      const { methods, pathPatterns } = egressEntryRulesOf(request);
       return savedValue(
-        await store.setRules(
-          caller,
-          connectionId,
-          apiConnectionRulesOf(request),
-        ),
+        await store.setRules(caller, connectionId, {
+          ...(request.methods === undefined
+            ? {}
+            : { methods, followsAllowed: request.methods === null }),
+          ...(request.path_patterns === undefined ? {} : { pathPatterns }),
+        }),
       );
     },
 

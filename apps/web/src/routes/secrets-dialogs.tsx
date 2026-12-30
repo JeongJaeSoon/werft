@@ -491,7 +491,11 @@ function ChangeSecret({
         await unwrap(
           client.PATCH("/v1/workspace/api-connections/{id}", {
             params: { path: { id: secret.id } },
-            body: { methods: methodsOf(attached) },
+            body: {
+              methods: methodsOf(attached),
+              // Either choice has no limit of its own.
+              ...(secret.path_patterns?.length ? { path_patterns: [] } : {}),
+            },
           }),
         );
       if (keeps(form)) return;

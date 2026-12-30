@@ -400,7 +400,10 @@ describe("[보안] the workspace's secrets", () => {
     await user.click(within(dialog).getByRole("radio", { name: "읽기만" }));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(writes()).toEqual([valueSaved, ["PATCH", { methods: null }]]);
+    expect(writes()).toEqual([
+      valueSaved,
+      ["PATCH", { methods: null, path_patterns: [] }],
+    ]);
   });
 
   test("an API that tells no methods shows no column and no choice, and asks for a value", async () => {

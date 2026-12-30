@@ -153,7 +153,7 @@ test("[보안] rejects a malformed key request without echoing its input", async
   expect(called).toBe(false);
 });
 
-test("a change of the requests a key goes with reaches the service as sent, and one that names no methods is refused", async () => {
+test("a change of the requests a key goes with reaches the service as sent, and one that names nothing to change is refused", async () => {
   const asked: unknown[] = [];
   const target = app({
     update: async (_caller, id, request) => {
@@ -167,7 +167,7 @@ test("a change of the requests a key goes with reaches the service as sent, and 
   expect(changed.status).toBe(200);
   expect(await changed.json()).toEqual({ id: connectionId });
   for (const body of [
-    { path_patterns: ["^/v1/"] },
+    {},
     { methods: ["TRACE"] },
     { ...change, value: standIn },
   ]) {

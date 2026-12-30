@@ -217,8 +217,15 @@ describe("API connections as stored", () => {
       follows_allowed: false,
       kept: true,
     });
-    // Paths left out are removed.
+    // What is left out stays: the paths, then the methods.
     await api.update(admin, id, { methods: [...ENTRY_METHODS] });
+    expect(await rulesNow()).toEqual({
+      methods: null,
+      path_patterns: ["^/v"],
+      follows_allowed: false,
+      kept: true,
+    });
+    await api.update(admin, id, { path_patterns: [] });
     expect(await rulesNow()).toEqual({
       methods: null,
       path_patterns: [],
@@ -227,6 +234,13 @@ describe("API connections as stored", () => {
     });
     await api.update(admin, id, { methods: null });
     expect(await rulesNow()).toEqual(asSaved);
+    // Held to paths again, it no longer goes as its address is allowed.
+    await api.update(admin, id, { path_patterns: ["^/v"] });
+    expect(await rulesNow()).toEqual({
+      ...asSaved,
+      path_patterns: ["^/v"],
+      follows_allowed: false,
+    });
 
     const audit = await db
       .select({ result: receipts.result, actor: receipts.actor })
@@ -238,7 +252,15 @@ describe("API connections as stored", () => {
         ),
       )
       .orderBy(receipts.createdAt);
-    expect(audit).toHaveLength(3);
+    expect(audit).toHaveLength(5);
+    // The third save changed the paths alone, and its receipt says no more.
+    expect(audit[2]?.result).toEqual({
+      connection_id: id,
+      name: "Test API",
+      hosts: [{ host: "api.example.invalid", port: 443 }],
+      path_patterns: [],
+      path_patterns_before: ["^/v"],
+    });
     expect(JSON.stringify(audit[0]?.actor)).toContain(idOf(admin));
     expect(audit[0]).toMatchObject({
       result: {

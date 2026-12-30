@@ -44,8 +44,9 @@ function stage(
         ]),
       [`GET ${PATH}`]: () => json(200, kept),
       [`PUT ${PATH}`]: async (request: Request) => {
-        kept = (await request.json()) as typeof OFF;
-        saved.push(kept);
+        const change = (await request.json()) as Partial<typeof OFF>;
+        kept = { ...kept, ...change };
+        saved.push(change);
         return json(200, kept);
       },
       ...over,
@@ -67,14 +68,7 @@ describe("밤사이 루틴 모음 설정", () => {
     expect(screen.queryByLabelText(START)).toBeNull();
     await user.click(await toggle());
     expect(await screen.findByText(/시간대는 Asia\/Tokyo입니다/)).toBeDefined();
-    expect(saved).toEqual([
-      {
-        enabled: true,
-        starts_at: "20:00",
-        ends_at: "09:00",
-        time_zone: "Asia/Tokyo",
-      },
-    ]);
+    expect(saved).toEqual([{ enabled: true, time_zone: "Asia/Tokyo" }]);
     expect(await screen.findByText("모음 설정을 저장했습니다.")).toBeDefined();
   });
 
@@ -91,7 +85,7 @@ describe("밤사이 루틴 모음 설정", () => {
     expect(end.value).toBe("08:30");
     expect(within(end).queryByRole("option", { name: "20:00" })).toBeNull();
     await user.selectOptions(await screen.findByLabelText(START), "21:00");
-    await waitFor(() => expect(saved).toEqual([{ ...on, starts_at: "21:00" }]));
+    await waitFor(() => expect(saved).toEqual([{ starts_at: "21:00" }]));
   });
 
   test("a refusal says why, and what the server has is shown again", async () => {
