@@ -799,6 +799,36 @@ describe("an address given to another account", () => {
     expect(await accessOf(db, w.member)).toBe("in");
   });
 
+  test("a new account that is off lets nobody turn the person on, and one an owner turned on while it was not followed is matched by their address again", async () => {
+    const {
+      admin: follow,
+      store,
+      providerId,
+      add,
+      says,
+      audit,
+    } = await directory(db, key, admin, "scim");
+    const userName = addressOf(w.member);
+    await store.removePerson(
+      providerId,
+      await add(account({ externalId: "e-1", userName })),
+    );
+    const next = await add(
+      account({ externalId: "e-2", userName, active: false }),
+    );
+    expect((await press(w.member, false)).outcome).toBe("company_account_off");
+
+    await follow.disconnect({ providerId, audit: audit() });
+    expect((await press(w.member, false)).outcome).toBe("changed");
+    await follow.setScimToken({
+      providerId,
+      tokenHash: randomBytes(32),
+      audit: audit(),
+    });
+    await says(next, false);
+    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+  });
+
   test("Google's new id is not the one a member signs in with, listed or signing in, until an owner turns them on again", async () => {
     await noticesOn();
     const { provider, hears } = await directory(db, key, admin, "google");
