@@ -42,6 +42,7 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { createKeptAnswers, sentBy } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
@@ -213,19 +214,19 @@ export function createGitHubConnection(
   const client = clientOf(apiBase, logger, options);
   // One request each, for the outcome refresher: its budget counts every
   // send, and a rate limit stops the unit rather than waiting here.
+  const sendOnce = (url: string, init: RequestInit) =>
+    (options.fetch ?? fetch)(url, {
+      ...init,
+      redirect: init.redirect ?? "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
   const once = new Octokit({
     baseUrl: apiBase,
     userAgent: "Werft",
     log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: {
-      fetch: (url: string, init: RequestInit) =>
-        (options.fetch ?? fetch)(url, {
-          ...init,
-          redirect: init.redirect ?? "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-    },
+    request: { fetch: sendOnce },
   });
+  const answers = createKeptAnswers();
   const { issue, findInstallation, granted } = issuer(
     client,
     credentials,
@@ -307,6 +308,18 @@ export function createGitHubConnection(
     const failed = (what: string, error: unknown) =>
       onceFailure(logger, what, error);
     const reads = { once, failed, apiBase, target, headers };
+    let unchanged = 0;
+    const onUnchanged = () => {
+      unchanged += 1;
+    };
+    // The same clients, for what is read again and again.
+    const again = {
+      client: sentBy(
+        client,
+        answers.through(sendTimed(options.fetch), onUnchanged),
+      ),
+      once: sentBy(once, answers.through(sendOnce, onUnchanged)),
+    };
     async function findPullRequestForBranch(
       branch: string,
     ): Promise<ForgePullRequest | null> {
@@ -453,9 +466,10 @@ export function createGitHubConnection(
           throw answeredFailure(logger, "pull request create", error, true);
         }
       },
+      unchangedReads: () => unchanged,
       async getPullRequest(number) {
         try {
-          const { data, headers: answered } = await once.request(
+          const { data, headers: answered } = await again.once.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
             { ...target, pull_number: number, headers },
           );
@@ -699,6 +713,7 @@ export function createGitHubConnection(
       ...ciReadsOf({
         ...reads,
         client,
+        again,
         quiet,
         send: options.fetch ?? fetch,
         timeoutMs: REQUEST_TIMEOUT_MS,

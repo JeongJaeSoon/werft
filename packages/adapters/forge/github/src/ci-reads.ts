@@ -20,6 +20,7 @@ type CiReads = Pick<
   | "listOpenPullRequestHeads"
   | "listPullRequestFiles"
   | "listPullRequestReviews"
+  | "listPullRequestComments"
   | "reviewHasComments"
   | "getRepositoryPermission"
   | "listWorkflowRunJobs"
@@ -52,6 +53,8 @@ export function ciReadsOf(deps: {
   client: Octokit;
   /** One request each, never retried or held back. */
   once: Octokit;
+  /** Both, for what a wait reads again and again (conditional-reads.ts). */
+  again?: { client: Octokit; once: Octokit };
   quiet: <T>(what: string, send: () => Promise<T>) => Promise<T>;
   /** A one-request call's failure, from an octokit error or its look-alike. */
   failed: (what: string, error: unknown) => Error;
@@ -62,6 +65,7 @@ export function ciReadsOf(deps: {
   timeoutMs: number;
 }): CiReads {
   const { client, once, quiet, failed, target, headers } = deps;
+  const { again = { client, once } } = deps;
 
   // A response not taken, in the shape onceFailure reads an octokit error.
   const refusedBy = (response: Response) => ({
@@ -90,15 +94,13 @@ export function ciReadsOf(deps: {
     async getCommitCi(sha, perPage) {
       const [checks, runs] = await Promise.all([
         quiet("check run lookup", () =>
-          client.request("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
-            ...target,
-            ref: sha,
-            per_page: perPage,
-            headers,
-          }),
+          again.client.request(
+            "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+            { ...target, ref: sha, per_page: perPage, headers },
+          ),
         ),
         quiet("workflow run lookup", () =>
-          client.request("GET /repos/{owner}/{repo}/actions/runs", {
+          again.client.request("GET /repos/{owner}/{repo}/actions/runs", {
             ...target,
             head_sha: sha,
             per_page: perPage,
@@ -108,6 +110,7 @@ export function ciReadsOf(deps: {
       ]);
       return {
         checkRuns: checks.data.check_runs.map((run) => ({
+          ranAs: String(run.id),
           name: run.name,
           status: run.status ?? null,
           conclusion: run.conclusion ?? null,
@@ -115,6 +118,7 @@ export function ciReadsOf(deps: {
         })),
         workflowRuns: runs.data.workflow_runs.map((run) => ({
           id: Number(run.id),
+          ranAs: `${run.id}/${run.run_attempt ?? 1}`,
           name: run.name ?? run.path,
           status: run.status ?? null,
           conclusion: run.conclusion ?? null,
@@ -211,7 +215,7 @@ export function ciReadsOf(deps: {
     },
     async listPullRequestReviews(number, page) {
       try {
-        const { data } = await once.request(
+        const { data } = await again.once.request(
           "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
           {
             ...target,
@@ -245,6 +249,37 @@ export function ciReadsOf(deps: {
         };
       } catch (error) {
         throw failed("pull request reviews read", error);
+      }
+    },
+    async listPullRequestComments(number, since, page) {
+      try {
+        const { data } = await again.once.request(
+          "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+          {
+            ...target,
+            issue_number: number,
+            since: since.toISOString(),
+            per_page: GITHUB_PAGE_ITEMS,
+            page,
+            headers,
+          },
+        );
+        return {
+          comments: data.map((comment) => ({
+            id: Number(comment.id),
+            author:
+              comment.user == null
+                ? null
+                : {
+                    login: comment.user.login,
+                    isBot: comment.user.type !== "User",
+                  },
+            createdAt: new Date(comment.created_at),
+          })),
+          more: data.length === GITHUB_PAGE_ITEMS,
+        };
+      } catch (error) {
+        throw failed("pull request comments read", error);
       }
     },
     async reviewHasComments(number, reviewId) {
