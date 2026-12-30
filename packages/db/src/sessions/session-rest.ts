@@ -50,19 +50,21 @@ export const takenOut = (t: SQL, before?: SQL) => sql`EXISTS (
     ${before === undefined ? sql`` : sql`AND ts.created_at < ${before}`})`;
 
 /**
- * Whether turn `t` is the word the hold `d` waits for: a person's, sent here
+ * Whether turn `t` is a word as the hold `d` waits for: a person's, sent here
  * or to the thread and handed on from it, or, where a key's it was, the same
  * key's. What another agent passed on (`via`) is that agent's word, and a turn
- * carried on from another says nothing new, nor does one that only undoes, or
- * one taken out, by the time `before` where it is given.
+ * carried on from another says nothing new, nor does one that only undoes.
  */
-const wordFor = (t: SQL, d: SQL, before?: SQL) => sql`(
+const spoken = (t: SQL, d: SQL) => sql`(
   ${t}.requester_auth -> 'carried_from' IS NULL
   AND NOT ${undoing(t)}
-  AND NOT ${takenOut(t, before)}
   AND coalesce(${t}.requester_auth -> 'via', '[]'::jsonb) = '[]'::jsonb
   AND (${t}.sent_by_person OR ${t}.from_person_message
     OR (${t}.requester_kind = 'api_key' AND ${d}.held_by #>> '{principal,id}' = ${t}.requester_id)))`;
+
+/** The same, and not taken out, by the time `before` where it is given. */
+const wordFor = (t: SQL, d: SQL, before?: SQL) => sql`(${spoken(t, d)}
+  AND NOT ${takenOut(t, before)})`;
 
 /** Whether turn `t` goes on from a call that was allowed, a question answered. */
 const allowed = (t: SQL) => sql`(
@@ -255,6 +257,43 @@ export const heldWithTurn = (
               OR (stopped.requester_kind = 'user'
                 AND writer.id::text = stopped.requester_id)
               OR ${controlledByWriter(db, sql`d.session_id`, sql`writer.id`)}))))`;
+
+/**
+ * The turns of the session that go on with work a stop left unfinished, each
+ * with the turn that was stopped, at work or waiting for an answer: the first
+ * word that came since, and the next one too where that was taken out, or
+ * handed out in vain. Starting over and taking one message out are no such
+ * stop.
+ */
+export async function wordsAfterStop(
+  db: Database,
+  sessionId: string,
+): Promise<{ stopped: number; word: number }[]> {
+  const [t, d] = [sql.raw("t"), sql.raw("d")];
+  return rowsOf(
+    await db.execute(sql`
+      WITH d AS MATERIALIZED (
+        SELECT DISTINCT ON (w.sequence) w.sequence AS stopped,
+          st.created_at AS held_at, st.held_by
+        FROM session_stops st JOIN turns w ON w.session_id = st.session_id
+        WHERE st.session_id = ${sessionId}::uuid
+          AND st.kind <> 'restart' AND st.taken_out IS NULL
+          AND ((w.sequence::text = st.running_turn_id
+              AND w.status <> 'completed')
+            OR EXISTS (SELECT 1 FROM pending_requests pr
+              WHERE pr.turn_id = w.id AND pr.settled_at = st.created_at))
+        ORDER BY w.sequence, st.created_at)
+      SELECT stopped, word FROM (
+        SELECT d.stopped, t.sequence AS word,
+          bool_or(NOT ${takenOut(t)} AND NOT ${handedInVain(t)}) OVER (
+            PARTITION BY d.stopped ORDER BY t.sequence
+            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS taken_on
+        FROM d JOIN turns t ON t.session_id = ${sessionId}::uuid
+          AND t.created_at > d.held_at
+        WHERE ${spoken(t, d)}) said
+      WHERE taken_on IS NOT TRUE`),
+  );
+}
 
 /** Whether anything ever held the session: with nothing, no rest is judged. */
 export async function everHeld(
