@@ -63,6 +63,8 @@ const NOT_BY_PUSH: ReadonlySet<SaveBlockKind> = new Set([
   "git_setup",
   "too_large",
   "git_limit",
+  "contents_missing",
+  "repository_unreachable",
 ]);
 const pushHelps = (pushable: boolean, block: SaveBlock | null): boolean =>
   pushable && (block === null || !NOT_BY_PUSH.has(block.kind));

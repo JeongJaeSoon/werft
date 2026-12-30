@@ -1,6 +1,7 @@
 import type { RuntimeConfig, StashLeftOut } from "@werft-ai/contracts";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
 import {
+  CONTENTS_ON_DEMAND_INPUT_LINE,
   emptySubmodulesInputLine,
   lostSubmodulesInputLine,
   replacedBaseInputLine,
@@ -100,6 +101,7 @@ export function firstInputLine(
   replaced?: ReplacedWorkspace,
   submodules?: Parameters<typeof emptySubmodulesInputLine>[0],
   lost?: Parameters<typeof lostSubmodulesInputLine>[0],
+  contentsOnDemand = false,
 ): string | undefined {
   const lines = [
     before,
@@ -108,6 +110,7 @@ export function firstInputLine(
     submodules === undefined ? undefined : emptySubmodulesInputLine(submodules),
     lost === undefined ? undefined : lostSubmodulesInputLine(lost),
     stash === undefined ? undefined : stashInputLine(stash),
+    contentsOnDemand ? CONTENTS_ON_DEMAND_INPUT_LINE : undefined,
   ].filter((line) => line !== undefined);
   return lines.length === 0 ? undefined : lines.join("\n\n");
 }

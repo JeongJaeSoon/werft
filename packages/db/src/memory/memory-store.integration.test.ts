@@ -236,6 +236,37 @@ integration("a memory harvest on PostgreSQL", () => {
     }
   });
 
+  test("four sessions' new files of one name, landing at once and each sent again, are kept as a file for each thing said", async () => {
+    const agent = await newAgent();
+    const bodies = ["30 days\n", "90 days\n", "60 days\n", "90 days\n"];
+    const turns: MemoryTurnRef[] = [];
+    for (const _ of bodies) turns.push(await (await agent.session()).turn());
+    const send = () =>
+      Promise.all(
+        turns.map((turn, at) =>
+          memory.harvest(turn, [
+            { path: "logs.md", body: bodies[at] as string, baseRevision: null },
+          ]),
+        ),
+      );
+    const answers = await send();
+    expect(await send()).toEqual(answers);
+    const { rows } = await pool.query<{ path: string; body: string }>(
+      "SELECT d.path, r.body FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 AND d.state = 'active' ORDER BY d.path",
+      [agent.agentId],
+    );
+    expect(rows.map(({ path }) => path)).toEqual([
+      "logs-2.md",
+      "logs-3.md",
+      "logs.md",
+    ]);
+    expect(rows.map(({ body }) => body).sort()).toEqual([
+      "30 days\n",
+      "60 days\n",
+      "90 days\n",
+    ]);
+  });
+
   describe("a deletion's record, written while its transaction is open", () => {
     // One for the deletion, one for what runs beside it, one to look on.
     let beside: Pool;
