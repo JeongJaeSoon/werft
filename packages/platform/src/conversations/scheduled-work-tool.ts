@@ -118,9 +118,9 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * What an agent does at set times, told and changed in words, for a person's
  * message. In a channel only what everyone who reads it may see is told: the
  * channel's own, and that of public channels where no guest is known to read;
- * there alone, a routine no guest is to know of. In a channel another organization shares nothing is told, and the person is
- * sent to a direct message. What is not told is never changed, nor said to be
- * there. A stop and a run are judged for the person who said it, as they say
+ * there alone, a routine no guest is to know of. In a channel another
+ * organization shares nothing is told, and the person is sent to a direct
+ * message. What is not told is never changed, nor said to be there. A stop and a run are judged for the person who said it, as they say
  * it, and done at once; when the turn answers more than their words, and for
  * all else, a card goes up that a person presses.
  */

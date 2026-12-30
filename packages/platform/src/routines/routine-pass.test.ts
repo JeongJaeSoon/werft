@@ -3203,6 +3203,24 @@ describe("[보안] runRoutinePass, a run that says nothing in its channel", () =
     },
   );
 
+  test("whose pass stopped before the run noted its session has that one alone, whatever was saved since", async () => {
+    const { world, deps, pass } = quiet();
+    const attach = deps.store.attachRunSession;
+    deps.store.attachRunSession = async () => {
+      throw new Error("the pass died here");
+    };
+    await pass();
+    const [made] = [...world.createdUnder.values()];
+    deps.store.attachRunSession = attach;
+    world.routine.instructions = "Look at the failing builds instead.";
+    world.routine.revision += 1;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created.length).toBe(1);
+    expect(world.runs).toMatchObject([
+      { state: "open", sessionId: made?.sessionId, turnSequence: 1 },
+    ]);
+  });
+
   test("too late to start is skipped as the server's down time, with no line", async () => {
     const { world, pass } = quiet();
     world.createRefusal = new SessionServiceError("BACKEND_UNAVAILABLE", "x");

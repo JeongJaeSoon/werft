@@ -389,7 +389,8 @@ export function createWorkReadStoreWith(
         const turnRowId = await tellRunningSession(
           tx,
           call,
-          { channels, closed: closed.length > 0, staysPrivate: false },
+          // What `takeWords` hands it closes it, where that is any.
+          { channels, closed: false, staysPrivate: false },
           (id) => channelOf(tx, id),
         );
         if (turnRowId === null) return false;
