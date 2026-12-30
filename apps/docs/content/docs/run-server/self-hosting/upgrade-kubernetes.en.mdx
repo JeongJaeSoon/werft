@@ -226,6 +226,18 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 <NextRelease />
 
+### When you roll back to `v0.8.0` [#v080로-되돌릴-때]
+
+If you only upgrade, you have nothing to do. Before you roll back, commit every change that sessions must keep and push it to the repository, and tell your users what not to do below.
+
+While you are rolled back, do not do the following in the console, in Slack or in the API.
+
+- Do not resume a paused session.
+- Do not answer the request of a session that is waiting for an answer. The same goes for sending a message after all its requests have expired.
+- Do not send a message to a session that stopped because it used many tokens.
+
+A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`, even one with no repository. If you already resumed a session and it stopped in "Needs recovery", do not choose **Start over**, and leave it as it is: starting over does not bring back changes in the workspace that were not pushed. For why, for what works after you upgrade again, and for what else is different, see [this section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때).
+
 ### Release that drops the default image for docker sessions [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
 
 Only installs with `worker.vm.docker.enabled: true` and no `worker.vm.docker.image` have something to do. Until docker sessions can be launched, the chart brings no default image for them. If you upgrade as you are, `helm upgrade` says why and what to do, and stops before it changes the cluster.
@@ -249,7 +261,7 @@ Disabling a member now ends their personal connections and the work they had und
 
 ### Release that also leaves the history of repositories attached along the way out of checkpoints [#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스]
 
-From the release after `v0.8.0`, when a session works on a branch in a repository attached along the way, that repository's history is left out of its checkpoints too, and is fetched from the repository again when the session is brought back. There is nothing to set. One database migration adds a column to the records of checkpoints (`checkpoints`, `approval_checkpoints`). If sessions attach repositories with a large history, leave room in `worker.workspace.quotaMb` for the history of all of them together. You can roll back to `v0.8.0`, but a session that worked on a branch in a repository attached along the way and was saved the new way does not go on while you are rolled back. It can go on once you upgrade again. For what to do before you roll back and what else is different, see [this release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스).
+From the release after `v0.8.0`, when a session works on a branch in a repository attached along the way, that repository's history is left out of its checkpoints too, and is fetched from the repository again when the session is brought back. There is nothing to set. One database migration adds a column to the records of checkpoints (`checkpoints`, `approval_checkpoints`). If sessions attach repositories with a large history, leave room in `worker.workspace.quotaMb` for the history of all of them together. You can roll back to `v0.8.0`, but a session that worked on a branch in a repository attached along the way and was saved the new way does not go on while you are rolled back. For what happens after you upgrade again, see [When you roll back to `v0.8.0`](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때). For what to do before you roll back and what else is different, see [this release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스).
 
 ### Release that downloads old file contents of large repositories later [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
 
