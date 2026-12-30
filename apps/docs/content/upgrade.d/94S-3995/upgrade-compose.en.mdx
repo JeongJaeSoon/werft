@@ -4,4 +4,5 @@ From this release, the package security screen also shows the vulnerabilities De
 
 - To use it, [give the App read access to Dependabot alerts](/integrations/github#dependabot-alerts). An owner of each organization or account where the App is installed then approves it on GitHub.
 - Automatic updates that are already on do not start to include the packages Dependabot found. They do once an owner selects **Change** for the automatic updates on the package security screen, checks the notice channel and saves. Everyone in that channel will then see that repository's vulnerabilities.
+- If you serve the console (web) separately, upgrade the api before the web. The new console cannot open the **Security updates** tab of package security against an earlier api.
 - You can go back to `vPREVIOUS`. The new table and column can stay.
