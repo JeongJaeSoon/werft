@@ -238,24 +238,32 @@ const talkFoot = () =>
     return foot;
   });
 
-const TODO = {
-  turn: "1",
-  event: "tool_use",
-  data: {
-    type: "assistant",
-    tool_call: {
-      id: "call-1",
-      name: "TodoWrite",
-      input: {
-        todos: [
-          { content: "로그 읽기", status: "completed" },
-          { content: "시험 고치기", status: "in_progress" },
-          { content: "PR 열기", status: "pending" },
-        ],
+/** The agent's progress note, and that it was taken. */
+const NOTED = [
+  {
+    turn: "1",
+    event: "tool_use",
+    data: {
+      type: "assistant",
+      tool_call: {
+        id: "call-1",
+        name: "mcp__werft__update_progress",
+        input: {
+          steps: [
+            { title: "로그 읽기", state: "done" },
+            { title: "시험 고치기", state: "now" },
+            { title: "PR 열기", state: "left" },
+          ],
+        },
       },
     },
   },
-};
+  {
+    turn: "1",
+    event: "tool_result",
+    data: { type: "user", tool_result: { tool_call_id: "call-1", text: "" } },
+  },
+];
 
 describe("열린 스레드", () => {
   test("하고 있는 단계, 대화에서 전달된 말, 옮겨진 말, 되돌리라고 전한 줄을 보인다", async () => {
@@ -278,7 +286,7 @@ describe("열린 스레드", () => {
           "<undo the message>",
           "스레드에서 쓴 말",
         ],
-        frames: [TODO],
+        frames: NOTED,
       }),
     });
     const side = await besideTalk();

@@ -1,4 +1,10 @@
-import { eventToolCall, eventToolResult } from "@werft-ai/contracts";
+import {
+  eventToolCall,
+  eventToolResult,
+  MCP_TOOL_PREFIX,
+  WERFT_MCP_SERVER,
+  WERFT_PROGRESS_TOOL,
+} from "@werft-ai/contracts";
 import type { SessionEventFrame } from "./sessions.ts";
 
 /** One line of the to-do list an agent keeps for its own work. */
@@ -16,9 +22,17 @@ export interface WorkStepsRead {
   readonly steps: readonly WorkStep[];
   /** Lines whose number comes with the call's result. */
   readonly adding: ReadonlyMap<string, WorkStep>;
+  /** Lists of a progress note, which its call's result says was taken. */
+  readonly noting: ReadonlyMap<string, readonly WorkStep[]>;
 }
 
-export const NO_WORK_STEPS: WorkStepsRead = { steps: [], adding: new Map() };
+export const NO_WORK_STEPS: WorkStepsRead = {
+  steps: [],
+  adding: new Map(),
+  noting: new Map(),
+};
+
+const PROGRESS_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${WERFT_PROGRESS_TOOL}`;
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null
@@ -31,13 +45,34 @@ const words = (value: unknown): string | null =>
 const stateOf = (value: unknown): WorkStep["state"] =>
   value === "completed" || value === "in_progress" ? value : "pending";
 
+const NOTED_STATE: Readonly<Record<string, WorkStep["state"]>> = {
+  done: "completed",
+  now: "in_progress",
+};
+
+/** A list written whole, each line read by `line`. */
+const wholeList = (
+  list: unknown,
+  turnId: string | null,
+  line: (one: Record<string, unknown>) => {
+    text: unknown;
+    state: WorkStep["state"];
+  },
+): readonly WorkStep[] =>
+  (Array.isArray(list) ? list : []).flatMap((one): WorkStep[] => {
+    const { text: said, state } = line(record(one));
+    const text = words(said);
+    return text === null ? [] : [{ id: null, text, state, turnId }];
+  });
+
 const without = <K, V>(map: ReadonlyMap<K, V>, key: K) =>
   new Map([...map].filter(([one]) => one !== key));
 
 /**
- * What an event makes of the list: the engine's tools write it whole
- * (`TodoWrite`) or a line at a time (`TaskCreate`, `TaskUpdate`). A helper's
- * list is its own, and a line this has not read is left alone.
+ * What an event makes of the list: the progress note has it whole, and the
+ * engine's tools write it whole (`TodoWrite`) or a line at a time
+ * (`TaskCreate`, `TaskUpdate`). A helper's list is its own, and a line this
+ * has not read is left alone.
  */
 export function workStepsAfter(
   read: WorkStepsRead,
@@ -46,9 +81,16 @@ export function workStepsAfter(
   if (sourceDeletedAt !== undefined) return read;
   if (payload.event === "tool_result") {
     const result = eventToolResult(payload.data);
-    const step =
-      result === null ? undefined : read.adding.get(result.tool_call_id);
-    if (result === null || step === undefined) return read;
+    if (result === null) return read;
+    const noted = read.noting.get(result.tool_call_id);
+    if (noted !== undefined) {
+      const noting = without(read.noting, result.tool_call_id);
+      return result.is_error === true
+        ? { ...read, noting }
+        : { ...read, noting, steps: noted };
+    }
+    const step = read.adding.get(result.tool_call_id);
+    if (step === undefined) return read;
     const adding = without(read.adding, result.tool_call_id);
     const id = /^Task #(\S+) created/.exec(result.text)?.[1];
     if (result.is_error === true || id === undefined)
@@ -57,7 +99,7 @@ export function workStepsAfter(
     const kept = read.steps.some((one) => one.state !== "completed")
       ? read.steps
       : [];
-    return { steps: [...kept, { ...step, id }], adding };
+    return { ...read, steps: [...kept, { ...step, id }], adding };
   }
   if (payload.event !== "tool_use" && payload.event !== "assistant")
     return read;
@@ -69,14 +111,18 @@ export function workStepsAfter(
     if (!Array.isArray(input.todos)) return read;
     return {
       ...read,
-      steps: input.todos.flatMap((todo): WorkStep[] => {
-        const { content, status } = record(todo);
-        const text = words(content);
-        return text === null
-          ? []
-          : [{ id: null, text, state: stateOf(status), turnId }];
-      }),
+      steps: wholeList(input.todos, turnId, ({ content, status }) => ({
+        text: content,
+        state: stateOf(status),
+      })),
     };
+  }
+  if (call.name === PROGRESS_TOOL) {
+    const steps = wholeList(input.steps, turnId, ({ title, state }) => ({
+      text: title,
+      state: NOTED_STATE[String(state)] ?? "pending",
+    }));
+    return { ...read, noting: new Map([...read.noting, [call.id, steps]]) };
   }
   if (call.name === "TaskCreate") {
     const text = words(input.subject);

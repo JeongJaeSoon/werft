@@ -93,6 +93,31 @@ describe("에이전트가 쓰는 할 일 목록", () => {
     ).toEqual(["pending 새 일", "pending 그다음 일"]);
   });
 
+  test("진행 글의 단계는 받아들여진 마지막 것이 지금의 목록이다", () => {
+    const noted = (error: boolean, ...states: string[]) => {
+      const made = call("mcp__werft__update_progress", {
+        steps: states.map((state, n) => ({ title: `단계 ${n}`, state })),
+      });
+      return [
+        made.frame,
+        frame("tool_result", {
+          tool_result: {
+            tool_call_id: made.callId,
+            is_error: error,
+            text: "",
+          },
+        }),
+      ];
+    };
+    expect(
+      shown(
+        ...noted(false, "now", "left", "left"),
+        ...noted(false, "done", "now", "left"),
+        ...noted(true, "done", "done", "done"),
+      ),
+    ).toEqual(["completed 단계 0", "in_progress 단계 1", "pending 단계 2"]);
+  });
+
   test("도우미의 목록과 가린 글은 넣지 않는다", () => {
     expect(
       shown(
