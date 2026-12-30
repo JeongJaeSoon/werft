@@ -160,7 +160,7 @@ import {
   TeamDirectoryScreen,
   teamDirectorySearch,
 } from "./routes/team-directory.tsx";
-import { TeamDetailScreen, TeamsScreen } from "./routes/teams.tsx";
+import { TeamDetailScreen, TeamsLayout } from "./routes/teams.tsx";
 import {
   gitHubSetupSearch,
   WorkspaceGitHubRoute,
@@ -280,7 +280,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 멤버, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
+// 멤버 and 초대 are tabs of one page.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -305,30 +305,47 @@ const memberFrozen = createRoute({
   component: MemberFrozenScreen,
 });
 
-const teams = createRoute({
-  getParentRoute: () => members,
-  path: "teams",
-  component: TeamsScreen,
-});
-
-const team = createRoute({
-  getParentRoute: () => members,
-  path: "teams/$teamId",
-  component: TeamDetailScreen,
-});
-
 const invites = createRoute({
   getParentRoute: () => members,
   path: "invites",
   component: InvitesScreen,
 });
 
-// Every team, read by any member; changes stay under 멤버 › 팀.
-const teamDirectory = createRoute({
+// Every team, read by any member; who may change one does it here too.
+const teams = createRoute({
   getParentRoute: () => authed,
   path: "/teams",
+  component: TeamsLayout,
+});
+
+const teamDirectory = createRoute({
+  getParentRoute: () => teams,
+  path: "/",
   validateSearch: teamDirectorySearch,
   component: TeamDirectoryScreen,
+});
+
+const team = createRoute({
+  getParentRoute: () => teams,
+  path: "$teamId",
+  component: TeamDetailScreen,
+});
+
+// Where the teams were while they were a tab of the members page.
+const formerTeams = createRoute({
+  getParentRoute: () => authed,
+  path: "/members/teams",
+  beforeLoad: () => {
+    throw redirect({ to: "/teams", replace: true });
+  },
+});
+
+const formerTeam = createRoute({
+  getParentRoute: () => authed,
+  path: "/members/teams/$teamId",
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/teams/$teamId", params, replace: true });
+  },
 });
 
 const sessions = createRoute({
@@ -859,15 +876,10 @@ const routeTree = root.addChildren([
   authed.addChildren([
     home,
     inbox,
-    members.addChildren([
-      memberList,
-      memberKeys,
-      memberFrozen,
-      teams,
-      team,
-      invites,
-    ]),
-    teamDirectory,
+    members.addChildren([memberList, memberKeys, memberFrozen, invites]),
+    teams.addChildren([teamDirectory, team]),
+    formerTeams,
+    formerTeam,
     agents,
     newAgent,
     agent,

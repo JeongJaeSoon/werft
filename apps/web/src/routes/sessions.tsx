@@ -314,7 +314,7 @@ export function SessionTabs({
             count={expiring || undefined}
             className={trigger}
           >
-            {t("sessionCleanups.nav")}
+            {t("menu.sessionCleanups")}
           </TabsTrigger>
         ) : null}
         {hides ? (
@@ -329,7 +329,7 @@ export function SessionTabs({
             }
             className={trigger}
           >
-            {t("hiddenConversations.nav")}
+            {t("menu.hiddenConversations")}
           </TabsTrigger>
         ) : null}
       </TabsList>
@@ -384,7 +384,7 @@ export function SessionsScreen() {
   };
   return (
     <Page
-      title={t("sessionList.adminTitle")}
+      title={t("menu.sessions")}
       description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
       actions={
         stopsById ? (

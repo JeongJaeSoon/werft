@@ -62,7 +62,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     secrets.some((secret) => heldBack(secret).length > 0),
   );
   const asked = useAgentRequests(agent.id);
-  const title = t("secrets.title");
+  const title = t("menu.secrets");
   if (listed.isPending)
     return (
       <SettingsSection title={title}>

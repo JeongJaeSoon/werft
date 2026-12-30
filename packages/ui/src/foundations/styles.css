@@ -206,6 +206,53 @@
       background-image: none;
     }
   }
+  /*
+   * A phone's top line says the page's title (`data-phone-titled` around the
+   * page): the h1 stays for screen readers, what else the head says stays in
+   * the page, and a head with nothing else to say takes no room. A state and
+   * its numbers read as one line of words.
+   */
+  @media (width < 48rem) {
+    [data-phone-titled] [data-slot="page-header"] {
+      & h1,
+      &:not(:has([data-head-has], [data-head-part]:not(:empty))) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      & [data-slot="page-title"] {
+        display: contents;
+      }
+      & p {
+        margin-top: 0;
+      }
+      > div:first-child:has(
+          [data-slot="page-title"] ~ [data-head-part]:not(:empty)
+        ) {
+        display: block;
+        > div {
+          display: inline-flex;
+          vertical-align: bottom;
+        }
+        > p,
+        > p :is(span, div) {
+          display: inline;
+        }
+        > p :is(span, a):not(:first-child) {
+          margin-inline-start: 0.3rem;
+        }
+        > p::before {
+          content: " · ";
+        }
+      }
+    }
+  }
+
   /* As wide as the detail panel's column needs: only there is a row picked. */
   @container (min-width: 70rem) {
     [data-slot="table-container"]:not([data-framed])
@@ -1158,7 +1205,8 @@
 
     /* Two of a page's actions share its width, or take a line each where their
        words do not fit; one keeps its own. */
-    [data-slot="page-actions"] > div:only-child {
+    [data-slot="page-actions"]
+      > div:first-child:not(:has(~ :not([data-head-part]))) {
       flex: 1 1 auto;
     }
     [data-slot="page-actions"]
@@ -1167,7 +1215,8 @@
         [data-werft-button]:not([data-size^="icon"]) ~ *,
         [data-slot="page-actions"] > div ~ *
       ),
-    [data-slot="page-actions"] > div:not(:only-child) {
+    [data-slot="page-actions"]
+      > div:is(:not(:first-child), :has(~ :not([data-head-part]))) {
       flex: 1 1 0;
       min-width: min-content;
       --werft-press-scale: 0.98;

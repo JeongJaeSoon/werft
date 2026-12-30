@@ -51,6 +51,7 @@ import { useSentPress } from "../components/sent-press.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { TEAM_ROLE_LABEL } from "./team-directory.tsx";
 
 type TeamMember = TeamDetail["members"][number];
 
@@ -171,11 +172,11 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
             : done.length === 1
               ? t("teams.roleChanged", {
                   name: nameOf(first),
-                  role: t(`teams.role.${to}`),
+                  role: t(TEAM_ROLE_LABEL[to]),
                 })
               : t("teams.rolesChanged", {
                   count: done.length,
-                  role: t(`teams.role.${to}`),
+                  role: t(TEAM_ROLE_LABEL[to]),
                 }),
         );
       }
@@ -271,7 +272,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                     value={value}
                     count={countOf(value)}
                   >
-                    {t(`teams.role.${value}`)}
+                    {t(TEAM_ROLE_LABEL[value])}
                   </SegmentedControlItem>
                 ))}
               </SegmentedControl>
@@ -357,7 +358,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
               <EmptyState
                 className="w-full"
                 title={t("teams.filter.empty", {
-                  role: t(`teams.role.${roleFilter as TeamMemberRole}`),
+                  role: t(TEAM_ROLE_LABEL[roleFilter as TeamMemberRole]),
                 })}
               />
             )
@@ -442,7 +443,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                           {name}
                         </Text>
                         {member.role === "manager" ? (
-                          <Badge>{t("teams.role.manager")}</Badge>
+                          <Badge>{t("role.teamManager")}</Badge>
                         ) : null}
                       </span>
                     </TableCell>
@@ -864,7 +865,7 @@ function AddMembersForm({
           >
             {(["member", "manager"] as const).map((value) => (
               <SegmentedControlItem key={value} value={value}>
-                {t(`teams.role.${value}`)}
+                {t(TEAM_ROLE_LABEL[value])}
               </SegmentedControlItem>
             ))}
           </SegmentedControl>

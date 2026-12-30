@@ -427,7 +427,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
             hash="acc-people"
             replace
           >
-            {t("agent.tabs.permissions")}
+            {t("menu.people")}
           </Link>
         </MoreLink>
       }

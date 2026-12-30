@@ -426,7 +426,7 @@ export function useHomeTodos(now: number) {
         ) : action === "managing_channel_unset" ? (
           // The managing channel is the team's, so its fix is on the team's page.
           <Link
-            to="/members/teams/$teamId"
+            to="/teams/$teamId"
             params={{ teamId: agent.managing_team_id }}
           />
         ) : (

@@ -103,7 +103,7 @@ function Library() {
 
   return (
     <Page
-      title={t("skills.title")}
+      title={t("menu.skills")}
       description={t("skills.description")}
       actions={
         manages ? (
@@ -174,8 +174,8 @@ function SkillTable({
   if (skills.data.items.length === 0)
     return <EmptyState framed title={t("skills.empty")} />;
   return (
-    <TableContainer label={t("skills.title")} framed>
-      <Table aria-label={t("skills.title")} stackOnPhone>
+    <TableContainer label={t("menu.skills")} framed>
+      <Table aria-label={t("menu.skills")} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={2}>

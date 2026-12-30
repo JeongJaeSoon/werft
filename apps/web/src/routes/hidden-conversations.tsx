@@ -90,7 +90,7 @@ export function HiddenConversationsScreen() {
   }
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <Page title={t("sessionList.adminTitle")}>
+      <Page title={t("menu.sessions")}>
         <HiddenConversations />
       </Page>
     </ToastProvider>
@@ -610,7 +610,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
     <Section
       title={
         <>
-          {t("hiddenConversations.nav")}
+          {t("menu.hiddenConversations")}
           <Count of={listed.data} />
         </>
       }
@@ -644,7 +644,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
               {t("hiddenConversations.noMatch")}
             </Text>
           ) : (
-            <TableContainer label={t("hiddenConversations.nav")}>
+            <TableContainer label={t("menu.hiddenConversations")}>
               <Table stackOnPhone>
                 <TableHeader>
                   <TableRow>

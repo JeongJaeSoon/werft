@@ -43,7 +43,7 @@ export function SecretsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
     return (
-      <Page title={t("secrets.title")}>
+      <Page title={t("menu.secrets")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
@@ -75,7 +75,7 @@ function Secrets() {
   );
   return (
     <Page
-      title={t("secrets.title")}
+      title={t("menu.secrets")}
       description={t("secrets.workspace.description")}
       // On both tabs: under the title on a phone, it holds the tabs' place.
       actions={listed.isSuccess ? addButton("default") : null}
@@ -94,10 +94,10 @@ function Secrets() {
       >
         <TabsList
           variant="line"
-          aria-label={t("secrets.title")}
+          aria-label={t("menu.secrets")}
           className={TAB_ROW}
         >
-          <TabsTrigger value="list">{t("secrets.title")}</TabsTrigger>
+          <TabsTrigger value="list">{t("menu.secrets")}</TabsTrigger>
           <TabsTrigger value="requests">
             {t("secrets.requests.title")}
           </TabsTrigger>
@@ -139,13 +139,13 @@ function Secrets() {
             {t("secrets.onlyOne")} {before}
             <Link asChild>
               <RouterLink to="/settings/workspace/mcp-servers">
-                {t("settings.mcp.nav")}
+                {t("menu.mcp")}
               </RouterLink>
             </Link>
             {between}
             <Link asChild>
               <RouterLink to="/settings/workspace/integrations/slack">
-                {t("integrations.nav")}
+                {t("menu.slack")}
               </RouterLink>
             </Link>
             {after}

@@ -77,7 +77,6 @@ import {
   MemberActionDialog,
   UnconfirmedTokensDialog,
 } from "./member-dialogs.tsx";
-import { TeamCreateButton } from "./team-create-dialog.tsx";
 
 type MemberAction = "role" | "disable" | "enable" | "unblock";
 
@@ -136,14 +135,12 @@ export function memberRefusal(
 }
 
 /**
- * The 멤버 page: its head and the 멤버 · 팀 · 초대 tabs, each an address of its
- * own. A tab the viewer may not manage is not offered; 팀 always is, since
- * anyone sees the teams they are in there.
+ * The 멤버 page: its head and the 멤버 · 초대 tabs, each an address of its own,
+ * for who may manage members.
  */
 export function MembersLayout() {
   const { t } = useI18n();
-  // One toast for the tabs and the team pages under them, so a notice
-  // outlives the screen that raised it.
+  // One toast for the tabs, so a notice outlives the screen that raised it.
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <MembersPage />
@@ -162,39 +159,25 @@ function MembersPage() {
   ).length;
   // The router also serves a tab with a slash at its end.
   const path = pathname.replace(/\/$/, "");
-  const onTeamList = path === "/members/teams";
-  const onTeams = onTeamList || path.startsWith("/members/teams/");
   const onInvites = path === "/members/invites";
 
   // The open tab's one primary action sits at the head's end, as on the
   // agents page.
   return (
     <Page
-      title={t("nav.members")}
-      description={onTeams || manages ? undefined : t("members.withheld")}
-      actions={
-        path === "/members" || onInvites ? (
-          <InviteButton />
-        ) : onTeamList ? (
-          <TeamCreateButton />
-        ) : undefined
-      }
+      title={t("menu.members")}
+      description={manages ? undefined : t("members.withheld")}
+      actions={path === "/members" || onInvites ? <InviteButton /> : undefined}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <LinkTabs aria-label={t("members.tabs")}>
-          {manages ? (
-            <LinkTab asChild current={!onTeams && !onInvites}>
+        {/* Nothing to choose between for who may not manage members. */}
+        {manages ? (
+          <LinkTabs aria-label={t("members.tabs")}>
+            <LinkTab asChild current={!onInvites}>
               <Link to="/members" activeOptions={{ exact: true }}>
-                {t("members.tab.members")}
+                {t("menu.members")}
               </Link>
             </LinkTab>
-          ) : null}
-          <LinkTab asChild current={onTeams}>
-            <Link to="/members/teams" activeOptions={{ exact: true }}>
-              {t("members.tab.teams")}
-            </Link>
-          </LinkTab>
-          {manages ? (
             <LinkTab
               asChild
               current={onInvites}
@@ -209,8 +192,8 @@ function MembersPage() {
                 {t("members.tab.invites")}
               </Link>
             </LinkTab>
-          ) : null}
-        </LinkTabs>
+          </LinkTabs>
+        ) : null}
         <Outlet />
       </div>
     </Page>
@@ -668,7 +651,7 @@ function MemberTable({
                       </Text>
                     ) : null}
                     {member.primary_owner ? (
-                      <Badge variant="gray">{t("permissions.owner")}</Badge>
+                      <Badge variant="gray">{t("role.primaryOwner")}</Badge>
                     ) : member.role === "member" ? null : (
                       <RoleBadge role={member.role} />
                     )}

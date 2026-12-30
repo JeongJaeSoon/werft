@@ -115,7 +115,7 @@ export function SkillVersionScreen() {
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
         <Link to="/settings/workspace/skills" activeOptions={{ exact: true }}>
-          {t("skills.title")}
+          {t("menu.skills")}
         </Link>
       </PageBreadcrumbLink>
       <PageBreadcrumbLink asChild>

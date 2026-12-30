@@ -653,6 +653,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/package-security/index.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/agent-error.ts",
+  "packages/contracts/src/shared/console-menu.ts",
   "packages/contracts/src/shared/error-definitions.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/input-rules.ts",

@@ -10,7 +10,7 @@ const root = join(import.meta.dir, "..");
 const DEFINITIONS = [
   "apps/web/src/test-support/old-menu-names.ts",
   // What the menu search still finds a renamed screen by.
-  "apps/web/src/components/former-names.ts",
+  "apps/web/src/menu/screens.ts",
 ];
 // The only lines that may match. The test expects exactly these, so an entry
 // whose line changes or moves has to be updated or removed.

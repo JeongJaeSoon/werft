@@ -54,12 +54,12 @@ export function WorkspaceSettingsScreen() {
   });
   if (!manages)
     return (
-      <Page title={t("workspace.general")}>
+      <Page title={t("menu.general")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
-    <Page title={t("workspace.general")}>
+    <Page title={t("menu.general")}>
       <SectionNavLayout
         label={t("workspace.sections")}
         groups={[

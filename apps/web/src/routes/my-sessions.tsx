@@ -168,7 +168,7 @@ export function MySessionsScreen() {
   const picked = rows.find((session) => session.id === opened.id) ?? rows[0];
   const busy = stale || listed.busy;
   return (
-    <Page title={t("shell.mySessions")} description={t("mySessions.intro")}>
+    <Page title={t("menu.mySessions")} description={t("mySessions.intro")}>
       <DetailPanelRoot
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
@@ -373,7 +373,7 @@ function MySessionsTable({
   const cost = pageCost(sessions);
   const costSum = t(paged ? "pagination.costSum" : "sessionList.admin.costSum");
   return (
-    <TableContainer label={t("shell.mySessions")}>
+    <TableContainer label={t("menu.mySessions")}>
       <Table stackOnPhone={true}>
         <TableHeader>
           <TableRow>

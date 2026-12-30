@@ -143,7 +143,7 @@ export function ConversationRuntimesScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("conversationRuntimes.title")}
+        title={t("menu.responseServers")}
         description={t("conversationRuntimes.description")}
       >
         <Seats />

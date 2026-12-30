@@ -84,7 +84,7 @@ export function SkillDetailScreen() {
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
         <Link to={LIST} activeOptions={{ exact: true }}>
-          {t("skills.title")}
+          {t("menu.skills")}
         </Link>
       </PageBreadcrumbLink>
     </PageBreadcrumb>

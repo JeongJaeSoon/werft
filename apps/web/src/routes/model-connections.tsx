@@ -163,7 +163,7 @@ export function ModelConnections() {
 
   return (
     <Page
-      title={t("settings.connections.title")}
+      title={t("menu.models")}
       description={t("settings.connections.description")}
     >
       <KeyServiceNotice />

@@ -116,7 +116,7 @@ function Repositories() {
     return <StatusScreen kind="forbidden" />;
   return (
     <Page
-      title={t("skills.title")}
+      title={t("menu.skills")}
       description={t("skills.repos.description")}
       actions={
         <Button

@@ -103,7 +103,7 @@ export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
       <TooltipTrigger asChild={true}>
         {action === "managing_channel_unset" ? (
           <RouterLink
-            to="/members/teams/$teamId"
+            to="/teams/$teamId"
             params={{ teamId: agent.managing_team_id }}
             aria-label={t("agents.slackActionShort")}
             data-slot="slack-action"

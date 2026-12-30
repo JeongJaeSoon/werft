@@ -253,7 +253,7 @@ export function AchievementRulesScreen() {
 
   return (
     <Page
-      title={t("achievements.title")}
+      title={t("menu.achievements")}
       description={t("achievementRules.description")}
       actions={
         <>

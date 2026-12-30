@@ -97,7 +97,7 @@ function PackageSecurityPage({
     return <StatusScreen kind="not-found" />;
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <Page title={t("packageSecurity.nav")}>
+      <Page title={t("menu.packageSecurity")}>
         <Alerts />
         <SecurityTabs current={current} />
         {children}
@@ -112,7 +112,7 @@ function SecurityTabs({ current }: { readonly current: Path }) {
     ?.pages[0]?.pending_count;
   return (
     <ScreenTabs
-      label="packageSecurity.nav"
+      label="menu.packageSecurity"
       current={current}
       tabs={[
         {

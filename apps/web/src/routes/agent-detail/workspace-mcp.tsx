@@ -203,7 +203,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   });
   const busy = save.isPending || block.isPending;
 
-  const title = t("agentWorkspaceMcp.title");
+  const title = t("menu.mcp");
   if (servers.isPending)
     return (
       <SettingsSection title={title}>

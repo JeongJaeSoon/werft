@@ -99,11 +99,11 @@ export function AchievementTabs({
 }) {
   return (
     <ScreenTabs
-      label="achievements.title"
+      label="menu.achievements"
       current={current}
       tabs={[
-        { to: "/achievements", label: "achievements.title" },
-        { to: "/achievements/rules", label: "achievementRules.nav" },
+        { to: "/achievements", label: "menu.achievements" },
+        { to: "/achievements/rules", label: "menu.achievementRules" },
       ]}
     />
   );
@@ -191,7 +191,7 @@ export function AchievementsScreen() {
 
   return (
     <Page
-      title={t("achievements.title")}
+      title={t("menu.achievements")}
       description={t("achievements.description")}
     >
       <AchievementTabs current="/achievements" />

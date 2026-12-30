@@ -124,7 +124,7 @@ export function SessionCleanupsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("sessionList.adminTitle")}
+        title={t("menu.sessions")}
         description={t("sessionCleanups.description")}
       >
         <Cleanups />

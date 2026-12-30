@@ -157,7 +157,7 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
     onSettled: reread,
   });
 
-  const title = t("agentSkills.title");
+  const title = t("menu.skills");
   if (attached.isPending)
     return (
       <SettingsSection title={title}>

@@ -75,8 +75,8 @@ function setupOf(agentId: string) {
       first: screen("workspace_mcp"),
       ...screen("agent_mcp"),
       docs: docsOf("agents/mcp-servers"),
-      who: "This menu is where an agent manager connects the agent's own account. A person connects their own account of a server at `own_account`, and no manager does it for them.",
-      own_account: { menu: "My account > Linked accounts", path: "/account" },
+      who: `This menu is where ${agentWhoOf("agent_manager")} connects the agent's own account. A person connects their own account of a server at \`own_account\`, and no manager does it for them.`,
+      own_account: screen("own_accounts"),
     },
     skills: {
       first: screen("workspace_skills"),

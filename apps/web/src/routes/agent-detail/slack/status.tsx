@@ -2,6 +2,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import {
   Button,
   Code,
+  cn,
   IntegrationHeader,
   Link,
   MoreLink,
@@ -10,7 +11,7 @@ import {
   StatusText,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import { SlackMark } from "../../../components/brand-marks.tsx";
 import { homeChannelText } from "../../../components/channel-text.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
@@ -56,7 +57,6 @@ export function SlackHeader({
   readonly dmEnabled: boolean;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
   const { app, identities, identity, record } = slack;
   const bindings = useSlackBindings(agentId);
   const home = bindings.data?.items.find((row) => row.home);
@@ -147,13 +147,12 @@ export function SlackHeader({
     <section
       id={SECTION.slack}
       tabIndex={-1}
-      aria-labelledby={titleId}
-      className={SECTION_TARGET}
+      aria-label="Slack"
+      className={cn(SECTION_TARGET, "flex flex-col gap-4 empty:hidden")}
     >
       <IntegrationHeader
         icon={SlackMark}
         title="Slack"
-        titleId={titleId}
         status={
           app.isPending ? (
             placeholder(true)

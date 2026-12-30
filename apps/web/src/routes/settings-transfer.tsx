@@ -119,7 +119,7 @@ export function SettingsTransferScreen() {
       <Transfer />
     </ToastProvider>
   ) : (
-    <Page title={t("settingsTransfer.title")}>
+    <Page title={t("menu.settingsTransfer")}>
       <StatusScreen kind="forbidden" />
     </Page>
   );
@@ -167,7 +167,7 @@ function Transfer() {
       />
     );
   return (
-    <Page title={t("settingsTransfer.title")}>
+    <Page title={t("menu.settingsTransfer")}>
       {step.at === "done" ? (
         <Done
           step={step}
@@ -884,7 +884,7 @@ function Done({
   ] as const;
   return (
     <SectionNavLayout
-      label={t("settingsTransfer.title")}
+      label={t("menu.settingsTransfer")}
       groups={[
         {
           items: parts

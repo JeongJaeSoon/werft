@@ -153,7 +153,7 @@ const SCREEN = {
   personal: {
     section: "api-keys",
     create: "/account/api-keys/new",
-    title: "nav.apiKeys",
+    title: "menu.personalKeys",
     intro: "apiKeys.personalIntro",
     newTitle: "apiKeys.newPersonalTitle",
     list: "apiKeys.listPersonal",
@@ -408,12 +408,12 @@ export function OrgKeysScreen() {
   const { t } = useI18n();
   if (!useHasPermission("api_key.manage"))
     return (
-      <Page title={t("apiKeys.orgTitle")}>
+      <Page title={t("menu.apiKeys")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
-    <Page title={t("apiKeys.orgTitle")} description={t("apiKeys.orgIntro")}>
+    <Page title={t("menu.apiKeys")} description={t("apiKeys.orgIntro")}>
       <SettingsSection
         title={t("apiKeys.orgIssued")}
         rows={

@@ -125,11 +125,10 @@ export default function SlackTab({
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
   const searchShown = connected && manages;
-  // The card and what this agent does in Slack, then the danger zone, which
-  // exists only while there is an app to revoke or delete. Before the first
-  // install there are no channels yet.
+  // What this agent does in Slack, then the danger zone, which exists only
+  // while there is an app to revoke or delete. Before the first install there
+  // are no channels yet.
   const keys: readonly SectionKey[] = [
-    "slack",
     ...(connected ? (["mode", "channels"] as const) : []),
     ...(searchShown ? (["search"] as const) : []),
     ...(connected && !homeStep ? (["judgments"] as const) : []),

@@ -167,7 +167,7 @@ function Returning({ member }: { readonly member: MemberRow }) {
       <Line>
         {t("members.enableRole", {
           role: member.primary_owner
-            ? t("permissions.owner")
+            ? t("role.primaryOwner")
             : roleLabel(t, member.role as WorkspaceRole),
         })}
       </Line>

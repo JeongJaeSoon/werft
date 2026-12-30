@@ -869,7 +869,7 @@ function NameStep({
           {everywhere ? (
             <AlertActions>
               <Button asChild variant="outline" size="sm">
-                <Link to="/members/teams">{t("agents.flow.toTeams")}</Link>
+                <Link to="/teams">{t("agents.flow.toTeams")}</Link>
               </Button>
             </AlertActions>
           ) : null}

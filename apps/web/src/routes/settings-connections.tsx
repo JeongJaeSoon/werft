@@ -15,7 +15,7 @@ export function ConnectionsScreen() {
 
   if (!owns)
     return (
-      <Page title={t("settings.connections.title")}>
+      <Page title={t("menu.models")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );

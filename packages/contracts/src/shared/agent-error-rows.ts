@@ -4,6 +4,7 @@
  * this file and those `agent-error.ts` imports beside it.
  */
 import type { AgentWhere } from "./agent-screens.ts";
+import { CONSOLE_ROLES } from "./console-menu.ts";
 
 export const AGENT_NEXT_VALUES = [
   /** Change the call and make it again. */
@@ -19,14 +20,20 @@ export const AGENT_NEXT_VALUES = [
 ] as const;
 export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
 
+/** A role in a sentence, with what the console calls it in its languages. */
+const roleSaid = (words: string, role: keyof typeof CONSOLE_ROLES) => {
+  const { en, ko, ja } = CONSOLE_ROLES[role];
+  return `${words} (in English ${en}, in Korean ${ko}, in Japanese ${ja})`;
+};
+const OWNER = roleSaid("a workspace owner", "owner");
+const MANAGER = roleSaid("a manager of this agent", "agentManager");
+
 /** Who can change it, by what they are to the agent or the installation. */
 export const AGENT_WHO = {
-  workspace_owner: "a workspace owner",
-  address_opener:
-    "Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else: a manager of this agent cannot. Can send the owner a request, these two alone: the person who asked for this work (in Korean 이 일을 시킨 사람, in Japanese この作業を頼んだ人), most often the one you are answering, and a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Never say any workspace member can. A guest or someone from another organization who asked cannot, and asks a manager to. Tell the person all of this",
-  agent_manager: "a manager of this agent or a workspace owner",
-  agent_team:
-    "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
+  workspace_owner: OWNER,
+  address_opener: `Can allow it: ${OWNER}, nobody else: a manager of this agent cannot. Can send the owner a request, these two alone: the person who asked for this work (in Korean 이 일을 시킨 사람, in Japanese この作業を頼んだ人), most often the one you are answering, and ${MANAGER}. Never say any workspace member can. A guest or someone from another organization who asked cannot, and asks a manager to. Tell the person all of this`,
+  agent_manager: `${MANAGER} or ${OWNER}`,
+  agent_team: `${MANAGER}, someone in a team it is assigned to, or ${OWNER}`,
   requester: "the person who asked for this",
   approver: "a person who may approve in this session",
   merger: "a person who may merge on GitHub",

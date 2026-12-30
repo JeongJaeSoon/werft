@@ -615,13 +615,13 @@ function Elsewhere({ agentId }: { readonly agentId: string | undefined }) {
           to="/operations/usage"
           search={agentId ? { agent_id: agentId } : {}}
         >
-          {t("nav.operations")}
+          {t("menu.usage")}
         </RouterLink>
       </Link>
     ),
     "{audit}": (
       <Link asChild>
-        <RouterLink to="/audit-log">{t("auditLog.nav")}</RouterLink>
+        <RouterLink to="/audit-log">{t("menu.auditLog")}</RouterLink>
       </Link>
     ),
   };

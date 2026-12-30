@@ -252,7 +252,7 @@ export function Assignments({
               {current.facts.email ? (
                 <Text variant="sub" className="[overflow-wrap:anywhere]">
                   {current.facts.primaryOwner
-                    ? `${current.facts.email} · ${t("permissions.owner")}`
+                    ? `${current.facts.email} · ${t("role.primaryOwner")}`
                     : current.facts.email}
                 </Text>
               ) : null}
@@ -417,7 +417,7 @@ export function AddTarget({
                     t(
                       facts.target.kind === "team"
                         ? "permissions.team"
-                        : "permissions.user",
+                        : "role.member",
                     )}
                 </Text>
               </FieldLabel>

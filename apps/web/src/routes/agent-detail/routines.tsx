@@ -456,8 +456,8 @@ function RoutineTable({
     next: t("agent.routines.column.next"),
   };
   return (
-    <TableContainer label={t("agent.routines.title")}>
-      <Table aria-label={t("agent.routines.title")} stackOnPhone>
+    <TableContainer label={t("menu.routines")}>
+      <Table aria-label={t("menu.routines")} stackOnPhone>
         <TableHeader>
           <TableRow>
             {(Object.keys(RATIOS) as (keyof typeof RATIOS)[]).map((key) => (

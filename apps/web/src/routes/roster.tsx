@@ -373,7 +373,7 @@ function RosterRow({
           ) : null}
           {manager ? (
             <Badge variant="gray" data-slot="manager-tag" className="shrink-0">
-              {t("roster.manager")}
+              {t("role.agentManager")}
             </Badge>
           ) : null}
         </span>
@@ -433,7 +433,7 @@ function AgentPanel({
           </Heading>
           {manager ? (
             <Badge variant="gray" className="shrink-0">
-              {t("roster.manager")}
+              {t("role.agentManager")}
             </Badge>
           ) : null}
         </div>

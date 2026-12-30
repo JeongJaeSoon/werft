@@ -7,6 +7,7 @@ import type {
   UpdateGitHubWebhookSettingsRequest,
   UpdateGitHubWebhookSettingsResponse,
 } from "@werft-ai/contracts";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import type {
   GitHubWebhookApp,
   GitHubWebhookDeliveryStore,
@@ -20,6 +21,8 @@ import {
 } from "@werft-ai/platform";
 import { GITHUB_WEBHOOK_PATH } from "./routes/github/github-webhook.ts";
 import { parseEventsPublicUrl } from "./slack-config.ts";
+
+const SETTINGS = workspacePathOf("github").en;
 
 export const githubWebhookUrlOf = (base: string): string =>
   `${base}${GITHUB_WEBHOOK_PATH}`;
@@ -235,18 +238,17 @@ export async function importGitHubWebhookBaseUrl(
   const value = parseEventsPublicUrl(raw.trim());
   if (value === null) {
     return [
-      "GITHUB_WEBHOOK_BASE_URL was not carried in: it is not an https URL without a query. Set the webhook address in Settings > Connections & tools > App integrations > GitHub, then remove it",
+      `GITHUB_WEBHOOK_BASE_URL was not carried in: it is not an https URL without a query. Set the webhook address in ${SETTINGS}, then remove it`,
     ];
   }
   return (await store.importPublicUrl(value))
     ? [
-        "GITHUB_WEBHOOK_BASE_URL was carried into Settings > Connections & tools > App integrations > GitHub and is no longer read; remove it",
+        `GITHUB_WEBHOOK_BASE_URL was carried into ${SETTINGS} and is no longer read; remove it`,
       ]
     : ["Ignored removed settings: GITHUB_WEBHOOK_BASE_URL"];
 }
 
-const WEBHOOK_UNSET =
-  "GitHub skills sync without push webhooks (no webhook address saved in Settings > Connections & tools > App integrations > GitHub)";
+const WEBHOOK_UNSET = `GitHub skills sync without push webhooks (no webhook address saved in ${SETTINGS})`;
 
 /**
  * The store every reader uses: a read first finishes the carry-over, so no

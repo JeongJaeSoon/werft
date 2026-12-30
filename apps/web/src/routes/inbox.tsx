@@ -699,7 +699,7 @@ function Inbox() {
   }
 
   return (
-    <Page title={t("nav.inbox")}>
+    <Page title={t("menu.inbox")}>
       <DetailPanelRoot
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
@@ -980,7 +980,7 @@ function setupTarget({
 }) {
   return action === "managing_channel_unset"
     ? ({
-        to: "/members/teams/$teamId",
+        to: "/teams/$teamId",
         params: { teamId: agent.managing_team_id },
       } as const)
     : ({
@@ -1184,7 +1184,7 @@ function SetupDetail({
             { label: t("inbox.setup.agent"), value: agent.name },
             {
               label: t("inbox.setup.role.label"),
-              value: t("inbox.setup.role.value"),
+              value: t("role.agentManager"),
             },
             { label: t("inbox.setup.team"), value: agent.managing_team_name },
             {

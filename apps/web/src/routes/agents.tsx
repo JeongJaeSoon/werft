@@ -110,7 +110,7 @@ export function AgentTabs({
   if (!namesAdmins && approvals.access !== "some") return null;
   return (
     <ScreenTabs
-      label="agents.title"
+      label="menu.agents"
       current={current}
       tabs={[
         { to: "/agents", label: "agents.tabs.all", count: counts?.all },
@@ -118,7 +118,7 @@ export function AgentTabs({
           ? [
               {
                 to: "/agents/ownerless",
-                label: "agentsWithoutManager.nav",
+                label: "menu.agentsWithoutManager",
                 count: counts?.without_manager,
               } as const,
             ]
@@ -127,7 +127,7 @@ export function AgentTabs({
           ? [
               {
                 to: SLACK_APPROVALS_PATH,
-                label: "slackApprovals.nav",
+                label: "menu.slackApprovals",
                 count: approvals.left || undefined,
                 waits: true,
               } as const,
@@ -158,7 +158,7 @@ export function AgentsScreen() {
 
   return (
     <Page
-      title={t("agents.title")}
+      title={t("menu.agents")}
       actions={
         failed ? undefined : (
           <ReasonButton
@@ -618,7 +618,7 @@ function AgentTable({
   };
   const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
   const table = (
-    <TableContainer label={t("agents.title")}>
+    <TableContainer label={t("menu.agents")}>
       <Table stackOnPhone={true}>
         <TableHeader>
           <TableRow>

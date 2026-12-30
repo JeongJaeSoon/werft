@@ -64,7 +64,7 @@ export function WorkspacePermissionsScreen() {
   );
   if (!query.data)
     return (
-      <Page title={t("permissions.title")}>
+      <Page title={t("menu.roles")}>
         {failure || <Skeleton lines={6} label={t("status.loading.title")} />}
       </Page>
     );
@@ -228,7 +228,7 @@ function Editor({
   const props = { data, policy, update };
   return (
     <Page
-      title={t("permissions.title")}
+      title={t("menu.roles")}
       actions={
         preview ? null : (
           <>

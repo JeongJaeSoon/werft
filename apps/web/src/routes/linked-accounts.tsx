@@ -256,7 +256,7 @@ export function LinkedAccounts() {
     <SettingsSection
       id={SECTION_ID}
       tabIndex={-1}
-      title={t("linked.title")}
+      title={t("menu.linkedAccounts")}
       titleRef={headingRef}
       description={t("linked.intro")}
       actions={
@@ -294,7 +294,7 @@ export function LinkedAccounts() {
             <RowList
               ref={listRef}
               variant="joined"
-              aria-label={t("linked.title")}
+              aria-label={t("menu.linkedAccounts")}
             >
               {ordered.map((row) => (
                 <AccountRow

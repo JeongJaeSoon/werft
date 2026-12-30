@@ -169,7 +169,7 @@ export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
     return (
-      <Page title={t("networkAccess.title")}>
+      <Page title={t("menu.network")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
@@ -210,7 +210,7 @@ function NetworkAccess() {
 
   return (
     <Page
-      title={t("networkAccess.title")}
+      title={t("menu.network")}
       description={t("networkAccess.description")}
       actions={
         <>
@@ -248,7 +248,7 @@ function NetworkAccess() {
         <TabsList
           ref={tabRow}
           variant="line"
-          aria-label={t("networkAccess.title")}
+          aria-label={t("menu.network")}
           className={TAB_ROW}
         >
           <TabsTrigger value="allowed">

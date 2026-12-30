@@ -19,13 +19,13 @@ import { Button } from "../primitives/button.tsx";
 import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
 
 /*
- * A list of the pages or sections inside one screen, on its left: settings
- * pages, or the sections of a long agent setting. Use it when there are four
- * or more siblings and people stay a while; two or three are LinkTabs, panels
- * switched in place are Tabs. From 1024px the list stands beside the page, 200px
- * wide. Below that it folds behind one line above the page that names where
- * you are, and the line opens the list as a bottom sheet. It lays
- * out a page, not a dialog.
+ * A list of the pages or sections inside one screen, on its right, so every
+ * page's own words start on one edge: the sections of a long setting. Use it
+ * when there are four or more siblings and people stay a while; two or three
+ * are LinkTabs, panels switched in place are Tabs. From 1024px the list stands
+ * beside the page, 200px wide. Below that it folds behind one line above the
+ * page that names where you are, and the line opens the list as a bottom
+ * sheet. It lays out a page, not a dialog.
  */
 
 // Tailwind's lg. The markup never depends on the width (CSS lays it out); only
@@ -36,9 +36,7 @@ const WIDE = {
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
-  // The list hangs a row's side padding (10px) out, so its words start on the
-  // page title's edge.
-  list: "max-lg:hidden lg:-my-1 lg:-mr-1 lg:-ml-3.5 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
+  list: "max-lg:hidden lg:-m-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
 } as const;
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
@@ -66,7 +64,7 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-4 lg:flex-row lg:gap-8",
+        "flex w-full flex-col gap-4 lg:flex-row-reverse lg:gap-8",
         className,
       )}
       {...props}
@@ -293,8 +291,8 @@ export type SideNavSectionsProps = {
 
 /**
  * The sections of one long page beside it: a link scrolls to its section and
- * focuses it, and the section being read stays marked as you scroll. The list
- * shows however short the page is, so every page of a kind keeps one layout.
+ * focuses it, and the section being read stays marked as you scroll. Fewer than
+ * four sections are seen without a list, so they have none.
  */
 export function SideNavSections({
   "aria-label": label,
@@ -335,6 +333,7 @@ export function SideNavSections({
       )}
     </SideNavLink>
   );
+  if (items.length < 4) return <>{children}</>;
   return (
     <SideNavLayout
       className={FOLDED_BAR_CLEARANCE}

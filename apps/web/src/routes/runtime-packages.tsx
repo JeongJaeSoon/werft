@@ -124,7 +124,7 @@ export function RuntimePackagesScreen() {
   const { t } = useI18n();
   return (
     <Page
-      title={t("runtimePackages.title")}
+      title={t("menu.runtimePackages")}
       description={t("runtimePackages.description")}
     >
       <RuntimePackages />

@@ -5,7 +5,7 @@ import {
   CommandSearch,
   type CommandSearchItem,
 } from "@werft-ai/ui";
-import { List, Search, Users } from "lucide-react";
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
@@ -14,8 +14,8 @@ import {
   type NavItem,
   useUnlistedScreens,
   useWorkspaceSettingsNavGroups,
-} from "./app-sidebar.tsx";
-import { FORMER_NAMES } from "./former-names.ts";
+} from "../menu/menus.ts";
+import { SCREENS } from "../menu/screens.ts";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useFoundRows } from "./menu-search-found.tsx";
 
@@ -31,18 +31,12 @@ const OTHER_OPEN_DIALOG = ["dialog", "alertdialog"]
   )
   .join(", ");
 
-// No rows of the sidebar's list, but screens to find.
-const WORK_SCREENS: readonly NavItem[] = [
-  { to: "/my-sessions", label: "shell.mySessions", icon: List },
-  { to: "/teams", label: "teams.title", icon: Users },
-];
-
 // The screens listed before anything is typed.
-const AT_REST: readonly NavItem["to"][] = [
-  "/inbox",
-  "/my-sessions",
-  "/teams",
-  "/",
+const AT_REST: readonly NavItem["id"][] = [
+  "inbox",
+  "mySessions",
+  "teams",
+  "home",
 ];
 
 const OPEN_EVENT = "werft:open-menu-search";
@@ -110,25 +104,20 @@ export function MenuSearch({
   }, []);
 
   const screens = t("shell.search.screens");
-  type Row = NavItem & { readonly hash?: string };
-  const rows = new Map<string, Row>();
+  const rows = new Map<string, NavItem>();
   const listed: CommandSearchItem[] = [];
-  const add = (item: Row, under?: MessageKey) => {
-    const id = `${item.label}:${item.to}`;
-    rows.set(id, item);
+  const add = (item: NavItem, under?: MessageKey) => {
+    rows.set(item.id, item);
     listed.push({
-      id,
+      id: item.id,
       group: screens,
       label: t(item.label),
       sub: under && t(under),
-      keywords: FORMER_NAMES[item.label],
+      keywords: SCREENS[item.id].former,
       icon: <item.icon aria-hidden="true" />,
     });
   };
-  const [work, admin] = groups;
-  for (const item of [...work.items, ...WORK_SCREENS, ...admin.items]) {
-    add(item);
-  }
+  for (const item of groups.flatMap(({ items }) => items)) add(item);
   // A settings page says which settings it is in, as the settings list does.
   for (const group of settings) {
     for (const item of group.items) add(item, group.label);
@@ -139,9 +128,7 @@ export function MenuSearch({
     ...found.items,
     ...(typed.trim()
       ? listed
-      : AT_REST.flatMap(
-          (to) => listed.find((item) => rows.get(item.id)?.to === to) ?? [],
-        )),
+      : AT_REST.flatMap((id) => listed.find((item) => item.id === id) ?? [])),
   ];
 
   const keys = isApple() ? "⌘K" : "Ctrl K";

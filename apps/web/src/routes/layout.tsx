@@ -14,6 +14,7 @@ import {
   useConsoleStream,
   useWerft,
 } from "@werft-ai/react";
+import { AgentFace } from "@werft-ai/react/components";
 import {
   APP_NAV_BESIDE,
   cn,
@@ -25,6 +26,7 @@ import {
   PageBreadcrumbLink,
   PageBreadcrumbProvider,
   PageFrame,
+  PageIconProvider,
   PhoneHeader,
   PhoneHeaderButton,
   PhoneTab,
@@ -48,16 +50,8 @@ import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
-import { agentPageOf } from "../components/agent-menu.tsx";
-import {
-  AppSidebar,
-  isSettingsPath,
-  type NavGroup,
-  type NavItem,
-  navItemFor,
-  useNavGroups,
-  useWorkspaceSettingsNavGroups,
-} from "../components/app-sidebar.tsx";
+import { agentPageOf, agentTabIcon } from "../components/agent-menu.tsx";
+import { AppSidebar } from "../components/app-sidebar.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { NewConversation } from "../components/new-conversation.tsx";
@@ -85,6 +79,16 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
+import {
+  isSettingsPath,
+  type NavGroup,
+  type NavItem,
+  navItemFor,
+  screenAt,
+  useNavGroups,
+  useWorkspaceSettingsNavGroups,
+} from "../menu/menus.ts";
+import { SCREENS, type ScreenIcon } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
@@ -276,6 +280,7 @@ function AuthedShell() {
   const pathname = usePathname();
   const head = usePhoneHead(groups, pathname);
   const threadHead = useThreadHead(pathname);
+  const icon = usePageIcon(pathname);
   useTabTitle(head.title);
   // Drawn on a phone only, not merely hidden from md: the tabs would repeat
   // the sidebar's rows by name in the document.
@@ -301,6 +306,7 @@ function AuthedShell() {
         {phone ? (
           <ShellPhoneHeader
             head={threadHead ?? head}
+            icon={head.own ? icon : null}
             slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
@@ -324,9 +330,11 @@ function AuthedShell() {
             </RefusalNote>
           ) : null}
           <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
-            <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
-              <Outlet />
-            </PhoneHeaderSlotProvider>
+            <PageIconProvider icon={icon}>
+              <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
+                <Outlet />
+              </PhoneHeaderSlotProvider>
+            </PageIconProvider>
           </PageBreadcrumbProvider>
         </ShellMain>
         {tabs ? <ShellPhoneTabs pathname={pathname} /> : null}
@@ -354,6 +362,45 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
   /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+
+const MORE_ICONS: Readonly<Record<string, ScreenIcon>> = {
+  "/dm": Bot,
+  "/more": Menu,
+  "/more/settings": SCREENS.workspaceSettings.icon,
+};
+
+/**
+ * The icon of the menu row the page is under, for its title. A conversation
+ * has none: its own head stands in the page.
+ */
+function usePageIcon(pathname: string): ReactNode {
+  const { client } = useWerft();
+  const tab = useAgentTab();
+  const agentId = (AGENT_PATH.exec(pathname) ??
+    ROUTINE_PATH.exec(pathname))?.[1];
+  // Read from the cache the screen fills.
+  const read = useQuery({
+    ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
+    enabled: false,
+  });
+  if (
+    [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
+      path.test(pathname),
+    )
+  )
+    return null;
+  if (agentId && agentId !== "new" && tab === "overview")
+    return read.data && !read.isError ? (
+      <AgentFace agent={read.data.agent} />
+    ) : null;
+  const screen = isAccountPath(pathname) ? "account" : screenAt(pathname);
+  const Icon =
+    agentId && agentId !== "new"
+      ? agentTabIcon(tab)
+      : (MORE_ICONS[pathname.replace(/(.)\/$/, "$1")] ??
+        (screen && SCREENS[screen].icon));
+  return Icon ? <Icon aria-hidden="true" /> : null;
+}
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;
 // Their buttons stand at the screen's foot, where the tabs would be.
@@ -461,7 +508,7 @@ function usePhoneHead(
     // list's name stands in.
     const title = sessionRead.isError ? null : sessionRead.data?.title;
     return {
-      title: title ?? t("shell.mySessions"),
+      title: title ?? t("menu.mySessions"),
       own: false,
       back: "/my-sessions",
     };
@@ -478,16 +525,16 @@ function usePhoneHead(
     return { title: t("shell.tab.more"), own: true };
   }
   if (/^\/more\/settings\/?$/.test(pathname)) {
-    return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
+    return { title: t("menu.workspaceSettings"), own: true, back: "/more" };
   }
-  // The teams page is no row of the nav; the phone reaches it from "More".
+  // On either side's menu, the phone reaches the teams from "More".
   if (/^\/teams\/?$/.test(pathname)) {
-    return { title: t("teams.directory.title"), own: true, back: "/more" };
+    return { title: t("menu.teams"), own: true, back: "/more" };
   }
   // Nor is the account page, with its key forms and the accounts' callbacks.
   if (isAccountPath(pathname)) {
     const own = /^\/account\/?$/.test(pathname);
-    return { title: t("nav.account"), own, back: own ? "/more" : "/account" };
+    return { title: t("menu.account"), own, back: own ? "/more" : "/account" };
   }
   const work = groups[0];
   // The settings come first: the owner side's "Workspace settings" row and the
@@ -502,7 +549,7 @@ function usePhoneHead(
   }
   // Nor are the person's own sessions.
   if (/^\/my-sessions\/?$/.test(pathname)) {
-    return { title: t("shell.mySessions"), own: true };
+    return { title: t("menu.mySessions"), own: true };
   }
   if (DM_AGENT_PATH.test(pathname)) {
     // Read from the cache the screen fills, as a session's title is.
@@ -512,7 +559,7 @@ function usePhoneHead(
   }
   if (HIDDEN_CONVERSATION_PATH.test(pathname)) {
     return {
-      title: t("hiddenConversations.nav"),
+      title: t("menu.hiddenConversations"),
       own: false,
       back: "/sessions/hidden",
     };
@@ -528,11 +575,7 @@ function usePhoneHead(
     pathname === here.item.to ||
     pathname === `${here.item.to}/` ||
     ONE_PAGE_ITEMS.test(pathname);
-  // The agent list's page title is longer than its nav word; the line says
-  // the page's, and only on the list itself.
-  const title = t(
-    own && here.item.to === "/agents" ? "agents.title" : here.item.label,
-  );
+  const title = t(here.item.label);
   if (!own) return { title, own, back: here.item.to };
   return here.group === work
     ? { title, own }
@@ -562,10 +605,12 @@ function useThreadHead(pathname: string): PhoneHead | null {
 
 function ShellPhoneHeader({
   head,
+  icon,
   work,
   slotRef,
 }: {
   readonly head: PhoneHead;
+  readonly icon: ReactNode;
   readonly work: boolean;
   /** Receives where a screen's own header button goes. */
   readonly slotRef: (element: HTMLElement | null) => void;
@@ -587,11 +632,12 @@ function ShellPhoneHeader({
           </PhoneHeaderButton>
         ) : undefined
       }
+      icon={icon}
       title={
         head.sub ? (
           <>
             {head.title}
-            <span className="ml-2 font-normal text-description text-muted-foreground">
+            <span className="ml-3font-normal text-description text-muted-foreground">
               {head.sub}
             </span>
           </>
@@ -649,7 +695,7 @@ const PHONE_TABS: readonly {
   readonly label: MessageKey;
   readonly icon: typeof Inbox;
 }[] = [
-  { id: "inbox", to: "/inbox", label: "shell.tab.inbox", icon: Inbox },
+  { id: "inbox", to: "/inbox", label: "menu.inbox", icon: Inbox },
   { id: "agents", to: "/dm", label: "shell.tab.agents", icon: Bot },
   {
     id: "sessions",
@@ -770,7 +816,7 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
     // no page of their own.
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
-        {t("nav.workspaceSettings")}
+        {t("menu.workspaceSettings")}
       </PageBreadcrumb>
     );
   }
@@ -780,7 +826,7 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
         <PageBreadcrumbLink asChild>
-          <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+          <Link to="/my-sessions">{t("menu.mySessions")}</Link>
         </PageBreadcrumbLink>
       </PageBreadcrumb>
     );
@@ -845,13 +891,12 @@ function ShellMain({
   );
   return (
     <Main
+      phoneTitled={titled}
       className={cn(
         "web-shell__main flex w-full min-w-0 flex-col bg-background md:col-start-2 md:row-start-1",
         // Below md the header's back button is the way up, so the line above
-        // the title goes; when the header says the title, the h1 stays for
-        // screen readers and the focus a page change gives it.
+        // the title goes.
         "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
-        titled && "max-md:[&_[data-slot=page-header]_h1]:sr-only",
         // The fixed tab line covers the page's last 56px; the frame's own
         // 16 and this 16 keep 32 above it, and what sticks to the screen's
         // foot stands on the line instead of under it.

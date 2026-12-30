@@ -274,12 +274,12 @@ export function LoginProvidersScreen() {
   );
   if (!owns)
     return (
-      <Page title={t("loginProviders.title")}>
+      <Page title={t("menu.login")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
-    <Page title={t("loginProviders.title")}>
+    <Page title={t("menu.login")}>
       <SectionNavLayout
         label={t("loginProviders.sections")}
         groups={[
@@ -484,7 +484,7 @@ export function LoginProviderScreen() {
       <PageBreadcrumbLink asChild>
         {/* The list is this page's parent, not the page itself. */}
         <Link to={LIST} activeOptions={{ exact: true }}>
-          {t("loginProviders.title")}
+          {t("menu.login")}
         </Link>
       </PageBreadcrumbLink>
     </PageBreadcrumb>
@@ -492,7 +492,7 @@ export function LoginProviderScreen() {
 
   if (!owns)
     return (
-      <Page title={t("loginProviders.title")}>
+      <Page title={t("menu.login")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );

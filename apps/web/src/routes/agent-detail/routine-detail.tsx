@@ -509,7 +509,7 @@ function RoutineView({
               params={{ id: agent.id }}
               search={{ tab: "routines" }}
             >
-              {t("agent.routines.title")}
+              {t("menu.routines")}
             </RouterLink>
           </PageBreadcrumbLink>
         </PageBreadcrumb>

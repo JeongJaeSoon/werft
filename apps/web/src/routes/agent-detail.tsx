@@ -17,6 +17,7 @@ import {
   Badge,
   Button,
   Page,
+  PageHeadWhile,
   PageSaysContext,
   Tabs,
   TabsContent,
@@ -220,7 +221,9 @@ function AgentView({
       <PageSaysContext.Provider
         value={t(SECTION_SAID[name] ?? AGENT_TAB_LABEL[name])}
       >
-        {hasShown(name) ? content() : null}
+        <PageHeadWhile shown={name === tab}>
+          {hasShown(name) ? content() : null}
+        </PageHeadWhile>
       </PageSaysContext.Provider>
     </TabsContent>
   );
@@ -328,12 +331,8 @@ function AgentView({
             // Below 1024 the buttons leave the name too little room to keep
             // its tag beside it, so they go under the title.
             stackBelow: "lg" as const,
-            title: (
-              <span className="flex min-w-0 items-center gap-3">
-                <AgentFace agent={agent} size="lg" />
-                {name(agent.name)}
-              </span>
-            ),
+            icon: <AgentFace agent={agent} size="lg" />,
+            title: name(agent.name),
             titleAside: (
               <span className="flex flex-wrap items-center gap-2 max-md:[&_[data-state=active]]:hidden">
                 <AgentStateText agent={agent} />
@@ -372,11 +371,7 @@ function AgentView({
               </>
             ),
           }
-        : {
-            title: name(t(AGENT_TAB_LABEL[tab])),
-            // The phone's header line says it.
-            className: "max-md:sr-only",
-          })}
+        : { title: name(t(AGENT_TAB_LABEL[tab])) })}
     >
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner
