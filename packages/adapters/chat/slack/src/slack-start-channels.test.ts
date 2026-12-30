@@ -24,6 +24,10 @@ function setup(
   let clock = 1_000;
   const calls = { info: 0, list: 0, member: 0 };
   const logs: unknown[] = [];
+  const cachedMembership = async () => {
+    calls.member += 1;
+    return membership;
+  };
   const named = createSlackStartChannels({
     apps: {
       findForAgent: async () =>
@@ -58,12 +62,7 @@ function setup(
         };
       },
     },
-    members: {
-      cachedMembership: async () => {
-        calls.member += 1;
-        return membership;
-      },
-    },
+    members: { cachedMembership, forOneRead: () => ({ cachedMembership }) },
     logger: { warn: (...args) => logs.push(args) },
     now: () => clock,
   });

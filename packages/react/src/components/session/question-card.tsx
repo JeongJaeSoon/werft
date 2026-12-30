@@ -279,7 +279,7 @@ function ChoiceRow({
           <fieldset
             data-window-buttons
             aria-labelledby={promptId}
-            className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+            className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0 max-lg:gap-y-3"
           >
             {question.options.map((option, index) => (
               <Button

@@ -131,7 +131,7 @@ describe("Switch", () => {
     ]);
   });
 
-  test("outline은 focus-visible에만 있고 크기는 20×36이다", () => {
+  test("outline은 focus-visible에만 있고 크기는 공통 표의 것이다", () => {
     const { getByRole } = render(<Switch aria-label="게스트 허용" />);
     const classes = getByRole("switch").className.split(" ");
     expect(classes.filter((c) => /outline|ring/.test(c)).sort()).toEqual([
@@ -139,8 +139,8 @@ describe("Switch", () => {
       "focus-visible:outline-focus-ring",
       "focus-visible:outline-offset-2",
     ]);
-    expect(classes).toContain("h-5");
-    expect(classes).toContain("w-9");
+    expect(classes).toContain("h-(--werft-switch-height)");
+    expect(classes).toContain("w-(--werft-switch-width)");
   });
 
   test("저장 중(aria-disabled)에만 thumb 안에 스피너가 돈다", () => {

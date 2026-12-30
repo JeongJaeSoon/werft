@@ -468,7 +468,7 @@ function NotWrittenTable({
                     <TableTime value={held.erased_at} locale={locale} />
                   </RowLines>
                 ) : (
-                  <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal max-md:justify-start">
+                  <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal as-rows:justify-start">
                     <HeldBody agentId={agentId} row={held} />
                     <EraseRevision agentId={agentId} row={held} />
                   </div>

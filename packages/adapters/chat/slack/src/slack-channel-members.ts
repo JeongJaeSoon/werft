@@ -8,6 +8,7 @@ import type {
   ChannelMemberCheckable,
   ChannelMemberQuestion,
   ChannelMemberRead,
+  ChannelMemberReads,
   ChannelMemberStore,
   ChannelMembership,
   SurfaceCardSettleStore,
@@ -89,43 +90,44 @@ type MembershipRead = "member" | "not_member" | SlackMemberCheckUnconfirmed;
 const membershipOf = (read: MembershipRead): ChannelMembership =>
   read === "member" || read === "not_member" ? read : "unconfirmed";
 
-export type SlackChannelMembers = ChannelMemberCheckable & {
-  /**
-   * `rateLimited` is told the wait Slack named when its 429 is why the
-   * answer is `unconfirmed`.
-   */
-  membership(
-    input: ChannelMemberQuestion,
-    rateLimited?: (retryAfterSeconds: number) => void,
-  ): Promise<ChannelMembership>;
-  answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
-  /**
-   * membership for one Slack account rather than a Werft user: what a
-   * message addressed to that account would reach.
-   */
-  slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
-  /** Reads the channel's list again in the background: a member event. */
-  refill(ref: SlackChannelRef): void;
-  /**
-   * Reads the channel's list in the background, unless it is being read or
-   * a failed read is still held. Settles once no such read is under way.
-   */
-  fill(ref: SlackChannelRef): Promise<void>;
-  /**
-   * Why a Slack app of the workspace cannot tell who is in its channels, for
-   * the person told; null while every one can. Once Slack may be asked again,
-   * the read that failed is made again in the background.
-   */
-  appFailure(input: {
-    workspaceId: string;
-    userId: string;
-  }): Promise<Pick<
-    SurfaceMemberCheckFailure,
-    "cause" | "againAt" | "linked"
-  > | null>;
-  /** Settles once no background read is waiting or running. */
-  idle(): Promise<void>;
-};
+export type SlackChannelMembers = ChannelMemberCheckable &
+  ChannelMemberReads & {
+    /**
+     * `rateLimited` is told the wait Slack named when its 429 is why the
+     * answer is `unconfirmed`.
+     */
+    membership(
+      input: ChannelMemberQuestion,
+      rateLimited?: (retryAfterSeconds: number) => void,
+    ): Promise<ChannelMembership>;
+    answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
+    /**
+     * membership for one Slack account rather than a Werft user: what a
+     * message addressed to that account would reach.
+     */
+    slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
+    /** Reads the channel's list again in the background: a member event. */
+    refill(ref: SlackChannelRef): void;
+    /**
+     * Reads the channel's list in the background, unless it is being read or
+     * a failed read is still held. Settles once no such read is under way.
+     */
+    fill(ref: SlackChannelRef): Promise<void>;
+    /**
+     * Why a Slack app of the workspace cannot tell who is in its channels, for
+     * the person told; null while every one can. Once Slack may be asked again,
+     * the read that failed is made again in the background.
+     */
+    appFailure(input: {
+      workspaceId: string;
+      userId: string;
+    }): Promise<Pick<
+      SurfaceMemberCheckFailure,
+      "cause" | "againAt" | "linked"
+    > | null>;
+    /** Settles once no background read is waiting or running. */
+    idle(): Promise<void>;
+  };
 
 function unconfirmedOf(error: unknown): SlackMemberCheckUnconfirmed {
   if (error instanceof SlackRateLimitedError) return "rate_limited";
@@ -134,6 +136,9 @@ function unconfirmedOf(error: unknown): SlackMemberCheckUnconfirmed {
   }
   return "failed";
 }
+
+/** What a question about a person and a channel reads of the store. */
+type AskedStore = Pick<ChannelMemberStore, "subject" | "cached">;
 
 /** One channel's list in one install of the agent. */
 export type SlackChannelRef = {
@@ -169,6 +174,8 @@ const FILLS_FAILED_HELD_MAX = 1_024;
  */
 export function createSlackChannelMembers(deps: {
   store: ChannelMemberStore;
+  /** The store for one read, which asks of many channels together. */
+  storeForOneRead?: () => AskedStore;
   /**
    * Told how each read of Slack ended. Absent where a read may end for a
    * reason of the caller's own, which says nothing of the app.
@@ -313,12 +320,13 @@ export function createSlackChannelMembers(deps: {
   // is apart from no link, since it may answer later.
   async function subjectOf(
     input: ChannelMemberQuestion,
+    store: AskedStore,
   ): Promise<
     { installationId: string; slackUserId: string } | "no_slack_link" | "failed"
   > {
     let subject: { installationId: string; slackUserId: string } | null;
     try {
-      subject = await deps.store.subject(input);
+      subject = await store.subject(input);
     } catch (error) {
       if (deps.storageUnavailable?.(error)) throw error;
       return "failed";
@@ -332,38 +340,30 @@ export function createSlackChannelMembers(deps: {
 
   async function membershipRead(
     input: ChannelMemberQuestion,
+    store: AskedStore,
     rateLimited?: (retryAfterSeconds: number) => void,
   ): Promise<MembershipRead> {
-    const subject = await subjectOf(input);
+    const subject = await subjectOf(input, store);
     return typeof subject === "string"
       ? subject
-      : slackMembershipRead({ ...input, ...subject }, rateLimited);
-  }
-
-  async function membership(
-    input: ChannelMemberQuestion,
-    rateLimited?: (retryAfterSeconds: number) => void,
-  ): Promise<ChannelMembership> {
-    return membershipOf(await membershipRead(input, rateLimited));
+      : slackMembershipRead({ ...input, ...subject }, store, rateLimited);
   }
 
   async function slackMembership(
     input: SlackMemberQuestion,
   ): Promise<ChannelMembership> {
-    return membershipOf(await slackMembershipRead(input));
+    return membershipOf(await slackMembershipRead(input, deps.store));
   }
 
   async function slackMembershipRead(
     input: SlackMemberQuestion,
+    store: AskedStore,
     rateLimited?: (retryAfterSeconds: number) => void,
   ): Promise<MembershipRead> {
     const of = (member: boolean): MembershipRead =>
       member ? "member" : "not_member";
     try {
-      const read = await deps.store.cached(
-        input.installationId,
-        input.channelId,
-      );
+      const read = await store.cached(input.installationId, input.channelId);
       if (read.memberIds !== null) {
         return of(read.memberIds.includes(input.slackUserId));
       }
@@ -371,10 +371,7 @@ export function createSlackChannelMembers(deps: {
       if (list === "overtaken") {
         // A newer read was kept first, and its list answers; a void leaves
         // none, and the person stays out.
-        const after = await deps.store.cached(
-          input.installationId,
-          input.channelId,
-        );
+        const after = await store.cached(input.installationId, input.channelId);
         if (after.memberIds !== null) {
           return of(after.memberIds.includes(input.slackUserId));
         }
@@ -458,25 +455,35 @@ export function createSlackChannelMembers(deps: {
     fills.set(key, run);
   }
 
-  return {
+  /** The questions, put to `store`; what a read of Slack finds is shared. */
+  const askedOf = (
+    store: AskedStore,
+  ): Pick<
+    SlackChannelMembers,
+    "isMember" | "membership" | "answerMembership" | "cachedMembership"
+  > => ({
     async isMember(input) {
-      return (await membership(input)) === "member";
+      return (await membershipRead(input, store)) === "member";
     },
-    membership,
+    async membership(
+      input: ChannelMemberQuestion,
+      rateLimited?: (retryAfterSeconds: number) => void,
+    ) {
+      return membershipOf(await membershipRead(input, store, rateLimited));
+    },
     async answerMembership(input) {
-      const read = await membershipRead(input);
+      const read = await membershipRead(input, store);
       return read !== "member" && read !== "not_member" && LASTING.has(read)
         ? "unknowable"
         : membershipOf(read);
     },
-    slackMembership,
     async cachedMembership(input) {
-      const subject = await subjectOf(input);
+      const subject = await subjectOf(input, store);
       if (typeof subject === "string") return "unconfirmed";
       const ref = { ...input, installationId: subject.installationId };
       let read: Awaited<ReturnType<ChannelMemberStore["cached"]>>;
       try {
-        read = await deps.store.cached(ref.installationId, ref.channelId);
+        read = await store.cached(ref.installationId, ref.channelId);
       } catch (error) {
         if (deps.storageUnavailable?.(error)) throw error;
         return "unconfirmed";
@@ -500,6 +507,12 @@ export function createSlackChannelMembers(deps: {
       fill(ref);
       return "pending";
     },
+  });
+
+  return {
+    ...askedOf(deps.store),
+    forOneRead: () => askedOf(deps.storeForOneRead?.() ?? deps.store),
+    slackMembership,
     refill(ref) {
       failedUntil.delete(keyOf(ref));
       fill(ref);

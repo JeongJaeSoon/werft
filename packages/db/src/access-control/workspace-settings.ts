@@ -18,7 +18,8 @@ import type {
   WorkspaceNameStore,
 } from "@werft-ai/platform";
 import { guestUse, needsOf, roleHolds } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -62,21 +63,28 @@ export async function setJudgeIfUnset(
 /** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
 export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
 
+// Anything but a stored `true` is the default: off.
+const guestsEnabled = readEach(
+  async (db, asked: [workspaceId: string][]): Promise<boolean[]> => {
+    const rows = await db
+      .select({
+        id: workspaces.id,
+        enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
+      })
+      .from(workspaces)
+      .where(inArray(workspaces.id, asked.flat()));
+    return asked.map(([id]) =>
+      rows.some((row) => row.id === id.toLowerCase() && row.enabled),
+    );
+  },
+);
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {
   return {
-    // Anything but a stored `true` is the default: off.
     async enabled(workspaceId) {
-      if (!guestUse.open) return false;
-      const [row] = await db
-        .select({
-          enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
-        })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
-        .limit(1);
-      return row?.enabled === true;
+      return guestUse.open && (await guestsEnabled(db, workspaceId));
     },
 
     async setSlackGuestEnabled({ workspaceId, actorUserId, enabled }) {

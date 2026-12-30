@@ -887,17 +887,16 @@ function GitHubSettings({
                       label={t("agentGitHub.section.allowlist")}
                       framed
                     >
-                      <Table aria-label={t("agentGitHub.section.allowlist")}>
+                      <Table
+                        aria-label={t("agentGitHub.section.allowlist")}
+                        stackOnPhone
+                      >
                         <TableHeader>
                           <TableRow>
                             <TableHead scope="col" ratio={1}>
                               {t("agentGitHub.table.workflow")}
                             </TableHead>
-                            <TableHead
-                              scope="col"
-                              ratio={1}
-                              className="max-md:hidden"
-                            >
+                            <TableHead scope="col" ratio={1}>
                               {t("agentGitHub.table.ref")}
                             </TableHead>
                             {manages ? (
@@ -919,21 +918,15 @@ function GitHubSettings({
                               <TableRow
                                 key={`${entry.workflow}@${entry.ref ?? ""}`}
                               >
-                                <TableCell className="whitespace-normal py-2">
-                                  <div className="flex min-w-0 flex-col gap-1">
-                                    <Code className="font-medium text-control [overflow-wrap:anywhere]">
-                                      {entry.workflow}
-                                    </Code>
-                                    <Text
-                                      as="span"
-                                      variant="meta"
-                                      className="md:hidden"
-                                    >
-                                      {refText}
-                                    </Text>
-                                  </div>
+                                <TableCell
+                                  className="whitespace-normal py-2"
+                                  summary={refText}
+                                >
+                                  <Code className="font-medium text-control [overflow-wrap:anywhere]">
+                                    {entry.workflow}
+                                  </Code>
                                 </TableCell>
-                                <TableCell className="whitespace-normal max-md:hidden">
+                                <TableCell className="whitespace-normal">
                                   <Text
                                     as="span"
                                     variant="sub"
@@ -943,7 +936,7 @@ function GitHubSettings({
                                   </Text>
                                 </TableCell>
                                 {manages ? (
-                                  <TableCell variant="actions">
+                                  <TableCell variant="actions" keepOnPhone>
                                     <RowAction
                                       disabled={!editable}
                                       aria-disabled={
@@ -1023,7 +1016,6 @@ function GitHubSettings({
           title={t("workspace.danger")}
         >
           <DangerZoneRow
-            stackOnPhone
             title={t("agentGitHub.disableRow")}
             description={t("agentGitHub.enabledHint")}
             actionLabel={t("agentGitHub.disableConfirm")}

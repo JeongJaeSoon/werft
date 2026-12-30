@@ -37,6 +37,16 @@ export interface ChannelMemberCheckable {
   answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
 }
 
+/**
+ * The same answers for one read (`ReadingPolicy`), dropped with it: many
+ * questions of the store go together.
+ */
+export interface ChannelMemberReads<
+  Asked extends keyof ChannelMemberCheckable = keyof ChannelMemberCheckable,
+> {
+  forOneRead(): Pick<ChannelMemberCheckable, Asked>;
+}
+
 export type ChannelMemberQuestion = {
   workspaceId: string;
   agentId: string;

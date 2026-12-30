@@ -127,7 +127,7 @@ function MethodRow({
   return (
     <li
       data-slot="login-method"
-      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 max-sm:flex-col max-sm:items-start px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
+      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
     >
       <RowLines>
         <span className="flex flex-wrap items-center gap-2">
@@ -160,7 +160,7 @@ function MethodRow({
           </Text>
         ) : null}
       </RowLines>
-      {action ? <div className="sm:ml-auto">{action}</div> : null}
+      {action ? <div className="ml-auto">{action}</div> : null}
     </li>
   );
 }

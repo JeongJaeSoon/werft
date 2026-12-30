@@ -67,7 +67,7 @@ export function UsagePick({
         aria-label={label}
         value={value ?? ""}
         onChange={(event) => onChange(event.currentTarget.value || undefined)}
-        className="truncate max-md:h-11 md:h-8 md:text-description"
+        className="truncate"
       >
         <NativeSelectOption value="">{all}</NativeSelectOption>
         {shown.map((option) => (

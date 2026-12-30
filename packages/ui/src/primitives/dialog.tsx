@@ -249,7 +249,7 @@ export function DialogTitle({
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-semibold text-control leading-5",
+        "text-balance font-semibold text-control leading-5",
         besideBack && PAGE_TITLE_CLASS,
         className,
       )}
@@ -266,7 +266,10 @@ export function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn("text-description text-muted-foreground", className)}
+      className={cn(
+        "text-pretty text-description text-muted-foreground",
+        className,
+      )}
       {...props}
     />
   );

@@ -230,6 +230,7 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
           <SettingRow
             title={t("agents.slug")}
             description={t("agent.basic.slugHint")}
+            stackOnPhone
             meta={
               copyFailed ? (
                 <RefusalNote>{t("agent.card.copyFailed")}</RefusalNote>

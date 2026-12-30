@@ -14,7 +14,8 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | Ask: Whether GitHub and Slack are connected | Anyone |
 | Ask: Whether it can approve reviews, run workflows, merge, and use public packages | Anyone in the company |
 | Ask: Repositories, channels, MCP servers, skills and tools | Names only to managers and the team, in a direct message. Anywhere else, how many there are |
-| Ask: The addresses and packages blocked in this work, and why | Where everyone who reads the answer can open the work session |
+| Ask: Whether an address or a package was blocked in this work, and why | Where everyone who reads the answer can open the work session |
+| Ask: The name of a blocked address | The person who asked for that work and managers, in a direct message. In the thread where it was blocked, when a notice everyone there sees names it |
 | Ask: All allowed and blocked addresses | Managers and the team, in a direct message |
 | Ask: The names of secrets (never their values) | Managers, in a direct message |
 | Do: [Ask to allow](/agents/network-access) a blocked address (button) | Managers. Only a workspace owner allows it |
@@ -36,6 +37,8 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | --- | --- |
 | Ask: This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
 | Do: Start a work session, or have one carry on | Anyone who can use this agent |
+
+Asked about past work, it tells you the answer to the first request and the last answer. If someone [asked to allow](/agents/network-access) an address that was blocked, it also tells you whether that request is still waiting, was allowed, was turned down or was canceled. It does not say who decided that or why. If the request, or a message before it, was deleted in Slack, it leaves out what came from that message and answers with the rest. An answer you chose not to post in the thread is told to you alone, in a direct message.
 
 ## Handing work to other agents
 

@@ -7,6 +7,7 @@ import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
 } from "../../access-control/index.ts";
+import type { AddressReader } from "../ports/status-store.ts";
 
 /** A member as the policy judges them: it reads their role again itself. */
 export const personSubject = (
@@ -69,6 +70,25 @@ export const personHolds = (
     { kind: "agent", id: person.agentId },
     requestId,
   );
+
+/** `AddressReader` of who asked, when they `alone` read the answer. */
+export const addressReaderOf = async (
+  authorization: AuthorizationPolicy,
+  agent: { workspaceId: string; agentId: string },
+  alone: string | null,
+  requestId: string,
+): Promise<AddressReader | null> =>
+  alone === null
+    ? null
+    : {
+        userId: alone,
+        manages: await personHolds(
+          authorization,
+          { ...agent, userId: alone },
+          "egress_request.create",
+          requestId,
+        ),
+      };
 
 /** Whether a person may open the session now. */
 export const personReads = (

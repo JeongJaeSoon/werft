@@ -135,20 +135,11 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("좁은 폭에서 접히는 칸의 내용은 이름 칸 안에 들어 있다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const table = await installationTable();
-    const [header, first] = within(table).getAllByRole("row") as HTMLElement[];
-    const kept = (row: HTMLElement | undefined) =>
-      cellsOf(row as HTMLElement).filter(
-        (cell) => !cell.classList.contains("max-md:hidden"),
-      );
-    // Name, status, menu stay; the rest folds into the name.
-    expect(kept(header)).toHaveLength(3);
-    expect(kept(first)).toHaveLength(3);
-    const name = within(first as HTMLElement).getByRole("rowheader");
-    const moved = Array.from(
-      name.querySelectorAll("[class~='md:hidden']"),
-      (line) => line.textContent,
-    );
-    expect(moved).toEqual([
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    // Status and menu stay beside the name; the rest folds under it.
+    expect(first.querySelectorAll("[data-keep]")).toHaveLength(2);
+    const lines = first.querySelectorAll("[data-slot=table-summary] > * > *");
+    expect(Array.from(lines, (line) => line.textContent)).toEqual([
       "조직 · 12개 선택 · werft-agent",
       expect.stringMatching(/^연결: Kim · 2026/),
     ]);

@@ -3,6 +3,13 @@ export {
   queueAchievementJudgment,
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export {
+  addressRequestOf,
+  addressRequestsOf,
+  refusedInTurns,
+  type StoredAddressRequest,
+  toldInTurns,
+} from "./address-requests.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,
@@ -197,6 +204,7 @@ export {
   actionableOfSession,
   actionableOfTurn,
   answerableInParkedTurn,
+  answerableParked,
   answerableRequest,
   awaitingInputAt,
   awaitingOfSession,
@@ -282,6 +290,9 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  kindOfRequest,
+  privateChannelOf,
+  publicChannelOf,
   repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,
@@ -416,6 +427,7 @@ export {
   takenOut,
   takesSetAside,
   undoing,
+  wordsAfterStop,
 } from "./session-rest.ts";
 export {
   idleSince,

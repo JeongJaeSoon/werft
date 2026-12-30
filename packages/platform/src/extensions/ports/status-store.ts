@@ -81,12 +81,35 @@ export type StatusConnections = {
   tools: readonly string[];
 };
 
+/**
+ * The one person who asked and alone reads the answer, and so may be told by
+ * name an address the agent was refused: every one when they manage the agent
+ * or own the workspace, and otherwise those refused in a turn they asked for.
+ */
+export type AddressReader = { userId: string; manages: boolean };
+
+/** What became of the agent's request to allow an address it was refused. */
+export type AddressRequest = {
+  /** With its port; null where who reads it is told only how it stands. */
+  address: string | null;
+  state: "waiting" | "turned_down" | "allowed" | "cancelled";
+  /** Null while it waits for a workspace owner. */
+  decidedAt: Date | null;
+};
+
 /** Something Werft stopped in the session, judged again now. */
 export type StatusStopped = {
   error: AgentError;
   at: Date;
   /** Whether the same call would be stopped now. */
   still: boolean | "unknown";
+  /**
+   * The address its message names, by each port that can be meant, and as the
+   * message has it; absent for none.
+   */
+  names?: { addresses: readonly string[]; text: string };
+  /** Of the address it was stopped at; absent when none was made. */
+  request?: AddressRequest;
 };
 
 export type StatusAddress = {
@@ -144,6 +167,15 @@ export interface WerftStatusStore {
   stopped(ask: StatusAsk): Promise<StatusStopped[]>;
   /** One of them by the `id` its error had; null for none in this session. */
   stoppedOf(ask: StatusAsk, id: string): Promise<StatusStopped | null>;
+  /**
+   * The addresses refused in the session that may be named in the answer, to
+   * `reader` or because a notice in its thread names them to all who read it,
+   * each with the stored sources of the turn that asked for it.
+   */
+  addressesTold(
+    ask: StatusAsk,
+    reader: AddressReader | null,
+  ): Promise<ReadonlyMap<string, unknown>>;
   packages(
     ask: StatusAsk,
   ): Promise<{ enabled: boolean; minReleaseAgeDays: number }>;

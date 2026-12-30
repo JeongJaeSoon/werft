@@ -9,6 +9,7 @@ import type {
   AgentIdentityStore,
   LinkedAccountStore,
   SecretStore,
+  SurfaceBindingReads,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
 import {
@@ -42,7 +43,7 @@ export function slackRoutinePauser(
     botApi: Pick<ReturnType<typeof createSlackBotApi>, "userInfo">;
     agents: AgentIdentityStore;
     links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
-    bindings: SurfaceBindingStore;
+    bindings: SurfaceBindingStore & SurfaceBindingReads;
     consoleOrigin: string | null;
     logger: Pick<StructuredLogger, "warn">;
   },
@@ -107,16 +108,12 @@ export function slackRoutinePauser(
     if (caller === null) return "unavailable";
     const known = async ({ userId }: { userId: string }) =>
       userId === inChannel ? "member" : "unconfirmed";
+    const members = { answerMembership: known, cachedMembership: known };
     return consoleScheduledWork({
       ...deps,
       ...(inChannel === null
         ? {}
-        : {
-            channelMembers: {
-              answerMembership: known,
-              cachedMembership: known,
-            },
-          }),
+        : { channelMembers: { ...members, forOneRead: () => members } }),
     }).move(caller, pressed.agentId, { act, id: pressed.routineId });
   };
   return {

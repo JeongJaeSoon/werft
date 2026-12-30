@@ -4,31 +4,13 @@ import {
   type WerftMcpCall,
   type WerftMcpPart,
 } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
-import { outsidersRead, personViewer } from "./find-work-part.ts";
+import { aloneThere, outsidersRead, personViewer } from "./find-work-part.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { WorkReadStore } from "./ports/work-store.ts";
 
-/** Who asked, when they alone read what is said there; null otherwise. */
-export function aloneThere(
-  audiences: readonly MemoryAudience[],
-  askers: readonly string[],
-): string | null {
-  const [asker, ...others] = new Set(askers.map((id) => id.toLowerCase()));
-  return asker !== undefined &&
-    others.length === 0 &&
-    audiences.length > 0 &&
-    audiences.every(
-      (audience) =>
-        audience.kind === "person" && audience.userId.toLowerCase() === asker,
-    )
-    ? asker
-    : null;
-}
-
 /** `get_status` in a session, of the session itself. */
 export function sessionStatusPart(
-  deps: Omit<StatusToolDeps<WerftMcpCall>, "askOf"> & {
+  deps: Omit<StatusToolDeps<WerftMcpCall>, "askOf" | "keepRead"> & {
     reads: Pick<WorkReadStore, "callingTurn" | "openTo">;
     readers: SessionPlaceReaders;
   },
