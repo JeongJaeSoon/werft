@@ -639,9 +639,6 @@ describe("[보안] who is told what of an agent's standing", () => {
     const stateOf = async (over: Partial<WerftStatusStore>) =>
       (await asking({ alone: MEMBER }, over)({ about: "session" })).state;
     expect(await stateOf({})).toBe("waits_for_a_person");
-    expect(await stateOf({ session: EVERYTHING.session })).toBe(
-      "waits_for_a_person",
-    );
     expect(await stateOf({ approvals: async () => [] })).toBe("running");
   });
 

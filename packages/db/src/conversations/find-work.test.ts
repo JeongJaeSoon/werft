@@ -740,7 +740,7 @@ describe("an agent finds its own work", () => {
     await asksFor("question", {
       questions: [{ question: "Which of the two?" }],
     });
-    const told = async (place: WorkPlace) => {
+    const told = async (place: WorkPlace): Promise<unknown[]> => {
       const one = (await search({}, place)).find((each) => each.id === id);
       return [one?.state, one?.waitsFor.map(({ what }) => what)];
     };

@@ -50,6 +50,9 @@ describe("markdownToSlackMrkdwn", () => {
     expect(markdownToSlackMrkdwn("[a|b](https://a.test)")).toBe(
       "a|b (https://a.test)",
     );
+    expect(markdownToSlackMrkdwn("답은 [링크]()에 있어요")).toBe(
+      "답은 링크에 있어요",
+    );
   });
 
   test("lists become bullets, nested by indentation", () => {
