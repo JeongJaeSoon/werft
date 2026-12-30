@@ -20,6 +20,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
+  memberSignsIn,
 } from "../access-control/index.ts";
 import { proposalStateOfTurn } from "../conversations/index.ts";
 import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
@@ -283,6 +284,13 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
       port: expression(sql`(${row}.body #>> '{address_ask,port}')::int`),
       at: expression(sql`${row}.created_at`),
     }),
+    reader_out: sql`NOT EXISTS (
+    SELECT 1 FROM slack_installations ri
+    JOIN linked_accounts la ON la.workspace_id = ${row}.workspace_id
+      AND la.provider = 'slack' AND la.external_tenant = ri.team_id
+      AND la.external_user_id = ${row}.slack_user_id AND la.status = 'active'
+    WHERE ri.id = ${row}.installation_id
+      AND ${memberSignsIn(sql`la.workspace_id`, sql`la.user_id`)})`,
   };
 };
 

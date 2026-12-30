@@ -1,5 +1,5 @@
 import type { LiveMembership, MembershipRole } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { memberships, passwordResets } from "../schema.ts";
@@ -7,6 +7,15 @@ import { memberships, passwordResets } from "../schema.ts";
 /** When both a membership and its account are off, the later of the two. */
 export const DEPARTED_AT = sql`greatest("memberships"."disabled_at",
   (SELECT u.disabled_at FROM users u WHERE u.id = "memberships"."user_id"))`;
+
+/**
+ * Whether the person is a member who may sign in: neither disabled nor
+ * blocked. Whoever is not is sent nothing to answer, and promised nothing.
+ */
+export const memberSignsIn = (workspaceId: SQL, userId: SQL) => sql`EXISTS (
+  SELECT 1 FROM memberships sm
+  WHERE sm.workspace_id = ${workspaceId} AND sm.user_id = ${userId}
+    AND sm.disabled_at IS NULL AND sm.blocked_at IS NULL)`;
 
 /** A membership turned on again. When it was last cut off is kept. */
 export const MEMBERSHIP_ON = {

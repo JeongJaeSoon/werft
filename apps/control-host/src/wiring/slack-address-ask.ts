@@ -2,6 +2,7 @@ import { scopesForRole } from "@werft-ai/contracts";
 import {
   createPostgresEgressAllowRequestStore,
   type Database,
+  signInBlocked,
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
@@ -38,6 +39,8 @@ export function slackAddressAsker(deps: {
         return "refused";
       }
       const { userId, role } = linked;
+      // Their role stays, and the policy goes by it.
+      if (await signInBlocked(deps.db, userId)) return "refused";
       const caller = callerFor(
         {
           kind: "user",

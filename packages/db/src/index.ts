@@ -281,6 +281,7 @@ export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
 export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
+export { signInBlocked } from "./access-control/member-blocks.ts";
 export * from "./access-control/member-teams.ts";
 export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
 export * from "./access-control/primary-owner.ts";
@@ -458,22 +459,8 @@ export {
   AUDIT_EXPORT_KEY_FILE,
   readAuditExportKey,
 } from "./sessions/audit-export-key.ts";
-export {
-  type AuditExportProgress,
-  noteAuditExportPass,
-  readAuditExportProgress,
-} from "./sessions/audit-export-status.ts";
-export {
-  AUDIT_EXPORT_TABLES,
-  type AuditExportBundle,
-  type AuditExportRow,
-  type AuditExportTable,
-  auditExportKeyMatches,
-  confirmAuditExportBundle,
-  markAuditExportBacklog,
-  pickAuditExportBundle,
-  startAuditExport,
-} from "./sessions/audit-exports.ts";
+export * from "./sessions/audit-export-status.ts";
+export * from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/control-unit-of-work.ts";

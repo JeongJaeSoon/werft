@@ -1,4 +1,5 @@
 import {
+  connectionWaitsOf,
   createPostgresAddressAskStore,
   createPostgresWerftStatusStore,
   createPostgresWorkReadStore,
@@ -46,7 +47,10 @@ export function wireAgentStatus({
         ]);
         return { routed, modelEndpoint };
       },
-      waits: (ask) => openWaitsOf(db, ask),
+      waits: async (ask) =>
+        (
+          await Promise.all([openWaitsOf(db, ask), connectionWaitsOf(db, ask)])
+        ).flat(),
       session: sessionStatusReads(db),
     }),
     reads: createPostgresWorkReadStore(db),

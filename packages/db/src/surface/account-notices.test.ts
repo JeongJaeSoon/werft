@@ -22,7 +22,10 @@ import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresAccountAskPassStore } from "./account-ask-pass.ts";
 import { noteAccountNeed } from "./account-needs.ts";
 import { createPostgresAccountNoticeStore } from "./account-notices.ts";
-import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
+import {
+  connectionWaitsOf,
+  createPostgresConnectionWaitStore,
+} from "./connection-waits.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -108,6 +111,10 @@ beforeEach(async () => {
      UPDATE agents SET status = 'active';
      UPDATE linked_accounts SET status = 'active', revoked_at = NULL, revoked_reason = NULL;
      UPDATE slack_installations SET status = 'pending', revoked_at = NULL`,
+  );
+  await run(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member')",
+    [WORKSPACE, MINJI, JUN],
   );
 });
 
@@ -274,7 +281,7 @@ test("two asked in one thread each have their own", async () => {
 
 test("one who can connect the agent's account is given the way", async () => {
   await run(
-    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+    "UPDATE memberships SET role = 'owner' WHERE workspace_id = $1 AND user_id = $2",
     [WORKSPACE, MINJI],
   );
   await agentStopped(await session());
@@ -324,6 +331,59 @@ test("a session its person cannot see is left out", async () => {
   expect(await listed(JUN)).toEqual([]);
   // Asked of JUN: it is not MINJI's, whoever reads the session.
   expect(await listed(MINJI)).toEqual([]);
+});
+
+/** What the session's agent is told that it waits for, `alone` reading it. */
+const waitsIn = (sessionId: string | null, alone: string | null = null) =>
+  connectionWaitsOf(db, {
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    sessionId,
+    topicId: null,
+    alone,
+    outsiders: false,
+    opens: true,
+  });
+
+test("the agent is told of its own session's wait, and of the server's name only alone with its person", async () => {
+  const of = await session();
+  const other = await session();
+  await agentStopped(of);
+  const wait = {
+    for: "mcp_connection",
+    note: null,
+    state: "waiting",
+    since: expect.any(Date),
+    until: expect.any(Date),
+  };
+  expect(await waitsIn(of)).toEqual([{ ...wait, on: null }]);
+  expect(await waitsIn(of, MINJI)).toEqual([{ ...wait, on: "linear" }]);
+  expect(await waitsIn(of, JUN)).toEqual([{ ...wait, on: null }]);
+  expect(await waitsIn(other, MINJI)).toEqual([]);
+  expect(await waitsIn(null, MINJI)).toEqual([]);
+});
+
+test.each([
+  ["a day on", aDayOn],
+  [
+    "once its work goes on",
+    () => run("UPDATE mcp_connection_waits SET state = 'ended'"),
+  ],
+  [
+    "once only a person's word goes on with it",
+    () => run("UPDATE mcp_connection_waits SET needs_person = 'stopped'"),
+  ],
+  [
+    "[보안] while its person may not sign in",
+    () =>
+      run("UPDATE memberships SET blocked_at = now(), blocked_via = 'manager'"),
+  ],
+])("the agent is told of no wait %s", async (_name, ends) => {
+  const of = await session();
+  await agentStopped(of);
+  expect(await waitsIn(of)).toHaveLength(1);
+  await ends();
+  expect(await waitsIn(of)).toEqual([]);
 });
 
 const outbox = () => createPostgresSlackOutboxStore(db);
