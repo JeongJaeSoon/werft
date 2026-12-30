@@ -93,7 +93,7 @@ test("every page of the open alerts, each with the pull request Dependabot has o
           ],
           { next: "more" },
         )
-      : page([alert("c", { fixed: null }), null]),
+      : page([alert("c", { fixed: null })]),
   );
   expect(await alerts()).toEqual([
     { ...read("a"), pullRequest: { number: 7, url } },
@@ -126,6 +126,9 @@ test("a repository with alerts turned off has none to read, and no part of a lis
         },
       },
     },
+    // One it names nothing of is not left out of the list.
+    page([alert("a"), null]),
+    page([alert("a"), { ...alert("b"), securityVulnerability: null }]),
     // There is more, and not where.
     page([alert("a")], { more: true }),
     new Response(null, { status: 502 }),

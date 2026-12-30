@@ -40,27 +40,26 @@ type RawRepository = {
   } | null;
 };
 
-function alertOf(alert: RawAlert | null): GitHubDependabotAlert[] {
+function alertOf(alert: RawAlert | null): GitHubDependabotAlert {
   const flaw = alert?.securityVulnerability;
-  if (!flaw) return [];
+  // Left out, it would read as fixed.
+  if (!flaw) throw unexpected("GitHub did not say what a Dependabot alert is");
   const pullRequest = alert.dependabotUpdate?.pullRequest;
-  return [
-    {
-      ecosystem: flaw.package.ecosystem,
-      name: flaw.package.name,
-      requirement: alert.vulnerableRequirements,
-      severity: flaw.severity,
-      fixed: flaw.firstPatchedVersion?.identifier ?? null,
-      advisory: {
-        id: alert.securityAdvisory.ghsaId,
-        summary: alert.securityAdvisory.summary,
-      },
-      pullRequest:
-        pullRequest?.state === "OPEN"
-          ? { number: pullRequest.number, url: pullRequest.url }
-          : null,
+  return {
+    ecosystem: flaw.package.ecosystem,
+    name: flaw.package.name,
+    requirement: alert.vulnerableRequirements,
+    severity: flaw.severity,
+    fixed: flaw.firstPatchedVersion?.identifier ?? null,
+    advisory: {
+      id: alert.securityAdvisory.ghsaId,
+      summary: alert.securityAdvisory.summary,
     },
-  ];
+    pullRequest:
+      pullRequest?.state === "OPEN"
+        ? { number: pullRequest.number, url: pullRequest.url }
+        : null,
+  };
 }
 
 /** A repository's Dependabot alerts. It only ever queries: nothing is dismissed or changed. */
@@ -105,7 +104,7 @@ export function dependabotAlertsOf(deps: {
             throw unexpected("GitHub answered no Dependabot alerts");
           }
           const { nodes, pageInfo } = vulnerabilityAlerts;
-          alerts.push(...nodes.flatMap(alertOf));
+          alerts.push(...nodes.map(alertOf));
           after = null;
           if (pageInfo.hasNextPage) {
             after = pageInfo.endCursor;
