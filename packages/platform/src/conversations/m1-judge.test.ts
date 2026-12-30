@@ -1143,7 +1143,95 @@ describe("createM1Judge", () => {
     const question: OpenQuestion = {
       text: "저장소 이름을 알려 주세요.\n그러면 초안을 냅니다.",
       answered: async () => {},
+      notRead: async () => {},
     };
+    const refusedBy = (
+      by: "budget" | "budget_zero" | "unknown_price_tokens",
+    ): ConversationCallResult<unknown> => ({
+      outcome: "refused",
+      rootKind: "none",
+      accountId: null,
+      by,
+    });
+    const providerError = (
+      status: number,
+    ): ConversationCallResult<unknown> => ({
+      outcome: "provider_error",
+      callId: callId(),
+      status,
+      retryable: false,
+    });
+    const unjudged = async (
+      results: ConversationCallResult<unknown>[],
+      {
+        release,
+        body = "acme/web",
+        asked = question,
+      }: {
+        release?: M1Release;
+        body?: string;
+        asked?: OpenQuestion | null;
+      } = {},
+    ) => {
+      const { judge } = judgeWith(
+        results,
+        release === undefined ? {} : { release },
+      );
+      return judge.judge(
+        { ...subjectOf(post(body, "1.1")), grade: "m1_engaged" },
+        { questionTo: async () => asked },
+      );
+    };
+
+    test.each([
+      ["budget", [refusedBy("budget")]],
+      ["budget_zero", [refusedBy("budget_zero")]],
+      ["unknown_price_tokens", [refusedBy("unknown_price_tokens")]],
+      ["model_refused", [providerError(401)]],
+      ["model_failed", [providerError(400)]],
+      [
+        "model_failed",
+        [
+          { outcome: "unreachable", callId: callId(), retryable: true },
+          refusedBy("budget"),
+        ],
+      ],
+    ] as const)(
+      "one no judgment was made of says why: %s",
+      async (why, results) => {
+        const judged = await unjudged([...results]);
+        expect(judged.record?.verdict.decision).toBe("quiet");
+        expect(judged.record?.answers).toBeUndefined();
+        expect(judged.notRead).toEqual({ question, why });
+      },
+    );
+
+    test("so does one of an agent whose model connection takes no call", async () => {
+      const judged = await unjudged([], {
+        release: { outcome: "unavailable", releaseId: null },
+      });
+      expect(judged.notRead).toEqual({ question, why: "model_refused" });
+    });
+
+    test("one with no question, taken before, written to somebody else, or judged says nothing", async () => {
+      const refused = () => [refusedBy("budget")];
+      for (const judged of [
+        await unjudged(refused(), { asked: null }),
+        await unjudged(refused(), { asked: { ...question, taken: true } }),
+        await unjudged(refused(), { body: "<@U0ANN> what do you think?" }),
+        await unjudged([
+          {
+            outcome: "answered",
+            callId: callId(),
+            value: { decision: "quiet", reason: "unclear" },
+          },
+        ]),
+      ]) {
+        expect(judged.record?.verdict.decision).toBe("quiet");
+        expect(judged.notRead).toBeUndefined();
+      }
+    });
+
     const judgedWith = async (
       value: Record<string, unknown>,
       options: {

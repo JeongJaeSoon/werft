@@ -257,8 +257,23 @@ function lookFor(ts: string, replier = ASKER, text = "acme/web") {
         };
       },
     },
+    consoleOrigin: null,
   }).openTo(reply);
 }
+
+type Said = {
+  kind: string;
+  slack_user_id: string | null;
+  thread_ts: string;
+  body: { tells: string; text: string; for_members?: string };
+};
+/** What the thread is told of answers not read, oldest first. */
+const told = async () =>
+  (
+    await client.query<Said>(
+      "SELECT kind, slack_user_id, thread_ts, body FROM slack_outbox WHERE dedupe_key LIKE 'answer_not_read:%' ORDER BY created_at",
+    )
+  ).rows;
 
 const inbox = async () =>
   (
@@ -294,6 +309,72 @@ describe("the question open to a reply's writer", () => {
     await (await openTo(at(4)))?.answered();
     expect(await lookFor(at(5))).toBe("answered_before");
     expect((await openTo(at(4)))?.taken).toBe(true);
+  });
+
+  describe("whose answer no judgment could read", () => {
+    /** The channel known to be the company's own, or not. */
+    const channelOf = async (own: boolean) => {
+      await client.exec(
+        "DELETE FROM surface_bindings; DELETE FROM slack_outbox",
+      );
+      await client.query(
+        "INSERT INTO surface_bindings (id, workspace_id, installation_id, external_surface_id, surface_kind, status, mode, ceiling_actions, ceiling_disclosure, agent_id, external_shared, external_shared_at) VALUES ($1, $2, $3, 'C1', 'public_channel', 'ready', 'on', '{}', 'full', $4, $5, now())",
+        [randomUUID(), WORKSPACE, INSTALL, agent, !own],
+      );
+    };
+
+    test.each([
+      ["budget", "budgetAccountAgent", "budgetUntold"],
+      ["unknown_price_tokens", "unknownPriceTokens", "unknownPriceTokens"],
+      ["budget_zero", "agentUnavailable", "agentUnavailable"],
+      ["model_refused", "mentionExpiredShort", "mentionExpiredShort"],
+      ["model_failed", "mentionFailed", "mentionFailed"],
+    ] as const)(
+      "is told once, in the words of a mention refused for it: %s",
+      async (why, inside, outside) => {
+        for (const [own, message] of [
+          [true, inside],
+          [false, outside],
+        ] as const) {
+          await client.exec(
+            "DELETE FROM conversation_turns; DELETE FROM conversation_engagements",
+          );
+          thread = [];
+          await channelOf(own);
+          await turn(at(1), at(2));
+          await (await openTo(at(4)))?.notRead(why);
+          await (await openTo(at(5)))?.notRead("model_failed");
+          const lines = await told();
+          expect(lines.map(({ body }) => body.tells)).toEqual([message]);
+          const [line] = lines;
+          expect(line?.thread_ts).toBe(at(1));
+          expect(line?.body.text).not.toMatch(/80|<@/);
+          expect(line?.slack_user_id).toBe(
+            line?.kind === "notice" ? ASKER : null,
+          );
+          expect(await inbox()).toEqual([]);
+        }
+      },
+    );
+
+    test("stays open past the line that says so, for the answer that is read", async () => {
+      await channelOf(true);
+      await turn(at(1), at(2));
+      await (await openTo(at(4)))?.notRead("budget");
+      await client.query(
+        "UPDATE slack_outbox SET status = 'sent', slack_ts = $1 WHERE dedupe_key LIKE 'answer_not_read:%'",
+        [at(5)],
+      );
+      thread.push({
+        ts: at(5),
+        user: BOT,
+        text: "The monthly budget is used up.",
+      });
+      const question = await openTo(at(6));
+      expect(question?.text).toBe(QUESTION);
+      await question?.answered();
+      expect(await inbox()).toHaveLength(1);
+    });
   });
 
   test("is as much the agent's posted as the app itself, with its user", async () => {

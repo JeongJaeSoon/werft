@@ -39,7 +39,11 @@ import {
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
-import type { NoOpenQuestion, OpenQuestion } from "./open-question.ts";
+import type {
+  NoOpenQuestion,
+  OpenQuestion,
+  UnreadAnswerReason,
+} from "./open-question.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
@@ -1432,6 +1436,7 @@ describe("runReplyJudgments", () => {
         answered?: () => Promise<void>;
         writes?: M1ReplyWrite[];
         held?: false;
+        notRead?: UnreadAnswerReason;
       } = {},
     ) => {
       const plain = claimOf();
@@ -1456,6 +1461,18 @@ describe("runReplyJudgments", () => {
         },
         judge: judgeOf(async (subject, given) => {
           const question = (await given?.questionTo?.()) ?? null;
+          if (options.notRead !== undefined && question !== null) {
+            return {
+              record: recordOf(subject, {
+                outcome: "not_called",
+                decision: "quiet",
+                reason: "budget_refused",
+              }),
+              left: [],
+              modelCalled: false,
+              notRead: { question, why: options.notRead },
+            };
+          }
           return {
             record: {
               ...recordOf(subject, {
@@ -1481,6 +1498,7 @@ describe("runReplyJudgments", () => {
                   answered:
                     options.answered ??
                     (async () => void did.push("their call")),
+                  notRead: async (why) => void did.push(`told ${why}`),
                 }
               : options.openTo();
           },
@@ -1551,6 +1569,15 @@ describe("runReplyJudgments", () => {
       expect(did).toEqual([]);
       expect(warned).toHaveLength(1);
       expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
+
+    test("one no judgment was made of tells its writer why, once it is written so, and is no turn", async () => {
+      expect((await run(true, { notRead: "budget" })).did).toEqual([
+        "told budget",
+      ]);
+      expect(
+        (await run(true, { notRead: "budget", writes: ["dropped"] })).did,
+      ).toEqual([]);
     });
 
     test("one whose gate closed at its write calls nothing", async () => {

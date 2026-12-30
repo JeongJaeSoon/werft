@@ -891,6 +891,8 @@ type JudgedReply = {
   /** Its judgment waited the reply out. */
   waitedOut: boolean;
   askAgainAt?: Date;
+  /** What the agent asked its writer that no judgment read it against. */
+  notRead?: NonNullable<M1Judgment["notRead"]>;
 };
 
 async function judgeReply(
@@ -936,6 +938,7 @@ async function judgeReply(
       ...(judgment.askAgainAt === undefined
         ? {}
         : { askAgainAt: judgment.askAgainAt }),
+      ...(judgment.notRead === undefined ? {} : { notRead: judgment.notRead }),
     };
   } catch (error) {
     deps.logger.warn("Reply judgment failed", {
@@ -1052,13 +1055,25 @@ async function writeReply(
 
 /**
  * What a written reply's verdict calls for: its unasked turn, its thread's
- * proposal started, or nothing. `context`: the replies its answer takes along.
+ * proposal started, its writer told that their answer was not read, or
+ * nothing. `context`: the replies its answer takes along.
  */
 async function answerReply(
   deps: ReplyJudgmentDeps,
-  { claimed, record }: JudgedReply,
+  { claimed, record, notRead }: JudgedReply,
   context: M1Spoken["context"] = [],
 ): Promise<void> {
+  if (notRead !== undefined) {
+    try {
+      await notRead.question.notRead(notRead.why);
+    } catch (error) {
+      deps.logger.warn("An answer not read was not told", {
+        judgment_id: claimed.id,
+        error: error instanceof Error ? error.name : "error",
+      });
+    }
+    return;
+  }
   const target = spokenTarget(record, claimed.subject.posts);
   if (record === null || target === null) return;
   const { subject } = claimed;
