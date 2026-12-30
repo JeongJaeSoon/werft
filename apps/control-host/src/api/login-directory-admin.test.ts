@@ -7,12 +7,13 @@ import {
   beforeEach,
   describe,
   expect,
+  setSystemTime,
   test,
 } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Principal } from "@werft-ai/contracts";
-import { scopesForRole } from "@werft-ai/contracts";
+import { LOGIN_FLOW_TTL_MINUTES, scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresLoginDirectoryAdminStore,
@@ -172,7 +173,11 @@ beforeEach(async () => {
     )
   ).id;
   scimId = (
-    await seedLoginProvider(db, { issuer: "https://sso.hanbit.example" })
+    await seedLoginProvider(
+      db,
+      { issuer: "https://sso.hanbit.example", clientId: client.clientId },
+      secret,
+    )
   ).id;
   log = new MemoryLogSink();
   google = {
@@ -359,7 +364,7 @@ describe("a Google administrator's consent", () => {
     expect(connected.scim_url).toBeNull();
   });
 
-  test("is taken only from the session that asked for it, once", async () => {
+  test("is taken only from the session that asked for it, in time and once", async () => {
     const back = await consent();
     const other = await consent();
     const finish = (
@@ -374,6 +379,13 @@ describe("a Google administrator's consent", () => {
       "consent_not_proven",
     );
     expect(await finish({ state: other.state })).toBe("consent_not_proven");
+    expect(await reasonOf(service().finishGoogle(owner, scimId, back))).toBe(
+      "consent_not_proven",
+    );
+    setSystemTime(Date.now() + (LOGIN_FLOW_TTL_MINUTES + 1) * 60_000);
+    expect(await finish({}).finally(() => setSystemTime())).toBe(
+      "consent_not_proven",
+    );
     await service().finishGoogle(owner, googleId, back);
     // Google takes a code once.
     expect(await finish({})).toBe("consent_not_proven");

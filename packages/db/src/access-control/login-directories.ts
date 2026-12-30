@@ -130,7 +130,6 @@ export function createPostgresLoginDirectoryStore(
         .where(
           and(
             eq(loginDirectories.providerId, providerId),
-            eq(loginDirectories.kind, "scim"),
             eq(loginDirectories.tokenHash, tokenHash),
             sql`EXISTS (SELECT 1 FROM login_providers p
               WHERE p.id = ${providerId}::uuid AND p.enabled

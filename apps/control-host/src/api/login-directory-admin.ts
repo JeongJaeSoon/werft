@@ -32,8 +32,6 @@ export const DIRECTORY_FLOW_COOKIE_NAME = "__Host-werft_directory_flow";
 
 const flowSchema = z.object({
   providerId: z.string(),
-  configRevision: z.number(),
-  userId: z.string(),
   sessionId: z.string(),
   state: z.string(),
   nonce: z.string(),
@@ -181,17 +179,16 @@ export function createLoginDirectoryAdmin(deps: {
       id: string,
       sessionId: string | undefined,
     ): Promise<{ authorizationUrl: string; cookieValue: string }> {
-      const { userId } = await owner(caller);
+      await owner(caller);
       await requireKind(id, "google");
-      const client = await googleClient(id);
-      const { authorizationUrl, ...flow } = google.askConsent(client);
+      const { authorizationUrl, ...flow } = google.askConsent(
+        await googleClient(id),
+      );
       return {
         authorizationUrl,
         cookieValue: sealer.seal({
           ...flow,
           providerId: id,
-          configRevision: client.provider.configRevision,
-          userId,
           sessionId: sessionId ?? "",
           startedAt: Date.now(),
         }),
@@ -213,8 +210,6 @@ export function createLoginDirectoryAdmin(deps: {
       if (
         flow === null ||
         flow.providerId !== id ||
-        flow.configRevision !== client.provider.configRevision ||
-        flow.userId !== audit.userId ||
         flow.sessionId !== input.sessionId ||
         age > LOGIN_FLOW_TTL_MINUTES * 60_000 ||
         !timingSafeEqual(digest(flow.state), digest(input.state))
