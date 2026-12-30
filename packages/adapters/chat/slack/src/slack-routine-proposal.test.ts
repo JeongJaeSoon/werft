@@ -411,6 +411,58 @@ describe("a routine's draft card", () => {
     },
   );
 
+  test.each([
+    [
+      "ko",
+      "이 채널",
+      "다른 채널",
+      "  ↳ 아직 보지 않아요. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봐요",
+      "  ↳ 비공개 채널은 볼 곳으로 고를 수 없어요",
+      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+    ],
+    [
+      "en",
+      "This channel",
+      "Another channel",
+      "  ↳ Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
+      "  ↳ A private channel can't be picked as a place to look at",
+      "None of these places can be read now. If you start it like this, it will find nothing",
+    ],
+    [
+      "ja",
+      "このチャンネル",
+      "ほかのチャンネル",
+      "  ↳ まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります",
+      "  ↳ 非公開チャンネルは見る場所に選べません",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+    ],
+  ] as const)(
+    "a look-around's says of each channel it was asked to watch that it does not yet, and who picks it where, before its [Start]: %s",
+    (locale, here, other, notYet, isPrivate, none) => {
+      const placesOf = (over: Partial<SlackRoutineDraft>) => {
+        const message = card(over, locale);
+        expect(blocksOf(message).at(-1)?.type).toBe("actions");
+        const { text } = blocksOf(message)[2]?.text as { text: string };
+        return text.split("\n").slice(1);
+      };
+      const code = { kind: "code" as const, name: "acme/app" };
+      expect(
+        placesOf({
+          sources: [code],
+          askedChannels: [{ here: "public" }, { name: "releases" }],
+        }).slice(1),
+      ).toEqual([here, notYet, "#releases", notYet]);
+      // With no place at all, everyone is told it finds nothing as it is.
+      expect(
+        placesOf({
+          sources: [],
+          askedChannels: [{ here: "private" }, { name: "" }],
+        }),
+      ).toEqual([here, isPrivate, other, notYet, none]);
+      expect(placesOf({ sources: [code] })).toHaveLength(1);
+    },
+  );
+
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
     const loud = "<!channel> ping <@U0ALL>";
     const message = slackRoutineProposalMessage({

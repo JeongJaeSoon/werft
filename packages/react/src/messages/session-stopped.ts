@@ -36,11 +36,11 @@ export const sessionStoppedKo = {
   "session.waitsForSave":
     "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
   "session.waitsForSave.restart":
-    "기다리지 않으려면 상세 탭의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
+    "기다리지 않으려면 위쪽 메뉴(⋯)의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
   "session.waitsForSave.stuck":
     "보낸 말은 받아 두었지만, 앞서 한 작업을 저장하지 못해서 시작하지 못하고 있습니다. 기다려도 저장되지 않습니다.",
   "session.waitsForSave.stuck.restart":
-    "계속하려면 상세 탭의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
+    "계속하려면 위쪽 메뉴(⋯)의 [{restart}]을 누르세요. 마지막으로 저장한 뒤에 한 일은 사라질 수 있고, 앞 대화와 기다리던 말도 이어받지 않습니다.",
   "session.waitsForSave.stuck.reader":
     "이 작업을 멈출 수 있는 사람이 새로 시작해야 계속할 수 있습니다.",
   "session.restartLoses":
@@ -94,11 +94,11 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
   "session.waitsForSave":
     "Your message was received. It is waiting because the work before it is not saved yet, and it starts as soon as that is saved.",
   "session.waitsForSave.restart":
-    "To go on without waiting, press [{restart}] in the Details tab. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
+    "To go on without waiting, press [{restart}] in the menu (⋯) at the top. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
   "session.waitsForSave.stuck":
     "Your message was received, but it can't start because the work before it can't be saved. Waiting won't get it saved.",
   "session.waitsForSave.stuck.restart":
-    "To go on, press [{restart}] in the Details tab. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
+    "To go on, press [{restart}] in the menu (⋯) at the top. What was done after the last save may then be lost, and neither the conversation so far nor waiting messages are carried over.",
   "session.waitsForSave.stuck.reader":
     "To go on, someone who can stop this work has to start it over.",
   "session.restartLoses":
@@ -153,11 +153,11 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
   "session.waitsForSave":
     "送ったメッセージは受け取りました。これまでの作業をまだ保存できていないため待っています。保存でき次第、すぐに始めます。",
   "session.waitsForSave.restart":
-    "待たずに進めるには、詳細タブの [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
+    "待たずに進めるには、上のメニュー（⋯）の [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
   "session.waitsForSave.stuck":
     "送ったメッセージは受け取りましたが、これまでの作業を保存できないため、始められていません。待っても保存されません。",
   "session.waitsForSave.stuck.restart":
-    "続けるには、詳細タブの [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
+    "続けるには、上のメニュー（⋯）の [{restart}] を押してください。最後に保存した後の作業は失われる可能性があり、これまでの会話と待っていたメッセージも引き継ぎません。",
   "session.waitsForSave.stuck.reader":
     "続けるには、この作業を止められる人が最初からやり直す必要があります。",
   "session.restartLoses":

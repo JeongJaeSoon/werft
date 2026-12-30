@@ -100,6 +100,7 @@ const TOOL_WAYS: Record<string, string> = {
     "commands of the repository, seen by who may open its settings",
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
+  set_follow_up: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
   needs_connection:
     "names a server of the agent's, told to its person alone; carries no result",
@@ -174,6 +175,7 @@ const READER_WAYS: Record<string, string> = {
   "sessions/release-follow.ts": ITSELF,
   "sessions/restore-failures.ts": ITSELF,
   "sessions/result-parts.ts": SEEN,
+  "sessions/routine-titles.ts": FIGURES,
   "sessions/schema.ts": ITSELF,
   "sessions/session-endings.ts": SEEN,
   "sessions/session-events.ts": SEEN,
@@ -196,6 +198,7 @@ const READER_WAYS: Record<string, string> = {
   "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
+  "waits/wait-arm.ts": ITSELF,
 };
 
 /**

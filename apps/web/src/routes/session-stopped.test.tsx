@@ -3,6 +3,7 @@ import type { SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand, sessionMenu } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -136,7 +137,7 @@ describe("a session that stopped before its first answer", () => {
     const card = await notice();
     expect(card.textContent).toContain("첫 답을 하기 전에 연결이 끊겼습니다.");
     expect(card.textContent).not.toContain(OUTSIDE);
-    expect(buttonsOf(card)).toEqual(["새 문맥으로 시작", "세션 끝내기"]);
+    expect(buttonsOf(card)).toEqual(["새 문맥으로 시작", "세션 종료"]);
     expect(field() === null).toBe(true);
     for (const name of [
       "일시 정지",
@@ -153,7 +154,7 @@ describe("a session that stopped before its first answer", () => {
     await waitFor(() => expect(field()?.value).toBe(ASKED));
     expect(document.activeElement === field()).toBe(true);
     expect((await notice()).textContent).toContain("보내야 시작합니다.");
-    expect(buttonsOf(await notice())).toEqual(["세션 끝내기"]);
+    expect(buttonsOf(await notice())).toEqual(["세션 종료"]);
     expect(written(api)).toEqual([]);
 
     await user.type(field() as HTMLElement, "!");
@@ -420,8 +421,9 @@ describe("a message that waits for the work before it to be saved", () => {
     document.querySelector<HTMLElement>("[data-slot=session-waits-for-save]")
       ?.textContent ?? null;
   const loses = () =>
-    document.querySelector<HTMLElement>("[data-slot=session-restart-loses]")
-      ?.textContent;
+    [...document.querySelectorAll("[role=menuitem] > span")]
+      .map((said) => said.textContent)
+      .find((said) => said?.startsWith("저장하지 못한 작업이 있습니다."));
 
   test.each([
     [["message", "restart"], true],
@@ -444,7 +446,7 @@ describe("a message that waits for the work before it to be saved", () => {
   );
 
   test.each([
-    [["message", "restart"], "상세 탭의 [새로 시작]을 누르세요", true],
+    [["message", "restart"], "위쪽 메뉴(⋯)의 [새로 시작]을 누르세요", true],
     [["message"], "멈출 수 있는 사람이 새로 시작해야", false],
   ] as const)(
     "promises no start where waiting does not get it saved (%p)",
@@ -455,7 +457,8 @@ describe("a message that waits for the work before it to be saved", () => {
       );
       expect(note()).not.toContain("저장되면");
       expect(note()).toContain(does);
-      // What starting over gives up stands by the button too.
+      // What starting over gives up stands under its name in the menu too.
+      if (restarts) await sessionMenu();
       expect(loses()?.includes("사라질 수 있습니다")).toBe(
         restarts ? true : undefined,
       );
@@ -469,6 +472,7 @@ describe("a message that waits for the work before it to be saved", () => {
         "보낸 말은 받아 두었습니다. 앞서 한 작업을 아직 저장하지 못해서 기다리고 있고, 저장되면 바로 시작합니다.",
       ),
     );
+    await sessionMenu();
     expect(loses()).toBeUndefined();
   });
 
@@ -487,9 +491,9 @@ describe("a message that waits for the work before it to be saved", () => {
             closed: false,
           }),
       });
-      const button = await screen.findByRole("button", { name: "새로 시작" });
+      const command = await sessionCommand("새로 시작");
       expect(loses() !== undefined).toBe(kind !== null);
-      await user.click(button);
+      await user.click(command);
       await waitFor(() =>
         expect(
           api.calls
@@ -510,6 +514,11 @@ describe("a message that waits for the work before it to be saved", () => {
 });
 
 describe("the controls a session is shown", () => {
+  const commands = async () =>
+    within(await sessionMenu())
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+
   test("only what the server lists is drawn", async () => {
     show(
       session({
@@ -520,13 +529,17 @@ describe("the controls a session is shown", () => {
         available_actions: ["message", "restart"],
       }),
     );
-    expect(
-      await screen.findByRole("button", { name: "새로 시작" }),
-    ).toBeTruthy();
+    expect(await commands()).toEqual(["새로 시작"]);
     expect(field()?.disabled).toBe(false);
-    for (const name of ["일시 정지", "세션 끝내기"]) {
-      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
-    }
+    expect(screen.queryAllByRole("button", { name: "일시 정지" })).toHaveLength(
+      0,
+    );
+  });
+
+  test("one that stopped before its first answer is only ended from the menu", async () => {
+    show(session());
+    await notice();
+    expect(await commands()).toEqual(["세션 종료"]);
   });
 });
 

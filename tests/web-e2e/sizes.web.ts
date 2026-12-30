@@ -430,6 +430,22 @@ describe("room", () => {
     },
   );
 
+  test("one dropdown on a setting row has the shared width, a pair is as wide as its words", async () => {
+    const page = await open(`/agents/${AGENT}?tab=routines`, 1440);
+    const [from, to] = ["모으기 시작하는 시각", "끝나고 올리는 시각"].map(
+      (name) => page.getByRole("combobox", { name, exact: true }),
+    ) as [Locator, Locator];
+    expect((await box(from)).width).toBeLessThan(120);
+    expect((await box(to)).width).toBeLessThan(120);
+
+    // The demo has no row with one: this row without its second.
+    await to.evaluate((select) =>
+      select.closest('[data-slot="native-select-wrapper"]')?.remove(),
+    );
+    expect((await box(from)).width).toBe(256);
+    await page.context().close();
+  });
+
   test("a value goes under its description where the card is narrow, not the window", async () => {
     const page = await open(`/agents/${AGENT}?tab=general`, 1440);
     const row = page

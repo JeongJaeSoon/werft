@@ -123,6 +123,7 @@ const budgetOf = (
     periodStart: "2026-12-01",
     timeZone: "UTC",
     agentStopPercent: 80,
+    shortOfPercent: null,
     estimatedCallCount: 0,
     costUsd: {
       spent,

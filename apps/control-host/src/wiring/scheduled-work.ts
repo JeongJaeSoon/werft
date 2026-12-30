@@ -4,6 +4,7 @@ import type {
 } from "@werft-ai/contracts/follow-ups-api";
 import { listFollowUpsQuerySchema } from "@werft-ai/contracts/follow-ups-api";
 import {
+  createPostgresAgentBudgetStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
@@ -65,6 +66,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     bindings: deps.bindings ?? createPostgresSurfaceBindingStore(db),
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
+    budgets: createPostgresAgentBudgetStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     // Only making a routine and running one now ask these, and neither is

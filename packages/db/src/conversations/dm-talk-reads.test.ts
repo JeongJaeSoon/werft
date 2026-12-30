@@ -25,6 +25,7 @@ import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-mark
 import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
@@ -454,6 +455,21 @@ describe("[보안] a DM's talk and threads", () => {
     expect((await threadsOf(dm)).items).toMatchObject([
       { id: asked.topicId, group: "resting", session: null, from_talk: [] },
     ]);
+  });
+
+  test("name a routine only to who is inside its agent", async () => {
+    const dm = await world.person({ linked: false });
+    const { sessionId } = await askedFor(dm, "look into it");
+    await client.query(
+      `UPDATE sessions SET title = 'morning check',
+         requester_kind = 'routine', requester_id = $2 WHERE id = $1`,
+      [sessionId, randomUUID()],
+    );
+    const titles = async () =>
+      (await threadsOf(dm)).items.map((item) => item.session?.title);
+    expect(await titles()).toEqual([null]);
+    await joinFixtureTeam(db, world.workspaceId, dm.userId, "member");
+    expect(await titles()).toEqual(["morning check"]);
   });
 
   test("tell nothing of a thread an owner hid, nor the message that went there", async () => {

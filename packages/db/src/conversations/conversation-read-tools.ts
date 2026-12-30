@@ -11,6 +11,7 @@ import {
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
 import {
+  askedChannelsOf,
   type ConversationReadToolStore,
   type ConversationRoutineDraft,
   type ConversationTaskDraft,
@@ -107,6 +108,7 @@ const routineDraftOf = (
   if (timeZone === undefined) {
     throw new Error("A routine's draft is written with no time zone settled");
   }
+  const asked = askedChannelsOf(decision.sources ?? []);
   return {
     name: normalizeSessionTitle(decision.name),
     instructions: decision.instructions,
@@ -118,6 +120,7 @@ const routineDraftOf = (
         ? undefined
         : decision.results_in,
     sources,
+    ...(asked.length > 0 && { askedChannels: asked }),
   };
 };
 
@@ -167,10 +170,11 @@ const threadSessionOf = async (
 
 /**
  * A task's title as a turn may say it on in the channel: none of one told of
- * other channels, which may name what was read there.
+ * other channels, which may name what was read there, and none that `viewer`
+ * is not told.
  */
-export const taskTitle = (s: SQL) =>
-  sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
+export const taskTitle = (db: Database, s: SQL, viewer: SessionViewer) =>
+  sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions", { db, viewer })} END`;
 
 /** The task's open thread in a conversation's channel or DM. */
 const threadHere = (
@@ -718,7 +722,15 @@ export function createPostgresConversationReadToolStore(
         await db.execute(sql`
           SELECT ${s}.id,
             CASE WHEN NOT (${toldSession(s)})
-              THEN ${toldTitle("sessions", sourcesStand(sql`first.sources`, sql`${s}.workspace_id`))} END AS title,
+              THEN ${toldTitle(
+                "sessions",
+                sourcesStand(sql`first.sources`, sql`${s}.workspace_id`),
+                db,
+                [
+                  viewer ?? { userId: null, apiKeyId: null, agentIds: [] },
+                  ...(askers ?? []),
+                ],
+              )} END AS title,
             ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
             CASE WHEN ${titleMade("sessions")} THEN first.sources END
               AS title_sources,

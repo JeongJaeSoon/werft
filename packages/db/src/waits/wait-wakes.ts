@@ -72,6 +72,7 @@ import {
   requesterStands,
   sessionCleanedUpAt,
   takesSetAside,
+  timeWaitsForWord,
   turnAwaitsInput,
   turnCallerRefusal,
   turnStopsWait,
@@ -96,6 +97,8 @@ import {
   isTopicWait,
   isUnasked,
   moveWait,
+  nextLookColumns,
+  pullRequestOf,
   recordOf,
   type SessionWait,
   type TopicWait,
@@ -252,7 +255,10 @@ const EVENT_DROPPED_AT_END: Readonly<
   needs_person: "needs_person",
 };
 
-/** Tells the person who asked that the wait goes no further for now. */
+/**
+ * Tells the person who asked that the wait goes no further for now. Of a time
+ * that waits for their words nothing is said: its row says how it stands.
+ */
 async function tellStopped(
   tx: Database,
   wait: PlacedWait,
@@ -260,6 +266,7 @@ async function tellStopped(
   parts: Pick<WaitWakeParts, "tell">,
   now: Date,
 ): Promise<void> {
+  if (isSessionWait(wait) && (await waitsForWords(tx, wait))) return;
   await tx.execute(sql`
     UPDATE agent_waits SET told_at = ${timestamp(now)}
     WHERE id = ${wait.id}::uuid`);
@@ -296,6 +303,7 @@ async function refusedCause(
 /** What came for the wait, as its line says it. */
 function seenOf({ kind, facts }: InboundEvent): WaitSeen {
   if ("push_failure" in facts) return "push_failed";
+  if (kind === "time") return "time";
   if (kind === "pr_checks") return "checks";
   if (kind === "pr_review") return "review";
   return facts.merged === true ? "merged" : "closed";
@@ -323,11 +331,11 @@ async function expiredNotice(
       (await callRefusedNow(tx, wait.place.sessionId));
     return { is: "expired", while: refused ? "connection" : "unfinished" };
   }
-  const { target } = wait;
+  const pullRequest = pullRequestOf(wait.target);
   const opened =
-    target.kind === "slack_reply" ||
-    target.pullRequestNumber !== null ||
-    target.commitSha != null;
+    pullRequest === null ||
+    pullRequest.pullRequestNumber !== null ||
+    pullRequest.commitSha != null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -400,20 +408,23 @@ export function createPostgresWaitReadStore(
         await tx.execute(sql`
           SELECT w.id FROM agent_waits w
           JOIN agents a ON a.id = w.agent_id
-          WHERE w.state = 'waiting' AND w.next_check_at <= ${timestamp(now)}
+          WHERE w.state = 'waiting'
+            AND (w.next_check_at <= ${timestamp(now)}
+              OR (w.due_at IS NOT NULL AND w.next_check_at IS NOT NULL
+                AND w.due_check_at <= ${timestamp(now)}))
             -- A reply is no reading of GitHub's (topic-wakes.ts).
-            AND w.target_kind <> 'slack_reply'
+            AND (w.target_kind <> 'slack_reply' OR w.due_at IS NOT NULL)
             AND w.expires_at > ${timestamp(now)}
             AND a.status = 'active'
             AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
-          ORDER BY w.next_check_at
+          ORDER BY coalesce(w.due_check_at, w.next_check_at)
           LIMIT ${limit}
           FOR UPDATE OF w SKIP LOCKED`),
       );
       if (due.length === 0) return { waits: [], leasedUntil };
       const leased = rowsOf<WaitRow>(
         await tx.execute(sql`
-          UPDATE agent_waits SET next_check_at = ${timestamp(leasedUntil)}
+          UPDATE agent_waits SET ${nextLookColumns(leasedUntil)}
           WHERE id IN (${sql.join(
             due.map(({ id }) => sql`${id}::uuid`),
             sql`, `,
@@ -461,6 +472,9 @@ export function createPostgresWaitReadStore(
   /** What to read of the wait now. */
   function lookOf(wait: SessionWait): DueWait["look"] {
     const { target, baseline } = wait;
+    if (target.kind === "time") {
+      return { at: "time", reading: { kind: "due", dueAt: target.dueAt } };
+    }
     const { kind, repositoryId } = target;
     const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
@@ -581,7 +595,7 @@ export function createPostgresWaitReadStore(
         const next = async (nextCheckAt: Date | null, baseline?: object) => {
           await tx.execute(sql`
             UPDATE agent_waits
-            SET next_check_at = ${nextCheckAt === null ? null : timestamp(nextCheckAt)},
+            SET ${nextLookColumns(nextCheckAt)},
               baseline = ${JSON.stringify(baseline ?? wait.baseline)}::jsonb
             WHERE id = ${wait.id}::uuid`);
         };
@@ -617,6 +631,17 @@ export function createPostgresWaitReadStore(
           if (event === null) throw new Error(`wait ${wait.id}: event refused`);
           return event;
         };
+        if (reading.kind === "due") {
+          const { dueAt } = reading;
+          // Held and let go on: the same time is the same event, going on.
+          if (open === null) {
+            await record(
+              { source: "werft_clock", armNumber: ended, dueAt },
+              { due_at: dueAt.toISOString() },
+            );
+          }
+          return next(null);
+        }
         const ignored = reading.kind === "push_failed" ? [] : reading.ignored;
         for (const { reviewId, reason, facts } of ignored) {
           const event = await record(
@@ -678,15 +703,19 @@ export function createPostgresWaitReadStore(
  * stop: a person asked for the session to go on without it. Nor is a turn
  * of unknown outcome it went on from its last save without. A stop of the
  * turn that armed the wait, and of nothing else, holds it though others go on.
- * Read when asked, as what follows.
+ * One for a time that waits for a person's words is no such: it starts nothing,
+ * and goes with those. Reads `time_rule` (`timeRule`). Read when asked, as what
+ * follows.
  */
 const workStopped = (
   db: Database,
   waitId: SQL,
-) => sql<boolean>`(EXISTS (SELECT 1 FROM agent_waits aw WHERE aw.id = ${waitId}
-    AND ${heldWithTurn(db, sql`s.id`, sql`aw.armed_turn_sequence`)})
+) => sql<boolean>`(NOT time_rule.waits AND (
+  (NOT time_rule.timed AND EXISTS (
+    SELECT 1 FROM agent_waits aw WHERE aw.id = ${waitId}
+    AND ${heldWithTurn(db, sql`s.id`, sql`aw.armed_turn_sequence`)}))
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
-  OR (NOT ${takesSetAside("s")} AND (s.admission_state <> 'active'
+  OR (NOT ${takesAside()} AND (s.admission_state <> 'active'
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
     SELECT t.status IN ('interrupted', 'cancelled')
@@ -695,7 +724,7 @@ const workStopped = (
       AND (s.context_restart_requested_at IS NULL
         OR t.created_at > s.context_restart_requested_at)
       AND ${turnStopsWait(waitId)}
-    ORDER BY t.sequence DESC LIMIT 1), false))))`;
+    ORDER BY t.sequence DESC LIMIT 1), false)))))`;
 
 // Read when asked: `surface` may load this module before `sessions` is.
 const personWroteSinceHeld = () => sql`EXISTS (
@@ -703,9 +732,29 @@ const personWroteSinceHeld = () => sql`EXISTS (
   WHERE ${turns.sessionId} = w.session_id AND ${turns.createdAt} > w.held_at
     AND ${personWaitsOnTurn})`;
 
-/** Whether the session `s` takes a woken turn now: none runs before it. */
+/**
+ * What a statement about the wait reads as `time_rule`: whether it is for a
+ * time, and whether it then waits for a person's words, looked at where `asked`
+ * holds. Kept apart (`OFFSET 0`), so the rule is planned and read once.
+ */
+const timeRule = (db: Database, waitId: SQL, asked: SQL) => sql`LATERAL (
+  SELECT tw.due_at IS NOT NULL AS timed, tw.due_at IS NOT NULL AND ${asked}
+    AND ${timeWaitsForWord(db, sql`tw.id`)} AS waits
+  FROM agent_waits tw WHERE tw.id = ${waitId} OFFSET 0) time_rule`;
+
+/** The same of a wait known to be for anything else. */
+const NO_TIME = sql`(SELECT false AS timed, false AS waits) time_rule`;
+
+/**
+ * Whether the turn of the wait would be set aside in session `s`, for the words
+ * it goes with: one for a time by its own rule, any other as the session rests.
+ */
+const takesAside = () => sql<boolean>`(CASE WHEN time_rule.timed
+  THEN time_rule.waits ELSE ${takesSetAside("s")} END)`;
+
+/** Whether the session `s` takes the wait's turn now: none runs before it. */
 const takesWokenTurn = () =>
-  sql<boolean>`(${sessionIdle(sql`s.id`)} OR ${takesSetAside("s")})`;
+  sql<boolean>`(${sessionIdle(sql`s.id`)} OR ${takesAside()})`;
 
 const sessionWithinLimit = (budget: SessionBudget) => sql`EXISTS (
   SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id
@@ -741,6 +790,7 @@ async function waitsToJudge(
       FROM agent_waits w
       JOIN sessions s ON s.id = w.session_id
       JOIN agents a ON a.id = w.agent_id
+      CROSS JOIN ${timeRule(db, sql`w.id`, sql`(w.next_check_at IS NULL OR w.state = 'held')`)}
       WHERE w.state <> 'ended' AND (
         (w.expires_at <= ${timestamp(now)} AND w.state <> 'waking')
         OR s.admission_state IN ('closing', 'closed')
@@ -750,7 +800,7 @@ async function waitsToJudge(
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
               AND (w.author_check_at IS NULL OR w.author_check_at
                 <= ${timestamp(authorCheckOverdue(now))})
-              AND (${takesWokenTurn()} OR ${workStopped(db, sql`w.id`)}
+              AND (${takesWokenTurn()} OR${workStopped(db, sql`w.id`)}
                 OR NOT ${sessionWithinLimit(sessionBudget)}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
@@ -787,7 +837,7 @@ async function queueWokenTurn(
   };
   const message = waitTurnInput(
     {
-      ...wait.target,
+      repositoryId: pullRequestOf(wait.target)?.repositoryId ?? null,
       note: wait.note,
       unasked: isUnasked(wait),
       createdAt: wait.createdAt,
@@ -940,19 +990,32 @@ export async function holdWait(
 
 /**
  * Whether its session has work left to end, takes a woken turn now, and was
- * stopped for the wait.
+ * stopped for the wait, and whether that is for a time and waits for a
+ * person's words.
  */
-async function workOf(tx: Database, { id, place }: SessionWait) {
+async function workOf(tx: Database, { id, place, target }: SessionWait) {
   const { sessionId } = place;
-  const [work] = rowsOf<{ idle: boolean; takes: boolean; stopped: boolean }>(
+  const waitId = sql`${id}::uuid`;
+  const rule =
+    target.kind === "time" ? timeRule(tx, waitId, sql`true`) : NO_TIME;
+  const [work] = rowsOf<{
+    idle: boolean;
+    takes: boolean;
+    stopped: boolean;
+    waits: boolean;
+  }>(
     await tx.execute(sql`
-      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${takesWokenTurn()} AS takes,
-        ${workStopped(tx, sql`${id}`)} AS stopped
-      FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+      SELECT ${sessionIdle(sql`s.id`)} AS idle,
+        ${takesWokenTurn()} AS takes,
+        ${workStopped(tx, waitId)} AS stopped, time_rule.waits
+      FROM sessions s, ${rule} WHERE s.id = ${sessionId}::uuid`),
   );
   if (work === undefined) throw new Error(`session ${sessionId} is not there`);
   return work;
 }
+
+const waitsForWords = async (tx: Database, wait: SessionWait) =>
+  wait.target.kind === "time" && (await workOf(tx, wait)).waits;
 
 /** A wait whose event was told: over, or on to the next review. */
 async function dealtWith(
@@ -1151,6 +1214,7 @@ async function resumeHeld(
     const { sessionId } = wait.place;
     if (
       wait.heldAt !== null &&
+      !(await waitsForWords(tx, wait)) &&
       !(await carryingOnNeedsPerson(tx, { sessionId, root }))
     ) {
       const { heldAt } = wait;
@@ -1205,7 +1269,8 @@ async function judgeHappened(
   const place =
     asker.stands === "no"
       ? "asker_gone"
-      : (await carryingOnNeedsPerson(tx, { sessionId, root: asker.root }))
+      : !facts.waits &&
+          (await carryingOnNeedsPerson(tx, { sessionId, root: asker.root }))
         ? "needs_person"
         : facts.stopped
           ? "work_stopped"
@@ -1216,17 +1281,22 @@ async function judgeHappened(
   ) {
     return null;
   }
-  const verdict = wakeVerdict({
-    now,
-    expiresAt: wait.expiresAt,
-    place,
-    budgetTakesAgentWork: budgetTakesAgentWork(
-      await parts.budgetOf(tx, workspaceId, agentId),
-    ),
-    refusedBy,
-    failureShapes: seen,
-    turnsFailed: wokenTurnsFailed(counted),
-  });
+  // One that goes with a person's words starts nothing, so what a turn of its
+  // own needs is not asked.
+  const verdict =
+    facts.waits && place === "open"
+      ? ({ outcome: "wake" } as const)
+      : wakeVerdict({
+          now,
+          expiresAt: wait.expiresAt,
+          place,
+          budgetTakesAgentWork: budgetTakesAgentWork(
+            await parts.budgetOf(tx, workspaceId, agentId),
+          ),
+          refusedBy,
+          failureShapes: seen,
+          turnsFailed: wokenTurnsFailed(counted),
+        });
   switch (verdict.outcome) {
     case "end": {
       const reason = place === "needs_person" ? place : "asker_gone";
@@ -1247,7 +1317,9 @@ async function judgeHappened(
     case "wake": {
       // No call nobody asked for goes there: the wait goes on with this same
       // event once the refusal is over, or ends on its date.
-      if (await callRefusedNow(tx, wait.place.sessionId)) return null;
+      if (!facts.waits && (await callRefusedNow(tx, wait.place.sessionId))) {
+        return null;
+      }
       const sequence = await queueWokenTurn(
         tx,
         wait,

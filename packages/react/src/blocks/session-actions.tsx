@@ -14,6 +14,8 @@ import {
   cn,
   formatTimestamp,
   RequestStack,
+  RowMenu,
+  RowMenuItem,
   Text,
   Tooltip,
   TooltipContent,
@@ -70,6 +72,12 @@ import {
   requestTitle,
   waitedWords,
 } from "./request-words.tsx";
+import {
+  actionsFor,
+  type ControlAction,
+  commandFor,
+} from "./session-commands.ts";
+import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
@@ -985,67 +993,28 @@ export function PendingAnswers({
   );
 }
 
-/** The commands with a button; stopping the running turn is the composer's. */
-type ControlAction = Exclude<SessionControl["action"], "interrupt">;
-
-const CONTROL_ACTIONS = ["pause", "resume", "restart", "terminate"] as const;
-
-/** What each admission state takes, for a server that does not say. */
-const ACTIONS_BY_ADMISSION: Partial<
-  Record<SessionDetailData["admission_state"], readonly ControlAction[]>
-> = {
-  active: ["pause", "restart", "terminate"],
-  pausing: ["resume", "terminate"],
-  // A restart leaves it paused: the new context starts with the resume.
-  paused: ["resume", "restart", "terminate"],
-  resuming: ["terminate"],
-  recovery_required: ["terminate"],
-  closing: ["terminate"],
-  stopped: ["resume", "restart"],
-};
-
-/** The commands the session takes now; recovery has its own screen. */
-function actionsFor(session: SessionDetailData): readonly ControlAction[] {
-  const taken = session.available_actions;
-  if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
-  // An owner's stop is not resumed or restarted: only a new session goes on.
-  if (session.termination) return [];
-  return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
-}
-
-function commandFor(
-  action: ControlAction,
-  session: SessionDetailData,
-  // The admission a terminate's dialog was opened on, when it was.
-  decidedOn: SessionDetailData["admission_state"] = session.admission_state,
-  discardUnsaved = false,
-): SessionControl {
-  const expected_revision = session.revision;
-  if (action === "restart") return { action, discardUnsaved };
-  if (action !== "terminate") return { action, body: { expected_revision } };
-  return {
-    action,
-    body: { expected_revision, expected_admission_state: decidedOn },
-  };
-}
-
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
-  /** Starting over gives up unsaved work, as is said beside the button. */
-  readonly discards?: boolean;
+  /** Said under the start-over's name; only with it is unsaved work given up. */
+  readonly loses?: string | undefined;
   /** What else its end stops, said after what an end does. */
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
-  /** Drawn among the commands, ahead of the one that ends the session. */
-  readonly beforeEnd?: ReactNode;
   /**
-   * `head`: the one of pause and resume it takes now, in the session's head.
-   * `tab`: the others, at the details tab's foot. Absent, all of them.
+   * In the session's head: the one of pause and resume it takes now is a
+   * button, and the others are in the ⋯ menu with the host's. Absent, all of
+   * them are buttons.
    */
-  readonly at?: "head" | "tab" | undefined;
+  readonly head?:
+    | {
+        readonly menu: SessionHostMenu | undefined;
+        /** For a reader who may do nothing to the session: the host's alone. */
+        readonly hostOnly?: boolean;
+      }
+    | undefined;
 }
 
 const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
@@ -1054,12 +1023,11 @@ const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 export function SessionControls({
   session,
   lead,
-  beforeEnd,
-  at,
+  head,
   unavailable,
   refusal,
   onRestarted,
-  discards,
+  loses,
   endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
@@ -1078,10 +1046,11 @@ export function SessionControls({
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
   const reason = unavailable?.control;
-  const actions = actionsFor(session).filter(
-    (action) =>
-      at === undefined || HEAD_ACTIONS.includes(action) === (at === "head"),
-  );
+  const taken = head?.hostOnly ? [] : actionsFor(session);
+  const actions = head
+    ? taken.filter((action) => HEAD_ACTIONS.includes(action))
+    : taken;
+  const inMenu = taken.filter((action) => !actions.includes(action));
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
@@ -1141,7 +1110,7 @@ export function SessionControls({
   const run = (action: ControlAction) => {
     setOutcome(null);
     ranOn.current = actionSet;
-    control.mutate(commandFor(action, session, confirmingOn, discards), {
+    control.mutate(commandFor(action, session, confirmingOn, !!loses), {
       onSuccess: (response) => {
         if (action === "restart") onRestarted?.();
         settle(
@@ -1213,18 +1182,50 @@ export function SessionControls({
       data-slot="session-controls"
       className="flex flex-wrap gap-2"
     >
-      {buttons.filter((_, at) => actions[at] !== "terminate")}
-      {beforeEnd}
-      {buttons.filter((_, at) => actions[at] === "terminate")}
+      {buttons}
     </div>
   );
+  const { beforeEnd, items, adminItems } = head?.menu ?? {};
+  const own = inMenu.length > 0 || beforeEnd || items;
+  const command = (action: ControlAction, close: MenuClose) => (
+    <RowMenuItem
+      key={action}
+      tone={action === "terminate" ? "danger" : undefined}
+      reason={unavailable?.[action] ?? reason}
+      note={action === "restart" ? loses : undefined}
+      onSelect={() => {
+        close()?.focus();
+        choose(action);
+      }}
+    >
+      {t(`session.control.${action}`)}
+    </RowMenuItem>
+  );
+  const menu =
+    head && (own || adminItems) ? (
+      <RowMenu label={t("session.menu")} disabled={control.isPending}>
+        {(close) => (
+          <>
+            {inMenu
+              .filter((action) => action !== "terminate")
+              .map((action) => command(action, close))}
+            {beforeEnd?.(close)}
+            {inMenu.includes("terminate") ? command("terminate", close) : null}
+            {items?.(close)}
+            {adminItems && own ? <hr className="-mx-1 my-1 border-t" /> : null}
+            {adminItems?.(close)}
+          </>
+        )}
+      </RowMenu>
+    ) : null;
 
   return (
     <>
       <div className="flex min-w-0 flex-col items-start gap-1">
         <div className="flex flex-wrap items-center gap-2 self-stretch">
           {lead}
-          {actions.length === 0 && !beforeEnd ? null : group}
+          {actions.length === 0 ? null : group}
+          {menu}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a
@@ -1232,7 +1233,9 @@ export function SessionControls({
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className={at !== "head" ? "w-0 min-w-full" : "not-focus:sr-only"}
+          className={
+            head === undefined ? "w-0 min-w-full" : "not-focus:sr-only"
+          }
         />
       </div>
       <ConfirmDialog

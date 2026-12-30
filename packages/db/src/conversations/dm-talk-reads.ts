@@ -553,7 +553,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           WITH work AS (${visibleWork(db, input, person)}),
           standing AS (
             SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
-              ${s}.updated_at, ${servedTitle("sessions")} AS title,
+              ${s}.updated_at,
+              ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
               ${sessionNeedsInput(db)} AS needs_input
             ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
           ), listed AS (

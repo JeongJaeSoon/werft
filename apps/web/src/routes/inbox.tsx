@@ -271,7 +271,9 @@ function Inbox() {
                 ? "inbox.ending.unseen"
                 : ending.cause === "saves_failing"
                   ? "inbox.ending.unseenUnsaved"
-                  : "inbox.ending.unseenCut",
+                  : ending.cause === "handed_unconfirmed"
+                    ? "inbox.ending.unseenUnconfirmed"
+                    : "inbox.ending.unseenCut",
             )
           : (ending.session?.title ?? shortSessionId(ending.session_id)),
       agent: ending.agent_name ?? t("session.agent.hidden"),
@@ -790,9 +792,11 @@ function Inbox() {
                       ) : (
                         <span className={cn(isLate(picked.since, now) && LATE)}>
                           {t(
-                            picked.kind === "stopped"
-                              ? "inbox.stopped.since"
-                              : "inbox.waitedSuffix",
+                            picked.ending?.cause === "handed_unconfirmed"
+                              ? "inbox.ending.toldSince"
+                              : picked.kind === "stopped"
+                                ? "inbox.stopped.since"
+                                : "inbox.waitedSuffix",
                             { wait: waitText(picked.since, now) },
                           )}
                         </span>

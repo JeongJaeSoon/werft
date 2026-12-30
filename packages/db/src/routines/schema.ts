@@ -106,6 +106,7 @@ const ROUTINE_SCHEDULE_KIND_VALUES = [
 
 const SLACK_ID = "'^[A-Za-z0-9_-]{1,64}$'";
 const SLACK_TS = "'^[0-9]{1,20}\\.[0-9]{1,20}$'";
+const LOCAL_TIME = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'";
 
 /**
  * An agent's task on a schedule, posting in a Slack channel of its install:
@@ -195,10 +196,10 @@ export const routines = pgTable(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
     ),
-    // CASE, not AND: Postgres may read the array length of a non-array first.
+    // An empty list is a look-around whose places no one chose yet.
     check(
       "routines_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND CASE WHEN jsonb_typeof(${table.sources}) = 'array' THEN jsonb_array_length(${table.sources}) >= 1 ELSE false END ELSE ${table.sources} IS NULL END`,
+      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND jsonb_typeof(${table.sources}) = 'array' ELSE ${table.sources} IS NULL END`,
     ),
     check(
       "routines_run_token_max_check",
@@ -297,6 +298,39 @@ export const routineProposals = pgTable(
 );
 
 /**
+ * An agent's overnight digest: whether one goes up in each channel its
+ * routines report to, and the hours it covers on the clocks of `time_zone`.
+ * No row until someone saves it.
+ */
+export const agentRoutineDigests = pgTable(
+  "agent_routine_digests",
+  {
+    agentId: uuid("agent_id").primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    enabled: boolean().notNull(),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at").notNull(),
+    timeZone: text("time_zone").notNull(),
+    // The last end of those hours that is dealt with; a save sets it to now,
+    // so hours that were over before it get no digest.
+    handledAt: timestamp("handled_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_routine_digests_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "agent_routine_digests_value_check",
+      sql`${table.startsAt} ~ ${sql.raw(LOCAL_TIME)} AND ${table.endsAt} ~ ${sql.raw(LOCAL_TIME)} AND ${table.startsAt} <> ${table.endsAt} AND ${table.timeZone} <> ''`,
+    ),
+  ],
+);
+
+/**
  * One scheduled time of a routine: run, or skipped with its reason; or a run
  * a person started. One row per time, and one `open` run per routine at most.
  */
@@ -348,6 +382,10 @@ export const routineRuns = pgTable(
     // A look-around run only: which places it read, as judged once it was
     // over; null until then, and on one an older release ended.
     placeReads: jsonb("place_reads").$type<LookAroundPlaceRead[]>(),
+    // Who asked the session to go on with what the run left undone, once. No
+    // foreign key: the record outlives the account.
+    continuedByUserId: uuid("continued_by_user_id"),
+    continuedAt: timestamp("continued_at", { withTimezone: true }),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

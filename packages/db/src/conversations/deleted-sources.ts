@@ -1,4 +1,5 @@
 import {
+  type SessionViewer,
   SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
@@ -8,10 +9,12 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   fromFirstSourcedTurn,
+  routineTitleWithheld,
   type SessionRowName,
   sourcedTurnsOf,
   sourcesColumn,
   sourcesThroughTurn,
+  type TitleReader,
   workspaceOfSession,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -616,11 +619,25 @@ export const titleMade = (session: SessionRowName): SQL =>
 
 /**
  * The session's title as a turn is told it: one made from the session's first
- * turn only while the sources of that turn `stand`.
+ * turn only while the sources of that turn `stand`; none that one of
+ * `viewers`, whom the turn answers, is not told. With none of them known, it
+ * is told as to nobody.
  */
-export const toldTitle = (session: SessionRowName, stand: SQL): SQL =>
-  sql`(CASE WHEN NOT ${titleMade(session)} OR ${stand}
-    THEN ${sql.raw(session)}.title END)`;
+export const toldTitle = (
+  session: SessionRowName,
+  stand: SQL,
+  db: Database,
+  viewers: readonly SessionViewer[],
+): SQL => {
+  const s = sql.raw(session);
+  const to = viewers.length > 0 ? viewers : [{ userId: null, apiKeyId: null }];
+  return sql`(CASE WHEN (NOT ${titleMade(session)} OR ${stand})
+      AND NOT (${sql.join(
+        to.map((viewer) => routineTitleWithheld(db, viewer, session)),
+        sql` OR `,
+      )})
+    THEN ${s}.title END)`;
+};
 
 /**
  * When Slack deleted a direct source of the session's first turn, whose
@@ -643,7 +660,11 @@ export function titleDeletedAt(session: SessionRowName): SQL {
     THEN ${firstTurnDeletedAt(session)} END)`;
 }
 
-/** The session's title as a reader is served it: none once withheld. */
-export function servedTitle(session: SessionRowName): SQL {
-  return sql`(CASE WHEN ${titleDeletedAt(session)} IS NULL THEN ${sql.raw(session)}.title END)`;
+/** The session's title as `reader` is served it: none once withheld. */
+export function servedTitle(session: SessionRowName, reader: TitleReader): SQL {
+  const told =
+    reader === "posted"
+      ? sql``
+      : sql` AND NOT ${routineTitleWithheld(reader.db, reader.viewer, session)}`;
+  return sql`(CASE WHEN ${titleDeletedAt(session)} IS NULL${told} THEN ${sql.raw(session)}.title END)`;
 }

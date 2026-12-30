@@ -2,6 +2,7 @@ import type { AnswerRequestInput } from "@werft-ai/platform";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import type { TurnSources } from "./input-participation.ts";
+import type { TitleReader } from "./routine-titles.ts";
 import type { SessionRowName } from "./session-projections.ts";
 
 /** A message a surface deleted, as its delete mark names it. */
@@ -30,8 +31,8 @@ export type SessionSourceParticipation = {
   firstTurnDeletedAt(session: SessionRowName): SQL;
   /** firstTurnDeletedAt for a derived or generated title; null otherwise. */
   titleDeletedAt(session: SessionRowName): SQL;
-  /** The session's title as a reader is served it: none once withheld. */
-  servedTitle(session: SessionRowName): SQL;
+  /** The session's title as `reader` is served it: none once withheld. */
+  servedTitle(session: SessionRowName, reader: TitleReader): SQL;
   /** Whether a turn of the session (`session` its id column) holds `place` (boolean). */
   sessionHoldsSource(session: "s.id", place: SourceMessage): SQL;
   /** What a turn the platform carries on, with no input of its own, is stored with. */

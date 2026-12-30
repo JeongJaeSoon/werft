@@ -6,6 +6,25 @@ export const watchedWaitsKo = {
   "waits.on.pr_review": "리뷰가 달리면",
   "waits.on.pr_merged": "병합되면",
   "waits.on.slack_reply": "스레드에 답글이 오면",
+  "waits.on.time": "한 번 다시 보기",
+  "waits.event.time": "다시 볼 때가 됨",
+  "waits.wentOn.time": "다시 볼 때가 되어 이어서 함",
+  "waits.detail.due": "다시 볼 때",
+  "waits.off.bodyTime":
+    "에이전트가 그때 다시 보지 않습니다. 세션이나 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.next.time.waiting":
+    "{due}에 에이전트가 이 세션에서 한 번 다시 보고 알립니다.",
+  "waits.next.time.waking":
+    "다시 볼 때가 되어 에이전트가 보고 있습니다. 더 볼 것이 없으면 여기서 끝납니다.",
+  "waits.next.time.connection":
+    "다시 볼 때가 됐지만 모델 연결에 문제가 있어 보지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 봅니다. 워크스페이스 오너에게 알려 주세요.",
+  "waits.next.time.work_stopped":
+    "세션이 사람의 답을 기다리거나 멈춰 있습니다. 답하거나 다시 말하면 이어서 봅니다. {due} 전에 말하면 그때 보고, 그 뒤에 말하면 그 말과 함께 봅니다. 말하기 전에 세션이 닫히면 여기서 끝납니다.",
+  "waits.next.time.done": "그때 다시 봤고, 더 볼 것이 없습니다.",
+  "waits.next.time.needs_person":
+    "다시 볼 때가 됐고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 멤버가 글을 쓰면 이어서 합니다.",
+  "waits.next.time.expired":
+    "{due}에 다시 보기로 했지만 하루가 지나도록 보지 못해 끝냈고, 요청한 사람에게 알렸습니다. 지금 보게 하려면 세션이나 스레드에서 에이전트에게 말하세요.",
   "waits.unknown": "알 수 없음",
   "waits.until": "{date}까지",
   "waits.state.waiting": "기다리는 중",
@@ -150,6 +169,26 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_review": "when a review comes in",
   "waits.on.pr_merged": "when it merges",
   "waits.on.slack_reply": "When someone replies in the thread",
+  "waits.on.time": "One-time follow-up",
+  "waits.event.time": "Time to look again",
+  "waits.wentOn.time": "Went on because it was time to look again",
+  "waits.detail.due": "Looks again",
+  "waits.off.bodyTime":
+    "The agent does not look again then. Ask again in the session or the thread to set a new one.",
+  "waits.next.time.waiting":
+    "On {due}, the agent looks again once in this session and says what it found.",
+  "waits.next.time.waking":
+    "It was time, and the agent is looking again now. If there is nothing more to look at, this ends here.",
+  "waits.next.time.connection":
+    "It is time to look again, but a problem with the model connection keeps the agent from it. If the connection works again by {date}, it looks by itself. Please let a workspace owner know.",
+  "waits.next.time.work_stopped":
+    "The session is stopped or waits for a person's answer. Answer or write again and the agent looks: at {due} if you write before then, or together with your message if you write later. If the session closes first, this ends here.",
+  "waits.next.time.done":
+    "The agent looked again then, and there is nothing more to look at.",
+  "waits.next.time.needs_person":
+    "It was time to look again, and the person who asked was told. A guest or someone who could not be confirmed took part in this session, so the agent does not go on by itself. It goes on once a member writes.",
+  "waits.next.time.expired":
+    "It was to look again on {due}, but could not for a day after, so it ended and told the person who asked. To have it look now, tell the agent in the session or the thread.",
   "waits.unknown": "Unknown",
   "waits.until": "until {date}",
   "waits.state.waiting": "Waiting",
@@ -298,6 +337,26 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_review": "レビューが付いたら",
   "waits.on.pr_merged": "マージされたら",
   "waits.on.slack_reply": "スレッドに返信が来たら",
+  "waits.on.time": "一度だけの見直し",
+  "waits.event.time": "見直しの時刻になった",
+  "waits.wentOn.time": "見直しの時刻になったため続けて作業",
+  "waits.detail.due": "見直す日時",
+  "waits.off.bodyTime":
+    "エージェントはその時刻に見直しません。セッションかスレッドでもう一度頼むと、新しく設定できます。",
+  "waits.next.time.waiting":
+    "{due}に、エージェントがこのセッションで一度だけ見直して知らせます。",
+  "waits.next.time.waking":
+    "見直しの時刻になり、エージェントが確認しています。ほかに見るものがなければ、ここで終わります。",
+  "waits.next.time.connection":
+    "見直しの時刻になりましたが、モデル接続に問題があるため確認できません。{date}までに接続が復旧すれば自動で確認します。ワークスペースオーナーに知らせてください。",
+  "waits.next.time.work_stopped":
+    "セッションが人の回答を待っているか、停止しています。回答するかもう一度書き込むと見直します。{due}より前に書き込むとその時刻に、それより後ならその書き込みと一緒に見直します。書き込む前にセッションが閉じると、ここで終わります。",
+  "waits.next.time.done":
+    "その時刻に見直しを行い、ほかに見るものはありません。",
+  "waits.next.time.needs_person":
+    "見直しの時刻になり、依頼した人に知らせました。このセッションにはゲストまたは確認できない人が参加しているため、エージェントは自動では続けません。メンバーが書き込むと続けます。",
+  "waits.next.time.expired":
+    "{due}に見直す予定でしたが、1日たっても確認できなかったため終了し、依頼した人に知らせました。今確認させるには、セッションかスレッドでエージェントに伝えてください。",
   "waits.unknown": "不明",
   "waits.until": "{date}まで",
   "waits.state.waiting": "待機中",

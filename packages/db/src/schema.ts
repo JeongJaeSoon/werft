@@ -55,6 +55,7 @@ export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";
 export * from "./sessions/schema-hidden.ts";
 export * from "./sessions/schema-message-files.ts";
+export * from "./sessions/schema-outcome-refresh-quotas.ts";
 export * from "./sessions/schema-progress-notes.ts";
 export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";

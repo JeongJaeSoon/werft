@@ -83,7 +83,7 @@ description: 워크스페이스 MCP 서버를 등록하고, 도구를 허용하�
 | `server_too_large` | 단일 서버의 도구 목록만으로 2 MiB 초과 | 서버 쪽 노출 도구를 줄인다 |
 | `tools_unfinished` | 도구 목록 전체 페이지 조회가 20초 안에 끝나지 않음 | 서버 응답을 확인한 뒤 **도구 다시 읽기**를 누른다 |
 
-플랫폼은 Claude 엔진의 tool search를 기본 활성화하므로 도구가 많아도 필요한 정의만 그때 읽는다(`ENABLE_TOOL_SEARCH`로 조정 가능).
+작업 세션은 MCP 도구의 이름만 먼저 알고, 쓸 도구의 정의는 Claude Code의 도구 찾기(`ToolSearch`)로 그때 읽는다. 모델이나 모델을 제공하는 쪽이 도구 찾기를 받지 않으면 모든 정의를 처음부터 싣고 이어 간다.
 
 ### 신원 경계와 외부 Slack 차단 [#identity-boundary]
 
@@ -247,7 +247,7 @@ Slack에서 부탁한 일이 MCP 서버의 연결이 없거나 풀려서 멈추�
 
 모든 작업 세션에는 설치된 버전의 문서를 제공하는 내장 `werft` MCP 서버(`werft://docs/…`)가 함께 붙는다. Claude 세션은 `plan` 모드가 아닐 때 `ListMcpResourcesTool`·`ReadMcpResourceTool`로 사람 승인 없이 문서를 읽을 수 있으며, 다른 MCP 서버의 resource는 세션에 전달되지 않는다.
 
-이 서버의 도구는 `wait_for`, `propose_task`, `needs_own_account`, `needs_connection`, `post_to_thread`, `send_files`, `offer_address_request`를 빼고 읽기만 한다. `offer_address_request`는 막힌 주소의 허용 요청 카드를 낼 뿐이고, 요청은 사람이 카드의 버튼을 누를 때 간다([막힌 주소](/agents/network-access)). `wait_for`는 pull request의 CI, 리뷰, 병합을 기다리는 기록 하나를 Werft 안에 쓰거나 거둔다([pull request를 기다렸다가 이어 하기](/autonomy/waiting-and-handoffs#waits)). GitHub에는 아무것도 쓰지 않는다. `propose_task`는 둘러보기 루틴의 회차가 연 세션에만 보이고(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 한 번 부를 때 대상 하나에 작업 제안 행 하나를 쓴다. 부를 때마다 서버가 회차의 턴인지 다시 판정하므로, 같은 세션에 사람이 보낸 턴이나 이름을 알고 직접 부른 다른 세션은 거절된다.
+이 서버의 도구는 `wait_for`, `set_follow_up`, `propose_task`, `needs_own_account`, `needs_connection`, `post_to_thread`, `send_files`, `offer_address_request`를 빼고 읽기만 한다. `offer_address_request`는 막힌 주소의 허용 요청 카드를 낼 뿐이고, 요청은 사람이 카드의 버튼을 누를 때 간다([막힌 주소](/agents/network-access)). `wait_for`는 pull request의 CI, 리뷰, 병합을 기다리는 기록 하나를 Werft 안에 쓰거나 거둔다([pull request를 기다렸다가 이어 하기](/autonomy/waiting-and-handoffs#waits)). GitHub에는 아무것도 쓰지 않는다. `set_follow_up`은 그 세션이 [정한 때에 한 번 다시 보는](/autonomy/waiting-and-handoffs#look-again) 기록 하나를 Werft 안에 쓰거나 거둔다. `propose_task`는 둘러보기 루틴의 회차가 연 세션에만 보이고(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 한 번 부를 때 대상 하나에 작업 제안 행 하나를 쓴다. 부를 때마다 서버가 회차의 턴인지 다시 판정하므로, 같은 세션에 사람이 보낸 턴이나 이름을 알고 직접 부른 다른 세션은 거절된다.
 
 `needs_connection`은 Slack에서 답하는 세션에 보인다. Slack에서 부탁한 턴에 연결되지 않은 서버가 있으면, 그 서버의 이름과 누가 어디서 연결하는지를 턴을 시작할 때 에이전트에게 알려 준다. 서버 이름은 회사 사람만 읽는다고 확인한 곳에서만 알리고, 회사 밖 사람이 읽을 수 있거나 누가 읽는지 알 수 없으면 알리지 않는다. 개인 계정은 부탁한 사람의 것만 알린다. 그 서버가 없어 일이 멈춘다고 적어 두면 Werft가 부탁한 사람에게 알리고, [연결되면 이어서 한다](#mcp-connection-wait).
 

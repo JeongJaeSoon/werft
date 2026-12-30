@@ -314,6 +314,32 @@ describe("열린 스레드", () => {
     );
   });
 
+  test("그 일이 긴급 정지되면 까닭이 스레드에도 보이고 거기서 말을 보낼 수 없다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        over: {
+          execution_revocation: {
+            at: at(6),
+            by: "owner",
+            reason: "secret_exposed",
+            execution_gone: true,
+          },
+        },
+      }),
+    });
+    const side = await besideTalk();
+    await waitFor(() =>
+      expect(
+        side.querySelectorAll("[data-status=session-emergency-stopped]"),
+      ).toHaveLength(1),
+    );
+    const box = within(side).getByRole("textbox") as HTMLTextAreaElement;
+    expect(box.disabled || box.readOnly).toBe(true);
+  });
+
   test("그 일의 답 아래에 막힌 주소가 나오고, 서버가 준 사람에게만 요청 단추가 있다", async () => {
     const work = thread("문서 읽기", { from: [from(1)] });
     const refused = {

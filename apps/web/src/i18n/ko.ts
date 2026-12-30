@@ -68,6 +68,7 @@ import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
 import { sessionCarryKo } from "./session-carry.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
+import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
 import { settingsKo } from "./settings.ts";
@@ -225,6 +226,12 @@ export const slackKo = {
   "slack.creation": "Slack 앱 생성",
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
+  "slack.noHome": "홈 채널 없음",
+  "slack.noHomeHint": "홈 채널에 올리던 알림과 제안이 올라가지 않습니다.",
+  "slack.clearHome": "홈 해제",
+  "slack.homeCleared": "홈 채널을 해제했습니다.",
+  "slack.homeArchivedWhy":
+    "Slack에서 보관된 채널이라 글을 올리지 못합니다. 홈 채널을 새로 고르세요.",
   "slack.channelConnected": "채널을 연결했습니다.",
   "slack.home": "홈 채널",
   "slack.codeChannel": "코드 채널",
@@ -376,7 +383,7 @@ export const slackKo = {
   "slack.judgments.reason.provider_error": "모델 제공자 오류",
   "slack.judgments.reason.malformed": "답을 읽지 못함",
   "slack.advanced": "고급",
-  "slack.homeUnset": "선택 안 됨",
+  "slack.homeUnset": "지정 안 함",
   "slack.channelId": "채널 ID: {id}",
   "slack.privateChannel": "비공개 채널",
   "slack.archivedChannel": "#{name} (보관됨)",
@@ -440,7 +447,7 @@ export const slackKo = {
   "slack.emergencyStop.badge": "긴급 정지됨",
   "slack.emergencyStop.by": "{who}님이 {at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
-  "slack.emergencyStop.title": "{channel}에서 긴급 정지",
+  "slack.emergencyStop.title": "이 채널 긴급 정지: {channel}",
   "slack.emergencyStop.description":
     "이 채널에서 에이전트가 하던 일을 바로 멈추고 채널 사용을 끕니다. 진행 중인 작업은 끊기고, 아직 보내지 않은 글은 취소됩니다. 채널에는 에이전트 관리자나 오너가 에이전트를 멈췄다고 알립니다. 따로 꺼 둔 연결은 정지를 풀어도 꺼진 채로 남습니다.",
   "slack.emergencyStop.reason": "이유",
@@ -452,12 +459,12 @@ export const slackKo = {
   "slack.emergencyStop.submitting": "멈추는 중",
   "slack.emergencyStop.done":
     "{channel}: 세션 {sessions}개와 작업 {turns}개를 멈추고, 보내지 않은 글 {posts}개를 취소했습니다.",
-  "slack.emergencyStop.resumeTitle": "{channel} 다시 켜기",
+  "slack.emergencyStop.resumeTitle": "이 채널 긴급 정지 풀기: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "다시 켜면 이 채널에서 에이전트가 다시 답합니다. 멈춘 세션은 저절로 이어지지 않습니다. 세션에 쓸 수 있는 사람이 재개해야 합니다.",
-  "slack.emergencyStop.resumeSubmit": "다시 켜기",
-  "slack.emergencyStop.resumeSubmitting": "켜는 중",
-  "slack.emergencyStop.resumed": "{channel} 사용을 다시 켰습니다.",
+    "풀면 이 채널에서 에이전트가 다시 답합니다. 멈춘 세션은 저절로 이어지지 않습니다. 세션에 쓸 수 있는 사람이 재개해야 합니다.",
+  "slack.emergencyStop.resumeSubmit": "풀기",
+  "slack.emergencyStop.resumeSubmitting": "푸는 중",
+  "slack.emergencyStop.resumed": "{channel}의 긴급 정지를 풀었습니다.",
   "slack.gone": "삭제됨",
   "slack.add": "연결",
   "slack.noChannels":
@@ -537,6 +544,7 @@ export const ko = {
   ...outputsKo,
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
+  ...sessionEmergencyStopKo,
   ...sessionCleanupsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,

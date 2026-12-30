@@ -1,4 +1,4 @@
-import { followUpToldText } from "@werft-ai/platform";
+import { reminderToldText } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -160,7 +160,7 @@ export async function followUpsToldWith(
   );
   return told.map((row) => ({
     at: new Date(row.due_at),
-    text: followUpToldText({
+    text: reminderToldText("thread", {
       createdAt: new Date(row.created_at),
       dueAt: new Date(row.due_at),
       note: row.note,

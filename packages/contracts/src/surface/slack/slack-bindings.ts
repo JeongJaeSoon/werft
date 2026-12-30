@@ -248,8 +248,8 @@ export const SLACK_BINDING_MESSAGES = {
   notChannel:
     "긴급 정지는 채널에서만 할 수 있어요. DM은 DM 설정을 off로 정하세요",
   alreadyStopped:
-    "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 다시 켜려면 이유를 적고 켜세요",
-  reasonRequired: "긴급 정지된 채널을 다시 켜려면 이유를 적어야 해요",
+    "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 풀려면 이유를 적으세요",
+  reasonRequired: "채널의 긴급 정지를 풀려면 이유를 적어야 해요",
   agentAccountExternal:
     "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없어요",
   agentAccountSharingUnknown:

@@ -443,6 +443,7 @@ describe("short and long waits", () => {
       ["pr_review", "long"],
       ["pr_merged", "long"],
       ["slack_reply", "long"],
+      ["time", "long"],
     ]);
   });
 });
@@ -642,6 +643,10 @@ describe("the key that tells an inbound event from the same one seen again", () 
         waitId: "w1",
       }),
     ).toBe('["werft_push",1,"w1"]');
+    const dueAt = new Date("2026-12-28T00:00:00Z");
+    expect(
+      inboundDedupeKey({ source: "werft_clock", armNumber: 1, dueAt }),
+    ).toBe('["werft_clock",1,"2026-12-28T00:00:00.000Z"]');
   });
 
   test("an inbound event's kinds are the words a wait waits for", () => {

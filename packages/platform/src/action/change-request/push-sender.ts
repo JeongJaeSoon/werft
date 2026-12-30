@@ -49,7 +49,7 @@ export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
   branches: Pick<AgentPushedBranches, "markPushed">;
-  logger: Pick<PushLogger, "info">;
+  logger: PushLogger;
 }) {
   /** What the gate gives a push for `purpose`, or why it gives nothing. */
   async function granted(

@@ -130,7 +130,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 
 ## 자주 막히는 곳
 
-링크가 "이 설정 링크는 쓸 수 없습니다"로 열리면 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀐 것이다. 살아 있는 오너가 없으면 명령을 다시 실행해 새 링크를 받는다. CLI의 owner id에 workspace id를 넣지 않는다.
+링크가 "이 설정 링크는 쓸 수 없습니다"로 열리면 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀐 것이다. 살아 있는 오너가 없으면 명령을 다시 실행해 새 링크를 받는다.
 
 `admin bootstrap-owner`가 `usage: bun run src/main.ts <api|metrics> | …(got admin)`으로 끝나거나 `scripts/test-ops.sh setup-link --email …`이 사용법만 출력하면, 이 명령이 없는 옛 이미지다. 지금 release의 이미지로 설치한다.
 

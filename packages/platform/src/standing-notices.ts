@@ -42,6 +42,8 @@ export type StandingFact =
   | "saved"
   /** Its routine's run is over. */
   | "run_over"
+  /** A person asked for the work its routine's run left undone. */
+  | "run_continued"
   /** Its routine is on. */
   | "routine_on"
   /** Its routine is deleted or ended. */
@@ -254,6 +256,8 @@ export const STANDING_RULES = {
   routinePausedMakerUnseen: ROUTINE,
   routineRunInterrupted: WORK,
   routineRunTokenMax: WORK,
+  // Given back where the session does not take what was asked.
+  "routine.not_done": [...WORK, ["run_continued", "went_on", "for_now"]],
   "schedule.resume_asked": ROUTINE,
   "schedule.routine_stopped": ROUTINE,
   "schedule.stop_asked": [

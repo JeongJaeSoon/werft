@@ -33,7 +33,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { actionableOfTurn } from "./pending-status.ts";
+import { actionableOfTurn, sessionAwaitsApproval } from "./pending-status.ts";
 import {
   type Expression,
   type SessionAlias,
@@ -102,16 +102,25 @@ const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
 /**
  * Whether a later turn of `turn`'s session answered in the same place, not
  * stopped, is still to end or ended. A later outcome_unknown does not count:
- * recovery may yet cancel it.
+ * recovery may yet cancel it. Nor, in the place `untilApproval`, does one
+ * still to end while the session waits on an approval.
  */
-export const laterTurnLeft = (turn: WaitingTurnAlias, place: TurnPlace) => {
+export const laterTurnLeft = (
+  db: Database,
+  turn: WaitingTurnAlias,
+  place: TurnPlace,
+  untilApproval: SQL,
+) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns wt
     WHERE wt.session_id = ${at}.session_id
       AND wt.sequence > ${at}.sequence
       AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')
-      AND ${samePlace(place, sql`wt`, at)})`;
+      AND ${samePlace(place, sql`wt`, at)}
+      AND (wt.status IN ('completed', 'failed')
+        OR ${turnPlace(at, place)} <> ${untilApproval}
+        OR NOT ${sessionAwaitsApproval(db, sql`${at}.session_id`)}))`;
 };
 
 /**

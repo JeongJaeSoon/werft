@@ -252,11 +252,12 @@ async function turn(
 }
 
 describe("the places an MCP server says something, against the pinned Claude engine", () => {
-  test("the model reads the instructions and the tool descriptions up front, and the werft server's resources when it asks, unasked", async () => {
+  test("the model reads the instructions and the tool names up front, and the werft server's resources when it asks, unasked", async () => {
     const { first, results, asked, methods } = await turn([]);
+    expect(first).toContain(TOOL);
     expect(slotsIn(first)).toEqual({
       instructions: true,
-      toolDescription: true,
+      toolDescription: false,
       resource: false,
       skill: false,
       prompt: false,

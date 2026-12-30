@@ -137,7 +137,7 @@ Check that you can sign in at the console's `/login` with the new owner's email 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-If the link opens on "This setup link can't be used", it was already used, is more than 24 hours old, or was replaced by running the command again. While no live owner exists, run the command again for a new link. Do not use a workspace id as the CLI owner id.
+If the link opens on "This setup link can't be used", it was already used, is more than 24 hours old, or was replaced by running the command again. While no live owner exists, run the command again for a new link.
 
 If `admin bootstrap-owner` ends with `usage: bun run src/main.ts <api|metrics> | …(got admin)`, or `scripts/test-ops.sh setup-link --email …` prints only its usage, the image is an old one that lacks this command. Install with the current release's images.
 

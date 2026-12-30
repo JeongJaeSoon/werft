@@ -304,6 +304,7 @@ export {
 export {
   approvalPlaceOf,
   kindOfRequest,
+  placeRead,
   privateChannelOf,
   publicChannelOf,
   repeatKeptShares,
@@ -325,6 +326,11 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  achievementTitle,
+  routineTitleWithheld,
+  type TitleReader,
+} from "./routine-titles.ts";
+export {
   cutTurnAtSave,
   mayGoOnFromCut,
   waitsAtSave,
@@ -341,10 +347,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type {
-  AtSaveNotice,
-  EndingNotice,
-  SessionEndingParts,
+export {
+  type AtSaveNotice,
+  type EndingNotice,
+  type SessionEndingParts,
+  tellSilentHanded,
 } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
@@ -439,10 +446,13 @@ export {
   sessionRests,
   takenOut,
   takesSetAside,
+  timeWaitsForWord,
   undoing,
   waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
+export { resultTextOf } from "./session-titles.ts";
+export { silentSince, toldSilent } from "./silent-worker.ts";
 export {
   idleSince,
   idleWorkerCondition,
@@ -604,6 +614,7 @@ export {
 } from "./turn-source-commands.ts";
 export { turnStopped } from "./turn-stopped.ts";
 export { turnStopsWait } from "./turn-stops.ts";
+export { unansweredInRun } from "./unattended-refusals.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,

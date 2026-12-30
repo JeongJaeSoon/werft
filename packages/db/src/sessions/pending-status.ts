@@ -218,6 +218,12 @@ export function actionableOfSession(
     );
 }
 
+/** Whether the session `sessionId` waits on a person's approval, in any statement. */
+export const sessionAwaitsApproval = (db: Database, sessionId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM ${sessions}
+    WHERE ${sessions.id} = ${sessionId}
+      AND ${exists(actionableOfSession(db, "permission"))})`;
+
 /** The kinds of request the outer query's `sessions` row waits on, read as `actionableOfSession` is. */
 export function awaitingOfSession(db: Database) {
   const kinds = db

@@ -24,6 +24,7 @@ import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
+import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -466,6 +467,24 @@ describe("an introduction's turn and post", () => {
     const { woke } = await woken(w);
     expect(woke).toEqual({ outcome: "withdrawn" });
     expect(await w.row()).toMatchObject({ state: "withdrawn", attempt: 0 });
+  });
+
+  test("a deleted agent's introduction is due no more, so no pass asks Slack who is in its channel", async () => {
+    const w = await world();
+    const admin = await person(db, w.workspaceId, "owner");
+    const isDue = async () =>
+      (await store().due(1_000)).some(
+        (intro) => intro.installationId === w.installationId,
+      );
+    expect(await isDue()).toBe(true);
+    const deleted = await createPostgresAgentStore(db).archive({
+      principal: admin,
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      deletedBy: idOf(admin),
+    });
+    expect(deleted.outcome).toBe("archived");
+    expect(await isDue()).toBe(false);
   });
 
   test("the inviter's Werft language is read by their linked Slack account of its team, and nobody else's", async () => {

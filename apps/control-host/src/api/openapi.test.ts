@@ -91,8 +91,6 @@ const SCREEN_PENDING_AUTH =
 const SCREEN_PENDING_OPERATIONS = [
   "get /v1/workspace/sessions",
   "get /v1/agents/{id}/caller-limits",
-  "post /v1/workspace/sessions/{id}/execution-restore",
-  "post /v1/workspace/sessions/{id}/execution-revocation",
   "post /v1/workspace/sessions/{id}/recovery-decisions",
   "put /v1/agents/{id}/caller-limits",
   "put /v1/workspace/mcp-servers/{id}/default-install",
@@ -781,6 +779,7 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/budget-limit",
         "/v1/agent-budgets",
         "/v1/agents/{id}/routines",
+        "/v1/agents/{id}/routine-digest",
         "/v1/agents/{id}/routines/preview",
         "/v1/routines/{id}",
         "/v1/routines/{id}/pause",

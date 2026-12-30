@@ -36,6 +36,7 @@ import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
 import { publicStatusOfSessionIs } from "./pending-status.ts";
 import { requesterDeparted } from "./requester-departed.ts";
+import { routineTitleWithheld } from "./routine-titles.ts";
 import { waitsAtSave } from "./saved-point.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
@@ -117,8 +118,9 @@ function filterSessions(
     q === undefined
       ? undefined
       : or(
-          // A title withheld for its deleted message finds nothing.
-          sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
+          // A title withheld, for its deleted message or as a routine's name,
+          // finds nothing.
+          sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL AND NOT ${routineTitleWithheld(db, viewer)})`,
           ID_PREFIX.test(q)
             ? sql`${sessions.id}::text LIKE ${`${q}%`}`
             : undefined,
@@ -176,6 +178,18 @@ export const lastTurnCutOff = (
     : asked === "true"
       ? LAST_TURN_CUT_OFF
       : not(LAST_TURN_CUT_OFF);
+
+/** Those of the sessions `ids` whose last turn was cut off. */
+export async function cutOffSessions(
+  db: Database,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF));
+  return new Set(rows.map(({ id }) => id));
+}
 
 /**
  * GET /v1/sessions/counts' figures over the sessions `listed` keeps: the live
@@ -363,7 +377,9 @@ export function createPostgresSessionFleet(
             .selectDistinctOn([agent], {
               agentId: agent,
               id: sessions.id,
-              title: sql<string | null>`${sources.servedTitle("sessions")}`,
+              title: sql<
+                string | null
+              >`${sources.servedTitle("sessions", { db, viewer })}`,
             })
             .from(sessions)
             .where(and(seen, inArray(sessions.status, IN_FLIGHT_STATUSES)))

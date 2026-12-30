@@ -7,6 +7,7 @@ import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
+import { appDeletedKey } from "./shared.ts";
 
 /**
  * The agent's Slack app and what can be done to it: make and install,
@@ -69,18 +70,7 @@ export function useSlackApp(agentId: string) {
       );
     },
     onSuccess: async (deleted) => {
-      const cleanup = deleted?.slack_cleanup;
-      setNotice(
-        t(
-          cleanup?.bot_token_unreadable
-            ? "slack.deletedTokenUnreadable"
-            : cleanup?.retrying
-              ? "slack.deletedStillCleaning"
-              : cleanup?.outcome === "failed"
-                ? "slack.deletedCleanupFailed"
-                : "slack.deleted",
-        ),
-      );
+      setNotice(t(appDeletedKey(deleted?.slack_cleanup)));
       await refresh();
     },
   });

@@ -11,8 +11,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERMISSION_MODE_VALUES } from "@werft-ai/contracts";
 import {
+  PERMISSION_MODE_VALUES,
+  THREAD_POST_REQUEST_TOOL,
+} from "@werft-ai/contracts";
+import {
+  ATTACHED_PLATFORM_AUTO_MODE,
   PLATFORM_AUTO_MODE,
   platformAutoMode,
   TRUSTED_PLATFORM_AUTO_MODE,
@@ -1115,7 +1119,12 @@ describe("Claude SDK adapter options", () => {
           };
         };
         expect(optionsOf(served)).toEqual({
-          tools: ["Read", "ListMcpResourcesTool", "ReadMcpResourceTool"],
+          tools: [
+            "Read",
+            "ListMcpResourcesTool",
+            "ReadMcpResourceTool",
+            "ToolSearch",
+          ],
           resourceRules: RESOURCE_RULES,
         });
         expect(
@@ -1126,7 +1135,7 @@ describe("Claude SDK adapter options", () => {
         );
         // Without the werft server the run neither offers nor allows them.
         expect(optionsOf(untrusted)).toEqual({
-          tools: ["Read"],
+          tools: ["Read", "ToolSearch"],
           resourceRules: [],
         });
         expect(
@@ -1134,6 +1143,17 @@ describe("Claude SDK adapter options", () => {
         ).toMatchObject({
           hookSpecificOutput: { permissionDecision: "deny" },
         });
+      });
+
+      test("a run with an MCP tool may search for it; one with none, and a conversation, have no search", async () => {
+        expect(await hookOf(served)("ToolSearch", "toolu_1")).toEqual({});
+        expect(await hookOf(untrusted)("ToolSearch", "toolu_2")).toEqual({});
+        for (const tool of ["Read", "mcp__conversation__reply"]) {
+          const none = { ...untrusted, tools: [tool] };
+          expect(await hookOf(none)("ToolSearch", "toolu_3")).toMatchObject({
+            hookSpecificOutput: { permissionDecision: "deny" },
+          });
+        }
       });
 
       test("does not make the run one with trusted tools: auto keeps the full rules", () => {
@@ -1169,6 +1189,20 @@ describe("Claude SDK adapter options", () => {
         hooks,
       ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
       expect(full.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
+    });
+
+    test("[보안] a session attached to a thread is judged by the rule for every place others read", () => {
+      const attached = buildSdkOptions(
+        {
+          ...untrusted,
+          tools: [...untrusted.tools, THREAD_POST_REQUEST_TOOL],
+          permissionMode: "auto",
+        },
+        { onPermission: async () => ({ behavior: "allow" as const }) },
+      ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
+      expect(attached.autoMode.soft_deny).toBe(
+        ATTACHED_PLATFORM_AUTO_MODE.soft_deny,
+      );
     });
   });
 
