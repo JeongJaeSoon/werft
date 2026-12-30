@@ -175,7 +175,7 @@ API key가 없으면 로그인 세션으로 닫는다. 그 세션을 조작할 �
 
 세션은 요청한 즉시 닫히고 다시 열 수 없다. 대기 중인 입력은 취소되고, 열려 있던 질문과 승인 요청은 닫히며, 실행은 강제로 내려간다. 내려가는 중에 끊긴 턴은 결과를 알 수 없는 상태(`outcome_unknown`)로 남을 수 있다. 개인 API key는 그대로 쓸 수 있다.
 
-receipt가 `succeeded`인지 확인한다. `accepted`로 남아 있으면 실행이 아직 사라진 것이 확인되지 않은 것이므로 [실행 권한을 회수](#execution-revocation)한다. 일을 이어 가려면 새 세션을 연다([세션 닫기](/sessions/close#terminate)).
+receipt가 `succeeded`인지 확인한다. `accepted`로 남아 있으면 실행이 아직 사라진 것이 확인되지 않은 것이므로 [실행 권한을 회수](#execution-revocation)한다. 일을 이어 가려면 새 세션을 연다([세션 닫기](/sessions/lifecycle#terminate)).
 
 ### 에이전트 긴급 정지 [#emergency-stop]
 
@@ -253,4 +253,4 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 
 ## 다음에 읽을 곳
 
-[장애 복구](/run-server/self-hosting/recover), [감사 기록과 감사 보기](/audit), [격리 설명](/run-server/self-hosting/explanation/isolation), [세션 닫기와 종료](/sessions/close).
+[장애 복구](/run-server/self-hosting/recover), [감사 기록과 감사 보기](/audit), [격리 설명](/run-server/self-hosting/explanation/isolation), [세션 닫기와 종료](/sessions/lifecycle#close).

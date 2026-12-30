@@ -63,7 +63,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
 | 사람의 답을 기다리는 시간 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
-| 반응이 없으면 끊는 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle)) |
+| 반응이 없으면 끊는 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle#turn-states)) |
 | 모델 요청 다시 시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
 | 할 일이 없으면 자리를 비우는 시간 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
 | 세션 하나의 비용 최대치 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |

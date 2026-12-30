@@ -72,7 +72,7 @@ Treat any unrecognized `activation` value as not switched on.
 An agent with no current settings is **not published** and visible only to its agent managers, the people of its managing team and additional teams, and workspace owners. Only agent managers and workspace owners start a preview session. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
-2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
+2. Start a [preview session](/reference/api-guide#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
 3. Once verified, publish them with [Use as the current settings](#activate). Using the settings held by `draft` clears `draft`; going back to earlier settings leaves `draft` intact.
 
 ## Check Docker use [#docker]
@@ -124,7 +124,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack page ([Session lifecycle](/sessions/lifecycle)).
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack page ([Session state and control](/sessions/lifecycle#turn-states)).
 
 This agent's managers, the team members of its managing team and additional teams, and workspace owners can press it. Only agent managers and workspace owners turn the agent on again. An API key can do neither.
 
@@ -142,7 +142,7 @@ When the agent stops:
 - A band under the agent's header shows who stopped it, when, and why.
 - Work already done outside (a push, for example) is not undone.
 
-To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away. What the agent was [waiting for](/sessions/waiting-and-resume) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away. What the agent was [waiting for](/autonomy/waiting-and-handoffs#waits) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
 
 This action is console-only and is not for API keys or scripts.
 
@@ -177,4 +177,4 @@ Past sessions can no longer be given work. Their title and sharing can still cha
 - [Tool permissions and approval](/agents/permissions): permission modes and approval rules
 - [Agent managers and agent members](/agents/managers): the responsible team
 - [Connect MCP servers](/agents/mcp-servers): add work tools
-- [Start a session](/sessions/start): repositories, empty workspaces, preview sessions, and `Idempotency-Key`
+- [Start and follow a session](/sessions/start): start, share and end in the web console
