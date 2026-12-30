@@ -55,6 +55,14 @@ When a file learned in a private channel is moved out of it, or moved back, the 
 
 Editing, deleting a part, deleting a file, moving and moving back are kept in the audit log as `edit_memory_file`, `delete_memory_file_lines`, `purge_memory_file`, `move_memory_file` and `move_memory_file_back`, without the file's name or text. A move out of a channel, or back, also keeps how many channels were told (`told_channels`) and how many were not because calling agents is off (`posting_off_channels`). A channel not told for another reason, such as an emergency stop, is counted in neither. The two numbers are shown only to those who are now in every private channel the file came from. Each act is one line saying who did what and when. Which file and folder it was (`document_id`, `folder_id` and the like on the receipt) is told only to those who can read that file and folder now. For a file that is gone it is told to nobody, and the audit log export leaves it out. **Changes** on a file shows who did what and when, and names the session it happened in only to those who can see that session.
 
+### When a conversation is hidden or deleted [#hidden-conversations]
+
+Each line of memory is kept with the conversation it was written or edited in. When an owner [hides a conversation](/hidden-conversations), the lines written or edited in it leave the agent's answers and the memory screen, and restoring the conversation brings them back. Deleting the conversation deletes those lines too, unless the owner chooses to keep them when scheduling the deletion.
+
+- When a file holds lines of several conversations, only that conversation's lines go and the rest stay. A file with no line left does not show.
+- The same content written separately by another conversation or a person stays.
+- Deleting only a message in Slack [stops the session and leaves the memory](/integrations/slack-data#근거가-된-글이-지워지면). [Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) does not touch memory either.
+
 ### Memory from before folders [#earlier-memory]
 
 No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. The rest, and the `MEMORY.md` the agent used to write, are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
@@ -83,7 +91,7 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
+The effective level is the lowest of three values: the **agent setting** (`read_write` for an agent newly made in the console, or `off` when **Start with memory on** is turned off as it is made), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
 
 ### Per-turn judgment
 
@@ -92,7 +100,7 @@ The agent still answers a turn that may not use memory. Asked for something that
 Even where the [folder table](#folders) gives a folder to write, these turns only read.
 
 - **Turns no person asked for directly**: API key turns, turns the agent carries on by itself, turns of a short conversation, and test runs. A member's routine does write.
-- **Turns of a session that already read something not everyone there may see**: one that holds another folder or words from a 1:1 conversation. For a session forked from another, what its source read counts too.
+- **Turns of a session that already read something not everyone there may see**: one that holds another folder or words from a 1:1 conversation. For a session forked from another or carrying it on, what its source read counts too.
 - **Turns of a session that was ever given a message from someone outside the company**: these do write to a channel's folder for when someone from outside is there.
 
 Where only members can see the answer, a turn reads no folder at all when someone from outside the company, or someone who could not be identified, asked for it, or when a message, answer or approval of theirs is part of it.

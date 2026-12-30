@@ -1,0 +1,12 @@
+#### Release that hides memory with its conversation [#대화를-숨기면-기억도-숨는-릴리스]
+
+When you [hide or delete a conversation](/hidden-conversations), the memory an agent wrote or changed in it now follows. There is nothing you must do when you upgrade.
+
+- It adds one table, `memory_line_sessions`, and four columns that are nullable or have a default (`session_cleanups.cause`, `hidden_conversations.delete_memory`, `memory_mounts.left_out`, `turns.edited_message`). Existing rows are not changed. If a lock is not free within `30` seconds (`5` for `turns`), the migration stops, and running it again carries on.
+- The memory of conversations that are already hidden is hidden from the upgrade on. Restoring one brings its memory back.
+- A deletion scheduled before the upgrade keeps the memory. To delete the memory too, cancel it in **Sessions > Hidden conversations** and schedule it again.
+- New agents start with memory on. If a script creates agents through the API without `memory_access` and you want memory off, add `"memory_access": "off"`. The setting of existing agents does not change.
+- If you upgrade the API and the web separately, upgrade the API first. An earlier API does not know what the new screens send.
+- You can roll back to `vPREVIOUS`. The added table and columns stay. While rolled back:
+  - Memory written in a hidden conversation shows on the memory screen again, and agents use it in answers. If some of it must not be used, delete those lines on the [memory screen](/agents/memory) before you roll back. After you upgrade again it is hidden again.
+  - A deletion that comes due in the meantime keeps the memory. Cancel it before you roll back, and schedule it after you upgrade again.
