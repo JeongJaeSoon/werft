@@ -1,4 +1,7 @@
-import type { WorkspaceMcpLeftOutReason } from "@werft-ai/contracts";
+import type {
+  McpToolOffReason,
+  WorkspaceMcpLeftOutReason,
+} from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** A workspace server as an agent's tab lists it. */
@@ -21,10 +24,21 @@ export type AgentWorkspaceMcpServerRow = {
     agentBlocked: boolean;
     /** Listed to the agent's own account and not to the workspace's. */
     agentAccountOnly: boolean;
+    /** Off since the server's list changed, until an owner turns it on. */
+    off?: McpToolOffReason;
   }[];
   /** Why a session started now would not get it, which is on; absent if it would. */
   sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
 };
+
+/**
+ * The tools someone may be told of, wherever they are told: one only the
+ * agent's own account is listed is for whoever manages the agent.
+ */
+export const agentMcpToolsShown = <Tool extends { agentAccountOnly: boolean }>(
+  tools: readonly Tool[],
+  manages: boolean,
+): Tool[] => tools.filter((tool) => manages || !tool.agentAccountOnly);
 
 export type PutAgentWorkspaceMcpToolsResult =
   | { outcome: "saved"; receiptId: string | null }

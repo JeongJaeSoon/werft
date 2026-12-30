@@ -1,9 +1,9 @@
-const MCP = /^mcp__(.+?)__(.+)$/;
+import { mcpToolParts } from "@werft-ai/contracts";
 
 /** An MCP tool as "server · tool"; any other name as it is. */
 export function toolLabel(name: string): string {
-  const mcp = MCP.exec(name);
-  return mcp ? `${mcp[1]} · ${mcp[2]}` : name;
+  const mcp = mcpToolParts(name);
+  return mcp ? `${mcp.server} · ${mcp.tool}` : name;
 }
 
 // The input field that says what a call worked on, in the order tried.

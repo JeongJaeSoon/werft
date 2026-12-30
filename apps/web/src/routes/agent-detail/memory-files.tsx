@@ -20,6 +20,7 @@ import { useI18n } from "../../i18n/i18n.tsx";
 import { useMemoryActions, useUnsaved } from "./memory-actions.tsx";
 import { MemoryDocument } from "./memory-document.tsx";
 import {
+  apartBy,
   type Folder,
   filesIn,
   filesInNone,
@@ -446,11 +447,16 @@ function Contents({
                 >
                   {nameOf(file)}
                 </Button>
-                {file.description === null ? null : (
-                  <Text variant="sub" className="wrap-anywhere">
-                    {shownPath(file.description)}
-                  </Text>
-                )}
+                <Text variant="sub" className="wrap-anywhere empty:hidden">
+                  {[
+                    ...new Set([
+                      file.description && shownPath(file.description),
+                      apartBy(file, folder.files),
+                    ]),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
               </li>
             ))}
           </ul>

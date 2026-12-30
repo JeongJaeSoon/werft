@@ -117,6 +117,7 @@ import {
   conversationRuntimesKo,
 } from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "./dm-talk.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -179,6 +180,11 @@ import {
   managingTeamChangeJa,
   managingTeamChangeKo,
 } from "./managing-team-change.ts";
+import {
+  mcpToolChangesEn,
+  mcpToolChangesJa,
+  mcpToolChangesKo,
+} from "./mcp-tool-changes.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -980,11 +986,13 @@ describe("i18n", () => {
         flowKo,
         linkedKo,
         personalMcpKo,
+        mcpToolChangesKo,
         loginMethodsKo,
         loginDirectoryKo,
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        dmTalkKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -1074,11 +1082,13 @@ describe("i18n", () => {
         flowJa,
         linkedJa,
         personalMcpJa,
+        mcpToolChangesJa,
         loginMethodsJa,
         loginDirectoryJa,
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        dmTalkJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1168,11 +1178,13 @@ describe("i18n", () => {
         flowEn,
         linkedEn,
         personalMcpEn,
+        mcpToolChangesEn,
         loginMethodsEn,
         loginDirectoryEn,
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        dmTalkEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,

@@ -279,6 +279,10 @@ const PLACES: Readonly<Record<string, Place>> = {
     0,
     "a queued turn's text, as a task's request",
   ),
+  "packages/db/src/surface/web-tasks.ts": at(
+    0,
+    "a queued web turn's text, as its work's request",
+  ),
   "packages/db/src/surface/mention-turn-retries.ts": at(
     0,
     "a queued turn's text, to answer it again",

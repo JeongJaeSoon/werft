@@ -172,7 +172,7 @@ import {
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import { claimLeaseOnWire } from "./claim-lease-wire.ts";
-import { additionalWorkspaceRepositories } from "./claim-repositories.ts";
+import { claimRepositories } from "./claim-repositories.ts";
 import {
   type ClaimSessionDeps,
   claimSessionFields,
@@ -221,7 +221,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
+import { mcpReportRecorders } from "./mcp-egress/mcp-reports.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpEgressDeps,
@@ -281,7 +281,7 @@ import {
 } from "./settings-named-for.ts";
 import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
-import { turnTold } from "./turn-told.ts";
+import { readyForTurn, turnTold } from "./turn-told.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import { workerFolderCalls } from "./worker-folder-calls.ts";
 import {
@@ -1759,11 +1759,11 @@ export function createWorkerGateway(
             ...launchContents(binding, extensions, mcp),
           });
           const issued = await issuedBundlesOf(binding.sessionId);
-          const additional = await additionalWorkspaceRepositories(
+          const { repository, additional } = await claimRepositories(
             deps,
-            binding.sessionId,
+            binding,
             repositoryToken,
-            request.capabilities?.repository_pins === true,
+            request.capabilities,
           );
           return {
             session_id: binding.sessionId,
@@ -1794,8 +1794,8 @@ export function createWorkerGateway(
               ...(githubOwners === null ? {} : { github: githubOwners }),
             },
             workspace: {
-              repository: binding.repository && {
-                ...binding.repository,
+              repository: repository && {
+                ...repository,
                 access: { kind: "egress_token", token: repositoryToken },
               },
               ...(additional.length === 0
@@ -1980,11 +1980,7 @@ export function createWorkerGateway(
       };
     },
 
-    recordMcpServerRefusal: mcpServerRefusalRecorder(
-      deps.workspaceMcp?.store,
-      authorizedEgress,
-      deps.workspaceMcp,
-    ),
+    ...mcpReportRecorders(deps.workspaceMcp, authorizedEgress),
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.
@@ -2463,8 +2459,8 @@ export function createWorkerGateway(
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
             // A quiet poll hands nothing out: Slack is asked for a turn only.
-            if (deps.memory !== undefined && (await ask(budget))) {
-              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            if ((deps.memory ?? deps.sessionFiles) && (await ask(budget))) {
+              await readyForTurn(deps, fence.sessionId);
             }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({

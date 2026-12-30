@@ -23,6 +23,8 @@ export type FakeMcp = {
   /** `/mcp`, the catalog server. */
   calls(): FakeMcpCalls;
   workspaceCalls(): FakeWorkspaceMcpCalls;
+  /** What `/static/mcp` lists from now on, as a server that changes would. */
+  listStaticTools(tools: readonly FakeMcpTool[]): void;
   /** The authorization step, for a port the browser (a test) can reach. */
   authorize(request: Request): Promise<Response>;
   stop(): Promise<void>;
@@ -47,29 +49,45 @@ function surface() {
   };
 }
 
+export type FakeMcpTool = {
+  name: string;
+  description?: string;
+  /** Marked `readOnlyHint: true`; a tool without it says nothing. */
+  readOnly?: boolean;
+};
+
+// Read-only by the server's word, so a server registered under the
+// read_only default still lets it; `other` says nothing, so it may write.
+const TOOLS: readonly FakeMcpTool[] = [
+  {
+    name: "whoami",
+    description: "Says who the server thinks is calling",
+    readOnly: true,
+  },
+  { name: "other", description: "A tool no release pins" },
+];
+
 async function serveTools(
   request: Request,
   whoami: string,
   called: () => void,
+  tools: readonly FakeMcpTool[] = TOOLS,
 ): Promise<Response> {
   const mcp = new McpServer({ name: "fake", version: "1" });
-  // Read-only by the server's word, so a server registered under the
-  // read_only default still lets it; `other` says nothing, so it may write.
-  mcp.registerTool(
-    "whoami",
-    {
-      description: "Says who the server thinks is calling",
-      annotations: { readOnlyHint: true },
-    },
-    async () => {
-      called();
-      return { content: [{ type: "text", text: whoami }] };
-    },
-  );
-  mcp.tool("other", "A tool no release pins", async () => {
-    called();
-    return { content: [{ type: "text", text: "other" }] };
-  });
+  for (const { name, description, readOnly } of tools) {
+    mcp.registerTool(
+      name,
+      {
+        ...(description === undefined ? {} : { description }),
+        ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
+      },
+      async () => {
+        called();
+        const text = name === "whoami" ? whoami : name;
+        return { content: [{ type: "text", text }] };
+      },
+    );
+  }
   // No session id generator: stateless, a server per request.
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,
@@ -110,6 +128,7 @@ export async function startFakeMcp(options: {
   const catalog = surface();
   const oauthSurface = surface();
   const staticSurface = surface();
+  let staticTools = TOOLS;
   let origin = options.origin ?? "";
   const oauth = createFakeOAuth({
     origin: () => origin,
@@ -151,7 +170,12 @@ export async function startFakeMcp(options: {
             return new Response("unauthorized", { status: 401 });
           }
           staticSurface.accepted(presented);
-          return serveTools(request, "ok:static", staticSurface.called);
+          return serveTools(
+            request,
+            "ok:static",
+            staticSurface.called,
+            staticTools,
+          );
       }
       return (
         (await oauth.handle(request)) ??
@@ -167,6 +191,9 @@ export async function startFakeMcp(options: {
       oauth: { ...oauthSurface.read(), ...oauth.stats() },
       static: staticSurface.read(),
     }),
+    listStaticTools: (tools) => {
+      staticTools = tools;
+    },
     authorize: async (request) =>
       new URL(request.url).pathname === "/authorize"
         ? ((await oauth.handle(request)) ??

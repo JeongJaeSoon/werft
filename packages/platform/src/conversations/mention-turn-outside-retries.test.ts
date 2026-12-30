@@ -85,7 +85,6 @@ function pass(options: {
       },
       tasks: {
         spawn: log("spawn"),
-        spawnWeb: log("spawnWeb"),
         route: log("route"),
       },
       calls: {
@@ -716,7 +715,6 @@ describe("unasked turns placed again, with the queue's order", () => {
               replies: { post: async () => "none" as never },
               tasks: {
                 spawn: async () => "none" as never,
-                spawnWeb: async () => "none" as never,
                 route: async () => "none" as never,
               },
               calls: {

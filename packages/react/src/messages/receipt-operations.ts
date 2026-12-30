@@ -238,6 +238,7 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   connect_workspace_mcp_server: "Connect workspace MCP server",
   disconnect_workspace_mcp_server: "Disconnect workspace MCP server",
   set_workspace_mcp_tools: "Change workspace MCP tool allow and block",
+  read_workspace_mcp_tools: "Workspace MCP server's tools changed",
   set_workspace_mcp_default_install:
     "Change whether new agents start with a workspace MCP server",
   set_workspace_mcp_accepted_auth_kinds:
@@ -534,6 +535,7 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   connect_workspace_mcp_server: "ワークスペース MCP サーバーの接続",
   disconnect_workspace_mcp_server: "ワークスペース MCP サーバーの接続解除",
   set_workspace_mcp_tools: "ワークスペース MCP ツールの許可・ブロックの変更",
+  read_workspace_mcp_tools: "ワークスペース MCP サーバーのツールの変化",
   set_workspace_mcp_default_install:
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
   set_workspace_mcp_accepted_auth_kinds:

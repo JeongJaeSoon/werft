@@ -54,6 +54,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
+import { oneRead } from "../one-read.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -441,6 +442,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
     teamOf: (routineId) => routineTeamOf(db, routineId),
+    forOneRead() {
+      const one = oneRead(db);
+      return {
+        holdOf: (routineId) => routineHoldOf(one, routineId),
+        teamOf: (routineId) => routineTeamOf(one, routineId),
+      };
+    },
     teamChangedAt: (agentId) => teamChangedAtOf(db, agentId),
 
     async find(workspaceId, routineId) {

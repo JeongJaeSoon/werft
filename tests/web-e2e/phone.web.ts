@@ -201,6 +201,7 @@ const SCREENS = [
   "/my-sessions",
   "/dm",
   `/dm/${AGENT}`,
+  `/dm/${AGENT}?threads=true`,
   "/more",
   "/more/settings",
   "/account",
@@ -266,7 +267,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "a team": `/teams?team=${TEAM}`,
   "an audit record": `/audit-log?event=decision:${EVENT}`,
   "a session's facts": `${SESSION}?panel=open`,
-  "a conversation's sessions and topics": `/dm/${AGENT}?panel=open`,
+  "a conversation's sessions and memory": `/dm/${AGENT}?panel=open`,
   "a tool": "/operations/tools?tool=Read",
   "a model call":
     "/operations/model-calls?call=00000000-0000-4000-8000-001700000006",

@@ -43,7 +43,6 @@ import {
 } from "@werft-ai/ui";
 import { Clock, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
   ConversationHead,
@@ -66,6 +65,10 @@ import {
   useMayUndo,
   useRereadHidden,
 } from "../components/hidden-conversation.tsx";
+import {
+  PasswordLinkDoc,
+  useIdentityProof,
+} from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
@@ -77,6 +80,7 @@ import {
   deletionRefusalKey,
   keepDeletionFlow,
   METHOD_UNCONFIRMED,
+  PASSWORD_FIRST,
 } from "./conversation-deletion-flow.ts";
 
 type Shown = {
@@ -464,16 +468,13 @@ function Deletion({ row, conversation, names }: Shown) {
     refused?.reason ?? null,
   );
   const [wrong, setWrong] = useState<MessageKey | null>(null);
-  // How the person shows it is them: a password if the account has one, else
-  // signing in again.
-  const methods = useQuery({
-    queryKey: scopedKey(client, "my-login-methods"),
-    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
-    staleTime: 0,
-  });
-  const byPassword = methods.data?.methods.some(
-    (method) => method.kind === "password",
-  );
+  const { methods, byPassword, provider, needsPassword } = useIdentityProof();
+  // Before leaving for a provider known not to say when a person signed in,
+  // and back from one that turned out not to.
+  const passwordFirst =
+    needsPassword || (byPassword === false && refused?.key === PASSWORD_FIRST);
+  // Nothing to choose or press for one who cannot go on, nor until that is known.
+  const mayGoOn = !methods.isPending && !passwordFirst;
 
   const signIn = useMutation<void, ApiError, ConversationDeleteReason>({
     mutationFn: (picked) =>
@@ -531,7 +532,10 @@ function Deletion({ row, conversation, names }: Shown) {
       ? deletionRefusalKey(signIn.error, "start")
       : methods.error
         ? errorKey((methods.error as ApiError).code)
-        : (refused?.key ?? null);
+        : // Its text can name the provider, so not before that is read.
+          !methods.isPending && refused && refused.key !== PASSWORD_FIRST
+          ? refused.key
+          : null;
   useEffect(() => {
     if (failed) failure.current?.focus();
   }, [failed]);
@@ -572,11 +576,18 @@ function Deletion({ row, conversation, names }: Shown) {
           submit();
         }}
       >
-        {failed ? (
+        {passwordFirst ? (
+          <Alert variant="amber">
+            <AlertTitle>{t("loginMethods.passwordFirst")}</AlertTitle>
+            <AlertDescription>
+              {t(PASSWORD_FIRST, { provider })} <PasswordLinkDoc />
+            </AlertDescription>
+          </Alert>
+        ) : failed ? (
           <Alert ref={failure} variant="red" role="alert" tabIndex={-1}>
             <AlertTitle>{t("hiddenConversations.refusedTitle")}</AlertTitle>
             <AlertDescription>
-              {`${t(failed)} ${t("hiddenConversations.refusedKept")}`}
+              {`${t(failed, { provider })} ${t("hiddenConversations.refusedKept")}`}
               {failed === METHOD_UNCONFIRMED ? (
                 <>
                   {" "}
@@ -612,13 +623,15 @@ function Deletion({ row, conversation, names }: Shown) {
             </div>
           </div>
         )}
-        <Section title={t("hiddenConversations.reason")}>
-          <ReasonChoice
-            choices={DELETE_REASONS.map(([one, label]) => [one, t(label)])}
-            value={reason}
-            onChange={setReason}
-          />
-        </Section>
+        {mayGoOn ? (
+          <Section title={t("hiddenConversations.reason")}>
+            <ReasonChoice
+              choices={DELETE_REASONS.map(([one, label]) => [one, t(label)])}
+              value={reason}
+              onChange={setReason}
+            />
+          </Section>
+        ) : null}
         <Section title={t("hiddenConversations.lost")}>
           <RowList variant="joined">
             <SettingRow
@@ -731,7 +744,7 @@ function Deletion({ row, conversation, names }: Shown) {
             </AlertDescription>
           )}
         </Alert>
-        {byPassword === undefined ? null : (
+        {byPassword === undefined || passwordFirst ? null : (
           <Section title={t("hiddenConversations.identity")}>
             {byPassword ? (
               <Field className="max-w-90">
@@ -752,32 +765,36 @@ function Deletion({ row, conversation, names }: Shown) {
             )}
           </Section>
         )}
-        <StepActions>
-          <Button asChild variant="outline">
-            <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
-              {t("common.cancel")}
-            </Link>
-          </Button>
-          <DisabledReason
-            mode="control"
-            reason={reason ? undefined : t("hiddenConversations.reasonNeeded")}
-          >
-            <Button
-              type="submit"
-              variant="destructive"
-              busy={
-                (held || signIn.isPending || book.isPending) &&
-                t("common.working")
+        {mayGoOn ? (
+          <StepActions>
+            <Button asChild variant="outline">
+              <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
+                {t("common.cancel")}
+              </Link>
+            </Button>
+            <DisabledReason
+              mode="control"
+              reason={
+                reason ? undefined : t("hiddenConversations.reasonNeeded")
               }
             >
-              {t(
-                byPassword === false
-                  ? "hiddenConversations.signIn"
-                  : "hiddenConversations.deleteAction",
-              )}
-            </Button>
-          </DisabledReason>
-        </StepActions>
+              <Button
+                type="submit"
+                variant="destructive"
+                busy={
+                  (held || signIn.isPending || book.isPending) &&
+                  t("common.working")
+                }
+              >
+                {t(
+                  byPassword === false
+                    ? "hiddenConversations.signIn"
+                    : "hiddenConversations.deleteAction",
+                )}
+              </Button>
+            </DisabledReason>
+          </StepActions>
+        ) : null}
       </form>
     </Page>
   );

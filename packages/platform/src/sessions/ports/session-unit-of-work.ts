@@ -80,8 +80,6 @@ export type ToldChannels = { channels: readonly string[] | null };
  */
 export type AcceptSessionTask = {
   requestText: string;
-  /** The web message it was asked in; absent, the one its surface takes. */
-  inputId?: string;
   interpretation: TaskInterpretation;
   closing: TaskClosing;
 };
@@ -178,6 +176,9 @@ export type AcceptSessionInput = {
   // The chat thread's link the session is made for. Gone, no session is made
   // (`conflict`): its reservation was given up on.
   threadLinkId?: string;
+  // The conversation turn whose spawn_task the session is made for. Ended with
+  // no session, or stopped, no session is made (`conflict`).
+  taskTurnId?: ConversationTurnId;
   // The question about a person's own account whose answer opens the session:
   // it is theirs alone, attached to the thread they were asked in, in the
   // same transaction.
@@ -206,11 +207,14 @@ export type AcceptSessionInput = {
   // The channels a search found posts in that its message was written from:
   // its answers in Slack say so. A fork takes its source's here too.
   foundBySearch?: AnswerChannelsRead;
+  // Its words stay its person's: neither it nor a session that takes them
+  // from it is ever opened to anyone else.
+  staysPrivate?: true;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
   // Set for a task a conversation turn opens; needs parentConversationId,
-  // and its origin.
+  // and its origin, or `readBefore` naming the message it was asked in.
   task?: AcceptSessionTask;
   /**
    * Opens the session a copied fork (session_forks) waits to be: the session
@@ -238,6 +242,8 @@ export type CarriedTurn = {
   asked: string | null;
   askedBy: string | null;
   answered: string | null;
+  /** The file storage lost records that some of the answer may have been in. */
+  answerLost: boolean;
 };
 
 /** `not_found`: the requester does not see the session (any more). */
@@ -324,6 +330,14 @@ export type AppendMessageInput = {
   // As `AcceptSessionInput.foundBySearch`: the session's answers say so from
   // here on, beside any it was opened with.
   foundBySearch?: AnswerChannelsRead;
+  // As `AcceptSessionInput.staysPrivate`, from this message on: one given to a
+  // session its person alone sees.
+  staysPrivate?: true;
+  /**
+   * Asks to undo a message taken out, which was this turn: work that rests
+   * goes on resting.
+   */
+  undoes?: number;
   /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a

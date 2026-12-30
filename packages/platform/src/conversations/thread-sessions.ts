@@ -6,7 +6,10 @@ import type {
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
-import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
+import type {
+  ToldChannels,
+  WokenBy,
+} from "../sessions/ports/session-unit-of-work.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -51,10 +54,10 @@ export type ThreadOpening = {
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
+  /** As `AcceptSessionInput.staysPrivate`. */
+  staysPrivate?: true;
   /** As `AcceptSessionInput.closedToGuests`. */
-  closedToGuests?: Parameters<
-    SessionService["createSession"]
-  >[1]["closedToGuests"];
+  closedToGuests?: ToldChannels;
   /** As `AcceptSessionInput.foundBySearch`. */
   foundBySearch?: AnswerChannelsRead;
   /** The session's parent and the channels its input already asked about. */
@@ -137,7 +140,9 @@ export function createThreadSessionRouter(deps: {
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   conversations: Pick<
     ConversationStore,
-    "findOrCreateConversation" | "findOrCreateThreadTopic"
+    | "findOrCreateConversation"
+    | "findOrCreateThreadTopic"
+    | "findOrCreateFloorTopic"
   >;
 }) {
   async function conversationOf(
@@ -186,6 +191,24 @@ export function createThreadSessionRouter(deps: {
         { teamId, channelId: place.channelId, threadTs },
       );
       return topic.id;
+    },
+
+    /** The person's own talk, for a message of a DM in no thread. */
+    async floorOf(
+      place: ThreadPlace,
+      teamId: string,
+      agent: ThreadAgent,
+      found?: Conversation | null,
+    ): Promise<ConversationTopicId> {
+      const conversation =
+        found ?? (await conversationOf(place, teamId, agent));
+      if (conversation?.kind !== "dm") {
+        throw new Error("Only a DM with its person has a talk of its own");
+      }
+      return deps.conversations.findOrCreateFloorTopic(conversation.id, {
+        teamId,
+        channelId: place.channelId,
+      });
     },
 
     route: threadRoutes(deps.links),
@@ -271,6 +294,7 @@ export function createThreadSessionRouter(deps: {
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),
+        ...(opening.staysPrivate && { staysPrivate: true }),
         ...(opening.closedToGuests && {
           closedToGuests: opening.closedToGuests,
         }),

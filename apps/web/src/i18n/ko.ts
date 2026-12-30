@@ -36,6 +36,7 @@ import { characterKo } from "./character.ts";
 import { commonKo } from "./common.ts";
 import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
+import { dmTalkKo } from "./dm-talk.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
@@ -51,6 +52,7 @@ import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { loginSessionsKo } from "./login-sessions.ts";
 import { managingTeamChangeKo } from "./managing-team-change.ts";
+import { mcpToolChangesKo } from "./mcp-tool-changes.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
@@ -516,8 +518,10 @@ export const ko = {
   ...flowKo,
   ...linkedKo,
   ...personalMcpKo,
+  ...mcpToolChangesKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...dmTalkKo,
   ...rosterKo,
   ...loginMethodsKo,
   ...loginDirectoryKo,

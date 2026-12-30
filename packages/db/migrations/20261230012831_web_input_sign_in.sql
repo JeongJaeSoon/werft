@@ -1,0 +1,1 @@
+ALTER TABLE "conversation_inputs" ADD COLUMN "web_session_id" uuid;

@@ -141,7 +141,10 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * back another person asked for, is left to a button a person presses.
  */
 export function createScheduledWorkTool(deps: {
-  store: Pick<ConversationReadToolStore, "admit" | "markInternalRead">;
+  store: Pick<
+    ConversationReadToolStore,
+    "admit" | "markInternalRead" | "markNotesRead"
+  >;
   /** Whether a turn's requester is in its private channel now. */
   door: PlaceMembers;
   /** Whether another organization shares a channel turn's channel now. */
@@ -332,7 +335,7 @@ export function createScheduledWorkTool(deps: {
       }
       const { turn } = admitted;
       const { kind, id } = turn.requester;
-      if ((kind !== "user" && kind !== "slack_user") || turn.thread === null) {
+      if (kind !== "user" && kind !== "slack_user") {
         return refused("tool_not_allowed");
       }
       const { workspaceId, agentId, installationId, place } = turn;
@@ -356,6 +359,8 @@ export function createScheduledWorkTool(deps: {
       }
       const { covers, items, unread } = await told(turn, asker);
       if (args.action === "list") {
+        // Some of it was asked for in a DM, by a turn that may have held notes.
+        if (place.kind === "dm") await deps.store.markNotesRead(turn.turnId);
         // Kept before it is handed on: a channel that is shared later hears
         // no more of what was read for its members alone.
         if (

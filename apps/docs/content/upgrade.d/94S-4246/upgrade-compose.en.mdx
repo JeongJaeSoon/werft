@@ -1,0 +1,50 @@
+#### Release that upgrades once you have seen what LocalStack lost [#localstack이-잃은-파일을-확인하고-올리는-릴리스]
+
+Read this only if your object store is LocalStack and you have ever set "What the move job does" to "Move" in the console, under Settings > System > Session rules. Installations on AWS S3 have nothing to do.
+
+- LocalStack keeps files in memory only, so a restart loses the files of moved session records and model calls. Earlier releases had no way to upgrade such an installation. `upgrade` in this release shows what was lost and, once you confirm, runs to the end.
+- `upgrade` reads every moved file. An installation that lost only some of them now also stops and is told. If nothing was lost, it runs as before.
+- You can roll back to `vPREVIOUS`. The exception is an installation that confirmed lost files: do not roll it back. `vPREVIOUS` does not know the mark for a lost file, so its backup stops, and so does its `upgrade` when it has to recreate LocalStack.
+
+##### When `upgrade` stops because LocalStack lost files [#lost-moved-files]
+
+`upgrade: LocalStack's bucket … lost what the database names` means that LocalStack does not have files the database names. It gives the number of lost files, session records and model calls, and the days (UTC). The day of session records is that of the last record in the file. It stops before any server goes down, so the running release keeps running.
+
+**If you have a backup, put the files back first.** The error names the command to use.
+
+**If other files are still there**, run `scripts/test-ops.sh repin-moved-calls <backup-dir>` from the checkout of the release you are upgrading to. It puts back only the missing files and checks that their content has the sha256 in the database. Any backup taken after the files were moved will do. No server goes down.
+
+**If LocalStack is empty or not running**, it depends on the backup.
+
+- **A backup taken with `backup --stop` right before the restart** brings everything back. Run `scripts/test-ops.sh reseed <backup-dir>` from the checkout at the `source_commit` of the release that is running.
+- **Any other backup taken after the files were moved** brings back the moved session records and model calls. The saved state is given up, so its sessions wait in `recovery_required`. `reseed` refuses such a backup and leaves the installation stopped, so run these in order instead.
+
+First, in the checkout at the `source_commit` of the running release, give the checkpoints up.
+
+```bash
+scripts/test-ops.sh stop
+scripts/test-ops.sh start
+```
+
+Then, in the checkout of the release you are upgrading to, put the moved files back.
+
+```bash
+scripts/test-ops.sh repin-moved-calls <backup-dir>
+```
+
+In every case, finish by running the same `upgrade` again.
+
+**Only when no backup holds the lost files can they not be brought back.** If LocalStack is not running, run just the `stop` and `start` above, then `upgrade` again to get the list. Open the list file named in the error, check it, and run again with that file. Each line has the file name, the day, the count and the kind (`events` for session records, `calls` for model calls). A line that starts with `checkpoints-of` is a session that lost its saved state.
+
+```bash
+scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/test-ops/upgrade-<timestamp>.lost
+```
+
+You cannot take this back. The list is kept in `approvals` in the state directory. If more was lost in the meantime, it writes a new list and stops again.
+
+After the upgrade you see the following.
+
+- **Model calls**: a lost day says that its file was lost. The API answers `503` with `details.reason_code: "archived_calls_lost"`. The list, CSV and details of other days open as before. A number that cannot be counted because of the lost file is shown as unknown.
+- **Sessions**: one line in the place of the lost records says how many were lost. The records around it are still shown. If you continue such a session in a new one, a turn whose answer may have been lost says so.
+- **Sessions that lost their saved state** wait in `recovery_required`.
+- Later `backup` and `upgrade` runs do not look for the lost files again.

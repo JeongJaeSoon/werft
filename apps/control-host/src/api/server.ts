@@ -49,7 +49,6 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
-  createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
@@ -124,7 +123,6 @@ import {
   createSessionTitler,
   createSettingsConsoleService,
   createSkillRepositoryService,
-  createSkillService,
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
@@ -152,6 +150,7 @@ import {
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
+import { wireDmMoves } from "../wiring/dm-moves.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
@@ -200,6 +199,7 @@ import {
 import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
+import { wireTalkFolding } from "../wiring/talk-folding.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
@@ -268,7 +268,7 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import { extensionDepsFor, skillServiceOn } from "./extension-deps.ts";
 import {
   egressTrustSource,
   mcpStoresFor,
@@ -678,6 +678,8 @@ const checkpoints = createApiCheckpoints(
   checkpointGitMemoryBytes,
   () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
+// Kept in the checkpoint bucket; without one the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
@@ -801,6 +803,15 @@ const conversationConsole = conversationConsoleRoutes({
   ...inboxNotices,
   deletionRecords,
   channels: slackLookups.startChannels,
+  moves: wireDmMoves({
+    ...slackReads,
+    authorization,
+    sessions,
+    slack: slackBotApi,
+    channelReads,
+    objects: skillObjects,
+    ...slackLookups.postTexts,
+  }),
 });
 const agentSettings = agentSettingRoutes({
   ...slackReads,
@@ -1574,8 +1585,6 @@ const githubMcpGrantKey =
 // The built-in `werft` MCP server every session has: what it serves is its
 // parts', and a claim trusts exactly the tools they name.
 const werftVersion = werftVersionOf(process.env);
-// Kept in the checkpoint bucket; without one the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackFiles = wireSlackTurns(
   { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
   checkpoints.outputs,
@@ -1645,37 +1654,27 @@ const skillRepositories =
         ...skillCheckLogs(logger),
       });
 startDailySkillCheck(skillRepositories, logger);
-const skillGitSources = createPostgresSkillGitSourceStore(db);
-const skills =
-  skillObjects === undefined
-    ? undefined
-    : createSkillService({
-        authorization,
-        ...skillStoresFor(db),
-        objects: skillObjects,
-        hosts: skillHosts,
-        gate: skillGate,
-        gitSources: (workspaceId) => skillGitSources.list(workspaceId),
-        ...(skillRepositories === undefined
-          ? {}
-          : {
-              repositoryAccess: (workspaceId, name) =>
-                skillRepositories.readableForApproval(workspaceId, name),
-            }),
-      });
+const skills = skillServiceOn(db, {
+  authorization,
+  objects: skillObjects,
+  hosts: skillHosts,
+  gate: skillGate,
+  repositories: skillRepositories,
+});
 const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
+const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
+  ...slackLookups,
+  ...slackLookups.postTexts,
   ...slackReads,
   tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
-  threads: slackLookups.threads,
-  startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
   work: work.deps,
   status: agentStatus.deps,
@@ -1693,7 +1692,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore),
+  ...turnHandOut(db, conversationCallStore, fold),
   everyTurnTools: conversationReads.everyTurnTools,
   topicSessions: conversationReads.topicSessionChecks,
   logger,

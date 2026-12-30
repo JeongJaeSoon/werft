@@ -1056,6 +1056,19 @@ async function listToolsAt(
   };
 }
 
+/** The tools of a list a server gave a session that a session could call. */
+export function seenMcpTools(
+  server: string,
+  tools: readonly { name: string; readOnly: boolean }[],
+): (readonly [string, boolean])[] {
+  const names = new Set<string>();
+  return tools.flatMap(({ name, readOnly }) => {
+    if (names.has(name) || !isMcpToolName(`mcp__${server}__${name}`)) return [];
+    names.add(name);
+    return [[name, readOnly] as const];
+  });
+}
+
 function utf8Bytes(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }

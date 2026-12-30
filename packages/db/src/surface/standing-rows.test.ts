@@ -132,6 +132,7 @@ async function up(
   row: {
     kind?: string;
     channel?: string;
+    thread?: string;
     ofSession?: boolean;
     turn?: number;
     body?: SurfaceOutboxBody | Record<string, unknown>;
@@ -153,7 +154,7 @@ async function up(
       world.installationId,
       row.kind ?? "failure_notice",
       row.channel ?? CHANNEL,
-      row.channel === undefined ? THREAD : "",
+      row.thread ?? (row.channel === undefined ? THREAD : ""),
       row.ofSession === false ? null : sessionId,
       key,
       row.turn ?? null,
@@ -707,6 +708,57 @@ test.each(SCENES)("%s", async (_, scene) => {
     scene.comes === null ? [] : [scene.back],
   );
   expect(await settledNotices(db)).toEqual([]);
+});
+
+test("one in a DM's own talk goes once the talk goes on, not by a turn in a thread of that DM", async () => {
+  const channel = "D0TALK";
+  const turnIn = async (
+    thread: string | null,
+    { in: at = channel, of: agent = agentId } = {},
+  ) => {
+    const conversation = randomUUID();
+    const topic = randomUUID();
+    await run(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts, floor, slack_placed_at)
+       VALUES ($1, $2, $3, $4, 'dm', 'T0ASKING', $5, $6, $6::text IS NULL,
+         CASE WHEN $6::text IS NULL THEN now() END)`,
+      topic,
+      world.workspaceId,
+      agent,
+      conversation,
+      at,
+      thread,
+    );
+    await run(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, 'm2', 'running', 'user', $5)`,
+      world.workspaceId,
+      agentId,
+      conversation,
+      topic,
+      idOf(asker),
+    );
+  };
+  const inTalk = `failure:${randomUUID()}`;
+  const at = { channel, ofSession: false };
+  await up("turnStalled", inTalk, at);
+  await up("turnStalled", `failure:${randomUUID()}`, {
+    ...at,
+    thread: "900.000300",
+  });
+  await turnIn("900.000200");
+  // Another person's talk with the agent, and another agent's.
+  await turnIn(null, { in: "D0OTHER" });
+  await turnIn(null, { of: randomUUID() });
+  expect(await settledNotices(db)).toEqual([]);
+
+  await turnIn(null);
+  expect(await settledNotices(db)).toMatchObject([
+    { key: inTalk, standing: "went_on" },
+  ]);
 });
 
 test("the card of a push an earlier version asked about comes down though its session waits on a person", async () => {

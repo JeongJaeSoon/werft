@@ -233,7 +233,7 @@ export const OUTGOING = {
 /** What holds when more than one rule or place applies at once. */
 export const OVERLAPS = {
   /** The first that says anything decides. */
-  tool: ["agent", "owner", "server_default"],
+  tool: ["agent", "not_turned_on", "owner", "server_default"],
   not_connected: "next",
   own_needs_sign_in: "next",
   agent_needs_sign_in: "stops",

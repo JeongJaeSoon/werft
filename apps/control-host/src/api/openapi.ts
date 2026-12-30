@@ -283,6 +283,8 @@ import {
   listDepartedRequesterSessionsResponseSchema,
   listDmMessagesQuerySchema,
   listDmMessagesResponseSchema,
+  listDmThreadsQuerySchema,
+  listDmThreadsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
   listEgressAccessesQuerySchema,
@@ -389,6 +391,8 @@ import {
   modelCallIdParamsSchema,
   monitoringEngineParamsSchema,
   monitoringResponseSchema,
+  moveDmMessageRequestSchema,
+  moveDmMessageResponseSchema,
   moveMemoryFilesBackRequestSchema,
   moveMemoryFilesBackResponseSchema,
   moveMemoryFilesRequestSchema,
@@ -401,6 +405,8 @@ import {
   overviewQuerySchema,
   overviewResponseSchema,
   PHOTO_CONTENT_TYPE_VALUES,
+  passwordResetCheckRequestSchema,
+  passwordResetCheckResponseSchema,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
   patchGitHubRepositoryRequestSchema,
@@ -490,6 +496,8 @@ import {
   putWorkspaceMcpToolsRequestSchema,
   putWorkspaceMcpToolsResponseSchema,
   readConversationTurnResponseSchema,
+  readDmTalkQuerySchema,
+  readDmTalkResponseSchema,
   readDmTopicQuerySchema,
   readDmTopicResponseSchema,
   readyResponseSchema,
@@ -666,6 +674,7 @@ import {
   timelineResponseSchema,
   transferPrimaryOwnerRequestSchema,
   turnIdParamsSchema,
+  turnOnPersonalMcpToolsRequestSchema,
   turnSummarySchema,
   UPLOAD_KEPT_HOURS,
   UPLOAD_NAME_HEADER,
@@ -820,6 +829,8 @@ const requestComponents = {
   ListDmMessagesQuery: listDmMessagesQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
+  ReadDmTalkQuery: readDmTalkQuerySchema,
+  ListDmThreadsQuery: listDmThreadsQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
@@ -887,6 +898,7 @@ const requestComponents = {
   BootstrapRequest: bootstrapRequestSchema,
   SetupLinkCheckRequest: setupLinkCheckRequestSchema,
   LoginRequest: loginRequestSchema,
+  PasswordResetCheckRequest: passwordResetCheckRequestSchema,
   PasswordResetRequest: passwordResetRequestSchema,
   SlackLinkCallbackRequest: slackLinkCallbackRequestSchema,
   CreateInviteRequest: createInviteRequestSchema,
@@ -1211,6 +1223,7 @@ const responseComponents = {
   TestSlackSystemAppResponse: testSlackSystemAppResponseSchema,
   SlackEventsResponse: slackEventsResponseSchema,
   SlackInteractionResponse: slackInteractionResponseSchema,
+  PasswordResetCheckResponse: passwordResetCheckResponseSchema,
   PasswordResetResponse: passwordResetResponseSchema,
   AuthMeResponse: authMeResponseSchema,
   UpdateAuthMeRequest: updateAuthMeRequestSchema,
@@ -1324,6 +1337,7 @@ const responseComponents = {
   DeleteWorkspaceMcpServerResponse: deleteWorkspaceMcpServerResponseSchema,
   PersonalMcpConnection: personalMcpConnectionSchema,
   PersonalMcpConnectionList: personalMcpConnectionListSchema,
+  TurnOnPersonalMcpToolsRequest: turnOnPersonalMcpToolsRequestSchema,
   DisconnectPersonalMcpConnectionResponse:
     disconnectPersonalMcpConnectionResponseSchema,
   AgentWorkspaceMcpServerList: agentWorkspaceMcpServerListSchema,
@@ -1413,9 +1427,13 @@ const responseComponents = {
   ListDmMessagesResponse: listDmMessagesResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
+  ReadDmTalkResponse: readDmTalkResponseSchema,
+  ListDmThreadsResponse: listDmThreadsResponseSchema,
   PostDmMessageRequest: postDmMessageRequestSchema,
   PostDmMessageResponse: postDmMessageResponseSchema,
   ResendDmMirrorResponse: resendDmMirrorResponseSchema,
+  MoveDmMessageRequest: moveDmMessageRequestSchema,
+  MoveDmMessageResponse: moveDmMessageResponseSchema,
   StartDmTaskDraftRequest: startDmTaskDraftRequestSchema,
   StartDmTaskDraftResponse: startDmTaskDraftResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
@@ -1942,6 +1960,8 @@ const EXAMPLE_MCP_IMPACT = { agents: 2, channels: 5, routines: 3 };
 /** What a save that names the values it began from answers, over newer ones. */
 const savedSince = (...fields: string[]) =>
   `Send what you last read as ${fields.map((field) => `\`${field}\``).join(" and ")}: if someone else saved since, the call answers 412 \`VERSION_MISMATCH\` and changes nothing.`;
+const MCP_TOOL_CHANGES =
+  "The answer's `tool_changes` names the tools added, removed, or now marked as writing or as reading since the list before; it is absent on a connection's first reading, and all four lists are empty when nothing changed. A tool added is off until a person turns it on, whatever the server's default. So is one that now writes on a server that lets only reading tools through, and one that now reads stays off there. A list that could not be read to its end turns nothing off: the one before it stays, and `tool_changes` has `unfinished: true`. Changes are written to a `read_workspace_mcp_tools` receipt.";
 const PERSONAL_MCP_CALLERS =
   "Any member signed in to the console as a person, for their own connection only; never an API key.";
 const PERSONAL_MCP_SERVER = `${PERSONAL_MCP_CALLERS} A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 \`no_agent\`.`;
@@ -3225,12 +3245,36 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "post",
+    path: "/v1/auth/password-reset/check",
+    operationId: "checkPasswordReset",
+    tag: "Auth",
+    summary: "Whether a one-time reset link can still be used",
+    description:
+      "The console asks this before it shows the form that sets a new password. A link works once, for 60 minutes, and a newer link for the same person replaces it. Does not spend the link. A link that can be used says whether it is for the primary owner, whose password also signs them in while password sign-in is closed; one that cannot says nothing of whom it was for. Whether the person may still set a password is checked when the link is used.",
+    auth: "public",
+    body: "PasswordResetCheckRequest",
+    requestExample: { token: "one-time-token-from-the-reset-link" },
+    success: {
+      status: 200,
+      schema: "PasswordResetCheckResponse",
+      description: "The link can still be used.",
+      example: { primary_owner: false },
+    },
+    errors: [400, 401, 413, 429, 503],
+    errorNotes: {
+      UNAUTHORIZED: "The link is unknown, expired, replaced or already used.",
+      RATE_LIMITED: TOKEN_REQUESTS_LIMITED,
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
     path: "/v1/auth/password-reset",
     operationId: "resetPassword",
     tag: "Auth",
     summary: "Set a new password with a one-time reset link",
     description:
-      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an owner issued answers 401 like a spent one, whoever it is for. A link from the operator's recovery command is taken either way, for an owner with or without a password; while password sign-in is closed it is for the primary owner alone. A link an owner issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live owner of the link's workspace, or the user has since become someone that issuer could not issue a link for (an owner of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an owner again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
+      "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an owner issued answers 401 like a spent one, whoever it is for. A link from the operator's recovery command is taken either way, for an owner with or without a password. While password sign-in is closed, an owner who is not the primary owner confirms it is them with that password and still cannot sign in with it, and their link answers 401 while their sign-in is blocked. A link an owner issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live owner of the link's workspace, or the user has since become someone that issuer could not issue a link for (an owner of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an owner again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.",
     auth: "public",
     body: "PasswordResetRequest",
     success: { status: 200, schema: "PasswordResetResponse" },
@@ -7697,7 +7741,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.",
+        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `stays_private` (the session began from its person's one-to-one conversation and is theirs alone), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.",
       SOURCE_DELETED:
         "The Slack message the session began from, or one its words rest on, was deleted.",
       REQUEST_STALE:
@@ -7901,7 +7945,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Events",
     summary: "Durable event replay and live stream (SSE)",
     description:
-      "Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. An event of work that could not start names the kind of failure only (`code` or `resume_failed.code` on a `status` event, `reason` on `startup_failed` and `checkpoint_restore_failed`, where `worker_failed` is any end the worker put in its own words); the details are in the server log. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.\n\nReconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay.\n\nNo stream is refused for how many are open. A person keeps eight streams awake, whether through the console or through keys they made (an agent's key counts on its own): opening a ninth puts to rest the one that sent its last event longest ago, which gets a `: rested` comment and ends. Reconnect a rested stream with `Last-Event-ID` when it is wanted again (the console does so when its tab is seen again), not at once: that would put another of the same person's streams to rest. `410 CURSOR_EXPIRED` means the cursor fell outside retained history and the client must resynchronize from resource state; alpha does not trim events, so this response is reserved. A `result` event is engine output, not durable completion: confirm the turn with `GET /v1/sessions/{id}/turns/{turn_id}` and treat only `completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown` as terminal.",
+      "Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. An event of work that could not start names the kind of failure only (`code` or `resume_failed.code` on a `status` event, `reason` on `startup_failed` and `checkpoint_restore_failed`, where `worker_failed` is any end the worker put in its own words); the details are in the server log. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. `archived_events_lost` stands in the place of `event_count` old events whose file the installation's file storage lost, and `turn_ids` names the turns they may have been of; the events around it are as they were. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.\n\nReconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay.\n\nNo stream is refused for how many are open. A person keeps eight streams awake, whether through the console or through keys they made (an agent's key counts on its own): opening a ninth puts to rest the one that sent its last event longest ago, which gets a `: rested` comment and ends. Reconnect a rested stream with `Last-Event-ID` when it is wanted again (the console does so when its tab is seen again), not at once: that would put another of the same person's streams to rest. `410 CURSOR_EXPIRED` means the cursor fell outside retained history and the client must resynchronize from resource state; alpha does not trim events, so this response is reserved. A `result` event is engine output, not durable completion: confirm the turn with `GET /v1/sessions/{id}/turns/{turn_id}` and treat only `completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown` as terminal.",
     scope: "read",
     lastEventId: true,
     success: {
@@ -10901,15 +10945,45 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshPersonalMcpTools",
     tag: "Linked accounts",
     summary: "Read a server's tools again with the caller's own connection",
-    description: `${PERSONAL_MCP_SERVER} Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: \`tool_count\` is all of it any answer gives. A server the caller has not connected answers 400.`,
+    description: `${PERSONAL_MCP_SERVER} Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: answers give its \`tool_count\`, and the names of the tools that changed or are off. ${MCP_TOOL_CHANGES} The receipt has the numbers and not the names. A server the caller has not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,
       schema: "PersonalMcpConnection",
       description: "The server with the caller's connection.",
-      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+      example: {
+        ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+        tool_changes: {
+          added: ["export_issues"],
+          now_writes: [],
+          now_reads: [],
+          removed: ["old_search"],
+        },
+        tools_off: [
+          { name: "export_issues", reason: "new", can_turn_on: true },
+        ],
+      },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/tools/turn-on",
+    operationId: "turnOnPersonalMcpTools",
+    tag: "Linked accounts",
+    summary: "Turn on tools that are off in the caller's own list",
+    description: `${PERSONAL_MCP_SERVER} \`tools\` names tools of \`tools_off\` with \`can_turn_on: true\`; the others stay off. The workspace's rules still hold: a tool they block answers 400 \`tool_blocked\`, and a name that is not off in the caller's own list 400 \`tool_unknown\`. Either changes nothing. A session gets the tools from its next turn. Writes a \`set_workspace_mcp_tools\` receipt on the caller's connection with how many were turned on.`,
+    auth: "session",
+    body: "TurnOnPersonalMcpToolsRequest",
+    requestExample: { tools: ["export_issues"] },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "Turned on; the server with the caller's connection.",
+      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
@@ -10969,7 +11043,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Read a workspace MCP server's tools again",
-    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in \`tools_skipped\`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets \`session_left_out: "server_too_large"\`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets \`session_left_out: "tools_unfinished"\` until a read ends in time. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean, or with \`annotations\` that is present and not an object (\`hint\` is then \`annotations\`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.`,
+    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in \`tools_skipped\`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets \`session_left_out: "server_too_large"\`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets \`session_left_out: "tools_unfinished"\` until a read ends in time. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean, or with \`annotations\` that is present and not an object (\`hint\` is then \`annotations\`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. ${MCP_TOOL_CHANGES} A server not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,
@@ -10986,7 +11060,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Set which of a workspace MCP server's tools agents may call",
-    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no owner chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every owner word for the tools last read, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`); of the words for tools the server no longer lists, a \`block\` stays and an \`allow\` goes, unless the workspace is not connected to the server or its list was not read to the end. ${savedSince("expected_tool_default", "expected_tool_choices")} A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after, and in \`dropped_allows\` the tools whose \`allow\` went that way, which the server's \`tool_allows_dropped\` names before the save; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no owner chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every owner word for the tools last read, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later is off (its \`off\` says why) until a save gives it a word, \`allow\` to turn it on, and a save that gives it none leaves it off. Every name must be one of the tools last read (400 \`tool_unknown\`); of the words for tools the server no longer lists, a \`block\` stays and an \`allow\` goes, unless the workspace is not connected to the server or its list was not read to the end. ${savedSince("expected_tool_default", "expected_tool_choices")} A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after, and in \`dropped_allows\` the tools whose \`allow\` went that way, which the server's \`tool_allows_dropped\` names before the save; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpToolsRequest",
     requestExample: {
@@ -12331,7 +12405,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One of the caller's own DM topics: its messages and turns",
     description:
-      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's owners included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_settings`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an owner's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
+      "One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's owners included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_settings`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an owner's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start), `late` (over a day had passed since it was decided, or since its draft was started, so it is not started) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ReadDmTopicQuery",
     success: {
@@ -12373,6 +12447,116 @@ export const API_ROUTE_DECLARATIONS = [
         ],
         next_cursor: null,
         dm_enabled: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/dm/talk",
+    operationId: "readDmTalk",
+    tag: "Agents",
+    summary: "The caller's own DM with the agent as one talk",
+    description:
+      "What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ReadDmTalkQuery",
+    success: {
+      status: 200,
+      schema: "ReadDmTalkResponse",
+      description: "A page of the caller's own DM, oldest first.",
+      example: {
+        items: [
+          {
+            kind: "message",
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            topic_id: "019a0000-0000-7000-8000-0000000000d1",
+            threads: [
+              {
+                topic_id: "019a0000-0000-7000-8000-0000000000d2",
+                placed_by: "agent",
+              },
+            ],
+            source: "web",
+            sent_at: "2026-12-07T05:02:00.000Z",
+            body: "Compare the staging and production settings.",
+            body_state: null,
+            slack: null,
+            mirror: "not_target",
+            not_started: null,
+            turns: [],
+          },
+          {
+            kind: "answer",
+            id: "019a0000-0000-4000-8000-0000000000a1",
+            topic_id: "019a0000-0000-7000-8000-0000000000d2",
+            session_id: "019a0000-0000-7000-8000-0000000000f1",
+            turn_id: "1",
+            sent_at: "2026-12-07T05:09:00.000Z",
+            status: "completed",
+            text: "Two settings differ: …",
+          },
+        ],
+        next_cursor: null,
+        topic_id: "019a0000-0000-7000-8000-0000000000d1",
+        in_slack: null,
+        hidden_topics: [],
+        open: false,
+        dm_enabled: true,
+        rollout_on: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/dm/threads",
+    operationId: "listDmThreads",
+    tag: "Agents",
+    summary: "The threads of the caller's own DM with the agent",
+    description:
+      "The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A thread an owner hid is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListDmThreadsQuery",
+    success: {
+      status: 200,
+      schema: "ListDmThreadsResponse",
+      description: "A page of the caller's own DM's threads.",
+      example: {
+        items: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000d2",
+            started_at: "2026-12-07T05:02:00.000Z",
+            last_activity_at: "2026-12-07T05:09:00.000Z",
+            first_message: {
+              source: "web",
+              preview: "Compare the staging and production settings.",
+              body_state: null,
+            },
+            open: false,
+            slack_thread: null,
+            group: "resting",
+            session: {
+              id: "019a0000-0000-7000-8000-0000000000f1",
+              title: "Staging and production settings",
+              status: "idle",
+              admission_state: "active",
+              pause_reason: null,
+              awaiting: [],
+              last_turn_cut_off: false,
+              closed_unfinished: false,
+            },
+            from_talk: [
+              {
+                turn_id: "1",
+                message_id: "019a0000-0000-7000-8000-0000000000e1",
+                moved: false,
+                undo_turn_id: null,
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
       },
     },
     errors: [400, 401, 403, 404, 503],
@@ -12434,7 +12618,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Write to the agent in the caller's own DM",
     description:
-      "Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
+      "Writes a message from the signed-in person to the agent in their own DM: with `topic_id` null in the DM itself, one talk that goes on, otherwise in that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing; null and the talk's own topic are the same one. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
     auth: "session",
     body: "PostDmMessageRequest",
     requestExample: {
@@ -12491,6 +12675,39 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT:
         "Here the message's `mirror` is not `unconfirmed` (`details.reason_code: not_unconfirmed`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/dm/messages/{message_id}/move",
+    operationId: "moveDmMessage",
+    tag: "Agents",
+    summary: "Move a message of the caller's DM between its threads",
+    description:
+      "Moves one of the caller's own messages of GET /v1/agents/{id}/dm/talk out of the thread it is in (`from_topic_id`; null for one answered in the DM) and to where `to` says: another `thread` of the DM, a `new_thread`, or back to the `talk`. The thread it goes to gets the message in the caller's words, a web or a Slack one alike, as a new turn of its work; a new thread is a session of the caller's alone. In the thread it leaves, a turn that has not started is cancelled. One that has is stopped, and that thread's agent is asked, in the caller's language, to undo what it did for the message or to say what is left: the thread's `from_talk` in GET /v1/agents/{id}/dm/threads then says `moved` and names that turn as `undo_turn_id`. Back to the talk, nothing answers the message again. The answer names the thread it is in now, null for the talk. Asked again after it was done, it moves nothing: a message already where `to` says answers the same, and one that has left `from_topic_id` otherwise answers 409. A message that is not the caller's own in their DM with the agent, one written inside a thread, and a thread with no work the caller may see answer 404. Judged as writing to the DM and to the thread's session. A signed-in person only; API keys are refused.",
+    auth: "session",
+    body: "MoveDmMessageRequest",
+    requestExample: {
+      from_topic_id: "019a0000-0000-7000-8000-0000000000d3",
+      to: {
+        kind: "thread",
+        topic_id: "019a0000-0000-7000-8000-0000000000d2",
+      },
+    },
+    success: {
+      status: 200,
+      schema: "MoveDmMessageResponse",
+      description: "The message is there now.",
+      example: { topic_id: "019a0000-0000-7000-8000-0000000000d2" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["AGENT_NOT_RUNNABLE", "REVISION_CONFLICT"] },
+    errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off), `agent_budget_zero` (its monthly budget is 0; a message may still go back to the talk) or `no_active_settings` (it has no settings in use). Nothing is moved.",
+      REVISION_CONFLICT:
+        "Here `details.reason_code` is `message_moved` (the message is no longer where `from_topic_id` says: read the talk again), `message_not_settled` (the agent is still working out where it goes) or `message_unreadable` (its text could not be read, from Slack for one written there).",
     },
     idempotent: false,
   },
@@ -14589,7 +14806,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshAgentMcpTools",
     tag: "Agents",
     summary: "Read a workspace MCP server's tools again as the agent",
-    description: `${AGENT_MCP_CONNECTION_MANAGERS} Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. An agent not connected to the server answers 400.`,
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. ${MCP_TOOL_CHANGES} The changes are in the server's \`agent_connection\`, and a workspace owner turns the tools on (PUT /v1/workspace/mcp-servers/{id}/tools). An agent not connected to the server answers 400.`,
     auth: "session",
     success: {
       status: 200,
@@ -17870,7 +18087,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/dm/topics/{topic_id}") {
     return dmTopicParamsSchema;
   }
-  if (path === "/v1/agents/{id}/dm/messages/{message_id}/mirror") {
+  if (path.startsWith("/v1/agents/{id}/dm/messages/{message_id}/")) {
     return dmMessageParamsSchema;
   }
   if (path === "/v1/agents/{id}/dm/task-drafts/{turn_id}/start") {

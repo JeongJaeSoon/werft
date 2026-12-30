@@ -22,13 +22,19 @@ import type { TurnRecord } from "./ports/session-unit-of-work.ts";
 /** Whose channel names a caller is told, judged as a session's channel is. */
 export function channelNameGate(namer: SessionStartChannels): ChannelNameGate {
   const { startChannelsOf } = startChannelReads(namer);
-  return async (caller, agentId, channelIds) => {
+  const gate: ChannelNameGate = async (caller, agentId, channelIds) => {
     const channels = await startChannelsOf(
       caller,
       channelIds.map((channelId) => ({ agentId, channelId })),
     );
     return new Set(channelIds.filter((_, index) => channels[index]?.name));
   };
+  gate.forOneRead = () =>
+    channelNameGate({
+      botName: namer.botName,
+      ...(namer.forOneRead?.() ?? namer),
+    });
+  return gate;
 }
 
 /**
@@ -83,6 +89,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
   ): Promise<(StartChannelAnswer | null)[]> {
     if (namer === undefined) return places.map(() => null);
     const viewerUserId = nameViewerOf(actor);
+    const read = namer.forOneRead?.() ?? namer;
     const asked = new Map<string, Promise<StartChannelAnswer | null>>();
     return Promise.all(
       places.map((place) => {
@@ -90,7 +97,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
         const key = `${place.agentId}/${place.channelId}`;
         let answer = asked.get(key);
         if (answer === undefined) {
-          answer = namer
+          answer = read
             .named({
               workspaceId: actor.ownerId,
               agentId: place.agentId,

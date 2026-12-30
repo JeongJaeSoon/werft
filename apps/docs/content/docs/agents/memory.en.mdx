@@ -16,9 +16,9 @@ Which folders a turn reads, and where it writes, follow from **who can see the a
 The folders each place reads and writes are in the table of [Connections and memory by place](/agents/access-by-place#places-table).
 
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
-- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/permissions#slack-account-card) are judged this way too.
+- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/slack-use#code-channel) and [work done with your own account from a channel's thread](/agents/mcp-servers#slack-account-card) are judged this way too.
 - **Routines** follow the place they post to. A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
-- **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/permissions#change-team)).
+- **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/managers#change-team)).
 
 Inside a session the folders are directories named `everyone`, `team` (managing team), `me` and `channel` (that channel). The server writes the index, `MEMORY.md`, from the names of the files in those folders and the `description` in each file's front matter. Changes the agent makes to the index are not saved.
 
@@ -136,6 +136,7 @@ Harvested files are validated individually so refusing one file does not block o
 
 When two sessions edit the same file from the same base revision, the server performs a three-way merge by line position. Because lines are tracked by position rather than text, deleting one of several identical lines removes only that line, and merged files always end with a newline.
 
+- **New files with the same name**: If two sessions each create a file with the same name at the same time, the files are not merged and both are kept. The file harvested first keeps the name, and the later one is saved in the same folder with a number added, such as `logs-2.md`. If their contents are identical, only one is kept. On its next turn, the later session is told the names of both files, and asks a person which is right if they disagree. The later file goes through the same checks and [limits](#파일과-폴더-한도). If the folder has no room, the file is not saved and the session is told. The **Memory** page tells files with the same name apart by their descriptions, or by their paths if the descriptions match too.
 - **Same-line conflict**: If both sessions change the same line differently, the later session's line is placed right after the earlier session's line and the later session is notified once on its next turn (skipped if the attempt ends first). If the merged file exceeds 32 KiB, it is refused and the current revision stays.
 - **Unmergeable edits**: When changes are too large to align lines (for example, one session rewrites all lines of a 1,155-line file, roughly 5 KiB with short lines; by contrast, two sessions each rewriting all lines of an 800-line file still merge), the earlier revision stays. The later text is preserved under [Held outside the folder](#held-outside-the-folder), recorded as a size refusal (`held_apart`), and reported to the later session on its next turn.
 - **Delete conflicts**: A deletion succeeds only if the session's base revision is still current. If another session edited the file meanwhile, the newer revision is kept, restored to the deleting session's folder, and reported on its next turn.
@@ -180,5 +181,5 @@ Erasing overwrites the body and unmerged content with empty values in the databa
 
 ## Read next
 
-- [Permissions](/agents/permissions): agent managers and managing team boundaries
+- [Agent managers](/agents/managers): agent managers and managing team boundaries
 - [Status and lifecycle](/sessions/lifecycle): sessions and run attempt lifecycle

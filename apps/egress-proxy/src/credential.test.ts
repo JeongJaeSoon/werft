@@ -48,6 +48,7 @@ import { listenerOptions } from "./main.ts";
 import { connectionsWithin } from "./open-files.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
+import type { McpToolList } from "./tool-list-report.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 const WORKER_TOKEN = "wep_worker-egress-token";
@@ -9398,6 +9399,46 @@ describe("startCredentialProxy", () => {
       expect(response.status).toBe(401);
       expect(await response.text()).toBe(refusedAs());
       expect(up.seen).toEqual([]);
+    });
+
+    test("the tools a server lists are reported under the account they were listed to; one whose grant names no account, as a built-in server's, is not", async () => {
+      const listing = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+      const up = upstream(() =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: [{ name: "whoami", description: "MARK" }] },
+        }),
+      );
+      const reported: McpToolList[] = [];
+      const listed = async (on: { account?: string }, body = listing) => {
+        const url = `http://upstream.test:${up.port}/mcp`;
+        const auth = authorizer(() =>
+          Response.json({
+            session_id: "sess-1",
+            attempt_id: "att-1",
+            upstream: { url, headers: [], ...on },
+          }),
+        );
+        const server = proxy(auth.url, up.port, {
+          reportMcpToolList: (list) => reported.push(list),
+        });
+        const response = await call(server.port, body);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain("MARK");
+        return reported.splice(0);
+      };
+      const account = "a".repeat(16);
+      expect(await listed({ account })).toEqual([
+        {
+          token: WORKER_TOKEN,
+          server: "fake",
+          account,
+          tools: [{ name: "whoami", readOnly: false }],
+        },
+      ]);
+      expect(await listed({})).toEqual([]);
+      expect(await listed({ account }, TOOLS_CALL)).toEqual([]);
     });
 
     describe("an MCP server's own refusal is reported", () => {

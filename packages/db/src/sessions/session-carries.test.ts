@@ -37,6 +37,7 @@ const carryOn = (
   principal: AcceptSessionInput["principal"],
   agentReleaseId: string,
   carry: NonNullable<AcceptSessionInput["carry"]>,
+  to: "person" | "team" = "person",
 ) =>
   createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     principal,
@@ -47,7 +48,7 @@ const carryOn = (
     model: TEST_MODEL,
     repository: "none",
     message: "go on",
-    shareScope: "private",
+    ...(to === "person" && { shareScope: "private" as const }),
     limits: { storageLimitBytes: 1e15 },
   });
 
@@ -90,7 +91,13 @@ test("a session carried on has of its source's row what the definition says it c
   const accepted = await carryOn(admin, agentReleaseId, {
     sessionId: source,
     turns: [
-      { turn: 1, asked: "asked", askedBy: "Someone", answered: "answered" },
+      {
+        turn: 1,
+        asked: "asked",
+        askedBy: "Someone",
+        answered: "answered",
+        answerLost: false,
+      },
     ],
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
@@ -124,6 +131,50 @@ test("a session carried on has of its source's row what the definition says it c
   expect(JSON.stringify({ claimed, input })).not.toMatch(
     new RegExp(`marked-|7a7a7a7a-|${source}`),
   );
+});
+
+test("[보안] one that stays its person's is not carried on with the team, nor is what they carry on of it alone", async () => {
+  const admin = await newWorkspaceAdmin(db);
+  const agentReleaseId = await fixtureRelease(db, admin.ownerId);
+  const said = async (sessionId: string) => {
+    await db
+      .update(turns)
+      .set({ status: "completed", startedAt: new Date() })
+      .where(eq(turns.sessionId, sessionId));
+    return {
+      sessionId,
+      turns: [
+        {
+          turn: 1,
+          asked: "asked",
+          askedBy: "Someone",
+          answered: "answered",
+          answerLost: false,
+        },
+      ],
+    };
+  };
+  const source = await queuedSession(db, {
+    principal: admin,
+    agentReleaseId,
+    shareScope: "private",
+    staysPrivate: true,
+  });
+  const carry = await said(source);
+  const refused = { outcome: "carry_refused", reason: "stays_private" };
+  expect(await carryOn(admin, agentReleaseId, carry, "team")).toEqual(
+    refused as never,
+  );
+  const alone = await carryOn(admin, agentReleaseId, carry);
+  if (alone.outcome !== "accepted") throw new Error(alone.outcome);
+  expect(
+    await carryOn(
+      admin,
+      agentReleaseId,
+      await said(alone.response.session_id),
+      "team",
+    ),
+  ).toEqual(refused as never);
 });
 
 test("one not there is not carried on, as one of another workspace, one they may not see and one cleaned up are not", async () => {

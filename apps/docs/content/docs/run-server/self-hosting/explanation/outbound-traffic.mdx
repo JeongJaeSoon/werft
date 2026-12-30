@@ -11,13 +11,13 @@ outcome: "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙�
 
 에이전트의 바깥 통신은 기본이 막힘이다. 오너가 등록하거나 켠 것(내장 연동, 모델 연결, 허용 주소, MCP 서버 등)만 열리고, 막고 싶으면 등록하지 않는다.
 
-아무것도 등록하거나 켜지 않아도 열리는 예외는 공개 패키지 받기 하나다. 새로 설치한 Werft에서 만든 에이전트는 처음부터 정해 둔 [공개 패키지 레지스트리](/agents/network-access#package-registries)에서 받기만 할 수 있다. 에이전트마다 에이전트 관리자나 워크스페이스 오너가 끄고, 새로 만드는 에이전트의 기본값은 워크스페이스 오너가 끈다.
+아무것도 등록하거나 켜지 않아도 열리는 예외는 공개 패키지 받기 하나다. 새로 설치한 Werft에서 만든 에이전트는 처음부터 정해 둔 [공개 패키지 레지스트리](/agents/web-reading#package-registries)에서 받기만 할 수 있다. 에이전트마다 에이전트 관리자나 워크스페이스 오너가 끄고, 새로 만드는 에이전트의 기본값은 워크스페이스 오너가 끈다.
 
 등록하거나 켠 것 가운데 다음은 [허용 주소](/agents/network-access)에 적지 않아도 열린다.
 
 - GitHub를 켠 에이전트의 세션이 부르는 GitHub API(`api.github.com`, GitHub Enterprise Server는 등록한 주소). Werft가 붙이는 것은 [GitHub App의 읽기 전용 token](/integrations/github#session-github)이다.
-- 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/network-access#api-connection-addresses)
-- [공개 웹 읽기](/agents/network-access#public-web-read)를 켠 경우의 공개 주소(읽기 전용, 기본은 꺼짐)
+- 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/secrets#api-connection-addresses)
+- [공개 웹 읽기](/agents/web-reading#public-web-read)를 켠 경우의 공개 주소(읽기 전용, 기본은 꺼짐)
 - 모델 연결, 저장소, MCP 서버처럼 Werft가 [전용 길로 여는 주소](/agents/network-access#credential-addresses)
 
 앱은 서비스 이름을 골라 따로 거절하지 않는다. 알려진 LLM 서비스 주소나 `api.github.com`도 오너가 [허용 주소](/agents/network-access)에 더하면 열린다. 등록해도 열리지 않는 것은 아래와 같다.
@@ -51,7 +51,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 설정했다면 tr
 
 콘솔에서 주소를 더할 때 기본은 **읽기만**(`GET`, `HEAD`, `OPTIONS`)이다. 오너가 쓰기를 열면(**모든 요청** 또는 `POST` 등) 에이전트는 저장소 내용을 그 주소로 실어 보낼 수 있다. 읽기만 열어도 요청의 주소와 헤더에 값을 실어 내보내는 것은 막지 못한다. 허용 요청을 승인할 때도 메서드를 고르지 않으면 읽기만 열린다. 메서드와 경로의 판정 방식은 [메서드와 경로로 좁히기](/agents/network-access#methods-and-paths)에 있다.
 
-워크스페이스 오너가 [공개 웹 읽기](/agents/network-access#public-web-read)를 켜면 표에 없는 공개 주소도 이름으로 접속할 때 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 열린다. 이때도 요청의 주소와 헤더에 값을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열린다. 기본은 꺼짐이다.
+워크스페이스 오너가 [공개 웹 읽기](/agents/web-reading#public-web-read)를 켜면 표에 없는 공개 주소도 이름으로 접속할 때 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 열린다. 이때도 요청의 주소와 헤더에 값을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열린다. 기본은 꺼짐이다.
 
 허용 주소로 나가는 LLM 서비스 호출은 모델 연결(사내 litellm 등)을 거치지 않으므로 Werft의 사용량과 비용에 잡히지 않는다. `api.github.com`을 허용하면 GitHub를 끈 에이전트의 세션이 자기 token으로 GitHub API를 직접 부를 수 있고, 이 호출은 Werft의 push 정책과 검사, 기록을 거치지 않는다. GitHub를 켠 에이전트의 세션은 허용하지 않아도 [GitHub App의 읽기 전용 token](/integrations/github#session-github)으로 부르고, 자기 token은 떼어 내고 보낸다. 허용 주소에 더하지 않은 GitHub API는 읽기만 된다.
 
@@ -67,11 +67,11 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 설정했다면 tr
 | 키는 누가 붙이나 | 서버가 GitHub App의 installation token을 붙이고 App 이름으로 움직인다. | egress proxy가 등록한 자격 증명을 붙인다. | 서버가 Slack token을 붙인다. | 저장소 로그인은 egress proxy가 붙이고, object store 요청은 api가 하나씩 서명한다. |
 | 무엇이 기록되나(어디서 보나) | receipt, 감사 기록, 세션 이벤트 | 세션 이벤트, egress proxy 로그의 `Credential route` 줄 | Slack thread의 게시물. 콘솔에서 보는 전송 기록은 확인 못 함 | 저장소는 접속 기록(`route: repository`), object store는 egress proxy 로그 |
 | 기본 켜짐·꺼짐 | 꺼짐. App을 연결하고 에이전트 **GitHub** 화면에서 저장소를 켜야 한다. | 꺼짐. 등록한 서버가 없다. | 꺼짐. Slack 앱을 설치해야 한다. | 등록한 저장소와 설정한 object store만 |
-| 에이전트 관리자나 오너가 끄는 법 | **GitHub** 화면의 저장소 스위치를 끈다. push만 막으려면 GitHub의 저장소 규칙을 쓴다. | 서버를 지우거나 [도구 권한](/agents/permissions)에서 막는다. | Slack 앱을 설치하지 않거나 제거한다. | 에이전트에서 저장소를 뺀다. |
+| 에이전트 관리자나 오너가 끄는 법 | **GitHub** 화면의 저장소 스위치를 끈다. push만 막으려면 GitHub의 저장소 규칙을 쓴다. | 서버를 지우거나 [도구 권한](/agents/mcp-servers#per-tool-permissions)에서 막는다. | Slack 앱을 설치하지 않거나 제거한다. | 에이전트에서 저장소를 뺀다. |
 
 GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작한다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장된다([GitHub 연동](/integrations/github)). 세션 안의 `git push`는 Werft 서버가 받아 [검사한 뒤](/integrations/github#git-push) App 이름으로 보낸다. 세션이 등록한 저장소의 Git 호스트로 직접 push하는 길은 없다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있다.
 
-워크스페이스 오너가 [API 연결](/agents/network-access#api-connections)을 등록하면 그 주소가 열린다. 워크스페이스 연결은 모든 에이전트에, 에이전트의 연결은 그 에이전트에만 적용된다. 에이전트 관리자가 등록한 연결은 [주소를 새로 열지 않는다](/agents/network-access#api-connection-addresses). egress proxy는 HTTPS를 풀어 보는 요청에만 저장한 키를 붙이고, 요청마다 한 줄을 남긴다.
+워크스페이스 오너가 [API 연결](/agents/secrets#api-connections)을 등록하면 그 주소가 열린다. 워크스페이스 연결은 모든 에이전트에, 에이전트의 연결은 그 에이전트에만 적용된다. 에이전트 관리자가 등록한 연결은 [주소를 새로 열지 않는다](/agents/secrets#api-connection-addresses). egress proxy는 HTTPS를 풀어 보는 요청에만 저장한 키를 붙이고, 요청마다 한 줄을 남긴다.
 
 ## 모델 통신 [#model]
 
@@ -98,7 +98,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 어떤 길 | egress proxy `3129`의 packages 경로(`GET`, `HEAD`) | egress proxy `3129`의 packages 경로 | 노드에서 직접. egress proxy를 지나지 않는다. |
 | 키는 누가 붙이나 | 키가 없다. | egress proxy가 등록한 bot classic PAT를 붙인다. | `images.pullSecrets` |
 | 무엇이 기록되나(어디서 보나) | 접속 기록(`route: packages`), 실패한 `fetch_package` receipt, egress proxy 로그 | `fetch_github_package` receipt(성공과 거절) | Werft에는 남지 않는다. 클러스터나 daemon의 기록은 확인 못 함 |
-| 기본 켜짐·꺼짐 | 에이전트마다 다르다. 새로 만드는 에이전트의 값은 [워크스페이스의 스위치](/agents/network-access#package-registries)가 정하며, 새 설치에서는 켜짐이고 앞선 판에서 올린 설치에서는 꺼짐이다. | 꺼짐. token과 허용 목록을 등록해야 한다. | 켜짐. 설치에 필요하다. pre-pull은 꺼짐 |
+| 기본 켜짐·꺼짐 | 에이전트마다 다르다. 새로 만드는 에이전트의 값은 [워크스페이스의 스위치](/agents/web-reading#package-registries)가 정하며, 새 설치에서는 켜짐이고 앞선 판에서 올린 설치에서는 꺼짐이다. | 꺼짐. token과 허용 목록을 등록해야 한다. | 켜짐. 설치에 필요하다. pre-pull은 꺼짐 |
 | 에이전트 관리자나 오너가 끄는 법 | 에이전트 **외부 사이트 접속**의 "패키지 받기"를 끈다. | token 또는 허용 목록을 지운다. | 끄지 않고 사내 미러로 바꾼다. |
 
 공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받는다. [기다리지 않는 버전과 언제나 거절하는 버전](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)이 따로 있다. 공개 레지스트리의 주소는 허용 주소에 넣어도 직접 열리지 않는다. GitHub 등 다른 곳에서 받는 것에는 이 기간이 적용되지 않는다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있다.

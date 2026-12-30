@@ -71,6 +71,7 @@ import {
 } from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
+import { GOOGLE_ISSUER } from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -473,10 +474,6 @@ type Editing =
   | "disable"
   | "delete"
   | null;
-
-// The server refuses a Google provider that does not require a verified
-// email; the screen does not offer what it would refuse.
-const GOOGLE_ISSUER = "https://accounts.google.com";
 
 export function LoginProviderScreen() {
   const { t } = useI18n();
@@ -1257,6 +1254,8 @@ function ProviderSettings({
           </Field>
           <Field>
             <FieldLabel>{t("loginProviders.verified")}</FieldLabel>
+            {/* The server refuses a Google provider that does not require a
+                verified email; the screen does not offer it. */}
             {provider.issuer === GOOGLE_ISSUER ? (
               <FieldDescription>
                 {t("loginProviders.verifiedGoogle")}

@@ -7,6 +7,8 @@ import { messageOf } from "./message-of.ts";
 import {
   check,
   type Git,
+  GitResourceLimitError,
+  type GitRunOptions,
   redactor,
   routed,
   runGit,
@@ -39,6 +41,8 @@ export class RemoteBaseRefused extends OutsideError {
     said: string,
     /** The attached repository; unset for the session's own. */
     readonly attachedId?: string,
+    /** It lets the session read, and does not have what was asked for. */
+    readonly gone = false,
   ) {
     super("git", `The repository refused the fetch: ${said}`);
   }
@@ -74,7 +78,7 @@ export function repositoryGit(
   access: RepositoryAccess,
   into: string,
   signal: AbortSignal,
-): { git: Git; url: string } {
+) {
   const { repository } = access;
   const remote = routed(
     splitSecret(repository.url),
@@ -82,8 +86,13 @@ export function repositoryGit(
     access.repositoryTransport,
     access.attachedId,
   );
-  const git: Git = (args, options = {}) =>
+  const git = (
+    args: string[],
+    options: NonNullable<Parameters<Git>[1]> &
+      Pick<GitRunOptions, "deadlineMs" | "input" | "limits"> = {},
+  ) =>
     runGit(args, {
+      ...options,
       cwd: options.cwd ?? into,
       egressTraceId: access.egressTraceId,
       extra: { env: { GIT_DIR: into } },
@@ -157,6 +166,62 @@ async function fetchCommits(
     );
   }
   return gone;
+}
+
+/**
+ * Downloads the objects `ids` into `into`: contents of files that a workspace
+ * was cloned without. All of them arrive within `deadlineMs`, in a pack of at
+ * most `maxBytes` (Linux only), or it throws.
+ */
+export async function fetchObjects(
+  access: RepositoryAccess,
+  into: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+  { deadlineMs, maxBytes }: { deadlineMs: number; maxBytes: number },
+): Promise<void> {
+  const { git, url } = repositoryGit(access, into, signal);
+  const fetched = await git(
+    [
+      // Nothing to negotiate: a file's contents have no history.
+      ...["-c", "fetch.negotiationAlgorithm=noop"],
+      ...["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"],
+      ...["--stdin", "--", url],
+    ],
+    {
+      network: true,
+      input: `${ids.join("\n")}\n`,
+      deadlineMs,
+      // As unlimited as the clone is, but for the disk.
+      limits: {
+        cpuSeconds: Math.ceil(deadlineMs / 1000),
+        fileSizeBytes: maxBytes,
+        memoryBytes: Number.MAX_SAFE_INTEGER,
+      },
+    },
+  ).catch((error: unknown) => {
+    if (!(error instanceof GitResourceLimitError)) throw error;
+    throw error.limit === "file_size"
+      ? new GitResourceLimitError(
+          `file too large: ${ids.length} contents to download are over ${maxBytes} bytes`,
+        )
+      : new RemoteBaseUnreachable(error.message);
+  });
+  if (fetched.code !== 0) {
+    throw objectsFailure(fetched.stderr.trim(), access.attachedId);
+  }
+}
+
+/** What a failed `fetchObjects` failed for. */
+export function objectsFailure(said: string, attachedId?: string): Error {
+  if (isDiskFull(said)) {
+    const why = "The disk has no room for what the repository sent";
+    return new OutsideError("git", `${why}: ${said}`);
+  }
+  // It no longer has them, so asking again would not help.
+  return NOT_BY_ID.test(said)
+    ? new RemoteBaseRefused(said, attachedId, true)
+    : remoteFailure(said, attachedId);
 }
 
 const initBare = (access: RepositoryAccess, into: string, stop: AbortSignal) =>

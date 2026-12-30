@@ -5,7 +5,7 @@ description: Create an agent in the web console, edit its card, use its saved se
 
 This guide shows workspace members and owners how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and delete the agent.
 
-An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. What it does and how goes in the agent instructions, and an agent that works in a repository also reads that repository's `AGENTS.md` or `CLAUDE.md` ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
+An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. What it does and how goes in the agent instructions, and an agent that works in a repository also reads that repository's `AGENTS.md` or `CLAUDE.md` ([Instructions and description](/agents/instructions-and-roles), [Tool permissions and approval](/agents/permissions)).
 
 ## Create in the web console
 
@@ -27,7 +27,7 @@ You can change the managing team or add and remove managers later on the agent's
 
 ## Save settings and use them as the current settings
 
-Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and deleting the agent are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active team manager; workspace owners pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
+Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and deleting the agent are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active team manager; workspace owners pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Agent managers](/agents/managers)).
 
 | Refused when | Cause |
 | --- | --- |
@@ -174,5 +174,7 @@ Past sessions can no longer be given work. Their title and sharing can still cha
 ## Next steps
 
 - [Instructions and description](/agents/instructions-and-roles): card fields, saving card changes, and repository `AGENTS.md` / `CLAUDE.md`
-- [Permissions](/agents/permissions): permission modes, approval rules, managing teams, and MCP servers
+- [Tool permissions and approval](/agents/permissions): permission modes and approval rules
+- [Agent managers and agent members](/agents/managers): the responsible team
+- [Connect MCP servers](/agents/mcp-servers): add work tools
 - [Start a session](/sessions/start): repositories, empty workspaces, preview sessions, and `Idempotency-Key`

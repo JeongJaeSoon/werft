@@ -41,6 +41,8 @@ import {
   cancelFollowUpsOfTopics,
   clearHiddenDeletion,
   deleteHiddenConversation,
+  dropTopicSummariesOfTopics,
+  endFloorsOf,
   insertHiddenConversation,
   insertHideRequest,
   lockThreadHiding,
@@ -313,6 +315,9 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
+  await dropTopicSummariesOfTopics(tx, topics);
+  // The person goes on talking to the agent in a talk of its own.
+  await endFloorsOf(tx, topics);
   // One that answered has told what came back, and is settled as any other.
   await giveUpWakesOfTurns(
     tx,

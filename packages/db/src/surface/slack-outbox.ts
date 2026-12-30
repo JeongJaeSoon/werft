@@ -65,7 +65,6 @@ import {
   markMirrorUnconfirmed,
   outboxSources,
   postSubject,
-  servedTitle,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -96,7 +95,6 @@ import {
   firstAnswerableTurnRow,
   firstTurnActor,
   firstTurnFrom,
-  fromSessions,
   fromToldSession,
   fromTurns,
   joinSession,
@@ -132,7 +130,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
-import { aiLabelOf } from "./ai-label.ts";
+import { aiLabelOf, postedAsOf } from "./ai-label.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -162,6 +160,8 @@ import { unaskedOfHanded, unaskedOfTaken } from "./handed-posts.ts";
 import {
   ANSWER_LATE_CODE,
   lateAnswer,
+  lateInDm,
+  lateInDmEvent,
   lateOfGone,
   lateTried,
 } from "./late-answers.ts";
@@ -254,6 +254,7 @@ import {
   standingReadsOf,
   standsOtherwise,
 } from "./standing-rows.ts";
+import { toldInTalkToo } from "./talk-threads.ts";
 
 const t = slackOutbox;
 
@@ -331,7 +332,7 @@ export const addressed = (
   AND NOT ${endedByStop(row)}
   AND NOT ${silenced(row)}
   AND NOT ${unaskedOfTaken(row)}
-  AND NOT ${lateOfGone(row)}
+  AND NOT ${lateOfGone(row)} AND NOT ${lateInDm(row)}
   AND ${lateAnswer(row, expression(sql`${row}.session_id`))} IS NULL
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- Its row has no session: an older image closes one with no link to go with.
@@ -1892,10 +1893,8 @@ export function createPostgresSlackOutboxStore(
       await detachLinks(db);
       return withoutJit(db, async (tx) => {
         await reopenClosedByOlderImage(tx);
-        const late = lateAnswer(
-          outboxRow('"slack_outbox"'),
-          expression(sql`"slack_outbox".session_id`),
-        );
+        const row = outboxRow('"slack_outbox"');
+        const late = lateAnswer(row, expression(sql`${row}.session_id`));
         const closed = await tx
           .update(t)
           .set({
@@ -1906,12 +1905,12 @@ export function createPostgresSlackOutboxStore(
               SELECT 1 FROM slack_apps a
               WHERE a.id = ${t.slackAppId} AND a.state = 'deleted'
             ) THEN ${SLACK_OUTBOX_APP_DELETED}
-            WHEN ${endedByStop(outboxRow('"slack_outbox"'))} THEN ${TURN_EMERGENCY_STOPPED_REASON}
-            WHEN ${late} IS NOT NULL THEN ${ANSWER_LATE_CODE}
-            ELSE ${closedAs(outboxRow('"slack_outbox"'))} END`,
+            WHEN ${endedByStop(row)} THEN ${TURN_EMERGENCY_STOPPED_REASON}
+            WHEN ${late} IS NOT NULL OR ${lateInDm(row)} THEN ${ANSWER_LATE_CODE}
+            ELSE ${closedAs(row)} END`,
             // Kept on the row, as the event itself may be archived.
             body: sql`${t.body} || jsonb_strip_nulls(
-              jsonb_build_object('late_event_id', ${late}::text))`,
+              jsonb_build_object('late_event_id', coalesce(${late}, ${lateInDmEvent(row)})::text))`,
             ...released,
           })
           .where(
@@ -2407,27 +2406,15 @@ export function createPostgresSlackOutboxStore(
               },
             });
         }
-        // Who the row goes out as, read under those locks. A task is a
-        // session with a Slack link: the row's own, or, for a row sent
-        // outside its thread (a direct message), an open one. Its title as a
-        // reader is served it: none once Slack deleted what it came from.
+        // Read under those locks.
         const [sender] = rowsOf<{
           posted_as: SurfaceOutboxPostedAs;
           ai_label: SurfaceAiLabel | null;
+          also_in_talk: boolean;
         }>(
           await tx.execute(sql`
-            SELECT json_build_object(
-              'agentName', a.name,
-              'taskTitle', (
-                SELECT ${servedTitle("s")} ${fromSessions("s")}
-                WHERE s.id = ${row.sessionId}::uuid AND (
-                  ${row.sessionLinkId}::uuid IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM session_links l
-                    WHERE l.session_id = s.id AND l.closed_at IS NULL
-                  )
-                )
-              )
-            ) AS posted_as, ${aiLabelOf("o")} AS ai_label
+            SELECT ${postedAsOf(row)} AS posted_as,
+              ${toldInTalkToo()} AS also_in_talk, ${aiLabelOf("o")} AS ai_label
             FROM agents a, slack_outbox o
             WHERE a.id = ${row.agentId}::uuid AND o.id = ${fence.id}::uuid`),
         );
@@ -2437,6 +2424,7 @@ export function createPostgresSlackOutboxStore(
           ...(progress === undefined ? {} : { progress }),
           ...(stopLine.text === undefined ? {} : { text: stopLine.text }),
           ...(sender.ai_label === null ? {} : { aiLabel: sender.ai_label }),
+          ...(sender.also_in_talk && { alsoInTalk: true as const }),
         };
       });
     },

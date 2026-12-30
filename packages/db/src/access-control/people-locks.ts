@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { invites, memberships, users, workspaces } from "../schema.ts";
 import { companyAccountOff } from "./company-accounts.ts";
@@ -221,23 +222,28 @@ export async function actorStillMember(
  * Whether `userId` is the primary owner of `workspaceId`, or of any workspace
  * when it is null. Ask with the person's rows locked: naming them holds those.
  */
-export async function isPrimaryOwner(
-  tx: Database,
-  userId: string,
-  workspaceId: string | null,
-): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: workspaces.id })
-    .from(workspaces)
-    .where(
-      and(
-        eq(workspaces.primaryOwnerUserId, userId),
-        workspaceId === null ? undefined : eq(workspaces.id, workspaceId),
+export const isPrimaryOwner = readEach(
+  async (
+    tx,
+    asked: [userId: string, workspaceId: string | null][],
+  ): Promise<boolean[]> => {
+    const rows = await tx
+      .select({ id: workspaces.id, userId: workspaces.primaryOwnerUserId })
+      .from(workspaces)
+      .where(
+        inArray(workspaces.primaryOwnerUserId, [
+          ...new Set(asked.map(([user]) => user)),
+        ]),
+      );
+    return asked.map(([user, workspace]) =>
+      rows.some(
+        (row) =>
+          row.userId === user.toLowerCase() &&
+          (workspace === null || row.id === workspace.toLowerCase()),
       ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
+    );
+  },
+);
 
 /**
  * `isPrimaryOwner` of one workspace, held to the end of the transaction: a

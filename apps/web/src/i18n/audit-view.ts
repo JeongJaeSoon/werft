@@ -87,6 +87,8 @@ export const auditViewKo = {
     "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
   "auditView.toolWithheld":
     "Slack에서 지운 지시의 턴이라 도구 이름만 보입니다.",
+  "auditView.toolLost":
+    "서버의 파일 저장소가 이 턴의 도구 호출이 들었을 수 있는 파일을 잃었습니다. 되살릴 수 없습니다.",
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
   "auditView.opened": "이 대화에서 열린 세션",
   "auditView.settings": "감사 설정",
@@ -191,6 +193,8 @@ export const auditViewEn = {
     "Not shown, because there is no record of which connection it came through.",
   "auditView.toolWithheld":
     "The instruction of this turn was deleted in Slack, so only tool names show.",
+  "auditView.toolLost":
+    "The server's file storage lost a file that this turn's tool calls may have been in. It cannot be brought back.",
   "auditView.toolTruncated":
     "There is too much to show. Later calls are left out.",
   "auditView.opened": "Sessions opened from this conversation",
@@ -296,6 +300,8 @@ export const auditViewJa = {
     "どの接続で受け取った結果か記録がないため表示されません。",
   "auditView.toolWithheld":
     "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
+  "auditView.toolLost":
+    "サーバーのファイルストレージが、このターンのツール呼び出しが入っていた可能性のあるファイルを失いました。元に戻せません。",
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",
   "auditView.opened": "この会話から開かれたセッション",
   "auditView.settings": "監査の設定",

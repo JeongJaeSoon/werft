@@ -57,6 +57,16 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 AGENT_SETTINGS_UNAVAILABLE`.
 
+## Start on a large repository [#large-repository]
+
+When GitHub says a repository is 200 MB or larger, a new session starts with its commit history and current files only. The contents of old files are downloaded from the repository when one of the agent's commands reads them. The first answer comes sooner by that much. Werft decides from the size, so there is nothing to set.
+
+- **Why 200 MB**: Downloading all of a smaller repository takes only a few seconds longer. When old contents are downloaded later, a command that reads many old versions, such as `git blame`, is slow the first time. For a small repository that costs more than it saves.
+- **When everything is downloaded first**: The whole history is downloaded when the repository is smaller than 200 MB, or when GitHub does not tell its size within 3 seconds. That includes repositories that are not on GitHub. It is also downloaded for a session restored from a checkpoint, and for a repository attached during a session.
+- **Reading a lot of history**: Werft tells the agent a command that downloads the remaining contents at once. The agent can run it before `git blame` or `git log -p`.
+- **When old contents cannot be downloaded**: If the connection is lost or access to the repository is taken away, the command fails. Werft tells the agent not to answer from incomplete contents and to say why. Each request for old contents is checked against the session's repository access and allowed addresses.
+- **Saving and resuming**: These work as in any other session. If a checkpoint needs old contents that are not there, Werft downloads them from the repository the session started on, even when the agent renamed a remote or changed its address. If that repository cannot give them, saving fails, and Werft says why and what you can do. The previous checkpoint stays as it was.
+
 ## Start without a repository [#without-repository]
 
 Omitting `repository_id` starts the worker in an empty workspace without cloning a repository (`repository_id: null`, `repository: null`). For agents with GitHub settings, starting without a repository is the default: the agent inspects allowed repositories with `list_repositories` and attaches only what the task needs via `attach_repository` ([Attaching a repository mid-session](/integrations/github#attaching-a-repository-mid-session)).
@@ -157,7 +167,7 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 | `team` | Creator and whoever is in the teams of `team_ids` now |
 | `private_channel` | Current private Slack channel members who can use the agent |
 
-A `workspace` session the responsible team sees belongs to the team that was responsible when it was shared. After the agent changes teams, that team keeps seeing it and the new one does not ([When the responsible team changes](/agents/permissions#change-team)).
+A `workspace` session the responsible team sees belongs to the team that was responsible when it was shared. After the agent changes teams, that team keeps seeing it and the new one does not ([When the responsible team changes](/agents/managers#change-team)).
 
 Send `share_scope` (`private` or `workspace`) when creating a session to open it with that scope; omitted, it is `workspace`. Only a value sent from a web sign-in is remembered as that person's next default (`session_defaults.share_scope` in `GET /v1/auth/me`). A value sent with an API key and a later scope change leave it as it was, and the server never fills a remembered value into a request that omits it.
 

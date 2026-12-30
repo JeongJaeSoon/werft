@@ -25,6 +25,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { DriveConnect, type DriveStep } from "./google-drive-connect.tsx";
 import {
   RemovalDialogs,
+  ServerToolChanges,
   ServerToolRules,
   StoppedNotices,
   useMcpServerActions,
@@ -296,7 +297,9 @@ export function GoogleDriveServer({
             <OutcomeLine outcome={actions.rulesOutcome} live />
           )
         }
-      />
+      >
+        <ServerToolChanges server={server} actions={actions} />
+      </SettingsSection>
       {showsTools ? (
         <ServerToolRules server={server} actions={actions} each />
       ) : null}

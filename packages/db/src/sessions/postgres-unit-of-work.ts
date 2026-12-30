@@ -121,7 +121,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import type { ArchivedObjectSource } from "./archive-objects.ts";
+import { type ArchivedObjectSource, LOST_VERSION } from "./archive-objects.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
 import { availableActions } from "./available-actions.ts";
 import {
@@ -137,9 +137,9 @@ import { askedPersonSince } from "./day-outcomes.ts";
 import { drainAttention } from "./drain.ts";
 import { unconfirmedWorkOf } from "./ending-rows.ts";
 import {
+  archivedPageLines,
   type EventPageRow,
   eventPageQuery,
-  lineOfPageTurn,
   pageTurnRowId,
 } from "./event-page.ts";
 import {
@@ -375,11 +375,13 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
-        // As a fork that never was, to someone who no longer sees its source.
+        // As a fork that never was, to one who may not see or show its source.
         if (
           forkSource !== undefined &&
-          // A fork runs its source's agent, whose use is held above.
-          (await lockSessionWriting(tx, requester, forkSource, usage)) !== "ok"
+          ((forkSource.staysPrivate && input.shareScope !== "private") ||
+            // A fork runs its source's agent, whose use is held above.
+            (await lockSessionWriting(tx, requester, forkSource, usage)) !==
+              "ok")
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -455,7 +457,7 @@ export function createPostgresSessionUnitOfWork(
         const surfaceRefusal = await participation.startRefused(tx, {
           workspaceId,
           releaseId: input.agentReleaseId,
-          threadLinkId: input.threadLinkId,
+          task: input,
           from,
           readBefore,
         });
@@ -575,12 +577,10 @@ export function createPostgresSessionUnitOfWork(
         if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
-            inputId:
-              input.task.inputId ??
-              (await participation.taskInput(tx, {
-                releaseId: input.agentReleaseId,
-                from,
-              })),
+            inputId: await participation.taskInput(tx, {
+              ...taken,
+              releaseId: input.agentReleaseId,
+            }),
             text: input.task.requestText,
           });
         }
@@ -972,9 +972,9 @@ export function createPostgresSessionUnitOfWork(
           from: from.origin,
         });
         const inLine = await markInput(tx, session, {
+          ...input,
           sequence,
           takenOn: takesOn !== null,
-          foundBySearch: input.foundBySearch ?? null,
         });
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
@@ -1761,7 +1761,8 @@ export function createPostgresSessionReader(
           const chunk = await archiveChunkHolding(db, sessionId, after);
           const held =
             chunk !== undefined &&
-            (await archive().lines(chunk)).some(({ id }) => id === after);
+            (chunk.versionId === LOST_VERSION ||
+              (await archive().lines(chunk)).some(({ id }) => id === after));
           if (!held) throw new InvalidCursorError();
         }
       }
@@ -1773,19 +1774,15 @@ export function createPostgresSessionReader(
       let rows: EventPageRow[] = [];
       for (let attempt = 0; ; attempt += 1) {
         const chunks = await archiveChunksAfter(db, sessionId, after);
-        const archived: string[] = [];
-        for (const chunk of chunks) {
-          if (archived.length >= query.limit) break;
-          for (const { id, line } of await archive().lines(chunk)) {
-            if (
-              id > after &&
-              archived.length < query.limit &&
-              lineOfPageTurn(line, turnRowId)
-            ) {
-              archived.push(line);
-            }
-          }
-        }
+        const archived = await archivedPageLines(
+          db,
+          sessionId,
+          chunks,
+          archive,
+          after,
+          query.limit,
+          turnRowId,
+        );
         rows = await pageRows(sessionId, after, query, archived, turnRowId);
         const again = await archiveChunksAfter(db, sessionId, after);
         if (sameChunks(chunks, again)) break;

@@ -23,9 +23,52 @@ export const askedPost = (t: SQL) => sql`coalesce(${t}.slack_message, (
   SELECT ap.slack_message FROM turns ap
   WHERE ap.session_id = ${t}.session_id AND ap.sequence = ${t}.asked_sequence))`;
 
+const askedOf = (t: SQL) => sql`coalesce(${t}.asked_sequence, ${t}.sequence)`;
+
 const ofWork = (t: SQL, session: Expression, asked: Expression) =>
-  sql`${t}.session_id = ${session}
-    AND coalesce(${t}.asked_sequence, ${t}.sequence) = ${asked}`;
+  sql`${t}.session_id = ${session} AND ${askedOf(t)} = ${asked}`;
+
+/**
+ * Whether turn `w` was given turn `m`'s input as well as its own: taken along,
+ * put first, or quoted from work that was not saved.
+ */
+const givenToo = (w: SQL, m: SQL) => sql`(${m}.session_id = ${w}.session_id
+  AND (${m}.taken_along_by = ${w}.sequence
+    OR ${m}.sequence = ${w}.prepended_turn
+    OR (${m}.sequence > ${w}.quoted_after
+      AND ${m}.sequence <= ${w}.quoted_through)))`;
+
+/** The turns `w` of the work turn `gave` is of, up to it. */
+const upTo = (session: Expression, gave: Expression) => sql`turns gt
+  JOIN turns w ON w.session_id = gt.session_id AND w.sequence <= gt.sequence
+    AND ${askedOf(sql`w`)} = ${askedOf(sql`gt`)}
+  WHERE gt.session_id = ${session} AND gt.sequence = ${gave}`;
+
+/**
+ * Whether what turn `gave` did was done for the message `asked` alone: it is of
+ * that work, which was given no other message by then.
+ */
+export const doneForMessage = (
+  session: Expression,
+  gave: Expression,
+  asked: Expression,
+) => sql`(EXISTS (SELECT 1 FROM ${upTo(session, gave)}
+      AND ${askedOf(sql`gt`)} = ${asked})
+  AND NOT EXISTS (SELECT 1 FROM ${upTo(session, gave)}
+    AND (EXISTS (SELECT 1 FROM turns m WHERE ${givenToo(sql`w`, sql`m`)}
+        AND ${askedOf(sql`m`)} <> ${askedOf(sql`w`)})
+      OR (SELECT count(*) FROM conversation_inputs i
+        WHERE i.turn_id = w.id) > 1)))`;
+
+/** Whether the message `asked` was among what turn `gave` was at work on. */
+export const doneWithMessage = (
+  session: Expression,
+  gave: Expression,
+  asked: Expression,
+) => sql`EXISTS (SELECT 1 FROM ${upTo(session, gave)}
+  AND (${askedOf(sql`gt`)} = ${asked}
+    OR EXISTS (SELECT 1 FROM turns m WHERE ${givenToo(sql`w`, sql`m`)}
+      AND ${askedOf(sql`m`)} = ${asked})))`;
 
 // Parked on a request that is still open: what answers it goes on from there.
 const waitsParked = (t: SQL) => sql`EXISTS (

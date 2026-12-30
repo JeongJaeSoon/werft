@@ -45,6 +45,10 @@ export const personalMcpKo = {
   "personalMcp.error.no_agent":
     "내가 쓸 수 있는 에이전트 가운데 이 서버를 쓰는 에이전트가 없어 연결할 수 없습니다.",
   "personalMcp.error.layer_off": "이 서버는 개인 계정을 받지 않습니다.",
+  "personalMcp.error.tool_blocked":
+    "워크스페이스에서 막은 도구라 켜지 못했습니다. 워크스페이스 오너에게 허용해 달라고 부탁하세요.",
+  "personalMcp.error.tool_unknown":
+    "그사이 도구 목록이 바뀌어 켜지 못했습니다. 도구를 다시 읽은 뒤 켜 주세요.",
   "personalMcp.callbackBack": "내 계정으로 돌아가기",
 };
 
@@ -94,6 +98,10 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.error.no_agent":
     "No agent you can use has this server on, so you cannot connect to it.",
   "personalMcp.error.layer_off": "This server takes no personal accounts.",
+  "personalMcp.error.tool_blocked":
+    "The workspace blocks this tool, so it was not turned on. Ask a workspace owner to allow it.",
+  "personalMcp.error.tool_unknown":
+    "The tool list has changed since, so nothing was turned on. Read the tools again first.",
   "personalMcp.callbackBack": "Back to My account",
 };
 
@@ -145,5 +153,9 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
     "自分が使えるエージェントの中にこのサーバーを使うものがないため、接続できません。",
   "personalMcp.error.layer_off":
     "このサーバーは個人のアカウントを受け付けません。",
+  "personalMcp.error.tool_blocked":
+    "ワークスペースでブロックしているツールのため、オンにできませんでした。ワークスペースのオーナーに許可を依頼してください。",
+  "personalMcp.error.tool_unknown":
+    "その間にツール一覧が変わったため、オンにできませんでした。ツールを再読み込みしてからオンにしてください。",
   "personalMcp.callbackBack": "「アカウント」に戻る",
 };

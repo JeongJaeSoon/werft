@@ -7,13 +7,13 @@ import type {
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import { personInPlace } from "../surface/ports/person-in-place.ts";
-import type { UsageDecision } from "./agent-usage-decision.ts";
 import type { GuestStanding } from "./guest-standing.ts";
 import type { IdentityReading } from "./policy.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
 
-// Member checks run at once per decision; more would spend the Slack
-// install's rate limit on one list.
+// Member checks that may ask Slack run at once per decision; more would spend
+// the Slack install's rate limit on one list. Those of the cached lists alone
+// all go together.
 const CHANNEL_CHECKS_AT_ONCE = 8;
 
 type Reading = Extract<IdentityReading, { status: "ok" }>;
@@ -68,11 +68,11 @@ const nobody = (): Seen => ({ seen: [], pending: false, waiting: [] });
 
 export function createChannelDoors(deps: {
   members: ChannelMemberCheckable | undefined;
-  usageFor(
+  mayUse(
     reading: Reading,
     workspaceId: string,
     agentId: string,
-  ): Promise<UsageDecision>;
+  ): Promise<boolean>;
   storageUnavailable?: ((error: unknown) => boolean) | undefined;
   logger?:
     | {
@@ -142,8 +142,9 @@ export function createChannelDoors(deps: {
         return false;
       }
     };
-    for (let at = 0; at < ask.length; at += CHANNEL_CHECKS_AT_ONCE) {
-      const batch = ask.slice(at, at + CHANNEL_CHECKS_AT_ONCE);
+    const atOnce = mode === "cached" ? ask.length : CHANNEL_CHECKS_AT_ONCE;
+    for (let at = 0; at < ask.length; at += atOnce) {
+      const batch = ask.slice(at, at + atOnce);
       const answers = await Promise.all(batch.map(sees));
       batch.forEach((place, i) => {
         if (answers[i]) found.seen.push(place.conversationId);
@@ -185,9 +186,7 @@ export function createChannelDoors(deps: {
       mode,
       async (place) => {
         const agentId = place.agentId.toLowerCase();
-        if ((await deps.usageFor(reading, workspaceId, agentId)).allowed) {
-          return true;
-        }
+        if (await deps.mayUse(reading, workspaceId, agentId)) return true;
         logger?.info("Private channel hidden; agent usage denied", {
           event: "session.private_channel.usage_denied",
           reason: "usage_denied",

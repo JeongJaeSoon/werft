@@ -717,6 +717,15 @@ export const issuePasswordResetResponseSchema = z
 export const passwordResetRequestSchema = z
   .object({ token: passwordResetTokenSchema, password: passwordSchema })
   .strict();
+export const passwordResetCheckRequestSchema = passwordResetRequestSchema.pick({
+  token: true,
+});
+export const passwordResetCheckResponseSchema = z
+  .object({
+    /** Whether the link is for the primary owner, who also signs in with it in an emergency. */
+    primary_owner: z.boolean(),
+  })
+  .strict();
 export const passwordResetResponseSchema = z
   .object({ user_id: userIdSchema, receipt_id: receiptIdSchema })
   .strict();

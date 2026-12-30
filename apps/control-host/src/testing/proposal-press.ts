@@ -594,6 +594,7 @@ export function wiredProposalPresses(
     channelMembers: {
       answerMembership: async () => "member",
       cachedMembership: async () => "member",
+      forOneRead: () => ({ cachedMembership: async () => "member" }),
     },
     githubOAuth: { client: async () => null },
     sharing: {
