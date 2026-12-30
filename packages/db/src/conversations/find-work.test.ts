@@ -719,14 +719,66 @@ describe("an agent finds its own work", () => {
     expect(await told()).toEqual([[false, false, true], none, none]);
   });
 
+  /** Where a session is known to have read from, besides its own list. */
+  const READ_FROM: Record<string, string> = {
+    "it was told of": "UPDATE sessions SET told_channel_ids = $2 WHERE id = $1",
+    "it answers in": `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
+      SELECT gen_random_uuid(), workspace_id, owner_id, id, gen_random_uuid(), gen_random_uuid(), 'ref', ($2::text[])[1], '1.0', '1.0', gen_random_uuid(), agent_release_id
+      FROM sessions WHERE id = $1`,
+    "its conversation read": `WITH turn AS (INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, ended_at)
+        SELECT gen_random_uuid(), workspace_id, gen_random_uuid(), parent_conversation_id, gen_random_uuid(), 'm2', 'no_decision', 'user', 'u', now()
+        FROM sessions WHERE id = $1 RETURNING id)
+      INSERT INTO conversation_turn_channel_reads (turn_id, team_id, channel_id, method, posts)
+      SELECT id, 'T', ($2::text[])[1], 'history', 1 FROM turn`,
+    "the work it was told of was said in":
+      "INSERT INTO agent_work_reads (session_id, work_id, channel_ids) VALUES ($1, gen_random_uuid(), $2)",
+    "the work its conversation was told of was said in": `WITH turn AS (INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, ended_at)
+        SELECT gen_random_uuid(), workspace_id, gen_random_uuid(), parent_conversation_id, gen_random_uuid(), 'm2', 'no_decision', 'user', 'u', now()
+        FROM sessions WHERE id = $1 RETURNING id)
+      INSERT INTO agent_work_reads (turn_id, work_id, channel_ids)
+      SELECT id, gen_random_uuid(), $2::text[] FROM turn`,
+  };
+  test.each(Object.entries(READ_FROM))(
+    "[보안] work that read more posts than its list holds is told no more once one was deleted in a channel %s",
+    async (_name, readFrom) => {
+      const channel = `C0FAR${randomUUID().slice(0, 8)}`;
+      const id = await work({
+        sources: sourcesOf(
+          Array.from({ length: SOURCE_SET_LIMIT }, nextTs),
+          [],
+          { overflow: true },
+        ),
+        session: { createdAt: new Date() },
+      });
+      const request = async () =>
+        (await search({})).find((one) => one.id === id)?.request;
+      await client.query(
+        "UPDATE deleted_sources SET marked_at = now() - interval '2 hours'",
+      );
+      await client.query(
+        "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, $2, $3, '1.0', now())",
+        [ws, TEAM, channel],
+      );
+      expect(await request()).toBe("do it");
+      await client.query(readFrom, [id, [channel]]);
+      expect(await request()).toBeNull();
+    },
+  );
+
   test("[보안] work that waits for a person says so wherever it is told of, and what it asks only where its words are told", async () => {
     const id = await work({ session: { status: "running" }, ended: "running" });
-    const asksFor = (kind: string, payload: object) =>
+    const asksFor = (kind: string, payload: object, minutesAgo: number) =>
       client.query(
-        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at)
-         SELECT $1, session_id, id, 'att', $3, $4::jsonb, 'h', now() + interval '1 hour', now()
+        `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at, created_at)
+         SELECT $1, session_id, id, 'att', $3, $4::jsonb, 'h', now() + interval '1 hour', now(), now() - $5 * interval '1 minute'
          FROM turns WHERE session_id = $2`,
-        [randomUUID(), id, kind, JSON.stringify({ kind, ...payload })],
+        [
+          randomUUID(),
+          id,
+          kind,
+          JSON.stringify({ kind, ...payload }),
+          minutesAgo,
+        ],
       );
     await client.query(
       "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ('att', $1, 'exe', 1, 1, 0, 'lost', now())",
@@ -736,10 +788,9 @@ describe("an agent finds its own work", () => {
       .update(schema.sessions)
       .set({ admissionState: "paused", pauseReason: "awaiting_input" })
       .where(eq(schema.sessions.id, id));
-    await asksFor("permission", { tool: "Bash", input: { command: "ls" } });
-    await asksFor("question", {
-      questions: [{ question: "Which of the two?" }],
-    });
+    await asksFor("permission", { tool: "Bash", input: { command: "ls" } }, 2);
+    const question = { questions: [{ question: "Which of the two?" }] };
+    await asksFor("question", question, 1);
     const told = async (place: WorkPlace): Promise<unknown[]> => {
       const one = (await search({}, place)).find((each) => each.id === id);
       return [one?.state, one?.waitsFor.map(({ what }) => what)];

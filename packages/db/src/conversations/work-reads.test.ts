@@ -15,6 +15,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { worksReadBy } from "./work-reads.ts";
 
 const TEAM = "T0READS";
@@ -138,6 +139,32 @@ describe("what an agent was told of its other work", () => {
       .from(schema.agentWorkReads)
       .where(eq(schema.agentWorkReads.turnId, turnId));
     expect(rows).toHaveLength(3);
+  });
+
+  test("[보안] a turn whose list of sources was cut is held to the deletes in the channels its told works were said in, and to every one where those are not known", async () => {
+    const heldTo = async (channels: string[] | null, deletedIn: string) => {
+      const turnId = await conversationTurn("running");
+      await db
+        .update(schema.conversationTurns)
+        .set({ sources: { direct: [], inherited: [], overflow: true } })
+        .where(eq(schema.conversationTurns.id, turnId));
+      await store().keepForTurn(turnId, [told(channels)]);
+      await db.insert(schema.deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: deletedIn,
+        ts: "1700000000.000400",
+        deletedAt: new Date(),
+      } as never);
+      const read = await db.transaction((tx) =>
+        lockedTurnReadDeleted(tx, turnId),
+      );
+      await db.delete(schema.deletedSources);
+      return read?.deleted;
+    };
+    expect(await heldTo(["C1"], "C1")).toBe(true);
+    expect(await heldTo(["C1"], "C2")).toBe(false);
+    expect(await heldTo(null, "C2")).toBe(true);
   });
 
   test("[보안] a turn that ended keeps none, and says so", async () => {

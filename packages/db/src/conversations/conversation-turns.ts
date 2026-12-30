@@ -548,10 +548,13 @@ export async function lockedTurnReadDeleted(
     await tx.execute(sql`
       SELECT 1 FROM deleted_sources
       WHERE workspace_id = ${workspaceId}::uuid
-        AND (team_id, channel_id) IN (${sql.join(
+        AND ((team_id, channel_id) IN (${sql.join(
           cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
           sql`, `,
         )})
+          -- Told of a work said in channels not known: any may be one.
+          OR EXISTS (SELECT 1 FROM agent_work_reads w
+            WHERE w.turn_id = ${turnId}::uuid AND w.channel_ids IS NULL))
         AND marked_at >= ${turn.created_at}::timestamptz
       LIMIT 1`),
   );
