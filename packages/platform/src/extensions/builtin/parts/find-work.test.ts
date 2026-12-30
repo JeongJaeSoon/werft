@@ -29,6 +29,8 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     firstAnswer: null,
     firstAnswerNotPosted: false,
     answerNotPosted: false,
+    waitsFor: [],
+    unverified: false,
     addressRequests: [],
     pullRequests: [],
     link: null,
@@ -45,6 +47,8 @@ function world(
     more?: boolean;
     detail?: Detail;
     keeps?: boolean;
+    /** Asked once the works are kept. */
+    memory?: string | null;
   } = {},
 ) {
   const asked: WorkQuery[] = [];
@@ -71,6 +75,9 @@ function world(
       kept.push(works.map(({ id }) => id));
       return over.keeps ?? true;
     },
+    ...(over.memory !== undefined && {
+      memoryNote: async () => (kept.length === 0 ? null : over.memory) ?? null,
+    }),
   });
   return {
     asked,
@@ -95,6 +102,22 @@ describe("find_work", () => {
       [first.next as string, WORK_PAGE_SIZE],
     ]);
     expect(await world({ works }).data()).not.toHaveProperty("next");
+  });
+
+  test("what reading it does to the turn's memory is said with it, of a list and of one work", async () => {
+    const memory = "It is not saved.";
+    const [one] = [{ ...workOf(), steps: [] }];
+    const found = { works: [one], detail: one };
+    for (const args of [{}, { id: one.id }]) {
+      expect((await world({ ...found, memory }).data(args)).memory).toBe(
+        memory,
+      );
+      for (const none of [{ memory: null }, {}]) {
+        expect(
+          await world({ ...found, ...none }).data(args),
+        ).not.toHaveProperty("memory");
+      }
+    }
   });
 
   test("a day to the end of which it looks is all of that day", async () => {
@@ -178,6 +201,53 @@ describe("find_work", () => {
         { state: "waiting" },
       ],
     });
+  });
+
+  test("a work that waits for a person says for what where that is told, and one with words left out says why", async () => {
+    const waits = {
+      kind: "permission" as const,
+      since: AT,
+      who: ["requester" as const],
+    };
+    const w = world({
+      works: [
+        workOf({
+          state: "waits_for_a_person",
+          waitsFor: [
+            { ...waits, what: "Bash" },
+            { ...waits, what: null },
+          ],
+        }),
+        workOf({ request: null, answer: null, unverified: true }),
+        workOf(),
+      ],
+    });
+    const [waiting, blank, plain] = (await w.data()).works as object[];
+    const told = {
+      kind: "permission",
+      since: AT.toISOString(),
+      who: ["the person who asked for this"],
+    };
+    expect(waiting).toMatchObject({ state: "waits_for_a_person" });
+    expect((waiting as { waits_for: unknown }).waits_for).toEqual([
+      { what: "Bash", ...told },
+      told,
+    ]);
+    expect(blank).toMatchObject({
+      words_left_out: expect.stringContaining("could not be confirmed"),
+    });
+    for (const key of ["waits_for", "words_left_out"]) {
+      expect(plain).not.toHaveProperty(key);
+    }
+  });
+
+  test("a list that is not all of it says so", async () => {
+    const works = [workOf()];
+    expect(await world({ works, more: true }).data()).toMatchObject({
+      not_all: expect.stringContaining("There is more work"),
+      next: works[0]?.cursor,
+    });
+    expect(await world({ works }).data()).not.toHaveProperty("not_all");
   });
 
   test("[보안] an id of no work and one the place may not be told of answer alike, and neither is kept", async () => {

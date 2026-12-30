@@ -22,6 +22,7 @@ import {
   webSessions,
 } from "../schema.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { connected } from "./company-accounts.ts";
 import { lockSubjectAndProvider, signUpWithInvite } from "./identity.ts";
 import {
   confirmsPerson,
@@ -33,11 +34,7 @@ import {
   userWorkspaceReceipt,
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
-import {
-  inviteSenderManages,
-  isPrimaryOwner,
-  lockedRole,
-} from "./people-locks.ts";
+import { inviteStands, isPrimaryOwner, lockedRole } from "./people-locks.ts";
 import { loginMethodChanges } from "./primary-owner.ts";
 import { deletePhotoFrom } from "./profiles.ts";
 import {
@@ -46,6 +43,7 @@ import {
   reauthMethod,
   reauthReceiptId,
 } from "./reauth.ts";
+import { standingOf } from "./sign-in-ways.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -112,12 +110,14 @@ async function linkLoginMethod(
         ),
       );
     if (sameIssuer) return { outcome: "issuer_linked" };
+    await connected(tx, input, input.userId);
     await tx.insert(loginMethods).values({
       id: input.newLoginMethodId,
       userId: input.userId,
       kind: "oidc",
       issuer: input.issuer,
       subject: input.subject,
+      accountId: input.accountId,
       emailAtLink: input.vouchedEmail,
       confirmed,
     });
@@ -226,6 +226,7 @@ async function listLoginMethods(
     .select({
       ...getTableColumns(loginMethods),
       confirmed: confirmsPerson(db),
+      standing: standingOf,
       current: sql<boolean>`${webSessions.id} IS NOT NULL`,
     })
     .from(loginMethods)
@@ -275,7 +276,8 @@ async function listLoginMethods(
         emailAtLink: row.emailAtLink,
         createdAt: row.createdAt,
         lastLoginAt: row.lastLoginAt,
-        usable: usable(row, hasPassword, enabledIssuers),
+        usable:
+          row.standing !== "gone" && usable(row, hasPassword, enabledIssuers),
         confirmed: row.confirmed,
         current: row.current,
         photoSource: row.id === photo?.loginMethodId,
@@ -333,6 +335,7 @@ async function unlinkLoginMethod(
         kind: loginMethods.kind,
         issuer: loginMethods.issuer,
         confirmed: confirmsPerson(tx),
+        standing: standingOf,
       })
       .from(loginMethods)
       .where(
@@ -359,6 +362,8 @@ async function unlinkLoginMethod(
     const left = methods.filter(
       (method) =>
         method.id !== target.id &&
+        // One that may be gone is no way to leave somebody with.
+        method.standing === "works" &&
         usable(
           method,
           user.passwordHash !== null && passwordOpenTo(settings, input.userId),
@@ -455,6 +460,7 @@ async function inviteForSignUp(
       id: invites.id,
       workspaceId: invites.workspaceId,
       invitedBy: invites.invitedBy,
+      email: invites.email,
       acceptedAt: invites.acceptedAt,
       revokedAt: invites.revokedAt,
       live: sql<boolean>`${invites.expiresAt} > ${DB_NOW}`,
@@ -463,11 +469,7 @@ async function inviteForSignUp(
     .where(eq(invites.tokenHash, tokenHash));
   if (!row) return { outcome: "unknown" };
   if (row.acceptedAt !== null) return { outcome: "used" };
-  if (
-    row.revokedAt !== null ||
-    !row.live ||
-    !(await inviteSenderManages(db, row))
-  ) {
+  if (row.revokedAt !== null || !row.live || !(await inviteStands(db, row))) {
     return { outcome: "expired" };
   }
   return { outcome: "pending", inviteId: row.id };

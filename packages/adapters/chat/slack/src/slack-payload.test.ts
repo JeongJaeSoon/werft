@@ -646,6 +646,8 @@ describe("Slack payload fixtures: cards", () => {
                 serverName: "linear",
                 threadTs: "1700.0001",
                 kind,
+                asked: "Sum up this week's issues",
+                movedOn: true,
                 connectUrl: "https://app.example/linked-accounts",
               }),
             ]),
@@ -1111,6 +1113,37 @@ describe("Slack payload fixtures: what the drain sends", () => {
     taskTitle: null,
     aiLabel: { requestedBy: "Ada" },
   };
+
+  test("[보안] a draft no guest is to know of goes to Slack without a word of it, where its readers are not known", async () => {
+    const calls = await sent(
+      claim({
+        kind: "routine_proposal",
+        sessionId: null,
+        body: {
+          text: "I can check acme/app each Monday.",
+          locale: "ko",
+          routine_proposal: {
+            id: SESSION,
+            name: "Weekly check",
+            instructions: "Check acme/app.",
+            schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+            time_zone: "Asia/Seoul",
+            next_run_at: "2026-12-21T00:00:00.000Z",
+            thread_ts: null,
+            on_count: 1,
+            runs_within_day: 1,
+            run_token_max: null,
+            members_only: true,
+          },
+        },
+      }),
+      [],
+    );
+    const said = JSON.stringify(calls);
+    expect(said).toContain("루틴을 제안했습니다");
+    expect(said).toContain("routine_proposal.view");
+    expect(said).not.toMatch(/acme|Weekly check|routine_proposal\.start/);
+  });
 
   // Only a web input's mirror carries message metadata, naming its request.
   test("only a web input's mirror sends message metadata", async () => {

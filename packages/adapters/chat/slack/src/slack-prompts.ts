@@ -393,7 +393,7 @@ const RULE_SENTENCE_MAX = 200;
 
 const SLACK_ID = /^[A-Z0-9]{1,64}$/;
 
-const clip = (value: string, max: number) => {
+export const clip = (value: string, max: number) => {
   const chars = [...value];
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
 };

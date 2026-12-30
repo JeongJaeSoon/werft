@@ -161,6 +161,11 @@ import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
 import {
+  loginDirectoryEn,
+  loginDirectoryJa,
+  loginDirectoryKo,
+} from "./login-directory.ts";
+import {
   loginMethodsEn,
   loginMethodsJa,
   loginMethodsKo,
@@ -484,6 +489,15 @@ describe("i18n", () => {
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
       expect(text.toLowerCase()).toContain(catalog["role.owner"].toLowerCase());
+    }
+  });
+
+  test("a refused sign-in, and a refused invite, name where whoever uses Werft already connects the account", () => {
+    for (const locale of LOCALES) {
+      const catalog = catalogs[locale];
+      const place = `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`;
+      expect(catalog["login.provider.rejected"]).toContain(place);
+      expect(catalog["invite.provider.refused"]).toContain(place);
     }
   });
 
@@ -985,6 +999,7 @@ describe("i18n", () => {
         personalMcpKo,
         mcpToolChangesKo,
         loginMethodsKo,
+        loginDirectoryKo,
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
@@ -1083,6 +1098,7 @@ describe("i18n", () => {
         personalMcpJa,
         mcpToolChangesJa,
         loginMethodsJa,
+        loginDirectoryJa,
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
@@ -1181,6 +1197,7 @@ describe("i18n", () => {
         personalMcpEn,
         mcpToolChangesEn,
         loginMethodsEn,
+        loginDirectoryEn,
         loginProvidersEn,
         loginSessionsEn,
         dmEn,

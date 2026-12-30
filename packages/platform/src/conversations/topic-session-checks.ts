@@ -21,7 +21,7 @@ import type {
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 import {
   TALK_GOES_ON_WITH_SOURCES,
-  type TalkTold,
+  type TalkHeld,
   tellsMoreThan,
 } from "./talk-told.ts";
 
@@ -144,10 +144,7 @@ export function createTopicSessionChecks(deps: {
   /** What the turn is told of the time now. Absent, or unread, nothing. */
   clockNote?: (turnId: ConversationTurnId) => Promise<string>;
   /** Keeps what a DM's turn holds as it is handed out (`TalkToldStore.told`). */
-  keepTold?: (
-    turnId: ConversationTurnId,
-    told: Pick<TalkTold, "sources" | "notes">,
-  ) => Promise<void>;
+  keepTold?: (turnId: ConversationTurnId, held: TalkHeld) => Promise<void>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -436,6 +433,7 @@ export function createTopicSessionChecks(deps: {
               dm.notes ||
               tellsMoreThan(merged.keys, dm.said) ||
               (goesOn && held?.notes === true),
+            work: dm.work,
           })
           .catch(() => undefined);
       }

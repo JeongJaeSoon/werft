@@ -1,6 +1,8 @@
+import { type TurnStatus, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
 import type { StandingFact } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { turns } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import { type Expression, expression } from "./session-fragments.ts";
 
@@ -42,6 +44,15 @@ export const laterTurnBegan = (
     AND CASE WHEN ${turn} IS NULL THEN lt.started_at > ${at}
       ELSE lt.sequence > ${turn} END)`;
 
+/** Whether a turn of `session` after turn `turn` is at one of `statuses`. */
+export const laterTurnAt = (
+  session: Expression,
+  turn: Expression,
+  statuses: readonly TurnStatus[],
+) => sql`EXISTS (
+  SELECT 1 FROM turns st WHERE st.session_id = ${session}
+    AND st.sequence > ${turn} AND st.status IN (${sqlLiterals(statuses)}))`;
+
 /**
  * Whether a turn after `turn` goes on from it, still queued or not, so that a
  * [Continue] of it makes none (`continuedTurn`).
@@ -79,6 +90,12 @@ const factOfTurn = (turn: {
   return {
     session_over: over,
     later_turn: later,
+    later_turn_open: laterTurnAt(
+      turn.session,
+      turn.sequence,
+      UNFINISHED_TURN_STATUSES,
+    ),
+    later_turn_done: laterTurnAt(turn.session, turn.sequence, ["completed"]),
     gone_on: goneOnFrom(turn.session, turn.sequence),
     ask_over: sql`(${over} OR ${later})`,
   } satisfies { [fact in StandingFact]?: SQL };

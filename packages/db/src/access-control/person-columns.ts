@@ -91,6 +91,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   github_installation_states: { actor_user_id: "asked" },
   github_packages_settings: { updated_by: "record" },
   github_workspace_settings: { updated_by: "record" },
+  // The owners were told of it either way.
+  held_address_notices: { user_id: "record" },
   hidden_conversations: {
     hidden_by_user_id: "record",
     delete_by_user_id: "record",
@@ -98,6 +100,9 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   invites: { invited_by: "ends" },
   launch_plans: { decided_by: "record" },
   linked_accounts: { user_id: "ends", external_user_id: "ends" },
+  login_directories: { connected_by: "record" },
+  // What the company says of them, which may turn them on again.
+  login_directory_people: { user_id: "record" },
   login_methods: { user_id: "asked", deleted_by: "record" },
   login_providers: { created_by: "record", deleted_by: "record" },
   login_settings: { emergency_admin_user_id: "asked" },
@@ -205,6 +210,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     answered_by: "record",
   },
   turns: { actor_id: "record", requester_id: "ends" },
+  // What the list of members says of them, in or not.
+  unlinked_members: { user_id: "record" },
   // Deleted DEPARTED_MEMORY_KEPT_DAYS on, like the marks of what they saw.
   user_photos: { user_id: "asked" },
   view_marks: { user_id: "asked" },

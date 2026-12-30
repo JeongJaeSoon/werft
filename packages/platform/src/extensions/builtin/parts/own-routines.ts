@@ -26,25 +26,33 @@ const times = {
 };
 const id = z.uuid().describe("The routine's id, from `list_routines`.");
 
+/** Where on the web the person starts and deletes their routines, by its names. */
+const ROUTINES_MENU = {
+  en: "My assistant > Routines",
+  ko: "내 비서 > 루틴",
+  ja: "マイアシスタント > ルーティン",
+};
+
 const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
 });
 
-function told(change: OwnRoutineChange, done: string): WerftMcpToolResult {
+function told(change: OwnRoutineChange, next: string): WerftMcpToolResult {
   switch (change.outcome) {
-    case "done":
-      return {
-        ...said(
-          [
-            done,
-            ...(change.startAt
-              ? [`Give them the link to it: ${change.startAt}`]
-              : []),
-            JSON.stringify(change.routine),
-          ].join("\n\n"),
-        ),
-        structuredContent: { routine: change.routine },
+    case "done": {
+      const { routine, startAt } = change;
+      // An engine may hand its model the structured answer alone.
+      const answer = {
+        next:
+          startAt === undefined ? next : `${next} Give them the link \`url\`.`,
+        on_the_web: {
+          menu: ROUTINES_MENU,
+          ...(startAt !== undefined && { url: startAt }),
+        },
+        routine,
       };
+      return { ...said(JSON.stringify(answer)), structuredContent: answer };
+    }
     case "not_asked":
       return errorResult(agentError("ROUTINE_NOT_ASKED"));
     case "not_found":
@@ -111,7 +119,7 @@ export function ownRoutinesPart(routines: OwnRoutines): WerftMcpPart {
           call: async ({ replaces, ...words }, call) =>
             told(
               await routines.draft(call, words, replaces ?? null),
-              "Drafted, and not running yet. Tell this person that it starts once they read it and press Start under Routines, on the web.",
+              "Drafted, and not running yet. Tell this person that it starts once they read it and press Start (“시작” in Korean, “開始” in Japanese) there.",
             ),
         }),
       ),

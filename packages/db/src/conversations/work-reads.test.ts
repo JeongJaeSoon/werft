@@ -15,7 +15,8 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
-import { worksReadBy } from "./work-reads.ts";
+import { lockedTurnReadDeleted } from "./conversation-turns.ts";
+import { updatesToldTo, worksReadBy } from "./work-reads.ts";
 
 const TEAM = "T0READS";
 const OWN = "C0OWN";
@@ -57,13 +58,16 @@ describe("what an agent was told of its other work", () => {
 
   afterAll(() => client.close());
 
-  async function conversationTurn(state: "running" | "no_decision") {
+  async function conversationTurn(
+    state: "running" | "no_decision",
+    talk = conversationId,
+  ) {
     const id = randomUUID() as ConversationTurnId;
     await db.insert(schema.conversationTurns).values({
       id,
       workspaceId: ws,
       agentId,
-      conversationId,
+      conversationId: talk,
       topicId: randomUUID(),
       origin: "m2",
       state,
@@ -106,6 +110,18 @@ describe("what an agent was told of its other work", () => {
     } as never);
     return { sessionId, attemptId };
   }
+  /** One that updates a repository's packages, closed to guests. */
+  async function updating(toldChannelIds: string[]) {
+    const made = await running({
+      closedToGuests: true,
+      toldChannelIds,
+    } as never);
+    await db.insert(schema.packageUpdateSessions).values({
+      sessionId: made.sessionId,
+      repositoryId: "app",
+    } as never);
+    return made;
+  }
   const channelsOf = async (sessionId: string) => {
     const [row] = await db
       .select({
@@ -140,6 +156,50 @@ describe("what an agent was told of its other work", () => {
     expect(rows).toHaveLength(3);
   });
 
+  test("[보안] a turn whose list of sources was cut is held to the deletes of every channel once it was told of a work, and else to those it read", async () => {
+    // A talk on the web alone, of someone with no Slack account linked.
+    const webTalk = randomUUID();
+    await db.insert(schema.conversations).values({
+      id: webTalk,
+      workspaceId: ws,
+      agentId,
+      kind: "dm",
+      personUserId: asker,
+    } as never);
+    const heldTo = async (
+      works: StoredWork[],
+      deletedIn: string,
+      talk = conversationId,
+    ) => {
+      const turnId = await conversationTurn("running", talk);
+      await db
+        .update(schema.conversationTurns)
+        .set({ sources: { direct: [], inherited: [], overflow: true } })
+        .where(eq(schema.conversationTurns.id, turnId));
+      await store().keepForTurn(turnId, works);
+      await db.insert(schema.deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: deletedIn,
+        ts: "1700000000.000400",
+        deletedAt: new Date(),
+      } as never);
+      const read = await db.transaction((tx) =>
+        lockedTurnReadDeleted(tx, turnId),
+      );
+      await db.delete(schema.deletedSources);
+      return read?.deleted;
+    };
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([told(null) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([], "C2")).toBe(false);
+    expect(await heldTo([], OWN)).toBe(true);
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2", webTalk)).toBe(
+      true,
+    );
+    expect(await heldTo([], "C2", webTalk)).toBe(false);
+  });
+
   test("[보안] a turn that ended keeps none, and says so", async () => {
     const turnId = await conversationTurn("no_decision");
     expect(await store().keepForTurn(turnId, [told(["C1"])])).toBe(false);
@@ -160,6 +220,79 @@ describe("what an agent was told of its other work", () => {
     // Once not all are known, one more that is does not make them so.
     await store().keepForSession(own, [told(["C3"])]);
     expect(await channelsOf(own.sessionId)).toEqual([true, null]);
+  });
+
+  test.each([
+    ["no channel", []],
+    ["its own channel", [OWN]],
+    ["another channel", ["C1"]],
+  ])(
+    "[보안] what is told of a package update closed to guests that was told of %s is closed to them too",
+    async (_, channels) => {
+      const closed = await updating(channels);
+      const open = await running();
+      const elsewhere = channels.filter((channel) => channel !== OWN);
+      const work = (of: typeof open, from: string[]) =>
+        told(from, { id: of.sessionId });
+      const at = { parentConversationId: conversationId } as never;
+
+      const teller = await running(at);
+      await store().keepForSession(teller, [work(open, [])]);
+      expect(await channelsOf(teller.sessionId)).toEqual([false, null]);
+      await store().keepForSession(teller, [
+        work(open, []),
+        work(closed, channels),
+      ]);
+      expect(await channelsOf(teller.sessionId)).toEqual([true, elsewhere]);
+      // And so is one told of that session in turn.
+      const next = await running();
+      await store().keepForSession(next, [work(teller, elsewhere)]);
+      expect(await channelsOf(next.sessionId)).toEqual([true, elsewhere]);
+
+      const turnId = await conversationTurn("running");
+      await store().keepForTurn(turnId, [work(open, [])]);
+      expect(await worksReadBy(db, turnId)).toEqual({ channels: [] });
+      expect(await updatesToldTo(db, turnId)).toBeNull();
+      await store().keepForTurn(turnId, [work(closed, channels)]);
+      expect(await worksReadBy(db, turnId)).toEqual({ channels });
+      expect(await updatesToldTo(db, turnId)).toEqual({ channels });
+    },
+  );
+
+  test.each([
+    ["no channel", [], [false, null]],
+    ["its own channel", [OWN], [false, null]],
+    ["another channel", ["C1"], [true, ["C1"]]],
+  ])(
+    "what is told of other work closed to guests goes by its channels alone: %s",
+    async (_, channels, mark) => {
+      const closed = await running({
+        closedToGuests: true,
+        toldChannelIds: channels,
+      } as never);
+      const work = told(channels, { id: closed.sessionId });
+      const teller = await running({
+        parentConversationId: conversationId,
+      } as never);
+      await store().keepForSession(teller, [work]);
+      expect(await channelsOf(teller.sessionId)).toEqual(mark as never);
+      const turnId = await conversationTurn("running");
+      await store().keepForTurn(turnId, [work]);
+      expect(await updatesToldTo(db, turnId)).toBeNull();
+    },
+  );
+
+  test("[보안] a session told of a package update keeps the channels it knew, and that it knew not all", async () => {
+    const closed = await updating([]);
+    const work = told([], { id: closed.sessionId });
+    for (const toldChannelIds of [["C1"], null]) {
+      const call = await running({
+        closedToGuests: true,
+        toldChannelIds,
+      } as never);
+      await store().keepForSession(call, [work]);
+      expect(await channelsOf(call.sessionId)).toEqual([true, toldChannelIds]);
+    }
   });
 
   test("[보안] a session told of work that stays its person's stays theirs too", async () => {
@@ -207,6 +340,24 @@ describe("what an agent was told of its other work", () => {
     expect(sourceSetOf(turn?.sources).direct).toMatchObject([
       { place: { ts: post.ts }, read: true },
     ]);
+  });
+
+  test("[보안] the asking turn's list is cut once a work it is told of has a cut one, though it names nothing", async () => {
+    const call = await running();
+    const overflow = async () => {
+      const [turn] = await db
+        .select({ sources: schema.turns.sources })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, call.sessionId));
+      return sourceSetOf(turn?.sources).overflow;
+    };
+    const uncut = { direct: [], inherited: [] };
+    await store().keepForSession(call, [told(["C1"], { sources: [uncut] })]);
+    expect(await overflow()).toBe(false);
+    await store().keepForSession(call, [
+      told(["C1"], { sources: [{ ...uncut, overflow: true }] }),
+    ]);
+    expect(await overflow()).toBe(true);
   });
 
   test("the calling turn is known by who asked it and who reads its session", async () => {

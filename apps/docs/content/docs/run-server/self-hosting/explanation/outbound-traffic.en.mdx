@@ -132,7 +132,8 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api, reconciler, cleanup jobs | Object store (S3) endpoint | Usually `443` | With checkpoints. Addresses the AWS SDK calls when an IAM role is used: not confirmed |
 | Out | scheduler | Kubernetes API or Docker socket | Cluster setting | Always |
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
-| Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
+| Out | api | `admin.googleapis.com`, `oauth2.googleapis.com` (whether each person's account is deactivated; read only) | `443` | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is connected for a Google login provider. Every hour |
+| Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, reading lockfiles and Dependabot alerts, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
 | Out | api | `raw.githubusercontent.com` (the list of packages known to be malicious; it is only fetched, and nothing about the installation is sent. [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) changes the address) | `443` | Every 6 hours; 30 minutes after a failure |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
@@ -145,6 +146,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | egress proxy | The targets of the four categories above, and DNS | Ports of the targets | As much as agents use |
 | In | GitHub | The api webhook address | Port of the entry point | When a GitHub App is registered |
 | In | Slack | The api events and interactions addresses (Socket Mode is not used) | Port of the entry point | When the Slack app is installed |
+| In | A login provider that sends SCIM | Under `/v1/scim/v2/` of the api | Port of the entry point | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is on for a SCIM provider |
 | In | User browsers and API clients | api (`3000`) | Port of the entry point | Always |
 
 The security group of the egress proxy is where outbound agent (session) traffic passes. Image pulls do not pass it. If NetworkPolicy is off or the CNI does not enforce it, nothing forces a worker through the proxy. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.

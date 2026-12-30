@@ -49,6 +49,7 @@ import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
 import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
+import { loginDirectoryKo } from "./login-directory.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { loginSessionsKo } from "./login-sessions.ts";
@@ -535,6 +536,7 @@ export const ko = {
   ...assistantKo,
   ...rosterKo,
   ...loginMethodsKo,
+  ...loginDirectoryKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetZeroKo,

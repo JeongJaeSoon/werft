@@ -6,9 +6,19 @@ import type {
   WokenBy,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
+import type { SessionInputParticipation } from "./input-participation.ts";
+
+/** Where words come from: sessions, and turns and routines told of others'. */
+export type WordsOf = {
+  sessions: readonly string[];
+  turns?: readonly string[];
+  routines?: readonly string[];
+};
 
 /** What a turn that takes another agent's words is stored with. */
 export type HandedInput = {
+  /** Where those words were written. */
+  wordsOf: WordsOf;
   /** The credential the person whose request it all began with came in on. */
   requesterAuth: RequesterAuth | null;
   /** The agents whose words it takes. */
@@ -155,6 +165,42 @@ export const wokeTheTurn = async (
   wokenBy?.method === "handoff_turn"
     ? handedWork.woke(tx, wokenBy.handoff_turn_id)
     : null;
+
+/**
+ * Whose words an input to a session says; undefined for a person's own. A turn
+ * nobody wrote for says it in its own words, which hold what it was told of,
+ * and a routine's run in the routine's.
+ */
+const wordsSaid = (
+  {
+    wokenBy,
+    conversationTurnId,
+    principal,
+  }: Pick<AppendMessageInput, "wokenBy" | "conversationTurnId" | "principal">,
+  handed: HandedInput | null | undefined,
+): WordsOf | undefined => {
+  const turn = wokenBy === undefined ? undefined : conversationTurnId;
+  const routine = principal.actor?.routineId;
+  if (turn === undefined && routine === undefined) return handed?.wordsOf;
+  return {
+    sessions: handed?.wordsOf.sessions ?? [],
+    turns: [...(handed?.wordsOf.turns ?? []), ...(turn ? [turn] : [])],
+    routines: routine === undefined ? [] : [routine],
+  };
+};
+
+/**
+ * Has the session, its row held, take the words its input says. What the turn
+ * that opens a session was told of is asked through that turn, not given here.
+ */
+export const takeWordsSaid = (
+  tx: Database,
+  participation: Pick<SessionInputParticipation, "takeWords">,
+  sessionId: string,
+  input: Parameters<typeof wordsSaid>[0],
+  handed: HandedInput | null | undefined,
+): Promise<void> =>
+  participation.takeWords(tx, sessionId, wordsSaid(input, handed));
 
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({

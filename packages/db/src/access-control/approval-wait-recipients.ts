@@ -1,8 +1,9 @@
 import type { UserId, UserLocale } from "@werft-ai/contracts";
-import { rolesHolding } from "@werft-ai/platform";
+import { ADDRESS_DM_TO, rolesHolding } from "@werft-ai/platform";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { memberNow } from "./linked-slack-accounts.ts";
 import {
   agentNamedInSession,
@@ -163,6 +164,10 @@ export const sessionPageOpens = (
       WHERE ic.id = ${conversationId} AND ic.channel_id = ${who.channelId})`,
   })})`;
 
+const TO_ASKER = Object.values(ADDRESS_DM_TO).flatMap(({ key, to }) =>
+  to === "asker" ? [`${key}%`] : [],
+);
+
 // An owner's answer goes to whoever still manages the agent, or still sees the
 // session they asked it from. The sender asks Slack of the channels in
 // `member_of`, and no other private one lets them in.
@@ -173,7 +178,7 @@ const addressDmHolds = (db: Database, row: SQL) => {
     agentId: sql`${row}.agent_id`,
   };
   return sql`(${addressAskerTold(db, who)}
-    AND (${row}.dedupe_key LIKE 'address-requests-cancelled:%'
+    AND (${row}.dedupe_key LIKE ANY(ARRAY[${sqlLiterals(TO_ASKER)}])
       OR ${managesAgent(db, who)}
       OR ${sessionShownToPerson(db, {
         sessionId: sql`(${row}.body->>'asked_in_session_id')::uuid`,

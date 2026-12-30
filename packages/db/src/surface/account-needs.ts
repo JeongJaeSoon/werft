@@ -1,16 +1,26 @@
-import type { AccountNeedCall, AccountNeedStore } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  type AccountNeedCall,
+  type AccountNeedStore,
+  CONNECTION_TOOL,
+  OWN_ACCOUNT_TOOL,
+  outsidersRead,
+} from "@werft-ai/platform";
+import { eq, getTableColumns, sql } from "drizzle-orm";
 import {
   type AccountNeedOf,
   insertAccountNeed,
   serversWithoutAccount,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
+import { agentReleases, agents, sessions } from "../schema.ts";
 import {
   askedPost,
   holdAttemptFence,
+  nextMcpTurn,
   runningMcpTurn,
   runningTurnId,
+  sessionAudiences,
   turnAskedByOutsider,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -91,52 +101,106 @@ export async function noteAccountNeed(
   return asked !== null && insertAccountNeed(tx, need, asked);
 }
 
-/** The attempt's running turn, when its requester can be asked about it. */
-async function askableTurn(
+type NeedTurn = { sessionId: string; turn: number; attemptId: string };
+
+/** The attempt's running turn; null between turns. */
+async function runningTurn(
   db: Database,
   call: AccountNeedCall,
-): Promise<number | null> {
+): Promise<NeedTurn | null> {
   const turnId = await runningTurnId(db, call);
-  if (turnId === null) return null;
-  const turn = Number(turnId);
-  const asked = await askedInThread(db, { sessionId: call.sessionId, turn });
-  return asked === null ? null : turn;
+  return turnId === null ? null : { ...call, turn: Number(turnId) };
 }
 
-/** The servers the agent has on that the session has no account for now. */
+/**
+ * The servers the agent has on that the session has no account for, in the
+ * turn the attempt runs, or in the one it takes `next`.
+ */
 async function serversFor(
   db: Database,
-  call: AccountNeedCall,
+  { sessionId, attemptId }: AccountNeedCall,
+  next = false,
 ): ReturnType<typeof serversWithoutAccount> {
-  const session = await mcpCallerSession(db, call.sessionId);
+  const session = await mcpCallerSession(db, sessionId);
   if (session === null) return [];
   return serversWithoutAccount(
     db,
     session.releaseId,
     session.allowed,
-    runningMcpTurn(db, slackSessionPlaceParticipation, session, call.attemptId),
+    (next ? nextMcpTurn : runningMcpTurn)(
+      db,
+      slackSessionPlaceParticipation,
+      session,
+      attemptId,
+    ),
   );
 }
 
 /**
- * The attempt's running turn and the servers nobody connected that it may
- * wait for: in a channel's thread none that takes the asker's own, which is
- * asked about there (`servers`).
+ * Whether all who may read what the session answers, or the one that handed it
+ * its work, are known to be of the company: as `get_status` judges it.
  */
-async function unconnectedFor(db: Database, call: AccountNeedCall) {
-  const turnId = await runningTurnId(db, call);
-  if (turnId === null) return null;
-  const turn = Number(turnId);
-  const place = await askerPlace(db, { sessionId: call.sessionId, turn });
+async function readInsideOnly(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const read = await db
+    .select({
+      session: getTableColumns(sessions),
+      workspaceId: agents.workspaceId,
+      agentId: agents.id,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(
+      sql`${sessions.id} IN (${sessionId}::uuid, (SELECT handed.handed_from_session_id
+        FROM sessions handed WHERE handed.id = ${sessionId}::uuid))`,
+    );
+  for (const { session, ...agent } of read) {
+    const { audiences } = await sessionAudiences(
+      db,
+      session,
+      agent,
+      slackSessionPlaceParticipation,
+    );
+    if (outsidersRead(audiences)) return false;
+  }
+  return read.length > 0;
+}
+
+type Servers = () => ReturnType<typeof serversFor>;
+
+/** Those that take one of the asker's own, where they can be asked for it. */
+async function ownServersFor(
+  db: Database,
+  turn: NeedTurn,
+  servers: Servers = () => serversFor(db, turn),
+) {
+  if ((await askedInThread(db, turn)) === null) return [];
+  return (await servers()).filter(({ takesOwn }) => takesOwn);
+}
+
+/**
+ * The servers nobody connected that the turn may wait for: in a channel's
+ * thread none that takes the asker's own, which is asked about there
+ * (`ownServersFor`).
+ */
+async function unconnectedFor(
+  db: Database,
+  turn: NeedTurn,
+  servers: Servers = () => serversFor(db, turn),
+) {
+  const place = await askerPlace(db, turn);
   // One attached to a thread for its person alone has no work to go back to.
-  if (place === null || place.linkId === null) return null;
+  if (place === null || place.linkId === null) return [];
   const direct = place.channelId.startsWith("D");
   const used = await accountsOfWork(db, {
-    sessionId: call.sessionId,
+    sessionId: turn.sessionId,
     asked: place.asked,
   });
   // One no account would be used of there has nothing to wait for.
-  const servers = (await serversFor(db, call)).flatMap((server) => {
+  return (await servers()).flatMap((server) => {
     const accounts = used.get(server.id) ?? [];
     const own = accounts.includes("own");
     return (direct || !server.takesOwn) &&
@@ -144,11 +208,96 @@ async function unconnectedFor(db: Database, call: AccountNeedCall) {
       ? [{ ...server, own }]
       : [];
   });
-  return { turn, servers };
+}
+
+/**
+ * `unconnectedFor` where they may be named: none where someone from outside
+ * may read the answer, or who reads it is not known.
+ */
+async function namedUnconnected(db: Database, turn: NeedTurn) {
+  const servers = await unconnectedFor(db, turn);
+  return servers.length > 0 && (await readInsideOnly(db, turn.sessionId))
+    ? servers
+    : [];
+}
+
+const NAMES_SHOWN = 20;
+const listed = (servers: readonly { name: string }[]) =>
+  [
+    ...servers.slice(0, NAMES_SHOWN).map(({ name }) => name),
+    ...(servers.length > NAMES_SHOWN
+      ? [`${servers.length - NAMES_SHOWN} more`]
+      : []),
+  ].join(", ");
+const engineTool = (tool: string) =>
+  `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${tool}`;
+
+/**
+ * What goes ahead of an input whose work has no account of some MCP servers:
+ * their names, whose account each needs, and the tool to say so with. Said
+ * each turn, for the turn's asker and place; null where it lacks none, and
+ * where someone from outside may read the answer or who reads it is not known.
+ * Of the servers used in a channel with the asker's own account it says the
+ * same whether or not they have one.
+ */
+export async function absentConnectionsLine(
+  db: Database,
+  { sessionId, sequence }: { sessionId: string; sequence: number },
+  attemptId: string,
+): Promise<string | null> {
+  const turn = { sessionId, turn: sequence, attemptId };
+  let read: ReturnType<Servers> | undefined;
+  const servers = () => {
+    read ??= serversFor(db, turn, true);
+    return read;
+  };
+  const unconnected = await unconnectedFor(db, turn, servers);
+  const theirs = unconnected.filter(({ own }) => own);
+  const shared = unconnected.filter(({ own }) => !own);
+  const asked = await ownServersFor(db, turn, servers);
+  if (unconnected.length + asked.length === 0) return null;
+  if (!(await readInsideOnly(db, sessionId))) return null;
+  const lines = [
+    ...(theirs.length === 0
+      ? []
+      : [
+          `- ${listed(theirs)}: not connected to the account of the person asking. They connect it themselves, under My account.`,
+        ]),
+    ...(shared.length === 0
+      ? []
+      : [
+          `- ${listed(shared)}: no account is connected for you. An agent manager connects one, on this agent's MCP servers tab.`,
+        ]),
+    ...(unconnected.length === 0
+      ? []
+      : [
+          `When the work needs one of these, call ${engineTool(CONNECTION_TOOL)} with its name before you answer.`,
+        ]),
+    ...(asked.length === 0
+      ? []
+      : [
+          `- ${listed(asked)}: used in this channel only with the account of the person asking. When the work needs one, call ${engineTool(OWN_ACCOUNT_TOOL)} with its name before you answer.`,
+        ]),
+  ];
+  return [
+    "These MCP servers are set up for you, and you have none of their tools in this turn. They are services, not Slack channels:",
+    ...lines,
+  ].join("\n");
 }
 
 export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
   return {
+    async inSlack(sessionId) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM session_links l
+          WHERE l.session_id = ${sessionId}::uuid AND l.role = 'primary'
+            AND l.closed_at IS NULL AND NOT ${linkDetached()}
+          LIMIT 1`),
+      );
+      return rows.length === 1;
+    },
+
     async inChannelThread(sessionId) {
       const rows = rowsOf(
         await db.execute(sql`
@@ -160,24 +309,23 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
     },
 
     async servers(call) {
-      if ((await askableTurn(db, call)) === null) return [];
-      return (await serversFor(db, call))
-        .filter(({ takesOwn }) => takesOwn)
-        .map(({ name }) => name);
+      const turn = await runningTurn(db, call);
+      return turn === null
+        ? []
+        : (await ownServersFor(db, turn)).map(({ name }) => name);
     },
 
     note: ({ server, answeredRest, ...call }) =>
       db.transaction(async (tx) => {
         if (await holdAttemptFence(tx, call)) return false;
-        const turn = await askableTurn(tx, call);
+        const turn = await runningTurn(tx, call);
         if (turn === null) return false;
-        const found = (await serversFor(tx, call)).find(
-          ({ name, takesOwn }) => takesOwn && name === server,
+        const found = (await ownServersFor(tx, turn)).find(
+          ({ name }) => name === server,
         );
         if (found === undefined) return false;
         await noteAccountNeed(tx, {
-          sessionId: call.sessionId,
-          turn,
+          ...turn,
           serverId: found.id,
           answeredRest,
         });
@@ -185,19 +333,24 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
       }),
 
     async unconnected(call) {
-      const found = await unconnectedFor(db, call);
-      return found?.servers.map(({ name }) => name) ?? [];
+      const turn = await runningTurn(db, call);
+      return turn === null
+        ? []
+        : (await namedUnconnected(db, turn)).map(({ name }) => name);
     },
 
     waitFor: ({ server, ...call }) =>
       db.transaction(async (tx) => {
         if (await holdAttemptFence(tx, call)) return false;
-        const waiting = await unconnectedFor(tx, call);
-        const found = waiting?.servers.find(({ name }) => name === server);
-        if (waiting === null || found === undefined) return false;
+        const turn = await runningTurn(tx, call);
+        if (turn === null) return false;
+        const found = (await namedUnconnected(tx, turn)).find(
+          ({ name }) => name === server,
+        );
+        if (found === undefined) return false;
         const goesOn = await tellAsker(tx, {
           sessionId: call.sessionId,
-          turn: waiting.turn,
+          turn: turn.turn,
           serverId: found.id,
           told: found.signInAgain
             ? { server, reason: "reconnect", account: "own" }

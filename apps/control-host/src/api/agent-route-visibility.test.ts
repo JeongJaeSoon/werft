@@ -110,7 +110,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/dm/messages/{message_id}/mirror": "itself",
   "POST /v1/agents/{id}/dm/messages/{message_id}/move": "itself",
   "POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start": "itself",
-  "POST /v1/agents/{id}/egress-allow-requests": "404",
+  "POST /v1/agents/{id}/egress-allow-requests": "itself",
   "POST /v1/agents/{id}/emergency-stop": "404",
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": "404",
   "POST /v1/agents/{id}/github/repositories": "404",
@@ -330,8 +330,11 @@ describe("an agent the caller may not see", () => {
   }, 60_000);
 
   test("a person's own talk with the assistant has every route an agent's has", () => {
+    // Its channels and the addresses it is refused are not part of the talk.
     const talk = [...JUDGED_BY_ITSELF].filter(
-      (operation) => operation !== "reenableSlackBinding",
+      (operation) =>
+        operation !== "reenableSlackBinding" &&
+        operation !== "createEgressAllowRequest",
     );
     expect(talk.filter((id) => !ASSISTANT_OPERATIONS.has(id))).toEqual([]);
   });

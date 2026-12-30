@@ -257,7 +257,7 @@ describe("루틴 한 줄의 쪽", () => {
       "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
     );
     expect(rows[1]?.textContent).toContain(
-      "저장소의 패키지를 확인하지 못했습니다",
+      "저장소의 패키지를 확인하지 못했거나, 에이전트의 GitHub 설정에서 저장소가 꺼져 있었습니다",
     );
   });
 
@@ -781,6 +781,24 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.path),
     ).toEqual([`${routinePath(stopped.id)}/resume`]);
+  });
+
+  test("turning on one whose runs are not posted in its channel says so", async () => {
+    const stopped = routine({ state: "paused", paused_reason: "person" });
+    renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        json(200, {
+          routine: routine(),
+          receipt_id: crypto.randomUUID(),
+          unposted: true,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(/이 채널에는 시작과 결과를 올리지 않습니다/),
+    ).toBeDefined();
   });
 
   test("turning on again refused for one outside the private channel says so", async () => {

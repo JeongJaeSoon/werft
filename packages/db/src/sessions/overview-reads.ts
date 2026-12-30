@@ -35,6 +35,7 @@ export type OverviewParts = {
     db: Database,
     workspaceId: string,
     agentIds: readonly string[],
+    guest: boolean,
   ) => Promise<
     {
       id: string;
@@ -235,9 +236,12 @@ export function createOverviewStoreWith(
               0,
             );
           const names = new Map(own.map(({ id, name }) => [id, name]));
-          const stopped = await parts.stoppedRoutines(tx, reader.workspaceId, [
-            ...names.keys(),
-          ]);
+          const stopped = await parts.stoppedRoutines(
+            tx,
+            reader.workspaceId,
+            [...names.keys()],
+            reader.viewer.guest !== undefined,
+          );
           return {
             day: {
               finished: sum("finished"),

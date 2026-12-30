@@ -11,7 +11,11 @@ import type {
   SurfaceConversationScope,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { lockedThreadHiding, threadHidden } from "../conversations/index.ts";
+import {
+  lockedThreadHiding,
+  threadHidden,
+  turnSourcesStand,
+} from "../conversations/index.ts";
 import {
   accountAskCarriedOut,
   askWaitsForAccount,
@@ -78,6 +82,20 @@ const askSession = expression(sql`a.session_id`);
 /** The turn that began the work question `a` came up in. */
 const askWork = expression(sql`coalesce(t.asked_sequence, t.sequence)`);
 
+/** Whether the session or the agent was told more since the work of `a`. */
+const movedOn = sql`(EXISTS (SELECT 1 FROM turns later
+    WHERE later.session_id = a.session_id AND later.sequence > t.sequence
+      AND coalesce(later.asked_sequence, later.sequence) <> ${askWork})
+  OR EXISTS (SELECT 1 FROM conversation_inputs asked
+    JOIN conversation_inputs later ON later.topic_id = asked.topic_id
+      AND later.seq > asked.seq
+    CROSS JOIN LATERAL (SELECT ${askedPost(sql`t`)} AS ref) post
+    WHERE asked.workspace_id = a.workspace_id
+      AND asked.agent_id = a.agent_id
+      AND asked.slack_team_id = post.ref ->> 'team_id'
+      AND asked.slack_channel_id = post.ref ->> 'channel_id'
+      AND asked.slack_ts = post.ref ->> 'ts'))`;
+
 /** Whether an owner hid the thread of question `a`. */
 const askHidden = threadHidden({
   workspaceId: sql`i.workspace_id`,
@@ -126,7 +144,13 @@ export function createPostgresAccountAskPassStore(
             ${conversationScopeOf(sql`a.session_id`, sql`i.id`)} AS "conversationScope",
             (SELECT u.locale FROM users u WHERE u.id = a.requester_user_id) AS locale,
             (extract(epoch FROM clock_timestamp() - a.opened_at) * 1000)::float8 AS "waitedMs",
-            a.state = 'open' AS "connectedSince"
+            a.state = 'open' AS "connectedSince",
+            (SELECT coalesce(CASE WHEN w.sequence = 1
+                  THEN ws.task_request ->> 'text' END, w.message)
+              FROM turns w JOIN sessions ws ON ws.id = w.session_id
+              WHERE w.session_id = a.session_id AND w.sequence = ${askWork}
+                AND ${turnSourcesStand(sql`w`, sql`a.workspace_id`)}) AS asked,
+            ${movedOn} AS "movedOn"
           ${fromAsks}
           WHERE (a.state = 'needed'
             AND NOT ${workGoing(askSession, askWork)}

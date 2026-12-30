@@ -777,6 +777,31 @@ test("[보안] a session started from a draft is closed to guests where a turn o
   ]);
 });
 
+test("[보안] and where it was told of a package update, though that was said in no channel", async () => {
+  const marks = async (sessionId: string | undefined) =>
+    (
+      await w.client.query(
+        "SELECT closed_to_guests, told_channel_ids FROM sessions WHERE id = $1",
+        [sessionId],
+      )
+    ).rows;
+  for (const closed of [false, true]) {
+    const turnId = await draftedTask([], async (held) => {
+      await seesPost(held);
+      await w.client.query(
+        `INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, of_update)
+         VALUES ($1, gen_random_uuid(), '{}', $2)`,
+        [held.turnId, closed],
+      );
+    });
+    await start(turnId, DRAFTED);
+    expect(await w.endings()).toMatchObject({ failed: 0, spawned: 1 });
+    expect(await marks((await newest())?.session_ids[0])).toEqual([
+      { closed_to_guests: closed, told_channel_ids: closed ? [] : null },
+    ]);
+  }
+});
+
 test("a task its turn ended without opening is opened by the next pass, asked for or started from a draft", async () => {
   /** As a Slack role that knows nothing of these tasks ends a turn. */
   const ended = (turnId: string) =>

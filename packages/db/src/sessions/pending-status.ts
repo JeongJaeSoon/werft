@@ -447,8 +447,20 @@ export function answerableInParkedTurn(
  * The same, for any parked turn of the session. `sessionId` names no column of
  * a `sessions` row: this statement has one of its own.
  */
-export const answerableParked = (db: Database, sessionId: SQL) =>
+const answerableParked = (db: Database, sessionId: SQL) =>
   answerableInParkedTurn(db, sql`${pendingRequests.turnId}`, sessionId);
+
+/**
+ * Whether the outer query's `sessions` row stands still for what a person can
+ * answer now: open, or held after its expiry (`answerable`). The session stays
+ * paused on a parked request after it was refused, and after the message it
+ * began with was deleted, which closes every one.
+ */
+export const waitsForPerson = (db: Database) =>
+  sql<boolean>`(${takesAnswers()} AND (EXISTS (${actionableOfSession(db)})
+    OR (${sessions.pauseReason} = 'awaiting_input' AND EXISTS (
+      SELECT 1 FROM (SELECT ${sessions.id} AS id) own
+      WHERE EXISTS (${answerableParked(db, sql`own.id`)})))))`;
 
 /**
  * What a client can answer now, for a statement that joins the request's

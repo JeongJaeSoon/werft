@@ -2,8 +2,10 @@ import type { RepositoryUpdateView } from "@werft-ai/contracts/package-security"
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type {
+  DependabotPackage,
   PackageHoldReason,
   PullRequestChecks,
+  RepositoryLockedVersion,
   VulnerablePackage,
 } from "./package-records.ts";
 
@@ -66,8 +68,21 @@ export type RepositoryUpdateRow = {
   name: string;
   /** Those a session the viewer sees took and the lockfiles still hold. */
   packages: VulnerablePackage[];
-  /** Whether the lockfiles were read whole and checked: else there may be more. */
+  /** What Dependabot last found in it; null where its alerts are not read. */
+  alerts: DependabotPackage[] | null;
+  /**
+   * When `alerts` were read, where the latest read of them failed since; null
+   * where they are the latest, or none was ever read.
+   */
+  alertsFrom: Date | null;
+  /**
+   * Whether its lockfiles, if any are read, were read whole and checked, and
+   * its alerts, if any are read, the last time they were asked for: else
+   * there may be more.
+   */
   judged: boolean;
+  /** Whether some of its lockfiles, or all, were tried and not read. */
+  lockfilesUnread: boolean;
   /** The agent of the latest of those sessions. */
   lastAgentId: string | null;
   /** Whether any session, seen or not, works at them now. */
@@ -91,11 +106,25 @@ export type RepositoryUpdateRow = {
     channelId: string;
     on: boolean;
     /**
-     * How many of `packages` it is not told of: of the sessions the viewer
+     * Those of `packages` no session tells it of: of the sessions the viewer
      * sees that took one, none is open to everyone in its channel.
      */
-    leftOut: number;
+    untold: RepositoryLockedVersion[];
+    /** Whether it is told of what Dependabot found. */
+    includesAlerts: boolean;
   } | null;
+};
+
+/** How the reads of the workspace's Dependabot alerts went. */
+export type DependabotReads = {
+  /** The repositories whose alerts the App was not granted to read. */
+  notPermitted: number;
+  /** Those whose latest read failed. */
+  failed: number;
+  /** Those never read to an end yet. */
+  unread: number;
+  /** Whether one is being read now. */
+  reading: boolean;
 };
 
 export type PackageAlertRow = PackageVersion & {
@@ -107,22 +136,39 @@ export type PackageAlertRow = PackageVersion & {
 
 export type PackageSecurityStore = {
   /**
-   * The repositories sessions the viewer sees took packages in, unordered, and
-   * how many of the others took a version one of them still has to update.
+   * The repositories sessions the viewer sees took packages in and those whose
+   * Dependabot alerts are read, unordered, and how many of the other sessions
+   * took a version one of them still has to update.
    */
   updates(query: Reader & { repositoryId?: string | undefined }): Promise<{
     repositories: RepositoryUpdateRow[];
     hiddenSessionCount: number;
+    dependabot: DependabotReads;
   }>;
   /**
+   * Has the alerts read anew, where due, of the repositories agents use and
+   * of those sessions the viewer sees took packages in.
+   */
+  askDependabotReads(reader: Reader): Promise<void>;
+  /**
    * The vulnerable packages that sessions open to everyone in the channel of
-   * the repository's routine took; null for none, or without a routine, and
-   * `unread` for none while not all its lockfiles hold could be told.
+   * the repository's routine took, beside what Dependabot found, which it is
+   * told of where `includesAlerts`. Nothing of either, and `unread`, while the
+   * routine's agent has GitHub or the repository off. Null without a routine.
    */
   automaticUpdates(
     workspaceId: string,
     repositoryId: string,
-  ): Promise<Pick<RepositoryUpdateRow, "name" | "packages"> | "unread" | null>;
+  ): Promise<{
+    name: string;
+    packages: VulnerablePackage[];
+    alerts: DependabotPackage[];
+    /** Whether `alerts` are of an earlier read, the latest having failed. */
+    stale: boolean;
+    includesAlerts: boolean;
+    /** Whether there may be more of what it is told of. */
+    unread: boolean;
+  } | null>;
   /** Whether any session is at the repository's updates, or left a pull request open. */
   updateUnderWay(workspaceId: string, repositoryId: string): Promise<boolean>;
   /** Holds the repository while an update is started; false where another is. */

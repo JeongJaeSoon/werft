@@ -104,7 +104,7 @@ IdP で作るもの: OneLogin の管理画面で OpenID Connect アプリを作�
 | 検証済みメール | 既定の設定では**要求しない**。要求すると、すべてのログインが `email_unverified` で拒否されます |
 | 許可ドメイン | 既定の設定では空にします |
 
-OneLogin は既定では `email_verified` を送りません。そのため、既定の設定の OneLogin の人はアドレスが証明されません。招待リンクで参加し、既存のアカウントはログインしてから接続します。**招待なしで参加**は使えません。OneLogin の管理者がカスタム属性 `email_verified`（値 `true`）を作り、アプリの parameter として id_token に入れると、アドレスが証明されるので、**検証済みメール**を要求し、許可ドメインと**招待なしで参加**を使えます。どちらかはテストログインの結果の `email_verified` で確認します。
+OneLogin は既定では `email_verified` を送りません。そのため、既定の設定の OneLogin の人はアドレスが証明されません。招待リンクで参加し、既存のアカウントはログインしてから接続します。**招待なしで参加**は使えません。OneLogin の管理者がカスタム属性 `email_verified`（値 `true`）を作り、アプリの parameter として id_token に入れると、アドレスが証明されるので、**検証済みメール**を要求し、許可ドメインと**招待なしで参加**を使えます。この属性は、OneLogin でユーザーが自分のメールを変更できない場合にだけ入れてください。どちらかはテストログインの結果の `email_verified` で確認します。
 
 ### Microsoft Entra ID
 
@@ -255,6 +255,8 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `refresh_login_provider_discovery` | 設定ドキュメントの読み直し |
 | `test_login_provider` | テストログインの合格 |
 | `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [自動無効化](/run-server/self-hosting/sso#auto-deactivation)をオンにする（新しいトークンの作成や Google 管理者としての接続を含む）、すでに無効な人を確認してオンにする、オフにする。トークンの値は残しません。別の会社の Google に接続して会社アカウントから外れた有効なメンバーがいれば、`connect_login_directory` の `result` にその人数が `members_unlinked` として残ります |
+| `unlink_company_account` | 対応付いていた会社アカウントからメンバーが外れた。もう一度対応付くまで一度だけ残ります。別の会社の Google に接続して外れた人は、上の人数だけに残ります |
 | `set_password_login` | パスワードログインを開く・閉じる |
 | `set_emergency_admin` | 緊急ログイン担当（以前の設定）の変更。今は記録されず、以前のバージョンの記録にだけあります |
 | `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |

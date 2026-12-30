@@ -998,17 +998,21 @@ function setupTarget({
 /** Where an account of an MCP server is connected. */
 const connectTarget = (
   account: NonNullable<AccountNoticeItem["account"]>,
-  agentId: string | null,
+  { agent_id, server_name: server }: AccountNoticeItem,
 ) =>
-  account === "agent" && agentId !== null
+  account === "agent" && agent_id !== null
     ? ({
         to: "/agents/$id",
-        params: { id: agentId },
-        search: { tab: "mcp" },
+        params: { id: agent_id },
+        search: { tab: "mcp", server },
       } as const)
     : account === "workspace"
-      ? ({ to: "/settings/workspace/mcp-servers" } as const)
-      : ({ to: "/account", hash: "linked-accounts" } as const);
+      ? ({ to: "/settings/workspace/mcp-servers", search: { server } } as const)
+      : ({
+          to: "/account",
+          search: { server },
+          hash: "linked-accounts",
+        } as const);
 
 const isOver = (error: unknown) =>
   isApiError(error) && error.code === "REQUEST_EXPIRED";
@@ -1050,7 +1054,7 @@ function AccountDetail({
   const connect =
     need === "choose" || account === null ? null : (
       <Button asChild size="sm">
-        <Link {...connectTarget(account, notice.agent_id)}>
+        <Link {...connectTarget(account, notice)}>
           {t(`inbox.account.open.${need}`)}
           <ArrowRight aria-hidden="true" />
         </Link>

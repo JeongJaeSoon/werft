@@ -83,6 +83,11 @@ import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import {
+  AutomaticDeactivation,
+  ToConnectOnceDeleted,
+  toConnectQuery,
+} from "./login-directory.tsx";
 import { LoginJoinSettings } from "./login-join.tsx";
 import {
   CredentialLifetimeSettings,
@@ -556,6 +561,10 @@ function ProviderSettings({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const toConnect = useQuery({
+    ...toConnectQuery(client, provider.id),
+    enabled: editing === "delete",
+  });
   const on = isOn(provider);
   const elsewhere = redirectOriginElsewhere(provider.redirect_uri);
   const router = useRouter();
@@ -1077,6 +1086,12 @@ function ProviderSettings({
           </>
         }
       />
+      <AutomaticDeactivation
+        key={provider.id}
+        provider={provider}
+        on={on}
+        withheld={withheld}
+      />
       <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
           title={t("loginProviders.disableRow")}
@@ -1315,8 +1330,14 @@ function ProviderSettings({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
+        // Not before it is known whether anybody has to do something first.
+        confirmDisabled={toConnect.isLoading}
         onConfirm={() => remove.mutate(undefined)}
       >
+        <ToConnectOnceDeleted
+          people={toConnect.data ?? []}
+          unknown={toConnect.isError}
+        />
         <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
     </div>

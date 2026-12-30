@@ -169,7 +169,7 @@ function AgentView({
   const navigate = useNavigate({ from: "/agents/$id" });
   const { tab, open, openPlace, hasShown } = useAgentTabs(urlTab, (next) => {
     void navigate({
-      search: ({ tab: _, ...rest }) =>
+      search: ({ tab: _, server: __, ...rest }) =>
         next === "overview" ? rest : { ...rest, tab: next },
     });
   });

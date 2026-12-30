@@ -7,6 +7,8 @@ export type AccountNeedCall = { sessionId: string; attemptId: string };
  * from what holds then, and the turn is never told how that went.
  */
 export type AccountNeedStore = {
+  /** Whether the session answers in Slack now: a channel's thread or a DM. */
+  inSlack(sessionId: string): Promise<boolean>;
   /** Whether the session answers in a channel's thread now. */
   inChannelThread(sessionId: string): Promise<boolean>;
   /**

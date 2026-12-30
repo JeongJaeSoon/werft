@@ -53,6 +53,13 @@ export function PackageName({
   );
 }
 
+/** "2.3.0 → 2.3.2", or the fixed version alone where Dependabot names no other. */
+export const versionChange = ({
+  version,
+  fixed,
+}: RepositoryUpdate["packages"][number]) =>
+  version ? `${version} → ${fixed}` : `→ ${fixed}`;
+
 export function MaliciousBadge() {
   const { t } = useI18n();
   return <Badge variant="red">{t("packageSecurity.malicious")}</Badge>;
@@ -105,7 +112,10 @@ function StateWords({
   return (
     <>
       <StatusText status={dot}>{label}</StatusText>
-      {more ? <span className="text-subtle-foreground"> {more}</span> : null}
+      {more ? " " : null}
+      {more ? (
+        <span className="text-subtle-foreground md:inline-block">{more}</span>
+      ) : null}
     </>
   );
 }
@@ -118,19 +128,20 @@ export function UpdateState({
   /** Off where the pull request is a link beside it. */
   readonly pullRequest?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [label, dot] = STATE[row.state];
-  return (
-    <StateWords
-      dot={dot}
-      label={t(label)}
-      more={
-        pullRequest && row.pull_request
-          ? `PR #${row.pull_request.number}`
-          : undefined
-      }
-    />
-  );
+  const more = [
+    pullRequest && row.pull_request ? `PR #${row.pull_request.number}` : null,
+    row.last_checked_at &&
+      t("packageSecurity.lastChecked", {
+        date: dateOf(row.last_checked_at, locale),
+      }),
+    // `unknown` says as much already.
+    row.lockfiles_unread &&
+      row.state !== "unknown" &&
+      t("packageSecurity.lockfilesUnread"),
+  ].filter(Boolean);
+  return <StateWords dot={dot} label={t(label)} more={more.join(" · ")} />;
 }
 
 export function BlockState({ row }: { readonly row: PackageBlock }) {

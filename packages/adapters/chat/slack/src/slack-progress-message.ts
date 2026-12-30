@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   type ProgressNoteText,
   SLACK_INTERACTION_ACTIONS,
   type SlackWerftWord,
@@ -91,7 +92,13 @@ const OUTSIDE_WAITS: Readonly<
 function progressLine(
   row: Pick<
     SurfaceProgressDue,
-    "state" | "note" | "startedAt" | "since" | "personName"
+    | "state"
+    | "note"
+    | "startedAt"
+    | "since"
+    | "personName"
+    | "channelId"
+    | "threadTs"
   >,
   locale: UserLocale,
   linkUrl: string | undefined,
@@ -106,6 +113,11 @@ function progressLine(
   const line = (...parts: string[]) => parts.join(" · ");
   const link = (word: SlackWerftWord) =>
     linkUrl === undefined ? [] : [`<${linkUrl}|${say(word)}>`];
+  // A DM and a code channel take any message as one to the agent.
+  const toGoOn =
+    row.channelId.startsWith("D") || isChannelThread(row.threadTs)
+      ? []
+      : [say("mentionToGoOn")];
   // The word with a person's name where one is known, and without it.
   const of = (
     unnamed: SlackWerftWord,
@@ -161,9 +173,20 @@ function progressLine(
       return of(unnamed, named, {}, updated);
     }
     case "stopped":
-      return of("stopped", "stoppedBy", {
-        at: slackClock(row.since ?? nowSeconds),
-      });
+      return of(
+        "stopped",
+        "stoppedBy",
+        { at: slackClock(row.since ?? nowSeconds) },
+        ...toGoOn,
+      );
+    case "denied":
+      return of(
+        "denied",
+        "deniedBy",
+        {},
+        slackClock(row.since ?? nowSeconds),
+        ...toGoOn,
+      );
     case "paused":
       return { text: line(say("paused"), ...link("resumeOnWeb")) };
     case "recovery":
@@ -257,6 +280,7 @@ const ENDED = new Set([
   "idle",
   "done",
   "stopped",
+  "denied",
   "halted",
   "source_deleted",
   "ended",
@@ -283,6 +307,7 @@ export function slackProgressBody(input: {
     | "sessionId"
     | "sessionLinkId"
     | "channelId"
+    | "threadTs"
     | "movable"
   >;
   locale: UserLocale;

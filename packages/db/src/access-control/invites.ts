@@ -60,13 +60,20 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import {
+  addressStays,
+  companyAccountOff,
+  companyAccountsOff,
+  holdAsTheyReturn,
+  newAccountsOf,
+} from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
 import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
-  inviteSenderManages,
+  inviteStands,
   isPrimaryOwner,
   leftWithoutAdmin,
   lockInviteParties,
@@ -74,6 +81,8 @@ import {
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
+import { toConnectThemselves, waysBackIn } from "./sign-in-ways.ts";
+import { unlinkedFrom } from "./unlinked-members.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -176,6 +185,11 @@ async function createInvite(
       )
       .limit(1);
     if (member) return { outcome: "already_member" };
+    if (await companyAccountOff(tx, { address: input.email })) {
+      return { outcome: "company_account_off" };
+    }
+    const stays = await addressStays(tx, input.email);
+    if (stays) return { outcome: "address_stays", name: stays.name };
     const replaced = await tx
       .update(invites)
       .set({ revokedAt: DB_NOW })
@@ -266,7 +280,7 @@ async function peekInvite(
   if (!row) return { outcome: "unknown" };
   const status = statusOf(row.invite, await dbNow(db));
   if (status === "accepted") return { outcome: "used" };
-  if (status !== "pending" || !(await inviteSenderManages(db, row.invite))) {
+  if (status !== "pending" || !(await inviteStands(db, row.invite))) {
     return { outcome: "expired" };
   }
   return {
@@ -392,6 +406,7 @@ async function acceptInviteOnce(
             eq(memberships.userId, userId),
           ),
         );
+      await holdAsTheyReturn(tx, userId);
       const released = await releaseSessionsOf(tx, userId, invite.workspaceId);
       returned = { sessions_released: released.sessionsReleased };
     }
@@ -707,6 +722,12 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
           blockedAt: memberships.blockedAt,
+          endedByProvider: sql<string | null>`(
+            SELECT p.display_name FROM login_providers p
+            WHERE p.id = ${memberships.endedByProviderId}
+              AND CASE WHEN ${memberships.disabledAt} IS NULL
+                THEN ${memberships.blockedVia} ELSE ${memberships.disabledVia}
+                END = 'login_provider')`,
           revocations: sql<
             (Omit<
               MemberRowRecord["tokenRevocations"][number],
@@ -740,16 +761,41 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, teams, activity, [counted]] = await Promise.all([
-        assignedAgents(db, workspaceId, userIds),
-        teamsOf(db, workspaceId, userIds),
-        lastActivity(db, userIds),
-        db
-          .select({ total: count() })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
-          .where(matching),
-      ]);
+      const disabled = page.flatMap((row) =>
+        (row.membershipDisabledAt ?? row.userDisabledAt) ? [row.userId] : [],
+      );
+      const [administered, teams, activity, off, anew, apart, [counted]] =
+        await Promise.all([
+          assignedAgents(db, workspaceId, userIds),
+          teamsOf(db, workspaceId, userIds),
+          lastActivity(db, userIds),
+          companyAccountsOff(db, userIds),
+          newAccountsOf(db, disabled),
+          unlinkedFrom(db, userIds),
+          db
+            .select({ total: count() })
+            .from(memberships)
+            .innerJoin(users, eq(users.id, memberships.userId))
+            .where(matching),
+        ]);
+      const isOff = (row: (typeof page)[number]) =>
+        Boolean(
+          row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
+        );
+      const toConnect = await toConnectThemselves(
+        db,
+        page.flatMap((row) => (isOff(row) ? [] : [row.userId])),
+      );
+      const backIn = await waysBackIn(
+        db,
+        page.flatMap((row) => {
+          const { userId } = row;
+          const off = isOff(row);
+          return off || apart.has(userId) || toConnect.has(userId)
+            ? [{ userId, off }]
+            : [];
+        }),
+      );
       return {
         items: page.map(
           ({
@@ -758,12 +804,19 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             userDisabledAt,
             primaryOwner,
             blockedAt,
+            endedByProvider,
             revocations,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
             blockedAt,
+            endedByProvider,
+            offAtProvider: off.get(row.userId) ?? null,
+            newCompanyAccount: anew.has(row.userId),
+            unlinkedFromProvider: apart.get(row.userId) ?? null,
+            toConnect: toConnect.has(row.userId),
+            wayBackIn: backIn.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],

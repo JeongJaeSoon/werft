@@ -172,7 +172,7 @@ test("deleting an agent ends its routines that are on or paused, and the receipt
   const neighbour = await made();
   const theirs = await routine({}, neighbour);
 
-  expect(await countRoutinesOn(db, world.agentId)).toBe(1);
+  expect(await countRoutinesOn(db, world.agentId, false)).toBe(1);
   const removed = await remove();
   if (removed.outcome !== "archived") throw new Error(removed.outcome);
 
@@ -180,7 +180,7 @@ test("deleting an agent ends its routines that are on or paused, and the receipt
   expect(await standing(paused.id)).toEqual(ENDED);
   expect((await standing(gone.id))[0]).toBe("deleted");
   expect((await standing(theirs.id, neighbour))[0]).toBe("on");
-  expect(await countRoutinesOn(db, world.agentId)).toBe(0);
+  expect(await countRoutinesOn(db, world.agentId, false)).toBe(0);
   expect((await store.due(1000)).map((due) => due.id)).toEqual([theirs.id]);
   expect(
     await store.claim(

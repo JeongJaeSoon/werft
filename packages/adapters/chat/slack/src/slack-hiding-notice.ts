@@ -102,7 +102,7 @@ type Over = Pick<NoticeWords, "title" | "body">;
 
 /** What a request to hide a conversation says once it is settled. */
 export const HIDE_ASK_OVER: Readonly<
-  Record<UserLocale, (settled: HideAskSettled | null) => Over>
+  Record<UserLocale, (settled: HideAskSettled) => Over>
 > = {
   ko: (settled) => {
     const what = {
@@ -115,7 +115,7 @@ export const HIDE_ASK_OVER: Readonly<
     };
     return {
       title: "대화 숨기기 부탁이 끝났습니다",
-      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}하실 일은 없습니다.`,
+      body: `${what[settled.state](settled.requester_name)}하실 일은 없습니다.`,
     };
   },
   en: (settled) => {
@@ -129,7 +129,7 @@ export const HIDE_ASK_OVER: Readonly<
     };
     return {
       title: "A request to hide a conversation is settled",
-      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}There is nothing to do.`,
+      body: `${what[settled.state](settled.requester_name)}There is nothing to do.`,
     };
   },
   ja: (settled) => {
@@ -143,7 +143,7 @@ export const HIDE_ASK_OVER: Readonly<
     };
     return {
       title: "会話を非表示にする依頼は終了しました",
-      body: `${settled === null ? "" : what[settled.state](settled.requester_name)}必要な操作はありません。`,
+      body: `${what[settled.state](settled.requester_name)}必要な操作はありません。`,
     };
   },
 };

@@ -11,6 +11,7 @@ import {
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
 import { startFakeEndlessFile } from "@werft-ai/testkit/fakes/endless-file";
+import { startFakeSilentServer } from "@werft-ai/testkit/fakes/silent-server";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -76,11 +77,14 @@ async function pass(options: {
     }),
     lookMs: 60_000,
   });
+  const warnings = () => records.filter(({ level }) => level === "warn").length;
+  // Stopping would cut a real fetch short.
+  while (!published && warnings() === 0) await Bun.sleep(5);
   await polling.stop();
   return {
     fetched,
     at: (await readPackageAdvisoryListAt(db))?.toISOString() ?? null,
-    warnings: records.filter(({ level }) => level === "warn").length,
+    warnings: warnings(),
   };
 }
 
@@ -150,6 +154,32 @@ test("a published file past the size a list can have is read no further", async 
     file.stop();
   }
 }, 20_000);
+
+test("stopping cuts a fetch short with no warning, leaves the list in use, and the next start makes it again", async () => {
+  await pass({ bundled: listOf(2, 20), published: () => listOf(2, 20) });
+  await due();
+  const silent = startFakeSilentServer();
+  try {
+    const { logger, records } = recordingLogger();
+    const polling = startPackageAdvisories({
+      db,
+      logger,
+      url: silent.url,
+      bundled: join(folder, "none"),
+    });
+    await silent.asked;
+    await polling.stop();
+    expect(records).toEqual([]);
+  } finally {
+    silent.stop();
+  }
+  expect((await readPackageAdvisoryListAt(db))?.toISOString()).toBe(DAY(2));
+  expect(await pass({ published: () => listOf(3, 20) })).toEqual({
+    fetched: 1,
+    at: DAY(3),
+    warnings: 0,
+  });
+}, 10_000);
 
 test("the list in use published again is no failure", async () => {
   const list = listOf(2, 20);

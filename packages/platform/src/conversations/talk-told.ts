@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  SessionId,
 } from "@werft-ai/contracts";
 import type {
   ChannelReadGate,
@@ -32,6 +33,12 @@ export type TalkTold = {
   notes: boolean;
   /** The conversation's turns whose reads of other channels were among it. */
   readIn: ConversationTurnId[];
+};
+
+/** What is kept of a DM's turn as it is handed out. */
+export type TalkHeld = Pick<TalkTold, "sources" | "notes"> & {
+  /** The sessions whose work it was told of. */
+  work: readonly SessionId[];
 };
 
 /** A DM's turn that opens a thread. */

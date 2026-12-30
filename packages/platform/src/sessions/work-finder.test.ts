@@ -36,6 +36,8 @@ const workOf = (over: Partial<StoredWorkDetail> = {}): StoredWorkDetail => ({
   firstAnswer: null,
   firstAnswerNotPosted: false,
   answerNotPosted: false,
+  waitsFor: [],
+  unverified: false,
   addressRequests: [],
   pullRequests: [],
   link: null,

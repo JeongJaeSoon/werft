@@ -26,8 +26,11 @@
 | `authz_decisions` | `access-control` | Musterrolle |
 | `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
+| `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
 | `invites` | `access-control` | Musterrolle |
 | `linked_accounts` | `access-control` | Musterrolle |
+| `login_directories` | `access-control` | Musterrolle. 로그인 서비스의 계정 상태를 따르는 연결 하나. SCIM은 토큰의 해시를, Google은 다음에 확인할 때와 끊긴 까닭을 둔다. 행이 없으면 따르지 않는다 |
+| `login_directory_people` | `access-control` | Musterrolle. 로그인 서비스가 알려 준 계정의 명단이고, 멤버의 명단이 아니다. 서비스가 말한 상태(`active`)와 이미 반영한 상태(`acted`)가 다르면 아직 반영할 것이 있다. 연결을 꺼도 id는 남는다(`access-control/login-directories.ts`) |
 | `login_methods` | `access-control` | Musterrolle |
 | `login_providers` | `access-control` | Musterrolle |
 | `login_settings` | `access-control` | Musterrolle |
@@ -38,6 +41,7 @@
 | `session_share_targets` | `access-control` | Musterrolle |
 | `session_shares` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
+| `unlinked_members` | `access-control` | Musterrolle. 로그인 서비스의 계정과 이어져 있다가 연결이 끊긴 멤버. 서비스가 그 계정을 꺼도 멤버가 꺼지지 않는다고 멤버 목록에 보이고, `address_held`이면 어느 로그인 서비스의 계정과도 이메일로 잇지 않고 본인이 연결한 계정만 잇는다. `address_held`인 줄은 다시 이어지거나 서비스를 삭제해도 남고(`unlinked_at`만 비운다), 아닌 줄은 다시 이어지면 지운다 |
 | `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |
@@ -78,7 +82,7 @@
 | `conversation_topics` | `conversations` | Wache. `floor`인 줄은 대화마다 하나인 이어지는 대화이고, 나머지는 스레드이다 |
 | `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각, digest를 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
-| `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받은 자기 작업의 id와 그 작업의 말이 오간 채널만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
+| `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받았거나 전해 받은 자기 작업의 id, 그 작업의 말이 오간 채널, 내용까지 받았는지, 게스트에게 닫힌 패키지 업데이트의 내용을 담은 작업인지만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
@@ -166,7 +170,8 @@
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_alerts` | `package-security` | Kiel. 워크스페이스의 세션이 설치한 뒤에 악성으로 확인된 버전마다 한 행. 누가 언제 조치를 마쳤는지도 둔다. 세션을 적지 않는다 |
 | `package_allowances` | `package-security` | Kiel. 막힌 버전을 오너가 끝 날짜까지 허용한 기록. 취소하면 `ended_at`을 적는다 |
-| `package_update_sessions` | `package-security` | Kiel. 어느 세션이 어느 저장소의 패키지 업데이트를 맡았고, 연 PR의 검사가 어떤가. 세션과 함께 지운다 |
+| `package_update_sessions` | `package-security` | Kiel. 어느 세션이 어느 저장소의 패키지 업데이트를 맡았고, 연 PR의 검사가 어떤가. 이어 쓰는 세션과 전해 받은 턴이 업데이트의 내용을 담았는지를 이것으로 알므로 세션 정리에서는 남긴다 |
+| `repository_dependabot_alerts` | `package-security` | Kiel. 워크스페이스의 에이전트나 세션이 쓰는 저장소마다 한 행. GitHub의 Dependabot 알림 가운데 고친 버전이 있는 심각·높음 취약점과, 마지막 읽기의 결과(읽음, 꺼짐, 권한 없음, 실패) |
 | `repository_lockfiles` | `package-security` | Kiel. 저장소 기본 브랜치의 잠금 파일에 든 버전을 마지막으로 읽은 것. 저장소마다 한 행. 업데이트를 맡기는 동안 한 사람만 시작하도록 `update_claimed_at`을 적는다 |
 | `repository_vulnerable_packages` | `package-security` | Kiel. 그 버전 가운데 고친 버전이 있는 심각·높음 취약점. 잠금 파일이나 취약점 목록이 바뀔 때마다 다시 만든다 |
 | `session_package_notices` | `package-security` | Kiel. 에이전트가 새로 설치한 취약한 버전을 세션마다 패키지 하나에 한 번 알린 기록 |
@@ -179,7 +184,7 @@
 | `person_routines` | `routines` | Wache. 비서에게 맡긴 한 사람의 루틴. 이름과 지시문은 `routines/person-routine-store.ts`가 그 사람의 id로만 읽는다. 비서가 쓴 초안은 그 사람이 시작해야 돈다. 초안을 만든 글이 삭제되면 초안도 삭제한다. 삭제하면 행은 남고 이름과 지시문은 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다. 하지 못한 일을 이어서 시킨 사람과 때도 여기에 한 번 남는다 |
-| `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
+| `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 제안한 턴이 전해 받은 패키지 업데이트가 있으면 그 작업의 id와 채널을 `told_updates`에 적는다. 그 루틴은 게스트에게 보이지 않는다. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `isolation_checks` | `scheduler` | Kiel. 격리 확인의 결과. scheduler가 docker 문 확인과 chart의 격리 확인 Job의 결과를 한 줄씩 더하고, API가 종류마다 마지막 줄을 읽는다. 고치거나 지우지 않는다. 노드의 이름은 있지만 주소는 없다 |
 | `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `key_custody` | `secrets` | Kiel. 저장한 값을 무엇으로 봉해 두었는지 적는 한 줄. master key로만 봉해 온 설치에는 줄이 없다. 키를 옮긴 뒤에는 앞의 키도 함께 남겨, 늦게 들어온 값을 마저 옮길 수 있다. `secrets/key-custody.ts`만 읽고 쓴다 |

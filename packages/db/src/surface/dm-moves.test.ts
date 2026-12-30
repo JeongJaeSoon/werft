@@ -274,6 +274,7 @@ describe("moving a message of the talk", () => {
     await createPostgresTalkToldStore(db).keepTold(report.turnId, {
       sources: { direct: [], inherited: [], overflow: false },
       notes: true,
+      work: [],
     });
     const { topic_id } = await move(dm, report.messageId, report.topicId, {
       kind: "new_thread",

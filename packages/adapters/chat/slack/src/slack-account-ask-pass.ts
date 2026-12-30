@@ -169,7 +169,13 @@ export function createSlackAccountAskPass(deps: {
       serverName: due.serverName,
       threadTs: due.threadTs,
       kind,
-      ...(deps.connectUrl === "" ? {} : { connectUrl: deps.connectUrl }),
+      asked: due.asked,
+      movedOn: due.movedOn,
+      ...(deps.connectUrl === ""
+        ? {}
+        : {
+            connectUrl: `${deps.connectUrl}?server=${encodeURIComponent(due.serverName)}`,
+          }),
     });
     // The card first: one queued twice is one, and a question open with no
     // card would never be answered.

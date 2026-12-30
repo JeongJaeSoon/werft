@@ -27,7 +27,7 @@ import type {
   ConversationReadToolStore,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
-import { type SourceKey, sourceSetOf } from "./source-sets.ts";
+import { sourcesOfWorks } from "./source-sets.ts";
 import type { TurnPeople } from "./turn-people.ts";
 
 /**
@@ -100,20 +100,14 @@ const aloneAsker = (
     [viewer, ...askers].flatMap((person) => person?.userId ?? []),
   );
 
-/** Every source the stored sets list. */
-const keysOf = (stored: readonly unknown[]): SourceKey[] =>
-  stored.flatMap((one) => {
-    const { direct, inherited } = sourceSetOf(one);
-    return [...direct, ...inherited];
-  });
-
 /** Lists them as read by the turn; false for one that can read no more. */
 const keepSources = async (
   turns: Pick<ConversationReadToolStore, "addDirectSources">,
   { turnId }: ConversationToolTurn,
-  keys: readonly SourceKey[],
+  { keys, cut }: ReturnType<typeof sourcesOfWorks>,
 ): Promise<boolean> =>
-  keys.length === 0 || (await turns.addDirectSources(turnId, keys, []));
+  (keys.length === 0 && !cut) ||
+  (await turns.addDirectSources(turnId, keys, [], cut));
 
 /** `get_status` in a conversation's turn: of the agent and its thread's task. */
 export function conversationStatusTool(
@@ -132,7 +126,7 @@ export function conversationStatusTool(
   return statusTool<{ turn: ConversationToolTurn; requestId: string }>({
     ...deps,
     keepRead: ({ turn }, sources) =>
-      keepSources(deps.turns, turn, keysOf(sources)),
+      keepSources(deps.turns, turn, sourcesOfWorks([{ sources }])),
     async askOf({ turn }) {
       const { workspaceId, agentId, topicId, turnId } = turn;
       const at = { workspaceId, agentId, topicId };
@@ -209,7 +203,12 @@ export function conversationWorkTool(
       if (outsidersRead(audiences)) {
         const task = await deps.turns.threadTask({ turn, ...reach });
         if (task === null) return outsiders;
-        if (!(await keepSources(deps.turns, turn, task.titleSources))) {
+        if (
+          !(await keepSources(deps.turns, turn, {
+            keys: task.titleSources,
+            cut: false,
+          }))
+        ) {
           return null;
         }
         const { sessionId: id, title, status, ended } = task;
@@ -238,14 +237,13 @@ export function conversationWorkTool(
       };
     },
     async keep({ turn }, _place, works) {
-      const keys = keysOf(works.flatMap(({ sources }) => sources));
       if (works.some(({ staysPrivate }) => staysPrivate)) {
         await deps.turns.markNotesRead(turn.turnId);
       }
       return (
         (await deps.turns.markInternalRead(turn.turnId)) &&
         (await deps.reads.keepForTurn(turn.turnId, works)) &&
-        (await keepSources(deps.turns, turn, keys))
+        (await keepSources(deps.turns, turn, sourcesOfWorks(works)))
       );
     },
   });

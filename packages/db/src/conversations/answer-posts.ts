@@ -66,14 +66,19 @@ export async function nameAnswerPosts(
   );
 }
 
-/** Adds what a turn was given to its sources, and to what later ones hold. */
+/**
+ * Adds what a turn was given to its sources, and to what later ones hold.
+ * `cut`: it came from more than `keys`.
+ */
 export const addTurnSources = (
   tx: Database,
   turn: { sessionId: string; turnRowId: number },
   keys: readonly SourceKey[],
+  cut = false,
 ): Promise<void> =>
   nameTurnSourcesFrom(tx, turn, (stored, turnRowId) => {
-    const set = sourceSetOf(stored);
+    const held = sourceSetOf(stored);
+    const set = { ...held, overflow: held.overflow || cut };
     return storedSourceSet(
       turnRowId === turn.turnRowId
         ? withDirectSources(set, keys)

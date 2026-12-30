@@ -66,8 +66,16 @@ const PLACES: Readonly<Record<string, Place>> = {
     "names every table a move of the key goes through",
   ),
   "packages/db/src/access-control/login-providers.ts": at(
-    11,
-    "login providers' client secrets",
+    13,
+    "login providers' client secrets, and the consent Google's accounts are read by",
+  ),
+  "packages/db/src/surface/access-ends-stores.ts": at(
+    0,
+    "hands the box to the stores that follow a login provider's accounts",
+  ),
+  "apps/control-host/src/wiring/login-providers.ts": at(
+    0,
+    "hands the box to login providers' stores",
   ),
   "packages/db/src/extensions/api-connections/api-connections.ts": at(
     4,
@@ -140,6 +148,10 @@ const PLACES: Readonly<Record<string, Place>> = {
   "packages/db/src/sessions/web-address-key.ts": at(
     3,
     "the key the assistant's web addresses are compared with, made as the assistant is turned on",
+  ),
+  "packages/db/src/surface/assistant-stores.ts": at(
+    0,
+    "hands the box to the store that turns the assistant on",
   ),
   "apps/control-host/src/api/agent-setting-routes.ts": at(
     0,

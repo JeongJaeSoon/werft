@@ -28,6 +28,7 @@
     "./fakes/package-registry": "./src/fakes/package-registry.ts",
     "./fakes/reading-upstream": "./src/fakes/reading-upstream.ts",
     "./fakes/restarting-api": "./src/fakes/restarting-api.ts",
+    "./fakes/silent-server": "./src/fakes/silent-server.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
     "./former-permission-policy": "./src/former-permission-policy.ts",
     "./git": "./src/git.ts",

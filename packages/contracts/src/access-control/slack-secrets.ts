@@ -21,6 +21,9 @@ export const SECRET_PURPOSE_VALUES = [
   "login_client_secret",
   // A replacement for a provider that is on; used once a test sign-in passes.
   "login_client_secret_next",
+  // What an administrator's consent to read the company's accounts is asked
+  // anew with; it goes when the provider is no longer followed.
+  "login_directory_refresh_token",
   // A workspace MCP server's: the person's tokens and the PKCE verifier go
   // on disconnect; the client secret and a static token go with the server.
   "mcp_access_token",

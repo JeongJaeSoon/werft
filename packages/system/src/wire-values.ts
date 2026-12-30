@@ -45,6 +45,8 @@ export const WIRE_VALUES = {
   passwordResetToken: { kind: "token", prefix: "apr_", masked: true },
   inviteToken: { kind: "token", prefix: "apv_", masked: true },
   setupToken: { kind: "token", prefix: "apb_", masked: true },
+  /** A sign-in provider's, to say over SCIM which accounts are off. */
+  directoryToken: { kind: "token", prefix: "wdt_", masked: true },
   /** OIDC state, nonce and PKCE verifier. */
   oidcCheck: { kind: "token", prefix: "", masked: true },
   /** The state and PKCE verifier of connecting a Slack, GitHub or MCP app. */

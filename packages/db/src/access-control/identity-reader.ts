@@ -7,6 +7,7 @@ import {
   exists,
   gte,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
@@ -167,12 +168,24 @@ export async function routineOnFor(
   return row ?? null;
 }
 
-/** The agent a routine runs, a deleted routine's too, as a subquery. */
-export const agentOfRoutine = (db: Database, routineId: string) =>
+/**
+ * The agent a routine runs, a deleted routine's too, as a subquery; with
+ * `closedToGuests`, only of a routine no guest is to know of.
+ */
+export const agentOfRoutine = (
+  db: Database,
+  routineId: string,
+  { closedToGuests = false } = {},
+) =>
   db
     .select({ id: routines.agentId })
     .from(routines)
-    .where(eq(routines.id, routineId));
+    .where(
+      and(
+        eq(routines.id, routineId),
+        closedToGuests ? isNotNull(routines.toldUpdates) : undefined,
+      ),
+    );
 
 type LinkReading =
   | { status: "ok"; userId: string; role: WorkspaceRole }

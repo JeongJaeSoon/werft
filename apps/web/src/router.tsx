@@ -20,6 +20,7 @@ import {
 import {
   type AgentSearch,
   agentSearch,
+  mcpServerSearch,
   movedTab,
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
@@ -395,6 +396,7 @@ const moreSettings = createRoute({
 const account = createRoute({
   getParentRoute: () => authed,
   path: "/account",
+  validateSearch: mcpServerSearch,
   component: AccountScreen,
 });
 
@@ -499,6 +501,7 @@ const connections = createRoute({
 const mcpServers = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/mcp-servers",
+  validateSearch: mcpServerSearch,
   component: McpServersScreen,
 });
 

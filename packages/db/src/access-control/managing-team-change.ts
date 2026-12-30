@@ -105,9 +105,14 @@ export type ManagingTeamParts = {
     ): Promise<AgentOwnConnections["repositories"]>;
   };
   routines: {
-    countOn(db: Database, agentId: string): Promise<number>;
+    /** `guest`: only those a guest may know of. */
+    countOn(db: Database, agentId: string, guest: boolean): Promise<number>;
     /** Those a change stopped that are still off for it. */
-    countStopped(db: Database, agentId: string): Promise<number>;
+    countStopped(
+      db: Database,
+      agentId: string,
+      guest: boolean,
+    ): Promise<number>;
     lock(tx: Database, agentId: string): Promise<void>;
     stop(tx: Database, agentId: string): Promise<string[]>;
   };
@@ -347,7 +352,11 @@ async function previewMove(
       from,
       to: team(move.to),
       connections: await ownOf(tx, parts, agent),
-      routines_on: await parts.routines.countOn(tx, input.agentId),
+      routines_on: await parts.routines.countOn(
+        tx,
+        input.agentId,
+        input.sees?.guest !== undefined,
+      ),
       waiting_requests:
         (await parts.requests.count(tx, input.agentId)) +
         (await parts.addressRequests.count(tx, input.agentId)),
@@ -611,6 +620,7 @@ async function reviewOf(
   db: Database,
   parts: ManagingTeamParts,
   agent: AgentRef,
+  guest: boolean,
 ): Promise<ManagingTeamReview | null> {
   const [change] = await db
     .select()
@@ -625,7 +635,7 @@ async function reviewOf(
   const { record } = change;
   const own = await ownOf(db, parts, agent);
   const cut = stillCut(record?.cut ?? NOTHING, own);
-  const routines = await parts.routines.countStopped(db, agent.agentId);
+  const routines = await parts.routines.countStopped(db, agent.agentId, guest);
   const earlierKeys = await db.$count(apiKeys, keysFromBefore(agent));
   const { user_ids: userIds, team_ids: teamIds } = record?.removed_admins ?? {
     user_ids: [],
@@ -719,13 +729,19 @@ export function createPostgresManagingTeamStoreWith(
         previewMove(tx, parts, { ...input, agentId }),
       );
     },
-    async review(workspaceId, rawAgentId) {
+    async review(workspaceId, rawAgentId, guest = false) {
       const agentId = await known(workspaceId, rawAgentId);
       return agentId === null
         ? null
-        : reviewOf(db, parts, { workspaceId, agentId });
+        : reviewOf(db, parts, { workspaceId, agentId }, guest);
     },
-    async markReviewed({ actor, agentId: rawAgentId, part, changedAt }) {
+    async markReviewed({
+      actor,
+      agentId: rawAgentId,
+      part,
+      changedAt,
+      guest = false,
+    }) {
       const { workspaceId, userId } = actor;
       const agentId = await known(workspaceId, rawAgentId);
       if (agentId === null) return { outcome: "not_found" };
@@ -765,7 +781,7 @@ export function createPostgresManagingTeamStoreWith(
       return (
         refused ?? {
           outcome: "reviewed",
-          review: await reviewOf(db, parts, { workspaceId, agentId }),
+          review: await reviewOf(db, parts, { workspaceId, agentId }, guest),
         }
       );
     },

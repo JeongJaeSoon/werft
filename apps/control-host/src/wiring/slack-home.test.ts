@@ -533,7 +533,7 @@ test("a question about the person's own account is on their tab alone, until the
       answers: ["use", "decline"],
       serverName: "linear",
       place: { kind: "channel", channelId: CHANNEL },
-      connectUrl: `${CONSOLE}/account#linked-accounts`,
+      connectUrl: `${CONSOLE}/account?server=linear#linked-accounts`,
     },
   ]);
   const answer = (person: Person) =>
@@ -779,6 +779,7 @@ function pressesOver(services: Services) {
     startChannels: { named: async () => null, botName: async () => null },
     githubOAuth: { client: async () => null },
     sharing: { sharingOf: async () => "internal" },
+    guestsIn: async () => "absent",
     pending: inbox,
     sessions: services.sessions,
     catalog: { repositories: {} },

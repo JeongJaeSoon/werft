@@ -53,7 +53,7 @@ export function createConversationHandoffTools(deps: {
   others?: readonly WerftMcpTool<Call>[];
   handing: ConversationHandingStore;
   handoffs: GivingDeps["store"] &
-    Pick<HandoffCallStore, "givenBy"> &
+    Pick<HandoffCallStore, "givenBy" | "toldOf"> &
     Pick<HandoffConfirmationStore, "readOwnAccounts">;
   agents: GivingDeps["agents"];
   /** Whether another organization shares a channel turn's channel now. */
@@ -167,7 +167,14 @@ export function createConversationHandoffTools(deps: {
           return [...direct, ...inherited];
         });
         const kept = await deps.turns.addDirectSources(turn.turnId, keys, []);
-        return kept ? shown : null;
+        if (!kept) return null;
+        if (!wordWithheld && showsOthersWork(given, id)) {
+          await deps.handoffs.toldOf(
+            { turnId: turn.turnId },
+            shown.flatMap((one) => (one.withheld ? [] : [one.id])),
+          );
+        }
+        return shown;
       },
       requestIdOf: ({ requestId }) => requestId,
       holds: async ({ turn: { place, topicId } }) =>

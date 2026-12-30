@@ -54,8 +54,10 @@ export {
   requestAskedOnlyBy,
   requesterSlackKindOf,
   runningTurnAskedInPersonBy,
+  type TurnRef,
   turnAskersOf,
   turnRequesterKindOf,
+  turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
@@ -150,6 +152,7 @@ export type {
   HandedSessionParticipation,
   HandingSessionParticipation,
   RemindersParticipation,
+  WordsOf,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -219,13 +222,13 @@ export {
   actionableOfSession,
   actionableOfTurn,
   answerableInParkedTurn,
-  answerableParked,
   answerableRequest,
   awaitingInputAt,
   awaitingOfSession,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
+  waitsForPerson,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -479,6 +482,7 @@ export type {
 export {
   addressSettled,
   goneOnFrom,
+  laterTurnAt,
   laterTurnBegan,
   sessionOver,
   sessionPutAway,
@@ -490,6 +494,7 @@ export {
 } from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
+export { openApprovals } from "./status-reads.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,
@@ -521,7 +526,7 @@ export {
   type RoutineRunTokensParticipation,
   sessionProviderTokens,
 } from "./token-pause.ts";
-export { tellRunningSession } from "./told-channels.ts";
+export { closeToldSession, tellRunningSession } from "./told-channels.ts";
 export {
   toolCallDays,
   toolCallHours,
@@ -622,6 +627,15 @@ export {
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
 export {
+  goesOnFromUpdate,
+  holdsUpdateWords,
+  readOfUpdate,
+  turnToldOfUpdate,
+  updatesToldRoutine,
+  updatesToldTurn,
+  updateWorkClosedToGuests,
+} from "./update-work.ts";
+export {
   lastTurnStatus,
   personRoutineBudgetRefused,
   personRoutineTurnStatuses,
@@ -657,6 +671,8 @@ export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,
+  lastDenial,
+  personEndMark,
   personStop,
   personStopMark,
   pickedUpMark,

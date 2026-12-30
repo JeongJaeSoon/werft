@@ -11,6 +11,7 @@ import {
 import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readable.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
 import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
@@ -20,25 +21,6 @@ import type {
 
 // An agent has one Slack app; its installs are few.
 const IDENTITIES_READ = 20;
-
-/**
- * Whether everyone in the channel is known to be of the workspace, asked as
- * turning an agent's account on there asks it: false for a guest, someone of
- * another organization, and whatever cannot be told.
- */
-export const onlyMembersIn = async (
-  deps: {
-    sharingOf: ChannelSharingNow;
-    guestsIn: ChannelGuestsReadable["guestsIn"];
-  },
-  channel: Parameters<ChannelSharingNow>[0],
-): Promise<boolean> =>
-  (await deps.sharingOf(channel, "recall")) === "internal" &&
-  (await deps.guestsIn(
-    channel.workspaceId,
-    channel.agentId,
-    channel.channelId,
-  )) === "absent";
 
 /**
  * Reads, for a routine, why none of its runs may open now, or where one
@@ -72,7 +54,7 @@ export function routineRunPlaces(deps: {
     model: string;
   }): Promise<boolean>;
   sharingOf: ChannelSharingNow;
-  /** Asked for a routine that updates a repository's packages alone. */
+  /** Asked for one that updates a repository's packages, or no guest is to know of. */
   guestsIn: ChannelGuestsReadable["guestsIn"];
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
@@ -167,6 +149,10 @@ export function routineRunPlaces(deps: {
     );
     if (sharing === null) return { block: "sharing_unconfirmed" };
     if (sharing === "external") return { block: "channel_shared" };
+    const quiet = await keptOffChannel(deps, routine.closedToGuests, {
+      ...live,
+      channelId,
+    });
     const at: RoutineRunPlace = {
       bindingId: live.id,
       teamId: identity.teamId,
@@ -174,9 +160,10 @@ export function routineRunPlaces(deps: {
       ceiling: live.ceiling,
       releaseId: release.id,
       slackAppId: app.id,
+      ...(quiet && { quiet: true as const }),
     };
     const inThread =
-      routine.threadTs === null
+      routine.threadTs === null || quiet
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };

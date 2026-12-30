@@ -3,7 +3,7 @@ import {
   requesterAuthSchema,
   saveBlockLine,
 } from "@werft-ai/contracts";
-import type { MemorySaving } from "@werft-ai/platform";
+import { type MemorySaving, UPDATE_NOT_SAVED } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
@@ -66,6 +66,12 @@ export type HandoffSources = InputSources &
     stoppedHandoffs: (
       tx: Database,
       turn: { sessionId: string; sequence: number },
+    ) => Promise<string | null>;
+    /** Which MCP servers the turn has no account for, and what to do then. */
+    absentConnections: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+      attemptId: string,
     ) => Promise<string | null>;
     /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
@@ -161,13 +167,15 @@ export const WITHDRAWN_MEMORY_LINE =
 /**
  * What goes ahead of an input whose turn saves nothing to the agent's memory,
  * so that it is never said to be saved. It gives no reason, and has none
- * given: why would tell of who spoke here, or of memory kept for others.
+ * given: why would tell of who spoke here, or of memory kept for others. A
+ * package update's is no secret to who reads the session.
  */
 export function unsavedMemoryLine(
   saving: MemorySaving | null,
   place: "thread" | "session",
 ): string | null {
   if (saving === null || saving === "here") return null;
+  if (saving === "update") return UPDATE_NOT_SAVED;
   const answer =
     saving === "new_thread"
       ? `say only that you cannot save to memory in this ${place}, and ask them to say it again in a new ${place}`
@@ -241,6 +249,7 @@ export async function prepareTurnHandoff(
     await takenAlongLine(tx, turn, session.workspaceId, sources, reminders),
     await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
+    await sources.absentConnections(tx, turn, attempt.id),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }

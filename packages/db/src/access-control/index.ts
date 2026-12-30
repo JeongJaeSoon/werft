@@ -1,4 +1,8 @@
 export {
+  type AccessEndsParts,
+  createPostgresAccessEnds,
+} from "./access-ends.ts";
+export {
   actorMayManage,
   managingTeamAllowed,
 } from "./agent-admins.ts";
@@ -59,6 +63,7 @@ export {
   uuidIn,
 } from "./conversation-visibility.ts";
 export { departedPastKeeping, holdPastKeeping } from "./departed-traces.ts";
+export type { HeldAs } from "./directory-news.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
@@ -77,6 +82,9 @@ export {
   readAgentStanding,
   relationColumns,
 } from "./locked-relations.ts";
+export { createPostgresLoginDirectoryStore } from "./login-directories.ts";
+export { createPostgresLoginDirectoryAdminStore } from "./login-directory-admin.ts";
+export { providerSecrets } from "./login-providers.ts";
 export {
   lockTeamsForRule,
   teamHasManager,

@@ -340,6 +340,7 @@ export class ClaudeSdkRun implements DriverRun {
     // Sent ahead of its input, the interrupt finds nothing running, is
     // acknowledged, and the input then runs to completion.
     await this.input.flushed();
+    this.ledger.interrupting();
     const receipt = await this.sdkQuery.interrupt();
     return { stillQueued: receipt?.still_queued ?? [] };
   }

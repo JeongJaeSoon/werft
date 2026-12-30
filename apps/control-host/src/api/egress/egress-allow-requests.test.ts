@@ -535,10 +535,13 @@ describe("asking to allow a refused address", () => {
         ask(caller(ws.a, people.agentAdmin, "member", "api"), agentsOf.a1),
       ),
     ).toEqual({ code: "FORBIDDEN", reason: "web_session_required" });
-    expect((await refusal(ask(member(), agentsOf.a1))).code).toBe("FORBIDDEN");
-    expect((await refusal(ask(agentAdmin(), agentsOf.a2))).code).toBe(
-      "FORBIDDEN",
-    );
+    // An agent they are not shown is none to them.
+    for (const [who, agent] of [
+      [member(), agentsOf.a1],
+      [agentAdmin(), agentsOf.a2],
+    ] as const) {
+      expect((await refusal(ask(who, agent))).code).toBe("NOT_FOUND");
+    }
     expect(await states()).toEqual([]);
   });
 
@@ -563,13 +566,13 @@ describe("asking to allow a refused address", () => {
     // A turn nobody of them asked for is not theirs, though the session is.
     await madePrivateBy(people.member, sessionId);
     const own = () => ask(member(), agentsOf.a1, "own.example.com");
-    expect((await refusal(own())).code).toBe("FORBIDDEN");
+    expect((await refusal(own())).code).toBe("NOT_FOUND");
     await pool.query("DELETE FROM session_shares");
     await askedByMember(sessionId);
     expect(
       (await refusal(ask(member(), agentsOf.a2, "own.example.com"))).code,
-    ).toBe("FORBIDDEN");
-    expect((await refusal(ask(member(), agentsOf.a1))).code).toBe("FORBIDDEN");
+    ).toBe("NOT_FOUND");
+    expect((await refusal(ask(member(), agentsOf.a1))).code).toBe("NOT_FOUND");
     expect((await own()).outcome).toBe("created");
 
     const page = await requests.list(admin(), { state: "open", limit: 50 });
@@ -609,13 +612,12 @@ describe("asking to allow a refused address", () => {
   });
 
   test("[보안] another workspace's agent is no agent of this one, even to an owner", async () => {
-    expect(
-      await refusal(ask(admin(), agentsOf.b1, "only-b.example.com")),
-    ).toEqual({ code: "NOT_FOUND", reason: "agent_not_found" });
-    expect(await refusal(ask(adminB(), agentsOf.a1))).toEqual({
-      code: "NOT_FOUND",
-      reason: "agent_not_found",
-    });
+    for (const asked of [
+      ask(admin(), agentsOf.b1, "only-b.example.com"),
+      ask(adminB(), agentsOf.a1),
+    ]) {
+      expect((await refusal(asked)).code).toBe("NOT_FOUND");
+    }
     expect(await states()).toEqual([]);
   });
 

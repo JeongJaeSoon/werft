@@ -73,10 +73,11 @@ const LOOKUPS: Readonly<Record<string, Lookup>> = {
     WHERE ${agents.workspaceId} = ${workspaceId}::uuid
       AND ${agents.id} = ANY(${ids})
       AND ${agents.deletedAt} IS NULL`,
-  routine: (_db, workspaceId, _viewer, ids) => sql`
+  routine: (_db, workspaceId, viewer, ids) => sql`
     SELECT ${routines.id} AS id, ${routines.name} AS name FROM ${routines}
     WHERE ${routines.workspaceId} = ${workspaceId}::uuid
       AND ${routines.id} = ANY(${ids})
+      ${viewer.guest ? sql`AND ${routines.toldUpdates} IS NULL` : sql``}
       AND ${routines.deletedAt} IS NULL`,
   team: (_db, workspaceId, _viewer, ids) => sql`
     SELECT id, name FROM ${memberTeams}
