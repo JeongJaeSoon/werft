@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { parseUserId, parseWorkspaceId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -46,7 +47,8 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-const [workspaceId, userId] = [crypto.randomUUID(), crypto.randomUUID()];
+const workspaceId = parseWorkspaceId(crypto.randomUUID());
+const userId = parseUserId(crypto.randomUUID());
 const viewer = { userId, apiKeyId: null, agentIds: [] };
 
 test.each<[string, () => Promise<unknown>]>([
@@ -54,8 +56,8 @@ test.each<[string, () => Promise<unknown>]>([
     "account notices",
     () =>
       createPostgresAccountNoticeStore(db).list({
-        workspaceId: workspaceId as never,
-        userId: userId as never,
+        workspaceId,
+        userId,
         viewer,
         limit: 10,
       }),
@@ -64,7 +66,7 @@ test.each<[string, () => Promise<unknown>]>([
     "stopped waits",
     () =>
       createPostgresStoppedWaitStore(db).list({
-        workspaceId: workspaceId as never,
+        workspaceId,
         askedBy: userId,
         viewer,
         limit: 10,
@@ -74,8 +76,8 @@ test.each<[string, () => Promise<unknown>]>([
     "ending notices",
     () =>
       createPostgresEndingNoticeStore(db).list({
-        workspaceId: workspaceId as never,
-        userId: userId as never,
+        workspaceId,
+        userId,
         viewer,
         limit: 10,
       }),
