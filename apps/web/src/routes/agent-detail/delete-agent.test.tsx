@@ -15,7 +15,7 @@ import { expectPaneGap, expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { renderAt, waitFor, within } = await appHarness();
 
-const SETTINGS = `/agents/${AGENT_ID}?tab=card`;
+const SETTINGS = `/agents/${AGENT_ID}?tab=general`;
 const DELETE = `DELETE /v1/agents/${AGENT_ID}`;
 const APP_ID = crypto.randomUUID();
 
@@ -69,14 +69,13 @@ describe("에이전트 삭제", () => {
     const page = within(container);
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
-    expectStackGap(zone, "var(--werft-space-section)");
+    expectStackGap(zone, "var(--werft-space-8)");
     expectPaneGap(zone);
-    // Nothing between them turns an agent off.
     expect(
       within(zone)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["긴급 정지", "삭제"]);
+    ).toEqual(["삭제"]);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
     const deleted = () => api.calls.filter((call) => call.method === "DELETE");
@@ -179,11 +178,13 @@ describe("에이전트 삭제", () => {
       expect(within(document.body).queryByRole("dialog") === null).toBe(true),
     );
     expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
-    expect(
-      page
-        .getAllByRole("alert")
-        .some((alert) => alert.textContent?.includes("에이전트 관리")),
-    ).toBe(true);
+    await waitFor(() =>
+      expect(
+        within(document.body)
+          .getAllByRole("alert")
+          .some((alert) => alert.textContent?.includes("에이전트 관리")),
+      ).toBe(true),
+    );
   });
 
   describe("Slack 앱도 삭제", () => {
@@ -278,25 +279,27 @@ describe("에이전트 삭제", () => {
     });
 
     test("앱을 삭제하지 못하면 에이전트도 그대로 둔다", async () => {
-      const { user, open, deleted, history, container } = await openDialog(
-        app(),
-        { ...removed, [DELETE_APP]: () => apiError(403, "FORBIDDEN", "no") },
-      );
+      const { user, open, deleted, history } = await openDialog(app(), {
+        ...removed,
+        [DELETE_APP]: () => apiError(403, "FORBIDDEN", "no"),
+      });
       const dialog = await open();
       await user.click(await dialog.findByRole("checkbox", { name: CHOICE }));
       await user.click(dialog.getByRole("button", { name: "에이전트 삭제" }));
       await waitFor(() =>
-        expect(within(container).getAllByRole("alert").length).toBeGreaterThan(
-          0,
-        ),
+        expect(
+          within(document.body)
+            .getAllByRole("alert")
+            .some((alert) => alert.textContent !== ""),
+        ).toBe(true),
       );
       expect(deleted()).toEqual([DELETE_APP]);
       expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
-      expect(container.textContent).not.toContain("Slack 앱은 삭제했지만");
+      expect(document.body.textContent).not.toContain("Slack 앱은 삭제했지만");
     });
 
     test("앱만 삭제되고 에이전트가 거절되면 그렇게 말한다", async () => {
-      const { user, open, deleted, container } = await openDialog(app(), {
+      const { user, open, deleted } = await openDialog(app(), {
         ...removed,
         [DELETE]: () => apiError(403, "FORBIDDEN", "no"),
       });
@@ -304,7 +307,7 @@ describe("에이전트 삭제", () => {
       await user.click(await dialog.findByRole("checkbox", { name: CHOICE }));
       await user.click(dialog.getByRole("button", { name: "에이전트 삭제" }));
       await waitFor(() =>
-        expect(container.textContent).toContain(
+        expect(document.body.textContent).toContain(
           "Slack 앱은 삭제했지만 에이전트는 삭제하지 못했습니다.",
         ),
       );

@@ -9,8 +9,11 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
+import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import { SLACK_DOCKER_BLOCK_NOTICES } from "./slack-docker-block-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
@@ -59,8 +62,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
   // A turn whose worker went away. The owner fixed these two lines as
-  // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
-  // sentence ending, unlike the lines around them.
+  // written: they keep a sentence ending of their own.
   workerGone: "하던 턴이 끊겼습니다.",
   workerGoneNote: "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   // A turn its worker ended because the object store stayed unreachable.
@@ -122,9 +124,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 탭에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 에이전트 관리자나 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
-    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 탭에서 승인하면 답해요.",
+    "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 화면에서 승인하면 답해요.",
   callerLimitedRepository:
     "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
   callerLimitedCredential:
@@ -276,7 +278,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 한도를 올려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -311,9 +313,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   egressDenied:
     "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
+  egressDeniedPage: "에이전트 설정 열기",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
-    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 막힌 주소에서 볼 수 있어요.",
+    "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -482,12 +485,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
-  // [Block] on the notice that a repository file turned Docker on.
-  dockerBlock: "막기",
-  dockerBlockAlready: "이미 막혀 있습니다",
-  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
-  dockerBlockUnavailable:
-    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  ...SLACK_DOCKER_BLOCK_NOTICES.ko,
+  ...SLACK_ADDRESS_ASK_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
   routineAlreadyOn: "이 루틴은 이미 켜져 있어요",
@@ -507,12 +506,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineRunStopped: "이 회차는 멈췄어요",
   routineRunFailed: "이 회차는 실패했어요",
   routineRunSkipped: "이 회차는 건너뛰었어요",
-  // What the presser alone is told when a press of the card that asks which
-  // account to try an MCP server with again chose nothing.
-  mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
-  mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
-  mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
-  mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  ...SLACK_ACCOUNT_ASK_NOTICES.ko,
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
     "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
@@ -637,9 +631,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlackタブでこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。エージェントの管理者かワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
-      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlackタブで承認すると応答します。",
+      "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlack画面で承認すると応答します。",
     callerLimitedRepository:
       "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
     callerLimitedCredential:
@@ -741,7 +735,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "お答えが遅れています。順番が来たらこのスレッドで続けてお答えします",
     mentionUnfinished: "回答を終えられませんでした。もう一度送ってください",
     storageLimit:
-      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに上限を上げるよう依頼してください",
+      "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
     workspaceToolsSharedChannel:
@@ -765,8 +759,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
+    egressDeniedPage: "エージェント設定を開く",
     egressDeniedWithheld:
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「ブロックされたアドレス」で確認できます。",
+      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -888,12 +883,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
-    dockerBlock: "ブロック",
-    dockerBlockAlready: "すでにブロックされています",
-    dockerBlockNoRight:
-      "このエージェントのDockerをブロックする権限がありません",
-    dockerBlockUnavailable:
-      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
+    ...SLACK_DOCKER_BLOCK_NOTICES.ja,
+    ...SLACK_ADDRESS_ASK_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
     routineAlreadyOn: "このルーティンはすでに動いています",
     routineResumeNoRight: "このルーティンを再開する権限がありません",
@@ -912,11 +903,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
     routineRunSkipped: "この回はスキップしました",
-    mcpAskExpired:
-      "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
-    mcpAskAlreadyChosen: "この質問にはすでに答えています",
-    mcpAskNotYours: "この質問には依頼した人だけが答えられます",
-    mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    ...SLACK_ACCOUNT_ASK_NOTICES.ja,
     channelNowPublic:
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
@@ -1026,9 +1013,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceStopped:
       "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it in the agent's Slack tab",
+      "This channel isn't connected to this agent yet. Ask an agent manager or a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
-      "This channel is waiting for approval. The agent replies once one of its managers approves the channel in the agent's Slack tab in the web console.",
+      "This channel is waiting for approval. The agent replies once one of its managers approves the channel on the agent's Slack page in the web console.",
     callerLimitedRepository:
       "A limit set on the people who use this agent doesn't allow starting with this repository",
     callerLimitedCredential:
@@ -1127,7 +1114,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "My answer is running late. I'll reply in this thread when it's my turn.",
     mentionUnfinished: "I couldn't finish my answer. Please send it again.",
     storageLimit:
-      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise the limit",
+      "This installation's storage limit has too little room left, so this request was not taken. Ask an owner to raise “Space for received messages”",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
     workspaceToolsSharedChannel:
@@ -1151,8 +1138,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
+    egressDeniedPage: "Open agent settings",
     egressDeniedWithheld:
-      "Some outside addresses were blocked. An agent manager can see them in the console under Blocked addresses.",
+      "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
@@ -1275,12 +1263,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
-    dockerBlock: "Block",
-    dockerBlockAlready: "Docker is already blocked",
-    dockerBlockNoRight:
-      "You don't have permission to block Docker for this agent",
-    dockerBlockUnavailable:
-      "Docker couldn't be blocked right now. Press again in a moment",
+    ...SLACK_DOCKER_BLOCK_NOTICES.en,
+    ...SLACK_ADDRESS_ASK_NOTICES.en,
     routineResumed: "The routine is back on",
     routineAlreadyOn: "This routine is already on",
     routineResumeNoRight:
@@ -1302,11 +1286,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
     routineRunSkipped: "This run was skipped",
-    mcpAskExpired:
-      "This question has closed because its time ran out. Ask again if it is still needed",
-    mcpAskAlreadyChosen: "This question has already been answered",
-    mcpAskNotYours: "Only the person who asked can answer this question",
-    mcpAskChanged: "This button can't be handled. Please ask again",
+    ...SLACK_ACCOUNT_ASK_NOTICES.en,
     channelNowPublic:
       "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",

@@ -44,10 +44,13 @@ import {
   type ParkDeclinedResponse,
   type PendingControlRequest,
   type PendingControlResponse,
+  type PrivateRepositoriesRequest,
+  type PrivateRepositoriesResponse,
   type ProtectedCommitsRequest,
   type ProtectedCommitsResponse,
   parkDeclinedResponseSchema,
   pendingControlResponseSchema,
+  privateRepositoriesResponseSchema,
   protectedCommitsResponseSchema,
   type RegisterPendingRequest,
   type RegisterPendingResponse,
@@ -71,6 +74,9 @@ import {
   sentFilesResponseSchema,
   sessionFileAnswerSchema,
   startupReportResponseSchema,
+  type ToldErrorsRequest,
+  type ToldErrorsResponse,
+  toldErrorsResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -93,7 +99,6 @@ import type { WorkerGatewaySession } from "./worker-host.ts";
 // `approval_remember` is not among them: no server old enough exists.
 const REFUSABLE_CAPABILITIES = [
   "platform_tool_trust",
-  "user_env",
   "permission_rules",
   "response_language",
   "follow_user_language",
@@ -122,6 +127,7 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_stale",
   "workspace_reuse",
   "remote_base_restore",
+  "attached_base_restore",
   "egress_trust",
   "agents_md",
   "session_environment",
@@ -351,6 +357,16 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     );
   }
 
+  privateRepositories(
+    request: PrivateRepositoriesRequest,
+  ): Promise<PrivateRepositoriesResponse> {
+    return this.post(
+      "/private-repositories",
+      request,
+      privateRepositoriesResponseSchema,
+    );
+  }
+
   imagePackages(request: ImagePackagesRequest): Promise<ImagePackagesResponse> {
     return this.post("/image-packages", request, imagePackagesResponseSchema);
   }
@@ -365,6 +381,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   sentFiles(request: SentFilesRequest): Promise<SentFilesResponse> {
     return this.post("/sent-files", request, sentFilesResponseSchema);
+  }
+
+  toldErrors(request: ToldErrorsRequest): Promise<ToldErrorsResponse> {
+    return this.post("/told-errors", request, toldErrorsResponseSchema);
   }
 
   memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {
@@ -583,9 +603,8 @@ function failure(
 ): WorkerGatewayRequestError {
   const error = readApiError(status, payload);
   if (error === null) {
-    // Not the gateway's answer. A proxy on the way says why in plain text
-    // (`egress denied: destination is not allowlisted`), and this message is
-    // the only place that reason shows.
+    // Not the gateway's answer. A proxy of an earlier version says why in
+    // plain text, and this message is the only place that reason shows.
     const said = (body.split("\n", 1)[0] ?? "")
       .replace(/\p{Cc}+/gu, " ")
       .trim()

@@ -3,7 +3,7 @@ export const agentSettingsKo = {
   "agent.unpublished.body":
     "이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다. 시험해 본 뒤 게시하면 담당 팀이 씁니다.",
   "agent.unpublished.failed":
-    "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 설정 탭에서 고치면 시험할 수 있습니다.",
+    "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 모델과 지침에서 고치면 시험할 수 있습니다.",
   "agent.published":
     "게시했습니다. 이제 담당 팀 {team}의 사람이 이 에이전트를 씁니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
@@ -23,7 +23,6 @@ export const agentSettingsKo = {
   "agent.conflict.reload": "최신 상태 불러오기",
   "agent.conflict.reloaded":
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
-  "agent.settings.others": "그 밖",
   "agent.basic.title": "기본",
   "agent.basic.intro": "저장하면 하던 세션도 다음 메시지부터 새 설정을 씁니다.",
   "agent.basic.change": "변경",
@@ -60,7 +59,7 @@ export const agentSettingsKo = {
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
   "agent.draft.done": "이제 이 설정을 씁니다.",
-  "agent.card.copied": "복사했습니다",
+  "agent.card.copied": "복사됨",
   "agent.card.copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
   "agent.readOnly":
     "보기만 할 수 있습니다. 설정은 에이전트 관리자와 오너만 바꿀 수 있습니다.",
@@ -86,7 +85,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "Only this agent's managers and the workspace's owners see this agent. Test it, then publish it for the responsible team.",
   "agent.unpublished.failed":
-    "The settings saved last can't be tested: {reason}. Fix them on the Settings tab to test the agent.",
+    "The settings saved last can't be tested: {reason}. Fix them under Model and instructions to test the agent.",
   "agent.published":
     "Published. The responsible team {team} now uses this agent.",
   "agent.save.savedOnly": "Saved. These settings are not in use yet.",
@@ -108,7 +107,6 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.reload": "Load the latest state",
   "agent.conflict.reloaded":
     "This page showed {seen} as the current settings; they are now {now}. Check the difference below and use those settings again if you still want to.",
-  "agent.settings.others": "Other",
   "agent.basic.title": "Basics",
   "agent.basic.intro":
     "Once saved, sessions under way use the new settings from their next message.",
@@ -174,7 +172,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "このエージェントの管理者とワークスペースオーナーだけがこのエージェントを見られます。テストしてから公開すると担当チームが使えます。",
   "agent.unpublished.failed":
-    "最後に保存した設定ではテストできません: {reason}。設定タブで直すとテストできます。",
+    "最後に保存した設定ではテストできません: {reason}。「モデルと指示」で直すとテストできます。",
   "agent.published":
     "公開しました。担当チーム {team} がこのエージェントを使えます。",
   "agent.save.savedOnly": "保存しました。まだこの設定は使っていません。",
@@ -195,7 +193,6 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.reload": "最新の状態を読み込む",
   "agent.conflict.reloaded":
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
-  "agent.settings.others": "その他",
   "agent.basic.title": "基本",
   "agent.basic.intro":
     "保存すると、進行中のセッションも次のメッセージから新しい設定を使います。",
@@ -233,7 +230,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.retry": "再試行",
   "agent.draft.discard": "破棄",
   "agent.draft.done": "この設定を使い始めました。",
-  "agent.card.copied": "コピーしました",
+  "agent.card.copied": "コピー済み",
   "agent.card.copyFailed":
     "コピーできませんでした。選択して手動でコピーしてください。",
   "agent.readOnly":

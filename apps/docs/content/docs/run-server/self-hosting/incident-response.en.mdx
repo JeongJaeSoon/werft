@@ -1,5 +1,5 @@
 ---
-title: "Security incident response (cutting off a suspect session)"
+title: "Security incident response"
 description: "Stop a suspect session, take back its rights and connections, collect the records, then close it and move to a new session"
 pageId: "P41"
 docType: "Task"
@@ -33,7 +33,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For an open session in the console's session list, press **Owner stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an owner stops it through `POST /v1/workspace/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the owner's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. A `git push` is also refused while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The Audit view screen in the console does not show the revision, so call the API from the primary owner's sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Owner stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an owner stops it through `POST /v1/workspace/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the owner's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. A `git push` is also refused while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The Audit view screen in the console does not show the revision, so call the API from the primary owner's sign-in session ([Sessions outside the share scope](/audit#outside-share-scope)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -52,6 +52,29 @@ A revocation is a stop that can be lifted, and it **does not close the session**
 
 `200` with the time of the revocation (`revoked_at`) means it is revoked, and the session record gets an `execution_revoked` event and a receipt. For a session already revoked, `receipt_id` is null. A closed session is covered too while an execution is bound to it. One whose execution is already gone has nothing to revoke and answers `409 SESSION_CLOSED`.
 
+#### Revoking and restoring execution grants [#execution-restore]
+
+A workspace owner revokes and restores a session's execution grant by calling the API from an owner sign-in session: send `{"reason": "<text>"}` to `POST /v1/workspace/sessions/{id}/execution-revocation` and `POST /v1/workspace/sessions/{id}/execution-restore`. There is no screen for it yet. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
+A revocation an owner cannot restore is restored on the server with the operator CLI:
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
+```
+
+Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.
+
+| Operation | Effect |
+| --- | --- |
+| key revoke | Blocks subsequent API authentication with that key. It does not stop sessions already executing |
+| Execution grant revocation | Revokes the specified session's execution grant and credentials and requests execution termination |
+| Execution grant restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
+
+A session revoked earlier with `grants revoke` on the server, or with no record of who revoked it, is restored only by the operator with `grants restore`. An owner's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
+
+Check the grants output receipt and execution state to distinguish acceptance from actual termination. Restore grants only after the old execution is gone.
+
 ### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
 
 Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses, MCP servers and members are for workspace owners. A personal key is revoked by its maker or a workspace owner, and an agent key by that agent's managers or a workspace owner. In the console, use **Members & teams** (`/members`) and **Workspace settings** (`/settings/workspace`) in the left menu, and revoke a personal key under **My account** › **Personal API keys** (`/account`).
@@ -64,9 +87,9 @@ Take back the connections and credentials the session used. All of these take a 
 | API key | **Revoke** under **Personal API keys** in My account, or on the **Organization API keys** page | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
 | Person | **Members** page | `POST /v1/members/{user_id}/disable` | Takes back that person's sign-ins, personal keys and Slack link at once. Asks that person's running turn to stop and revokes that attempt's credentials, but does not stop the session |
 
-To block that installation's access to GitHub, **Suspend** the App installation in the App installation settings on GitHub. Clone and reads are refused as well as push. Sessions, running turns, model connections, and worker credentials are not stopped, so this does not replace steps 1 and 2. For an App connected through the settings document, after you unsuspend, the api may keep using the token it already holds, so push and a new session's clone can fail. Restart the api, or wait until the token is within 10 minutes of expiry (about 50 minutes after issue for a 1-hour token). Registering the same App key again does not clear it ([GitHub App suspend](/run-server/self-hosting/stop-test-record#app-suspend)).
+To block that installation's access to GitHub, **Suspend** the App installation in the App installation settings on GitHub. Clone and reads are refused as well as push. Sessions, running turns, model connections, and worker credentials are not stopped, so this does not replace steps 1 and 2. For an App connected through the settings document, after you unsuspend, the api may keep using the token it already holds, so push and a new session's clone can fail. Restart the api, or wait until the token is within 10 minutes of expiry (about 50 minutes after issue for a 1-hour token). Registering the same App key again does not clear it ([GitHub App suspend](#app-suspend)).
 
-Find the key that started the session by `created_by_api_key_id` in the owner list `GET /v1/workspace/sessions` (the screen for the owner list is not ready yet; until then, as an exception, call the API from an owner sign-in session). When the maker of a personal key cannot revoke it, an owner [revokes that key alone](/members) or disables that member ([Revocation contacts and execution rights](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). For the detailed rules of allowed addresses and MCP tools, see [Allowed addresses](/agents/network-access) and [Workspace MCP servers](/agents/permissions#workspace-mcp-servers).
+Find the key that started the session by `created_by_api_key_id` in the owner list `GET /v1/workspace/sessions` (the screen for the owner list is not ready yet; until then, as an exception, call the API from an owner sign-in session). When the maker of a personal key cannot revoke it, an owner [revokes that key alone](/members) or disables that member ([Revocation contacts and execution rights](/api-keys#revocation-contacts)). For the detailed rules of allowed addresses and MCP tools, see [Allowed addresses](/agents/network-access) and [Workspace MCP servers](/agents/permissions#workspace-mcp-servers).
 
 ### 4. Collect the records [#4-기록-모으기]
 
@@ -74,11 +97,11 @@ Before closing the session, collect where it tried to go and what it called. Clo
 
 | Record | Where | What is kept |
 | --- | --- | --- |
-| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Blocked addresses** tab of Website access | The host and port the proxy refused, and the turn. No path is kept. An owner or a manager of that agent reads them with a sign-in session; API keys are refused |
+| Refused connections | `GET /v1/sessions/{id}/egress-denials`, the **Access log** tab of Website access | The host and port the proxy refused, and the turn. No path is kept. An owner or a manager of that agent reads them with a sign-in session; API keys are refused |
 | Tool calls | `GET /v1/sessions/{id}/turns`, `GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | Per turn, the tool name, kind, target and whether it failed. For `run`, the target is the command's name only. `tool-calls` is read with a signed-in session; an API key is refused |
 | Allowed connections | `Egress allowed` lines of the egress proxy log | One line once the connection is open. Host, port, the address connected to, and `session_id` and `attempt_id`. When the proxy cannot tell whose connection it is, there is no `session_id`, only `identity_missing` |
 | Connections opened by a workspace allowance | `Egress allowed by the workspace` lines | An extra line only for connections opened through an allowed address. Host, port, the address connected to, and the scope. There is no `session_id`; match it by time and host with the `Egress allowed` line of the same connection |
-| Connection counts and bytes of allowed connections | The access log (database table `egress_accesses`). A session's lines are read with `GET /v1/sessions/{id}/egress-accesses`. A session the caller cannot read is 404; one they can read is 403 unless they are an owner or a manager of the session's agent (`egress_access.read`); API keys are refused. It returns pages, oldest first, with one line per turn, route (`route`) and address (host and port); `turn_id` is null for a way out outside a turn, such as a clone. Each line carries the connection count (`connections`) and the bytes sent and received (`bytes_sent`, `bytes_received`). The same address appears once per turn, so the reader adds up the totals. The `route` query picks one route alone | The number of connections and the bytes sent and received on general connections to addresses the workspace allows. Only requests that carry a session token are counted. The egress proxy sends them to the authorizer's `POST /egress-accesses` every 5 seconds |
+| Connection counts and bytes of allowed connections | The access log (database table `egress_accesses`). A session's lines are read with `GET /v1/sessions/{id}/egress-accesses`. A session the caller cannot read is 404; one they can read is 403 unless they are an owner or a manager of the session's agent (`egress_access.read`); API keys are refused. It returns pages, oldest first, with one line per turn, route (`route`) and address (host and port); `turn_id` is null for a way out outside a turn, such as a clone. Each line carries the connection count (`connections`) and the bytes sent and received (`bytes_sent`, `bytes_received`). The same address appears once per turn, so the reader adds up the totals. The `route` query picks one route alone | The number of connections to addresses the workspace allows, the number of git and public package requests, and the bytes sent and received. Only requests that carry a session token are counted. The egress proxy sends them to the authorizer's `POST /egress-accesses` every 5 seconds |
 | Counts and bytes that did not arrive | `Egress access counts dropped`, `Egress access counts not taken; sent again` and `Egress access counts not sent at stop` lines of the egress proxy log | In that order: a batch dropped because the authorizer answered `400`, `404` or `413` (`404` is logged once), a batch it did not take that is being sent again (logged once per run of failures), and what was left when the proxy stopped. What was dropped or left is missing from the access log |
 | Refused connections in the log | `Egress denied` lines | Host, port and the reason. There is no `session_id`; match by time and host |
 | Connections whose name did not resolve | `Egress lookup failed` (DNS could not resolve the name, so it was refused) and `Egress lookup timed out` (the lookup did not finish in time) lines | Host, port and the reason. There is no `session_id`; match by time and host |
@@ -107,7 +130,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 On Kubernetes, run the same two `grep` commands on the `egress-proxy.log` you saved. `egress-no-session.log` mixes the lines of every session, so pick this session's by time and host.
 
-The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/audit#audit-log)).
 
 ### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 
@@ -144,6 +167,63 @@ Without an API key, close it from a sign-in session. Someone who can control the
 
 Then start the same work in a new session. A new session starts on a new workspace volume and clones the repository from scratch. Terminating and revoking do not revert a push already made, so check the commits on that branch in the repository before starting the new session.
 
+## What each way of stopping halts [#stop-methods]
+
+This is what each way of stopping halts and what it leaves, including the ones the steps above use.
+
+### Session termination [#terminate]
+
+The session closes as soon as it is asked and cannot be opened again. Queued input is cancelled, open questions and approval requests are closed, and the execution is forced down. A turn cut off on the way may stay with an unknown outcome (`outcome_unknown`). Personal API keys keep working.
+
+Check that the receipt is `succeeded`. If it stays `accepted`, the execution has not yet been seen gone, so [revoke its execution](#execution-revocation). To carry on with the work, open a new session ([Close a session](/sessions/close#terminate)).
+
+### Agent emergency stop [#emergency-stop]
+
+Every open task session of the agent stops. Running turns end as failed, and queued input, approval requests, questions, and Slack posts not yet sent are cancelled. A session with a checkpoint is paused. Until the agent is turned on again, it takes no new session or message. Personal API keys keep working.
+
+Fix the cause, then turn the agent back on. Nothing carries on by itself: a person resumes the session, and a cut-off turn goes on only when someone presses **Continue**. Terminate the sessions that must not carry on before you turn the agent on ([Agent emergency stop](/agents/create#emergency-stop)).
+
+### Member disable [#member-disable]
+
+The person's sign-ins, personal API keys, and Slack connection are revoked, and the turns they asked for stop. The session does not stop. Other people's turns go on, and agent API keys are untouched. Open private sessions only that person used take no input until they are enabled again.
+
+A running turn is first asked to stop. If it has not ended within 10 seconds, the worker's credentials are cut off. That leaves a turn with an unknown outcome, so another person's turn waiting in the same session goes on only after a recovery decision. A model connection already open can last a few seconds longer, until the worker goes down.
+
+If the session itself has to stop, terminate it too. If the person knows the value of an agent API key, revoke that key as well. Enabling them again does not run the stopped turns, and they have to sign in again and get new keys.
+
+### Execution revocation [#execution-revocation]
+
+All of the session's worker tokens are revoked in the same request, and the execution is forced down. Queued input is cancelled. The session does not start again until the revocation is lifted. The owner's account and personal API keys, and other sessions, are untouched. A cut-off turn may still need a recovery decision after the execution is gone.
+
+When the investigation is over, lift it with `execution-restore`. It is refused until the execution has been seen gone. Lifting it does not run the session: the session's owner resumes it, or a workspace owner sends a recovery decision.
+
+### What the four have in common [#common]
+
+Queued input covered by a stop is cancelled and does not come back when you turn things on again or lift the revocation. Member disable cancels only that person's input. No cut-off turn runs again by itself.
+
+### GitHub App suspend [#app-suspend]
+
+When you **Suspend** the installation in the App installation settings on GitHub, Werft refuses that installation's GitHub reads and writes. Sessions, running turns, queued input, model connections, and worker credentials are not stopped. Use the means above as well if they have to stop.
+
+For an App connected through the settings document, the api can keep using the token it already had after you unsuspend, so pushes and the clone of a new session may fail. Then do one of the following.
+
+- Restart the api. If you run several, restart all of them.
+- Wait until the token is 10 minutes from expiry. With a 1-hour token that is about 50 minutes after it was issued.
+
+Registering the same App key again does not clear it.
+
+### Pushes after a stop [#push-after-stop]
+
+A `git push` from a session under termination, emergency stop, or execution revocation is refused. A push already received is checked again right before it goes to GitHub, so a stop in the meantime keeps it from going. Member disable does not stop the session, so other people's work and pushes go on.
+
+### Programs inside the session and tokens [#readable-tokens]
+
+A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
+
+### What a stop leaves [#gaps]
+
+No means undoes what has already happened outside (pushes, Slack posts, MCP calls). The session's records and files are not deleted either ([What is kept where](/run-server/self-hosting/data-locations)). [Cut off separately](#3-허용-주소-mcp-키-끊기) the allowed addresses, MCP credentials, and API keys the session used.
+
 ## Verify [#확인]
 
 - The session detail's `admission_state` is `closed` and the close receipt is `succeeded`.
@@ -173,4 +253,4 @@ Then start the same work in a new session. A new session starts on a new workspa
 
 ## Next steps [#다음에-읽을-곳]
 
-[Recovery](/run-server/self-hosting/recover), [First owner and user keys](/run-server/self-hosting/users-and-keys), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/close).
+[Recovery](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation), [Closing and terminating sessions](/sessions/close).

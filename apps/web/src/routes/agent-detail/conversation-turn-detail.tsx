@@ -1,14 +1,12 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   ChannelReadRefusal,
   ConversationProposalEffect,
   ConversationTurnBodyState,
   ConversationTurnChannelReads,
   ReadConversationTurnResponse,
-  StartTaskProposalResponse,
-  TaskProposalStartResult,
   TaskProposalState,
   TaskProposalView,
 } from "@werft-ai/contracts";
@@ -30,18 +28,12 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { channelText } from "../../components/channel-text.ts";
-import { inboxProposalsKey } from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { reasonKey } from "../../components/refusal.ts";
-import {
-  errorKey,
-  type MessageKey,
-  type Translate,
-  useI18n,
-} from "../../i18n/i18n.tsx";
+import { ProposalAnswers } from "../../components/proposal-answers.tsx";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
 // A running turn whose mention is tried again, or waits long: by key, as a
 // later server may name another.
@@ -84,6 +76,8 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_thread: "agent.conversations.tool.read_thread",
   read_channel_summary: "agent.conversations.tool.read_channel_summary",
   read_turns: "agent.conversations.tool.read_turns",
+  find_work: "agent.conversations.tool.find_work",
+  // The two it took the place of, which earlier turns still name.
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
   scheduled_work: "agent.conversations.tool.scheduled_work",
@@ -384,119 +378,6 @@ function Missing({
   );
 }
 
-const START_RESULT_LABEL = {
-  started: "agent.conversations.proposal.start.started",
-  already_started: "agent.conversations.proposal.start.already_started",
-  expired: "agent.conversations.proposal.start.expired",
-  refused: "agent.conversations.proposal.start.refused",
-  unavailable: "agent.conversations.proposal.start.unavailable",
-} as const satisfies Record<TaskProposalStartResult, MessageKey>;
-
-/** A start result as people say it; one a later release added, as named. */
-function startResultText(t: Translate, result: string): string {
-  const key = labelKey(START_RESULT_LABEL, result);
-  return key ? t(key) : result;
-}
-
-const START_REFUSAL = {
-  conversation_withheld: "agent.conversations.proposal.start.withheld",
-} as const satisfies Record<string, MessageKey>;
-
-/** The agent's open proposals as its Proposals tab lists them. */
-export const proposalsKey = (client: ApiClient, agentId: string) =>
-  scopedKey(client, "agent-task-proposals", agentId);
-
-/**
- * A proposal's [Start], pressed here as the person's linked Slack account
- * presses it in its thread; what it came to stays shown once the turn is read
- * again with the proposal started.
- */
-export function ProposalStart({
-  agentId,
-  proposalId,
-  open,
-  onPressed,
-}: {
-  readonly agentId: string;
-  readonly proposalId: string;
-  readonly open: boolean;
-  /** The press is answered, before anything is read again; null when it failed. */
-  readonly onPressed?: (said: StartTaskProposalResponse | null) => void;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<StartTaskProposalResponse | null>(null);
-  const [failed, setFailed] = useState<MessageKey | null>(null);
-  const start = async () => {
-    setBusy(true);
-    setSaid(null);
-    setFailed(null);
-    let answer: StartTaskProposalResponse | null = null;
-    try {
-      answer = await unwrap(
-        client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
-          params: { path: { id: agentId, proposal_id: proposalId } },
-        }),
-      );
-      setSaid(answer);
-    } catch (error) {
-      setFailed(
-        isApiError(error)
-          ? (reasonKey(error, START_REFUSAL) ?? errorKey(error.code))
-          : "error.UNKNOWN",
-      );
-    } finally {
-      setBusy(false);
-    }
-    onPressed?.(answer);
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "agent-conversation-turn", agentId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: proposalsKey(client, agentId),
-      }),
-      queryClient.invalidateQueries({ queryKey: inboxProposalsKey(client) }),
-    ]);
-  };
-  return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      {open ? (
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy}
-          once={true}
-          onClick={() => void start()}
-        >
-          {t("agent.conversations.proposal.start")}
-        </Button>
-      ) : null}
-      {said?.reason === "unlinked" ? (
-        <Text variant="sub" role="status">
-          {t("agent.conversations.proposal.start.unlinked")}{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/account" hash="linked-accounts">
-              {t("dm.composer.slackLink")}
-            </RouterLink>
-          </Link>
-        </Text>
-      ) : said ? (
-        <Text variant="sub" role="status">
-          {startResultText(t, said.result)}
-        </Text>
-      ) : null}
-      {failed ? (
-        <Text variant="sub" role="alert">
-          {t(failed)}
-        </Text>
-      ) : null}
-    </div>
-  );
-}
-
 function TurnBody({
   read,
   agentId,
@@ -615,9 +496,10 @@ function TurnBody({
         <Part title={t("agent.conversations.detail.proposal")}>
           <Text variant="sub">{proposalStatus(t, proposal)}</Text>
           {proposal.id && !turn.withheld ? (
-            <ProposalStart
+            <ProposalAnswers
               agentId={agentId}
               proposalId={proposal.id}
+              teamId={turn.slack_thread?.team_id}
               open={proposal.state === "open"}
             />
           ) : null}

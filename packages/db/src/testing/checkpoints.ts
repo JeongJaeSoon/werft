@@ -44,6 +44,7 @@ export function commitCheckpoint(
       ...(input.outputsDigest === undefined
         ? {}
         : { outputsDigest: input.outputsDigest }),
+      changedOutputs: input.changedOutputs,
       ...(input.runtime === undefined ? {} : { runtime: input.runtime }),
       changes: input.changes,
     });

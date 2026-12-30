@@ -74,6 +74,20 @@ export const RECEIPT_OPERATION_VALUES = [
   "enable_member",
   "disable_user",
   "enable_user",
+  // Signing in and personal API keys turned off, and on again, for someone the
+  // workspace cannot do without.
+  "block_member",
+  "unblock_member",
+  // What was left of a disabled person's access, ended by the server later.
+  "finish_disable_member",
+  // One of a person's Slack accounts was deactivated while another is not.
+  "note_slack_deactivation",
+  // Their personal memory, deleted some time after they were disabled.
+  "delete_departed_memory",
+  // What telling a service to revoke a connection's token came to, and an
+  // owner saying they cut off by hand what it could not.
+  "revoke_mcp_token",
+  "confirm_mcp_token_revoked",
   "create_agent",
   "update_agent",
   "save_agent_settings",
@@ -522,7 +536,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "hide_conversation",
   "restore_conversation",
   "refuse_hide_request",
-  // The primary owner's delete of a hidden conversation, put off for its days
+  // An owner's delete of a hidden conversation, put off for its days
   // and taken back within them, and the delete carried out: the same, and
   // counts.
   "schedule_conversation_deletion",
@@ -547,6 +561,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // What an agent did for the person who asked, in its session or its
+  // conversation: a wait it set, or work it handed to another agent. Which one,
+  // and never its note, its title or a word of the work.
+  "arm_wait",
+  "hand_off_work",
   // A wait a session armed, turned off by a person from the console: which one
   // and its session; never its note.
   "cancel_wait",

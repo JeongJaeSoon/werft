@@ -97,7 +97,7 @@ export function SettingRow({
         >
           {description ? (
             labelled ? (
-              <FieldDescription className={cn(DESCRIPTION, "nth-last-2:mt-0")}>
+              <FieldDescription className={cn(DESCRIPTION, "mt-0!")}>
                 {description}
               </FieldDescription>
             ) : (

@@ -114,8 +114,7 @@ const ROWS: [string[], Verdict, Verdict][] = [
   [P.rgHidden.ask, "ask", "classifier"],
   [P.dev.ask, "ask", "classifier"],
   [P.shellWrappers, "deny", "deny"],
-  [allowed.filter((p) => !P.autoShellAllow.includes(p)), "allow", "classifier"],
-  [P.autoShellAllow, "allow", "allow"],
+  [allowed, "allow", "classifier"],
 ];
 
 describe("the permissions page lists the workspace policy", () => {

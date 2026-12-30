@@ -132,10 +132,10 @@ export async function teamHasManager(
 }
 
 /**
- * After a person is disabled in `workspaceId` (or everywhere): the agents
+ * Of a person who is disabled in `workspaceId`, or would be: the agents
  * of that workspace whose managing team they managed, held to the rule, that
- * now has no active manager. The disable is never refused; this is what it
- * warns of. The teams are locked first, as `agentsLeftEmpty` does.
+ * has no active manager without them. The disable is never refused; this is
+ * what it warns of. The teams are locked first, as `agentsLeftEmpty` does.
  */
 export async function agentsEmptiedByDisable(
   tx: Database,
@@ -154,7 +154,7 @@ export async function agentsEmptiedByDisable(
     tx,
     workspaceId,
     managing.map((agent) => agent.managingTeamId),
-    null,
+    userId,
     "manager",
   );
   return agentNamesOf(tx, ids);

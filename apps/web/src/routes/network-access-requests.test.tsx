@@ -38,8 +38,8 @@ const ask = (agentId: string, note: string | null = null) => ({
   agent_id: agentId,
   requested_by: { user_id: USER_ID, display_name: "Owner" },
   note,
-  first_denied_at: AT,
-  last_denied_at: LATER,
+  first_denied_on: AT.slice(0, 10),
+  last_denied_on: LATER.slice(0, 10),
   recorded_denied_turns: 3,
   requested_at: LATER,
 });
@@ -129,6 +129,17 @@ describe("허용 요청 탭", () => {
     expect(row.textContent).toContain("메모: release notes");
     expect(row.textContent).toContain("같은 주소의 이전 요청을 거절함");
     expect(row.textContent).toContain("이유: Use the mirror");
+  });
+
+  test("막힌 턴 수가 없는 요청은 막힌 날만 보인다", async () => {
+    const { recorded_denied_turns: _, ...uncounted } = ask(AGENT);
+    renderAt(PAGE, routes([request({ agents: [uncounted, ask(OTHER)] })]));
+    await requestsTab();
+    const lines = await screen.findAllByText(/요청한 사람 Owner/);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.textContent).toMatch(/ · 막힘 · 처음 \S.* · 마지막 \S/);
+    expect(lines[0]?.textContent).not.toMatch(/턴|0개|undefined|세션/);
+    expect(lines[1]?.textContent).toContain("막힌 턴 3개");
   });
 
   test("[보안] 허용: 고른 범위를 보내고, 서버가 사설이라고 답하면 확인 뒤에만 acknowledge_private를 싣는다", async () => {
@@ -323,9 +334,7 @@ describe("허용 요청 탭", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
-      await within(dialog).findByText(
-        /이 주소와 포트로는 자격 증명이 실려 갑니다/,
-      ),
+      await screen.findByText(/이 주소와 포트로는 자격 증명이 실려 갑니다/),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
       { decision: "allow", scope: "workspace", methods: READ_ONLY },
@@ -349,7 +358,7 @@ describe("허용 요청 탭", () => {
     });
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
       ),
     ).toBeDefined();
@@ -379,7 +388,7 @@ describe("허용 요청 탭", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 거절하세요. 요청은 열린 채 남았습니다.",
       ),
     ).toBeDefined();

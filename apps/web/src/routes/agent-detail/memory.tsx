@@ -38,6 +38,7 @@ import {
   DialogTrigger,
   EmptyState,
   Link,
+  RefusalNote,
   RowLines,
   SettingsSection,
   Skeleton,
@@ -55,7 +56,6 @@ import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
 import {
   PHONE_LINE,
@@ -187,31 +187,28 @@ export function MemoryTab({
   agentId,
   teamId,
   manages,
-  mounted,
 }: {
   readonly agentId: string;
   /** The team that manages the agent now. */
   readonly teamId: string | null;
   /** Owner or the agent's manager: who the server answers. */
   readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   if (!manages) {
-    return <Text variant="sub">{t("agent.memory.forbidden")}</Text>;
+    return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
   }
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <MemorySettings agentId={agentId} enabled={mounted}>
-        <MemoryCount agentId={agentId} enabled={mounted} />
+      <MemorySettings agentId={agentId} enabled>
+        <MemoryCount agentId={agentId} enabled />
       </MemorySettings>
-      <IndexNotice agentId={agentId} enabled={mounted} />
+      <IndexNotice agentId={agentId} enabled />
       <MemoryFiles
         agentId={agentId}
         teamId={teamId}
-        enabled={mounted}
-        unwritten={<NotWritten agentId={agentId} enabled={mounted} />}
+        enabled
+        unwritten={<NotWritten agentId={agentId} enabled />}
       />
     </div>
   );
@@ -581,13 +578,7 @@ function EraseRevision({
         busy={erase.isPending}
         onConfirm={() => erase.mutate()}
       />
-      {refused === null ? null : (
-        // Under the buttons, not beside them: a refusal is longer than a
-        // narrow cell has room for next to them.
-        <div className="basis-full">
-          <OutcomeLine outcome={{ kind: "error", text: refused }} />
-        </div>
-      )}
+      <RefusalNote>{refused}</RefusalNote>
     </>
   );
 }

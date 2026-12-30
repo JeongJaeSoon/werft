@@ -76,7 +76,7 @@
 | --- | --- |
 | 에이전트가 그 채널에서 끼어든 글의 기록 | `conversation_engagements` |
 | 채널 요약과 그 이력 | `channel_summaries`와 딸린 줄 |
-| 대화 턴과 일을 시작한 루틴 턴. 대기 줄, 주제의 엔진 장부, 그 턴이 제안한 작업, 그 턴이 걸어 둔 기다림도 함께 | `conversation_turns`, `conversation_turn_queue`, `conversation_topic_sessions`, `task_proposals`, `agent_waits` |
+| 대화 턴과 일을 시작한 루틴 턴. 대기 줄, 주제의 엔진 장부, 그 턴이 받은 작업의 번호, 그 턴이 제안한 작업, 그 턴이 걸어 둔 기다림도 함께 | `conversation_turns`, `conversation_turn_queue`, `conversation_topic_sessions`, `agent_work_reads`, `task_proposals`, `agent_waits` |
 | 그 턴이 다른 에이전트에게 맡긴 일의 글. 행은 남기고 맡긴 일은 끝냄 | `agent_handoffs`, `handoff_messages` |
 | 둘러보기 루틴이 그 채널에 올렸거나 올릴 제안 | `task_proposals` |
 | 위의 턴과 제안이 Slack에 올린 글과 올리려던 글의 발송 줄 | `slack_outbox` |
@@ -99,7 +99,7 @@
 
 ## 숨긴 대화를 삭제할 때
 
-프라이머리 오너가 예약한 삭제는 스레드나 DM 주제 하나를 지웁니다([`conversation-deletion.ts`](../../packages/db/src/surface/conversation-deletion.ts)). 앞의 표에서 "남김"인 `conversation_turns`도 이때는 행째 지우고, 세션은 정리와 같은 길로 비웁니다. 감사, 비용, 모델 호출의 행은 남고 `receipts`의 글만 비웁니다. 열마다 무엇이 남는지는 [`words-at-deletion.ts`](../../packages/db/src/testing/words-at-deletion.ts)가 정하고 시험이 지킵니다. 글을 담는 새 열은 거기에도 적습니다. 둘러보기 제안과 그 발송 줄은 채널 기록을 지울 때와 같은 함수(`deleteLookAroundProposals`)가 지웁니다.
+오너가 예약한 삭제는 스레드나 DM 주제 하나를 지웁니다([`conversation-deletion.ts`](../../packages/db/src/surface/conversation-deletion.ts)). 앞의 표에서 "남김"인 `conversation_turns`도 이때는 행째 지우고, 세션은 정리와 같은 길로 비웁니다. 감사, 비용, 모델 호출의 행은 남고 `receipts`의 글만 비웁니다. 열마다 무엇이 남는지는 [`words-at-deletion.ts`](../../packages/db/src/testing/words-at-deletion.ts)가 정하고 시험이 지킵니다. 글을 담는 새 열은 거기에도 적습니다. 둘러보기 제안과 그 발송 줄은 채널 기록을 지울 때와 같은 함수(`deleteLookAroundProposals`)가 지웁니다.
 
 ## 새 기록을 더하는 법
 

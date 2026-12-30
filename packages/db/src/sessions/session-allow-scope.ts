@@ -32,11 +32,6 @@ export function sessionAllowLasts(
   call: {
     attemptId: string;
     inputHash: string;
-    /**
-     * An older worker asks before the report that it spent a grant lands:
-     * only a grant it gave up covers nothing.
-     */
-    olderWorker?: boolean;
   },
 ): SQL | undefined {
   return and(
@@ -58,10 +53,7 @@ export function sessionAllowLasts(
       ),
       and(
         eq(permissionGrants.attemptId, call.attemptId),
-        or(
-          isNotNull(permissionGrants.consumedAt),
-          call.olderWorker ? isNull(pendingRequests.settledAt) : undefined,
-        ),
+        isNotNull(permissionGrants.consumedAt),
       ),
     ),
     notStartedOver(db),

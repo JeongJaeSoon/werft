@@ -23,20 +23,20 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/memory-harvest": "other",
   "/session-file": "other",
   "/sent-files": "finishing",
+  "/told-errors": "other",
   "/restore-plan": "other",
   "/ready": "other",
-  "/session-allow": "finishing",
   "/allow-check": "finishing",
   "/register-pending": "finishing",
   "/pending-control": "other",
   "/park-declined": "finishing",
-  "/request-park": "finishing",
   "/invalidate-approval-checkpoint": "other",
   "/finalize": "finishing",
   "/release": "finishing",
   "/image-packages": "other",
   "/startup": "other",
   "/attached-environment": "other",
+  "/private-repositories": "other",
 };
 
 const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {

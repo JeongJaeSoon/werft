@@ -79,7 +79,6 @@ export const agentReleaseIdSchema = opaqueIdSchema;
 export const surfaceBindingIdSchema = z.uuid();
 export const sessionLinkIdSchema = z.uuid();
 export const installationIdSchema = z.uuid();
-export const memoryIdSchema = z.uuid();
 export const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
 // The commit a session fetched an attached repository at first, which every
 // later fetch of it in that session takes again, whatever the branch did

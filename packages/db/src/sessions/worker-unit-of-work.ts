@@ -18,6 +18,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   bootGeneration,
   budgetExceeded,
+  type ChangedOutput,
   type CheckpointChanges,
   type CheckpointStateInput,
   type CheckpointStateResult,
@@ -572,14 +573,16 @@ export async function advanceCheckpointPointer(
     turnRowId: number | null;
     now: Date;
     versionsHeld: boolean;
-    transcriptBytes?: number;
-    runtime?: RuntimeFingerprint;
+    transcriptBytes?: number | undefined;
+    runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
-    outputsDigest?: string | null;
+    outputsDigest?: string | null | undefined;
+    changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
+    remoteBaseAttached?: string[] | null | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -618,7 +621,9 @@ export async function advanceCheckpointPointer(
     outputsRecorded: input.outputs !== undefined,
     outputsDigest:
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
+    changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
+    remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -844,9 +849,8 @@ async function parkOnApprovalCheckpoint(
       ? {}
       : { transcriptBytes: checkpoint.transcriptBytes }),
     ...(promotedRuntime === null ? {} : { runtime: promotedRuntime }),
-    ...(checkpoint.remoteBaseCommit === null
-      ? {}
-      : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
+    remoteBaseCommit: checkpoint.remoteBaseCommit ?? undefined,
+    remoteBaseAttached: checkpoint.remoteBaseAttached,
   });
   if (advanced.outcome !== "committed") return false;
   // No out/ list is kept for an approval checkpoint, so whether it changed is
@@ -1307,6 +1311,7 @@ async function workerCannotCarry(
     | "workspaceRestore"
     | "workspaceStale"
     | "remoteBaseRestore"
+    | "attachedBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
@@ -1957,7 +1962,7 @@ export function createPostgresWorkerUnitOfWork(
           .select({ id: sessions.id })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
-          .for("update");
+          .for("no key update");
         // Then the attempt row, which serializes the exchanges the proxy
         // refuses at once, so the check below and the insert see each other.
         const [attempt] = await tx
@@ -1970,7 +1975,7 @@ export function createPostgresWorkerUnitOfWork(
             ),
           )
           .limit(1)
-          .for("update");
+          .for("no key update");
         if (!attempt) return { recorded: false };
         const [seen] = await tx
           .select({ id: events.id })
@@ -2128,7 +2133,7 @@ export function createPostgresWorkerUnitOfWork(
         const { delivered, memory, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
-          await recordCutOff(tx, turn.id, delivered.record);
+          await recordCutOff(tx, turn.id, delivered);
           await tx
             .update(queueMessages)
             .set({
@@ -2559,19 +2564,15 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
             versionsHeld: input.checkpointVersionsHeld === true,
-            ...(input.checkpointTranscriptBytes === undefined
-              ? {}
-              : { transcriptBytes: input.checkpointTranscriptBytes }),
+            transcriptBytes: input.checkpointTranscriptBytes,
             ...(input.checkpointOutputs === undefined
               ? {}
               : { outputs: input.checkpointOutputs }),
-            ...(input.checkpointOutputsDigest === undefined
-              ? {}
-              : { outputsDigest: input.checkpointOutputsDigest }),
+            outputsDigest: input.checkpointOutputsDigest,
+            changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
-            ...(input.checkpointRuntime === undefined
-              ? {}
-              : { runtime: input.checkpointRuntime }),
+            remoteBaseAttached: input.checkpointRemoteBaseAttached,
+            runtime: input.checkpointRuntime,
             changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
@@ -2865,19 +2866,15 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: target.turnRowId,
           now,
           versionsHeld: input.checkpointVersionsHeld === true,
-          ...(input.checkpointTranscriptBytes === undefined
-            ? {}
-            : { transcriptBytes: input.checkpointTranscriptBytes }),
+          transcriptBytes: input.checkpointTranscriptBytes,
           ...(input.checkpointOutputs === undefined
             ? {}
             : { outputs: input.checkpointOutputs }),
-          ...(input.checkpointOutputsDigest === undefined
-            ? {}
-            : { outputsDigest: input.checkpointOutputsDigest }),
+          outputsDigest: input.checkpointOutputsDigest,
+          changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
-          ...(input.checkpointRuntime === undefined
-            ? {}
-            : { runtime: input.checkpointRuntime }),
+          remoteBaseAttached: input.checkpointRemoteBaseAttached,
+          runtime: input.checkpointRuntime,
           changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {

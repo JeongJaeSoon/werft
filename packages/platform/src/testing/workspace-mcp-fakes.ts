@@ -3,6 +3,10 @@ import {
   type WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Photo } from "../access-control/ports/profile-store.ts";
+import type {
+  McpTokenRevocationStore,
+  McpTokenRevocationTry,
+} from "../extensions/ports/mcp-token-revocations.ts";
 import {
   type OutboundHttp,
   type OutboundRequest,
@@ -284,6 +288,7 @@ export function memoryWorkspaceMcpStore(
   const rows = new Map<string, Stored>();
   const inactive = new Set<string>();
   const icons = new Map<string, Photo>();
+  const booked = new Map<string, McpTokenRevocationTry>();
   const serviceKeys = new Map<string, ServiceAccountKey>();
   const personOf = (userId: string): WorkspaceMcpPerson => ({
     userId,
@@ -598,7 +603,13 @@ export function memoryWorkspaceMcpStore(
       }
       const revocation = revocationOf(stored);
       dropConnection(stored, true);
-      return { outcome: "disconnected", record: copy(stored), revocation };
+      const record = copy(stored);
+      if (revocation === null) {
+        return { outcome: "disconnected", record, revocationId: null };
+      }
+      const id = crypto.randomUUID();
+      booked.set(id, { id, attempt: 0, server: record, revocation });
+      return { outcome: "disconnected", record, revocationId: id };
     },
     async credentialOf(
       workspaceId,
@@ -859,8 +870,21 @@ export function memoryWorkspaceMcpStore(
     },
   };
 
+  const tokenRevocations: McpTokenRevocationStore = {
+    async claim(id) {
+      const tried = id === undefined ? [...booked.values()][0] : booked.get(id);
+      return tried ? { ...tried, attempt: tried.attempt + 1 } : null;
+    },
+    async settle(tried, outcome) {
+      if (outcome === "later") booked.set(tried.id, tried);
+      else booked.delete(tried.id);
+    },
+  };
   return {
     store,
+    tokenRevocations,
+    /** The tokens set aside to be revoked, by id. */
+    booked,
     inactive,
     /** What the store holds for a server, credentials included, for assertions. */
     stored: (serverId: string) => rows.get(serverId),

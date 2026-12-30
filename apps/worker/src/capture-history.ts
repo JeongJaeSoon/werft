@@ -1,6 +1,7 @@
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
   CHECKPOINT_UPSTREAM_PREFIX,
+  type CheckpointAttachedBase,
   type CheckpointMergedCommit,
   MAX_CHECKPOINT_MERGED,
   MAX_CHECKPOINT_SOURCES,
@@ -138,6 +139,87 @@ export async function mergedTips(
     found.push({ commit, ...(branch !== undefined && { branch }) });
   }
   return found;
+}
+
+/**
+ * What a restore is told of `needs`, the commits a light bundle leaves to the
+ * repositories: which attached repository to ask for each, and the `merged`
+ * commits by the needs they came with. `own` and `attached` are what the
+ * bundle was let leave out, and `remote` those the workspace still has.
+ */
+export async function describeNeeds(
+  workspace: Git,
+  needs: readonly string[],
+  {
+    merged,
+    remote,
+    own,
+    attached,
+  }: {
+    merged: readonly CheckpointMergedCommit[];
+    remote: readonly string[];
+    own: readonly string[];
+    attached: readonly CheckpointAttachedBase[];
+  },
+): Promise<{
+  merged?: CheckpointMergedCommit[];
+  attached?: CheckpointAttachedBase[];
+}> {
+  const needsBelow = async (tip: string) => {
+    const below: string[] = [];
+    for (const need of needs) {
+      const reached = await workspace([
+        "merge-base",
+        "--is-ancestor",
+        need,
+        tip,
+      ]);
+      if (reached.code === 0) below.push(need);
+    }
+    return below;
+  };
+  // One left to the remote is told by the commits a restore asks for: what
+  // the session may have pushed is gone with any of those below it.
+  const mergedNeeds = new Map<string, CheckpointMergedCommit>();
+  for (const one of merged) {
+    if (!remote.includes(one.commit)) {
+      mergedNeeds.set(one.commit, one);
+      continue;
+    }
+    for (const commit of await needsBelow(one.commit)) {
+      mergedNeeds.set(commit, { ...one, commit });
+    }
+  }
+  // A commit two repositories have is asked of one, the session's own first.
+  const placed = new Set<string>();
+  const place = async (tips: readonly string[]) => {
+    const commits: string[] = [];
+    for (const tip of tips) {
+      if (!remote.includes(tip)) continue;
+      for (const need of await needsBelow(tip)) {
+        if (placed.has(need)) continue;
+        placed.add(need);
+        commits.push(need);
+      }
+    }
+    return commits;
+  };
+  const attachedNeeds: CheckpointAttachedBase[] = [];
+  if (attached.length > 0) {
+    await place(own);
+    for (const { repositoryId, commits } of attached) {
+      const found = await place(commits);
+      if (found.length > 0) {
+        attachedNeeds.push({ repositoryId, commits: found });
+      }
+    }
+  }
+  return {
+    ...(mergedNeeds.size > 0 && {
+      merged: [...mergedNeeds.values()].slice(0, MAX_CHECKPOINT_MERGED),
+    }),
+    ...(attachedNeeds.length > 0 && { attached: attachedNeeds }),
+  };
 }
 
 /** The local branches kept so a push can name them, newest commit first. */

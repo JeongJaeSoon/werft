@@ -252,9 +252,38 @@ describe("a line to an agent's manager", () => {
     expect(blocks).toContain('"action_id":"docker.block"');
     expect(blocks).toContain(`"value":"{\\"a\\":\\"${agentId}\\"}"`);
     expect(blocks).toContain(
-      `https://console.example/agents/${agentId}?tab=settings`,
+      `https://console.example/agents/${agentId}?tab=runtime`,
     );
   });
+
+  test.each([
+    ["own", "/account#linked-accounts"],
+    ["agent", "/agents/agent-1?tab=mcp"],
+    ["workspace", "/settings/workspace/mcp-servers"],
+  ] as const)(
+    "about work that waits for the %s account has a button to where it is connected",
+    async (account, path) => {
+      await deliver(
+        {
+          ...rowOf("failure_notice", "D0ASKER"),
+          body: {
+            tells: "tool.reconnect",
+            text: "It needs a connection.",
+            connects: { account, again: true },
+            locale: "en",
+          },
+        },
+        "https://console.example",
+      );
+      const url = `https://console.example${path}`;
+      const blocks = JSON.parse(
+        String(fakeSlack.messages[0]?.options?.blocks),
+      ) as { type: string }[];
+      expect(blocks.filter(({ type }) => type === "actions")).toMatchObject([
+        { elements: [{ text: { text: "Connect again" }, url }] },
+      ]);
+    },
+  );
 
   test("about a guest's pause links the agent's channel settings, with no button", async () => {
     const agentId = crypto.randomUUID();

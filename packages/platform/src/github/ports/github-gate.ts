@@ -80,8 +80,9 @@ export type GitHubFailure =
   | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
 
 /**
- * A failed call to GitHub. Carries GitHub's status and request id. Its message
- * may echo what the request sent (dispatch inputs), so only a merge's is kept.
+ * A failed call to GitHub. Carries GitHub's status and request id. What GitHub
+ * said may echo what the request sent (dispatch inputs), so it goes back to the
+ * one who sent it and into no log or receipt.
  */
 export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
@@ -95,23 +96,32 @@ export class GitHubCallError extends OutsideError {
     readonly retryAt: Date | null = null,
     /** Its turn came after the time it had to be sent by: GitHub got nothing. */
     readonly unsent = false,
-    /** GitHub's own words, only for a request that carries no caller value. */
-    readonly said: string | null = null,
+    said: string | null = null,
   ) {
     super(
       "github",
       `GitHub ${what} failed${status === null ? "" : ` (${status})`}`,
     );
+    this.#said = said;
+  }
+
+  readonly #said: string | null;
+  /** GitHub's own words, which no log that writes the error out may hold. */
+  get said(): string | null {
+    return this.#said;
   }
 }
+
+/** How a merge that was sent ended: however reading it fails, it may be done. */
+export const MERGE_RESULT_READ = "pull request merge result";
 
 /** Whether a write that failed with `error` may still have been done. */
 export const leftUnanswered = (error: unknown): boolean =>
   error instanceof ForgeCredentialError
     ? error.unanswered
     : error instanceof GitHubCallError &&
-      !error.unsent &&
-      unansweredStatus(error.status);
+      (error.what === MERGE_RESULT_READ ||
+        (!error.unsent && unansweredStatus(error.status)));
 
 /**
  * What a granted piece of work may call: one repository, one connection,
@@ -229,6 +239,11 @@ export type GitHubSessionGrant = {
   readonly credential: GitCredential;
 };
 
+export type PrivateRepositories = {
+  readonly names: readonly string[];
+  readonly every: boolean;
+};
+
 export interface GitHubGate {
   /**
    * Null when the session's repository is not on GitHub (another host, a
@@ -242,6 +257,17 @@ export interface GitHubGate {
    * work on now, in its release's order; absent, none.
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
+  /**
+   * Those of the repositories the session may work on, its own among them,
+   * that GitHub just said are private, as `<host>/<owner>/<name>`, and
+   * whether that is `every` one, which it is not of none. One GitHub does not
+   * say so of in time is left out: whoever asks takes that one for public.
+   * With `toAttach`, those it may still attach are among them too.
+   */
+  privateRepositories?(
+    sessionId: string,
+    options?: { toAttach: boolean },
+  ): Promise<PrivateRepositories>;
   /**
    * The read-only token the session's own requests to a GitHub API carry,
    * api.github.com unless `at` names an Enterprise Server's: for the
@@ -326,7 +352,8 @@ export type GitHubTokenUse =
   | "release_instructions"
   | "conversation_read"
   | "config_read"
-  | "lockfile_read";
+  | "lockfile_read"
+  | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {

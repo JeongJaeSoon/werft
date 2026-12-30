@@ -18,9 +18,9 @@ import {
   type FollowUpWake,
   type FollowUpWakeInput,
   followUpHold,
+  mergeSources,
   placeSource,
   type StoredSourceSet,
-  sameSource,
   sourceSetOf,
   storedSourceSet,
   turnSources,
@@ -42,7 +42,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { followUpAskerReaches } from "./follow-up-asker.ts";
+import { askedByPerson, followUpAskerReaches } from "./follow-up-asker.ts";
 import { followUpChain } from "./follow-up-chain.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
@@ -312,6 +312,17 @@ export async function dropFollowUpsOfAgent(
   return endOpen(tx, theirs, dropped(reason));
 }
 
+/** Drops the open follow-ups a person asked for, as they are disabled. */
+export async function dropFollowUpsOfPerson(
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+): Promise<void> {
+  const theirs = sql`f.workspace_id = ${person.workspaceId}::uuid
+      AND ${askedByPerson(sql`f.asked_by_kind`, sql`f.asked_by_id`, person)}`;
+  await forgetKeptNotes(tx, theirs);
+  await endOpen(tx, theirs, dropped("asker_gone"));
+}
+
 /** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */
 export function followUpSources(
   stored: unknown,
@@ -329,9 +340,10 @@ export function followUpSources(
   return storedSourceSet({
     ...read,
     direct:
-      answered === null || read.direct.some((key) => sameSource(key, answered))
+      answered === null
         ? read.direct
-        : [...read.direct, answered],
+        : mergeSources([read.direct, [answered]], Number.POSITIVE_INFINITY)
+            .keys,
   });
 }
 

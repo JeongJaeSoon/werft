@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 import { mint } from "@werft-ai/system";
+import type { McpTokenRevocationOutcome } from "../ports/mcp-token-revocations.ts";
 import {
   type ClientAuthMethod,
   type ListedWorkspaceMcpTool,
@@ -704,16 +705,24 @@ export function refreshTokens(
   );
 }
 
+type RevokeInput = ClientCredentials & {
+  pin: WorkspaceMcpOAuthPin;
+  token: string;
+  hint: "refresh_token" | "access_token";
+};
+
 /** RFC 7009, best effort: true when the server took it. */
-export async function revokeToken(
+export const revokeToken = async (
   deps: WorkspaceMcpRemoteDeps,
-  input: ClientCredentials & {
-    pin: WorkspaceMcpOAuthPin;
-    token: string;
-    hint: "refresh_token" | "access_token";
-  },
-): Promise<boolean> {
-  if (input.pin.revocationEndpoint === null) return false;
+  input: RevokeInput,
+): Promise<boolean> => (await askToRevoke(deps, input)) === "revoked";
+
+/** The same, and whether asking again later may end otherwise. */
+export async function askToRevoke(
+  deps: WorkspaceMcpRemoteDeps,
+  input: RevokeInput,
+): Promise<McpTokenRevocationOutcome> {
+  if (input.pin.revocationEndpoint === null) return "refused";
   const form = new URLSearchParams({
     token: input.token,
     token_type_hint: input.hint,
@@ -743,10 +752,16 @@ export async function revokeToken(
       headers,
       body: form.toString(),
     });
-    return response.status === 200;
+    if (response.status === 200) return "revoked";
+    return response.status >= 500 || [408, 425, 429].includes(response.status)
+      ? "later"
+      : "refused";
   } catch (error) {
-    if (error instanceof WorkspaceMcpRemoteError) return false;
-    throw error;
+    if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+    return error.reason === "unreachable" ||
+      error.reason === "installation_hosts_pending"
+      ? "later"
+      : "refused";
   }
 }
 

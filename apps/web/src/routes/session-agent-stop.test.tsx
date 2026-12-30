@@ -403,7 +403,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
     await waitFor(() => expect(resume.hasAttribute("disabled")).toBe(true));
     answer(apiError(409, "REVISION_CONFLICT", "revision moved", false));
     expect(
-      await within(band).findByText(
+      await screen.findByText(
         "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
       ),
     ).toBeTruthy();

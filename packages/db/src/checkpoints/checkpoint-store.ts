@@ -1,8 +1,4 @@
-import {
-  OPEN_PUSH_REQUEST_STATES,
-  WAITING_PUSH_INTENT_STATUSES,
-  WORKSPACE_BASE_MISSING_SUBTYPE,
-} from "@werft-ai/contracts";
+import { WORKSPACE_BASE_MISSING_SUBTYPE } from "@werft-ai/contracts";
 import type {
   CheckpointCollectionFences,
   CheckpointCollectionStore,
@@ -33,8 +29,6 @@ import {
   checkpoints,
   events,
   lostCheckpointNotices,
-  pushIntents,
-  pushRequests,
   sessionForks,
   sessions,
   turns,
@@ -48,7 +42,6 @@ import {
   parentRevisionOf,
   readCheckpointPointer,
 } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 export { CHECKPOINT_OBJECTS_LOST_REASON };
@@ -338,44 +331,17 @@ export function createPostgresCheckpointStore(
       );
     },
 
-    async readPushPinnedRevisions(sessionId: string): Promise<number[]> {
-      // One statement, so one snapshot: an intent turning into a request is
-      // a single transaction, and any snapshot sees the revision in one of
-      // the two. The collector reads the pointer first and this after.
+    async readForkPinnedRevisions(sessionId: string): Promise<number[]> {
+      // A fork still being copied reads this revision's objects by the
+      // versions its request pinned.
       const rows = await db
-        .select({ revision: pushRequests.checkpointRevision })
-        .from(pushRequests)
+        .selectDistinct({ revision: sessionForks.sourceRevision })
+        .from(sessionForks)
         .where(
           and(
-            eq(pushRequests.sessionId, sessionId),
-            inArray(pushRequests.state, [...OPEN_PUSH_REQUEST_STATES]),
+            eq(sessionForks.sourceSessionId, sessionId),
+            inArray(sessionForks.status, ["requested", "copying"]),
           ),
-        )
-        .union(
-          db
-            // The where clause leaves no null; the column type cannot say so.
-            .select({ revision: sql<number>`${pushIntents.pinnedRevision}` })
-            .from(pushIntents)
-            .where(
-              and(
-                eq(pushIntents.sessionId, sessionId),
-                eq(pushIntents.status, "pinned"),
-                isNotNull(pushIntents.pinnedRevision),
-              ),
-            ),
-        )
-        .union(
-          // A fork still being copied reads this revision's objects by the
-          // versions its request pinned.
-          db
-            .select({ revision: sessionForks.sourceRevision })
-            .from(sessionForks)
-            .where(
-              and(
-                eq(sessionForks.sourceSessionId, sessionId),
-                inArray(sessionForks.status, ["requested", "copying"]),
-              ),
-            ),
         );
       return rows.map((row) => row.revision);
     },
@@ -476,8 +442,7 @@ export function createPostgresCheckpointStore(
     async settleCollection(sessionId: string): Promise<boolean> {
       // Closed is final, and a day is past the worker credential's 12 hours
       // (worker-gateway.ts), so no attempt can still write an object here.
-      // updated_at is the close at the latest. Without an open push request
-      // no pin can be released to free more revisions.
+      // updated_at is the close at the latest.
       const settled = await db
         .update(sessions)
         .set({ checkpointCollectionSettledAt: DB_NOW })
@@ -489,10 +454,6 @@ export function createPostgresCheckpointStore(
             // A terminated session is closed while its worker is still going.
             isNull(sessions.executionId),
             lt(sessions.updatedAt, sql`now() - interval '1 day'`),
-            sql`NOT EXISTS (SELECT 1 FROM ${pushRequests} WHERE ${pushRequests.sessionId} = ${sessions.id} AND ${inArray(pushRequests.state, [...OPEN_PUSH_REQUEST_STATES])})`,
-            // A deferred or pinned intent still becomes a request that
-            // pins a revision; the collection is not over while one exists.
-            sql`NOT EXISTS (SELECT 1 FROM ${pushIntents} WHERE ${pushIntents.sessionId} = ${sessions.id} AND ${pushIntents.status} IN (${sqlLiterals(WAITING_PUSH_INTENT_STATUSES)}))`,
           ),
         )
         .returning({ id: sessions.id });

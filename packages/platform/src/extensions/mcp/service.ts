@@ -46,6 +46,7 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import { hashToken } from "../../token-hash.ts";
+import type { McpTokenRevocationStore } from "../ports/mcp-token-revocations.ts";
 import {
   type ManagerCheck,
   WORKSPACE_MCP_WORKSPACE,
@@ -96,6 +97,7 @@ import {
   toolChangesView,
   workspaceMcpServerViewOf,
 } from "./server-view.ts";
+import { createTokenRevoker } from "./token-revoker.ts";
 
 // Workspace MCP servers: owners
 // register, connect and disconnect them from a console session; any member
@@ -105,6 +107,8 @@ import {
 export type WorkspaceMcpServiceDeps = {
   authorization: AuthorizationPolicy;
   store: WorkspaceMcpStore;
+  /** Tokens set aside to be revoked; none without a secret store. */
+  tokenRevocations?: McpTokenRevocationStore | null;
   /** Absent where nothing asks what uses a connection. */
   impact?: WorkspaceMcpImpactStore;
   /** False when the API runs without PLATFORM_SECRET_KEY: nothing can be connected. */
@@ -321,6 +325,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       hint: revocation.hint,
     });
   }
+
+  const { revokeBooked, revokeDue } = createTokenRevoker(deps, remoteFor);
 
   /**
    * Asks the authorization server to revoke what a stored change took out.
@@ -1046,9 +1052,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (result.outcome !== "disconnected") throw notDone(result.outcome);
       return {
         record: result.record,
-        revoked: await revoke(result.revocation, result.record),
+        revoked: await revokeBooked(result.revocationId),
       };
     },
+
+    revokeDue,
 
     /**
      * Sets what the server's tools a tool no owner chose for gets, and the

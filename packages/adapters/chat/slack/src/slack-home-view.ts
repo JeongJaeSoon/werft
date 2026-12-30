@@ -3,19 +3,14 @@ import {
   SLACK_EMOJI_GUIDE,
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
-  type SlackQuestionViewMetadata,
   slackDateTime,
+  slackMcpWaitText,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { AccountNotice } from "@werft-ai/platform";
+import { mcpAskButton } from "./slack-account-ask.ts";
 import { isSafeLink } from "./slack-presentation.ts";
-import {
-  button,
-  escapeMrkdwn,
-  plain,
-  type SlackPrompt,
-  type SlackPromptMessageOptions,
-  slackPromptMessage,
-} from "./slack-prompts.ts";
+import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
   routineLocalTime,
   routineScheduleWords,
@@ -26,8 +21,25 @@ export type HomePlace =
   | { kind: "channel"; channelId: string }
   | { kind: "dm" | "web" };
 
-/** A question or a permission request that waits on the person. */
-export type HomeWaiting = {
+/**
+ * An account of an MCP server that work of the person's stopped for: theirs
+ * to use or not, or one to connect.
+ */
+export type HomeAccountNotice = Pick<
+  AccountNotice,
+  "id" | "need" | "answers" | "serverName" | "sessionId" | "askedAt"
+> & {
+  kind: "account";
+  place: HomePlace;
+  /** Where they connect it; null for one that someone else has to. */
+  connectUrl: string | null;
+};
+
+/** What waits on the person. */
+export type HomeWaiting = HomeRequest | HomeAccountNotice;
+
+/** A question or a permission request. */
+export type HomeRequest = {
   sessionId: string;
   requestId: string;
   kind: "question" | "permission";
@@ -128,6 +140,10 @@ type HomeMessages = Readonly<{
   web: string;
   untitled: string;
   permissionFor: (title: string) => string;
+  /** By what the work needs of the person. */
+  account: Readonly<
+    Record<HomeAccountNotice["need"], (server: string) => string>
+  >;
   lookBack: string;
   /** Ends a look back for good, where a routine is only paused. */
   turnOff: string;
@@ -177,8 +193,6 @@ type HomeMessages = Readonly<{
   notice: string;
   close: string;
   loading: string;
-  /** The window a permission request is answered in. */
-  answerRequest: string;
   /**
    * `link` and `unconfirmed`: to a presser whose account was not confirmed.
    * `move`: what was pressed cannot be done, without saying whether there is
@@ -205,6 +219,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "웹",
     untitled: "제목 없는 작업",
     permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
+    account: {
+      choose: (server) => `이 일에 내 ${server} 계정을 쓸까요?`,
+      connect: (server) => `이 일에는 ${server} 연결이 필요해요`,
+      reconnect: (server) => `이 일을 하려면 ${server}에 다시 연결해야 해요`,
+    },
     lookBack: "리마인드",
     turnOff: "끄기",
     once: (at) => `${at}, 한 번`,
@@ -266,7 +285,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "안내",
     close: "닫기",
     loading: "불러오고 있어요…",
-    answerRequest: "요청에 답하기",
     refused: {
       move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없어요.",
       unlink: "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았어요.",
@@ -292,6 +310,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "無題の作業",
     permissionFor: (title) => `「${title}」の作業が許可を待っています`,
+    account: {
+      choose: (server) => `この作業に自分の${server}アカウントを使いますか？`,
+      connect: (server) => `この作業には${server}への接続が必要です`,
+      reconnect: (server) => `この作業には${server}への再接続が必要です`,
+    },
     lookBack: "リマインド",
     turnOff: "オフにする",
     once: (at) => `${at}、一度だけ`,
@@ -357,7 +380,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "お知らせ",
     close: "閉じる",
     loading: "読み込んでいます…",
-    answerRequest: "リクエストに回答",
     refused: {
       move: "権限がないか、すでに終了しているため、変更できません。",
       unlink:
@@ -384,6 +406,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     web: "Web",
     untitled: "Untitled work",
     permissionFor: (title) => `“${title}” is waiting for permission`,
+    account: {
+      choose: (server) => `Use your ${server} account for this work?`,
+      connect: (server) => `This work needs a connection to ${server}`,
+      reconnect: (server) => `This work needs ${server} connected again`,
+    },
     lookBack: "Reminder",
     turnOff: "Turn off",
     once: (at) => `${at}, once`,
@@ -450,7 +477,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     notice: "Notice",
     close: "Close",
     loading: "Loading…",
-    answerRequest: "Answer the request",
     refused: {
       move: "This can't be changed: it is over, or you don't have permission.",
       unlink:
@@ -465,7 +491,7 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
 // What a list shows on the tab itself; the rest opens in a window.
 const SHOWN_ROWS = 3;
 // A view holds 100 blocks: a window's rows leave room for its last line.
-const WINDOW_ROWS = 95;
+const WINDOW_BLOCKS = 95;
 // A Home view holds 100 blocks; the channels share one line well below that.
 const SHOWN_CHANNELS = 20;
 // Slack refuses a section past 3,000 characters.
@@ -525,7 +551,46 @@ function elapsedText(since: Date | null, now: Date, m: HomeMessages): string {
 
 const requestValue = (value: SlackInteractionValue) => JSON.stringify(value);
 
-function waitingRow(row: HomeWaiting, m: HomeMessages) {
+const connectText = (locale: UserLocale, row: HomeAccountNotice) =>
+  slackMcpWaitText(locale, "connect", {
+    server: row.serverName,
+    again: row.need === "reconnect",
+  });
+
+/** With its answers below it: the side of a section holds one button. */
+function accountRow(
+  row: HomeAccountNotice,
+  m: HomeMessages,
+  locale: UserLocale,
+): unknown[] {
+  const connect = linkTo(connectText(locale, row), row.connectUrl);
+  const said = `${m.account[row.need](words(row.serverName))}\n${placeText(row.place, m)} · ${slackDateTime(row.askedAt)}`;
+  if (row.answers.length === 0) return [section(said, connect)];
+  return [
+    section(said),
+    {
+      type: "actions",
+      elements: [
+        ...(connect === undefined ? [] : [connect]),
+        ...row.answers.map((answer) =>
+          mcpAskButton(locale, row.id, answer === "use" ? "review" : answer),
+        ),
+      ],
+    },
+  ];
+}
+
+function waitingRow(
+  row: HomeWaiting,
+  m: HomeMessages,
+  locale: UserLocale,
+): unknown[] {
+  return row.kind === "account"
+    ? accountRow(row, m, locale)
+    : [requestRow(row, m)];
+}
+
+function requestRow(row: HomeRequest, m: HomeMessages) {
   const title = words(row.text ?? m.untitled);
   return section(
     `${row.kind === "permission" ? m.permissionFor(title) : title}\n${placeText(row.place, m)} · ${slackDateTime(row.askedAt)}`,
@@ -627,20 +692,21 @@ function scheduledRow(
   );
 }
 
+/** The blocks of each row. */
 function rowsOf(
   work: HomeWork,
   list: HomeList,
   locale: UserLocale,
   now: Date,
-): unknown[] {
+): unknown[][] {
   const m = SLACK_HOME_MESSAGES[locale];
   switch (list) {
     case "waiting":
-      return work.waiting.map((row) => waitingRow(row, m));
+      return work.waiting.map((row) => waitingRow(row, m, locale));
     case "running":
-      return work.running.map((row) => runningRow(row, m, now));
+      return work.running.map((row) => [runningRow(row, m, now)]);
     case "scheduled":
-      return work.scheduled.map((row) => scheduledRow(row, m, locale, now));
+      return work.scheduled.map((row) => [scheduledRow(row, m, locale, now)]);
   }
 }
 
@@ -672,7 +738,7 @@ function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
         ? button(m.showAll, SLACK_INTERACTION_ACTIONS.homeShowAll, list)
         : undefined,
     ),
-    ...rows.slice(0, SHOWN_ROWS),
+    ...rows.slice(0, SHOWN_ROWS).flat(),
   ]);
   return work.unread ? [...lists, context(m.unread)] : lists;
 }
@@ -692,26 +758,6 @@ export function slackHomeNoticeView(
   };
 }
 
-/**
- * A permission request as its card in the thread asks it, answered in a
- * window: the same words and buttons, the raw input a card folds laid open.
- */
-export function slackHomePermissionView(
-  asked: Extract<SlackPrompt, { kind: "permission" }>,
-  metadata: SlackQuestionViewMetadata,
-  options: SlackPromptMessageOptions,
-): Record<string, unknown> {
-  const m = SLACK_HOME_MESSAGES[options.locale];
-  return {
-    type: "modal",
-    callback_id: SLACK_HOME_ANSWER_CALLBACK,
-    private_metadata: JSON.stringify(metadata),
-    title: plain(m.answerRequest, 24),
-    close: plain(m.close, 24),
-    blocks: slackPromptMessage(asked, { ...options, inWindow: true }).blocks,
-  };
-}
-
 /** Every row of one list, in a window over the tab. */
 export function slackHomeListView(input: {
   locale: UserLocale;
@@ -722,7 +768,13 @@ export function slackHomeListView(input: {
 }): Record<string, unknown> {
   const m = SLACK_HOME_MESSAGES[input.locale];
   const rows = rowsOf(input.work, input.list, input.locale, input.now);
-  const left = rows.length - WINDOW_ROWS;
+  let blocks = 0;
+  const past = rows.findIndex((row) => {
+    blocks += row.length;
+    return blocks > WINDOW_BLOCKS;
+  });
+  const shown = past === -1 ? rows : rows.slice(0, past);
+  const left = rows.length - shown.length;
   return {
     type: "modal",
     callback_id: SLACK_HOME_LIST_CALLBACK,
@@ -730,7 +782,7 @@ export function slackHomeListView(input: {
     title: plain(m.lists[input.list], 24),
     close: plain(m.close, 24),
     blocks: [
-      ...rows.slice(0, WINDOW_ROWS),
+      ...shown.flat(),
       ...(left > 0
         ? [section(m.moreOnWeb(left), linkTo(m.openWeb, input.webUrl))]
         : []),

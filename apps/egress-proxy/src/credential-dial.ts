@@ -1,15 +1,17 @@
 import { isIP } from "node:net";
-import type { upstreamExchange } from "@werft-ai/system/upstream-http";
+import { upstreamExchange } from "@werft-ai/system/upstream-http";
 import { untilEnded } from "./credential-bodies.ts";
 import {
   addressKeys,
   type addressMemory,
+  type EgressGrant,
   installationHosts,
   installationRefusal,
   portOf,
   privateRefusal,
 } from "./credential-grant.ts";
 import { type Reply, unreached } from "./credential-replies.ts";
+import { reservedSaid, type Said, saidOf } from "./credential-told.ts";
 import { hostKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import {
@@ -42,14 +44,39 @@ export type Dialable = {
   installation?: () => PrivateVerdict | null;
 };
 
-/** Sends one exchange to the address `at` names. */
+/** Sends one exchange of `grant` to the address `at` names, and counts it. */
 export type Send = (
+  grant: EgressGrant,
   upstream: URL,
   at: Dialable,
   exchange: Parameters<typeof upstreamExchange>[1],
   connectTimeoutMs?: number,
+  // Asked once the connection stands, before the request is written.
   beforeRequest?: () => Promise<void>,
 ) => Promise<Response>;
+
+export const createSend =
+  (ca: string | undefined): Send =>
+  (grant, upstream, at, exchange, connectTimeoutMs, beforeRequest) => {
+    const traffic = grant.count?.({
+      host: at.host,
+      port: at.port,
+      network: at.refusal === undefined ? "public" : "private",
+    });
+    return upstreamExchange(
+      {
+        address: at.address,
+        port: at.port,
+        ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
+        ...(beforeRequest === undefined ? {} : { beforeRequest }),
+        tls:
+          upstream.protocol === "https:"
+            ? { serverName: at.host, ...(ca === undefined ? {} : { ca }) }
+            : null,
+      },
+      traffic === undefined ? exchange : { ...exchange, traffic },
+    );
+  };
 
 /**
  * A registered private upstream that the lists as they are once the
@@ -109,7 +136,7 @@ export function createDialing({
   selfAddresses: () => readonly string[];
   logger: ProxyLogger;
   reply: Reply;
-  retryLater: (purpose: EgressPurpose, message: string) => Response;
+  retryLater: (purpose: EgressPurpose, said: Said) => Response;
 }) {
   async function authorizerDestination(host: string): Promise<EgressDecision> {
     try {
@@ -201,13 +228,17 @@ export function createDialing({
         ...fields,
         reason: verdict.reason,
       });
-      return reply(502, "host does not resolve", purpose);
+      return reply(
+        502,
+        saidOf("unconnected", purpose, "host does not resolve"),
+        purpose,
+      );
     }
     logger.warn("Credential route denied", {
       ...fields,
       reason: verdict.reason,
     });
-    return reply(403, PRIVATE_UPSTREAM_REFUSED, purpose);
+    return reply(403, reservedSaid(purpose, PRIVATE_UPSTREAM_REFUSED), purpose);
   }
 
   /**
@@ -240,7 +271,7 @@ export function createDialing({
       ...fields,
       reason: verdict.reason,
     });
-    return reply(403, INSTALLATION_REFUSED, purpose);
+    return reply(403, reservedSaid(purpose, INSTALLATION_REFUSED), purpose);
   }
 
   /** Why one of `addresses` may not be dialled as this proxy's own, or null. */
@@ -274,8 +305,12 @@ export function createDialing({
       reason: verdict.reason,
     });
     return verdict.status === 503
-      ? retryLater(purpose, verdict.reason)
-      : reply(403, "egress denied: the destination is this proxy", purpose);
+      ? retryLater(purpose, saidOf("unchecked", purpose, verdict.reason))
+      : reply(
+          403,
+          reservedSaid(purpose, "egress denied: the destination is this proxy"),
+          purpose,
+        );
   }
 
   /** Where `upstream` may be dialled under `policy`, or the refusal to send. */
@@ -332,13 +367,19 @@ export function createDialing({
           ...fields,
           reason: decision.reason,
         });
-        return unreached(reply(502, decision.reason, purpose));
+        return unreached(
+          reply(502, saidOf("unconnected", purpose, decision.reason), purpose),
+        );
       }
       logger.warn("Credential route denied", {
         ...fields,
         reason: decision.reason,
       });
-      return reply(403, `egress denied: ${decision.reason}`, purpose);
+      return reply(
+        403,
+        reservedSaid(purpose, `egress denied: ${decision.reason}`),
+        purpose,
+      );
     }
     // A privately listed name may resolve publicly for a worker's own
     // traffic, but a name that carries a login stays inside: an internal git
@@ -353,7 +394,10 @@ export function createDialing({
       });
       return reply(
         403,
-        "egress denied: a private upstream resolved publicly",
+        reservedSaid(
+          purpose,
+          "egress denied: a private upstream resolved publicly",
+        ),
         purpose,
       );
     }
@@ -396,7 +440,11 @@ export function createDialing({
         ...fields,
         reason: "an https upstream must be named, not an address",
       });
-      return reply(502, "an https upstream must be named", purpose);
+      return reply(
+        502,
+        reservedSaid(purpose, "an https upstream must be named"),
+        purpose,
+      );
     }
     // The address that was judged, and only it. A POST is never retried
     // against a second address: its body may already have reached the first.

@@ -288,8 +288,11 @@ export async function holdAttemptFence(
   return fenceRejection(row, { ...input, ...attempt }, leaseHeld(attempt, at));
 }
 
-// The session row, then the attempt row, locked for update: every fenced
-// write takes them in this order. Columns come out as s_<column> and
+// The session row, then the attempt row: every fenced write takes them in this
+// order. Not the full update lock, which a row that only references the two
+// would wait on. A stop takes the full one and still waits for this. Nothing
+// under a fence may raise it: a holder of such a reference can be waiting for
+// another row of this transaction. Columns come out as s_<column> and
 // a_<column>.
 export function lockFenceRows(tx: Database, fence: WorkerFence) {
   return tx
@@ -303,7 +306,7 @@ export function lockFenceRows(tx: Database, fence: WorkerFence) {
       and(eq(sessions.id, fence.sessionId), eq(attempts.id, fence.attemptId)),
     )
     .limit(1)
-    .for("update");
+    .for("no key update");
 }
 
 /**

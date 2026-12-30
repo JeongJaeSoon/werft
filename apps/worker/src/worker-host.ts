@@ -647,7 +647,7 @@ export class WorkerHost {
     return this.stopping?.kind;
   }
 
-  private get scope(): WorkerScope {
+  get scope(): WorkerScope {
     if (this.scopeValue === undefined) {
       throw new Error("The worker has no claimed session");
     }

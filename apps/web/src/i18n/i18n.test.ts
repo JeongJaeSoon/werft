@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
+import { AGENT_WHERE } from "@werft-ai/contracts/agent-error";
 import {
   flowEn,
   flowJa,
@@ -19,6 +20,7 @@ import {
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
+import { accessLogEn, accessLogJa, accessLogKo } from "./access-log.ts";
 import {
   achievementRulesEn,
   achievementRulesJa,
@@ -66,6 +68,7 @@ import {
 } from "./agent-isolation.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
+import { agentMenuEn, agentMenuJa, agentMenuKo } from "./agent-menu.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
 import {
   agentOverviewEn,
@@ -424,6 +427,16 @@ describe("i18n", () => {
         Object.keys(ko).sort(),
       );
     }
+  });
+
+  test("the screens an agent sends people to go by the names the console shows", () => {
+    const shown = new Set<string>(Object.values(catalogs.en));
+    const unknown = Object.values(AGENT_WHERE).flatMap(({ menu }) =>
+      menu
+        .split(" > ")
+        .filter((name) => name !== "this agent" && !shown.has(name)),
+    );
+    expect(unknown).toEqual([]);
   });
 
   test("the system settings group and the guidance that names it read the same in each locale", () => {
@@ -1005,6 +1018,8 @@ describe("i18n", () => {
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
+        agentMenuKo,
+        accessLogKo,
         memoryAccessKo,
         usageKo,
         usingAgentsKo,
@@ -1096,6 +1111,8 @@ describe("i18n", () => {
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
+        agentMenuJa,
+        accessLogJa,
         memoryAccessJa,
         usageJa,
         usingAgentsJa,
@@ -1187,6 +1204,8 @@ describe("i18n", () => {
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
+        agentMenuEn,
+        accessLogEn,
         memoryAccessEn,
         usageEn,
         usingAgentsEn,

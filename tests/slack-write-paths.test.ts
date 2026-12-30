@@ -78,8 +78,13 @@ test("each outbox row that names no session is one of these", () => {
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
     [`${db}/action-notices.ts`]: 2,
+    [`${db}/address-asks.ts`]: 1,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
     [`${db}/approval-wait-notices.ts`]: 2,
+    // To the person who asked for the turn, alone in the thread or in their
+    // direct message; so is what became of work that waited for a connection.
+    [`${db}/asker-notices.ts`]: 1,
+    [`${db}/connection-waits.ts`]: 1,
     [`${db}/channel-stop.ts`]: 4,
     [`${db}/code-channel-stops.ts`]: 1,
     // The last edit of a progress post its work left, and a code channel's
@@ -89,9 +94,6 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/ending-notices.ts`]: 1,
     [`${db}/handoff-lines.ts`]: 1,
     [`${db}/isolation-lowered-notices.ts`]: 1,
-    // To the person who asked for the turn, alone in the thread or in their
-    // direct message.
-    [`${db}/mcp-refusal-notices.ts`]: 1,
     [`${db}/memory-channels.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 1,
@@ -139,6 +141,24 @@ test("each row written past the store says which notice it is, but for one that 
   });
 });
 
+// A notice links an address by the name of what it opens, `[name](url)` or
+// `<url|name>`, and never shows the address.
+test("no words of Werft's put an address in them as it is, but for one beside the agent's answer", () => {
+  const bare = uses(
+    /(?: |\\n)\$\{(?:\w+\.)?(?:url|link_url|\w+Url)\}|\\n\$\{link\}/g,
+  );
+  const says = [db, slack, "packages/platform/src/surface"];
+  const notices = "packages/contracts/src/domain/slack-";
+  expect(
+    Object.fromEntries(
+      Object.entries(bare).filter(
+        ([path]) =>
+          path.startsWith(notices) || says.some((dir) => path.startsWith(dir)),
+      ),
+    ),
+  ).toEqual({ [`${slack}/slack-code-channel-pass.ts`]: 1 });
+});
+
 test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
@@ -151,6 +171,8 @@ test("each call that writes in Slack is one of these", () => {
     // The window of an exchange: only the work its presser may see.
     [`${slack}/slack-handoff-line.ts`]: 3,
     [`${slack}/slack-owner-card.ts`]: 3,
+    // The window of a request, to a presser its card would take an answer of.
+    [`${slack}/slack-request-window.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what
@@ -166,6 +188,8 @@ test("each call that writes in Slack is one of these", () => {
     // Posts already up: a card or a notice once it is over, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
     [`${slack}/slack-interactions.ts`]: 5,
+    // One of an emptied session: only how it ended, in fixed words.
+    [`${slack}/slack-post-removals.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.
     [`${slack}/slack-session-handler.ts`]: 1,

@@ -51,6 +51,7 @@ function routes(
 }
 
 const cards = () => document.querySelectorAll("[data-slot=slack-day-result]");
+const note = () => document.querySelector("[data-refusal-note]")?.textContent;
 const count = (card: HTMLElement, label: string) =>
   within(card).getByText(label).closest("div")?.querySelector("dd")
     ?.textContent;
@@ -165,7 +166,7 @@ describe("first day result", () => {
     expect(puts[0]?.body).toEqual({ enabled: false });
     expect(
       await screen.findByText(
-        "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+        "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
       ),
     ).toBeTruthy();
   });
@@ -228,11 +229,11 @@ describe("first day result", () => {
     );
     await user.click(button);
     done();
-    await within(card).findByRole("alert");
+    await waitFor(() => expect(note()).toBeTruthy());
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(1);
   });
 
-  test("a refused turn-off keeps the card and shows the reason", async () => {
+  test("a refused turn-off keeps the card as it was, with the reason in a note", async () => {
     const one = result();
     renderAt(
       TAB,
@@ -245,13 +246,14 @@ describe("first day result", () => {
     const card = await screen.findByRole("region", {
       name: "도우미 에이전트가 하루 동안 조용히 들었습니다",
     });
+    const before = card.textContent;
     await user.click(within(card).getByRole("button", { name: "켜지 않기" }));
-    const alert = await within(card).findByRole("alert");
-    expect(alert.textContent).toContain("먼저 제안하기를 끄지 못했습니다");
+    await waitFor(() => expect(note()).toContain("에이전트"));
+    expect(card.textContent).toBe(before);
     expect(cards()).toHaveLength(1);
     expect(
       screen.queryByText(
-        "먼저 제안하기를 껐습니다. 에이전트의 Slack 탭에서 다시 켤 수 있습니다.",
+        "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
       ),
     ).toBeNull();
   });

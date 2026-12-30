@@ -661,7 +661,7 @@ describe("에이전트 상세의 대화 목록", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TURNS}`]: () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("tab", { name: "대화 기록" });
+    await screen.findByRole("link", { name: "대화 기록" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(reads(api)).toEqual([]);
   });
@@ -1179,7 +1179,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       return { user, part };
     }
 
-    test("an open one's [Start] presses it, says it started, and reads the turn again, the button gone once it started", async () => {
+    test("an open one's [Start] presses it, says it started, and reads the turn again, the button left in its place and held", async () => {
       let reads = 0;
       const { api } = serve([proposing], null, "strict", {
         [`GET ${TURNS}/${id(1)}`]: () => {
@@ -1199,10 +1199,12 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       await user.click(within(part).getByRole("button", { name: "시작" }));
 
       await within(part).findByText("작업을 시작했습니다.");
-      await waitFor(() =>
-        expect(within(part).queryByRole("button", { name: "시작" })).toBeNull(),
-      );
-      expect(part.textContent).toContain("시작됨");
+      await waitFor(() => expect(part.textContent).toContain("시작됨"));
+      expect(
+        within(part)
+          .getByRole("button", { name: "시작" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(
         api.calls.filter((c) => `${c.method} ${c.path}` === START),
       ).toHaveLength(1);
@@ -1254,7 +1256,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       });
       const { user, part } = await openDetail();
       await user.click(within(part).getByRole("button", { name: "시작" }));
-      expect((await within(part).findByRole("alert")).textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
       );
     });
@@ -1435,7 +1437,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
   });
 });
 
-describe("설정 탭의 개인 대화 설정", () => {
+describe("일반 쪽의 개인 대화 설정", () => {
   const TAB = `/agents/${AGENT_ID}?tab=settings`;
   const DM = `/v1/agents/${AGENT_ID}/dm/settings`;
   const empty = () => json(200, { items: [], next_cursor: null });
@@ -1479,7 +1481,7 @@ describe("설정 탭의 개인 대화 설정", () => {
       ).toBe("false"),
     );
     expect(
-      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+      await screen.findByText("개인 대화 설정을 저장했습니다."),
     ).toBeDefined();
     await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
     await waitFor(() =>
@@ -1597,7 +1599,7 @@ describe("설정 탭의 개인 대화 설정", () => {
     await user.click(within(row).getByRole("switch", { name: "개인 대화" }));
     answer();
     expect(
-      await within(row).findByText("개인 대화 설정을 저장했습니다."),
+      await screen.findByText("개인 대화 설정을 저장했습니다."),
     ).toBeDefined();
     expect(sent).toEqual([{ dm_enabled: false }]);
   });
@@ -1615,7 +1617,7 @@ describe("설정 탭의 개인 대화 설정", () => {
       await within(row).findByRole("switch", { name: "개인 대화" }),
     );
     expect(
-      await within(row).findByText(
+      await screen.findByText(
         "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();

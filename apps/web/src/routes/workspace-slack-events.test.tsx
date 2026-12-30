@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackEventsUpdate, SlackSettings } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { eventsBaseOf } from "./workspace-slack-events.tsx";
@@ -126,7 +126,7 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
     expect(area.querySelector("code")?.textContent).toBe(EVENTS);
   });
 
-  test("http, query, 계정 정보는 보내기 전에 막고 칸으로 돌아간다", async () => {
+  test("http, query, 계정 정보는 보내기 전에 막는다", async () => {
     const { api } = renderAt(SLACK, routes(null));
     const user = await setupUser();
     const area = await opened(user);
@@ -140,7 +140,7 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
       await user.type(field(area), value);
       expect(area.textContent).toContain(INVALID);
       await user.click(within(area).getByRole("button", { name: "저장" }));
-      expect(document.activeElement === field(area)).toBe(true);
+      expect(document.activeElement?.textContent).toBe("저장");
       expect(field(area).getAttribute("aria-invalid")).toBe("true");
     }
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
@@ -245,7 +245,7 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
         .map((row) => row.textContent),
     ).toEqual([
       "Release notes보냄",
-      "Triage보냄Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 탭에서 앱을 다시 설치하세요.",
+      "Triage보냄Slack이 새 권한도 함께 받았습니다. 에이전트의 Slack 화면에서 앱을 다시 설치하세요.",
     ]);
     expect(
       within(area).queryByRole("button", {
@@ -254,7 +254,7 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
     ).toBe(true);
   });
 
-  test("서버가 주소를 거절하면 그 이유를 칸 아래에 보인다", async () => {
+  test("서버가 주소를 거절하면 그 이유를 누른 버튼 곁에 보인다", async () => {
     renderAt(SLACK, {
       ...routes(null),
       [`PUT ${API}`]: () =>
@@ -267,8 +267,8 @@ describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
     await waitFor(() => expect(area.textContent).toContain(CONSOLE));
     await user.type(field(area), "https://events.example.test");
     await user.click(within(area).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(area.textContent).toContain(INVALID));
-    expect(document.activeElement === field(area)).toBe(true);
+    expect((await refusalNote()).textContent).toContain(INVALID);
+    expect(field(area).getAttribute("aria-invalid")).toBe("true");
   });
 });
 

@@ -89,7 +89,10 @@ export async function recordEgressAccess(
       id: randomUUID(),
       workspaceId: found.workspaceId,
       agentId: found.agentId,
-      sessionId: found.sessionId,
+      // Held before the row's foreign keys hold the attempt: a lease's end
+      // takes the session first too, and the other order deadlocks with it.
+      sessionId: sql`(SELECT s.id FROM ${sessions} s
+        WHERE s.id = ${found.sessionId}::uuid FOR KEY SHARE)`,
       attemptId: input.attemptId,
       turnId: found.turnId,
       route: input.route,
@@ -207,12 +210,19 @@ export function addEgressAccessBatch(
           workerCredentials.tokenHash,
           batch.tallies.map((tally) => tally.tokenHash),
         ),
-      );
+      )
+      // As in recordEgressAccess, and in the order an emergency stop takes
+      // several sessions.
+      .orderBy(sessions.id)
+      .for("key share", { of: sessions });
     const byHash = new Map(
       tokens.map((token) => [hex(token.tokenHash), token]),
     );
     // One value per row: an insert may not touch the same row twice.
-    const rows = new Map<string, typeof egressAccesses.$inferInsert>();
+    const rows = new Map<
+      string,
+      Omit<typeof egressAccesses.$inferInsert, "allowedBy"> & { allowedBy: SQL }
+    >();
     let skipped = 0;
     for (const tally of batch.tallies) {
       const token = byHash.get(hex(tally.tokenHash));
@@ -253,6 +263,11 @@ export function addEgressAccessBatch(
         hostTruncated: stored.truncated,
         port: tally.port,
         network: tally.network,
+        // The turn that opened it may have ended before its last bytes came.
+        allowedBy: sql`(SELECT e.allowed_by FROM ${egressAccesses} e
+          WHERE e.attempt_id = ${token.attemptId} AND e.route = ${tally.route}
+            AND e.host = ${stored.host} AND e.port = ${tally.port}
+          ORDER BY e.last_at DESC LIMIT 1)`,
         connections: tally.connections,
         bytesSent: tally.bytesSent,
         bytesReceived: tally.bytesReceived,

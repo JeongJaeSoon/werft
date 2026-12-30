@@ -10,6 +10,7 @@ import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
   deliveredTurnInput,
@@ -214,6 +215,48 @@ describe("a checkpoint committed outside a turn", () => {
     ).toEqual([{ revision: 0, turnId: first.id }]);
     // The property the change exists for: no context gap at the exit.
     expect(await gap(sessionId)).toBe(false);
+  });
+
+  test("keeps the out/ files it changed, as the one that ends a turn does", async () => {
+    const sessionId = await sessionWith(A);
+    const fence = fenceOf(sessionId, A);
+    await turn(sessionId, 1, "running", A);
+    const changed = (path: string) => [{ path, sha256: "b".repeat(64) }];
+    const [first, second] = [changed("out/a.md"), changed("out/b.md")];
+    expect(
+      await work().finalizeAtomic({
+        fence,
+        now: AT,
+        turnId: "1",
+        finalizeKey: "k",
+        finalSourceSequence: 0,
+        terminal: {
+          status: "completed",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        budget: { costUsd: 1_000, tokens: null },
+        checkpoint: ref(0),
+        checkpointChangedOutputs: first,
+      }),
+    ).toMatchObject({ outcome: "finalized" });
+    expect(
+      await work().commitCheckpointAtomic({
+        fence,
+        now: AT,
+        turnId: "1",
+        checkpoint: ref(1),
+        checkpointChangedOutputs: second,
+      }),
+    ).toMatchObject({ outcome: "committed" });
+    expect(
+      await db
+        .select({ changed: checkpoints.changedOutputs })
+        .from(checkpoints)
+        .where(eq(checkpoints.sessionId, sessionId))
+        .orderBy(asc(checkpoints.revision)),
+    ).toEqual([{ changed: first }, { changed: second }] as never);
   });
 
   test("answers a resend of the same commit from what is stored, fenced or not", async () => {
@@ -750,18 +793,17 @@ describe("the thread of a session whose idle worker stopped background work", ()
 describe("the next turn's input after an idle worker stopped background work", () => {
   async function delivered(sessionId: string, sequence: number, by = A) {
     const next = await turn(sessionId, sequence, "queued", null);
-    return (
-      await deliveredTurnInput(
-        db,
-        {
-          turn: next,
-          attemptId: `${by}-${sessionId}`,
-          workspaceId: null,
-          redelivery: false,
-        },
-        conversationSessionSourceParticipation,
-      )
-    ).message;
+    const { message } = await deliveredTurnInput(
+      db,
+      {
+        turn: next,
+        attemptId: `${by}-${sessionId}`,
+        workspaceId: null,
+        redelivery: false,
+      },
+      conversationSessionSourceParticipation,
+    );
+    return withoutLastTurn(message);
   }
 
   test("a new worker's first input says what the last one had and this one does not, once", async () => {

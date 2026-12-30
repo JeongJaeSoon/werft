@@ -21,7 +21,7 @@ const PROPOSAL_STARTED: Readonly<Record<UserLocale, string>> = {
   ja: "開始済み",
   en: "Started",
 };
-const VIEW_THREAD: Readonly<Record<UserLocale, string>> = {
+export const VIEW_THREAD: Readonly<Record<UserLocale, string>> = {
   ko: "스레드 보기",
   ja: "スレッドを見る",
   en: "View thread",

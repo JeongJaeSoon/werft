@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { EXCHANGE_REFUSED_BY } from "@werft-ai/platform";
 import {
   budgetRefusalLog,
@@ -75,7 +76,7 @@ test("a refusal of a code and fields this proxy does not know is a refusal with 
       body,
       createProxyLogger("error", () => {}),
     ),
-  ).toEqual({ kind: "refused", status: 403, said: "egress token refused" });
+  ).toEqual({ kind: "refused", status: 403, said: agentError("FORBIDDEN") });
 });
 
 describe("budgetRefusalLog", () => {

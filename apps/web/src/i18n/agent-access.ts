@@ -14,13 +14,6 @@ export const agentAccessKo = {
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
-  "agentEgress.denied.title": "막힌 주소",
-  "agentEgress.denied.description":
-    "이 에이전트의 세션이 접속하려다 막힌 주소와 그 까닭입니다.",
-  "agentEgress.denied.empty": "막힌 주소가 없습니다.",
-  "agentEgress.denied.turns": "턴 {count}개에서 막힘",
-  "agentEgress.denied.first": "처음 {first}",
-  "agentEgress.denied.last": "마지막 {last}",
   "agentEgress.column.address": "주소",
   "agentEgress.column.scope": "허용한 곳",
   "agentEgress.column.secret": "붙는 비밀 값",
@@ -28,13 +21,10 @@ export const agentAccessKo = {
   "agentEgress.lastUsed": "마지막 사용 {last} (UTC)",
   "agentEgress.lastUsed.shared":
     "이 주소와 겹치는 줄이 더 있습니다. 접속한 날짜는 그 주소가 걸리는 줄 모두에 적히며, 어느 줄로 접속했는지는 남지 않습니다.",
-  "agentEgress.column.turns": "막힌 턴",
-  "agentEgress.column.last": "마지막 시도",
-  "agentEgress.column.request": "요청",
   "agentEgress.state.none": "요청 없음",
   "agentEgress.state.open": "요청함",
   "agentEgress.state.allowed": "허용됨",
-  "agentEgress.state.returned": "거절함",
+  "agentEgress.state.returned": "거절",
   "agentEgress.state.cancelled": "담당 팀이 바뀌어 취소됨",
   "agentEgress.state.returnedReason": "거절한 이유: {reason}",
   "agentEgress.allow.action": "허용하기",
@@ -42,6 +32,9 @@ export const agentAccessKo = {
   "agentEgress.allow.body":
     "외부 사이트 접속 설정에서 주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않습니다.",
   "agentEgress.allow.askers": "요청한 에이전트만",
+  "agentEgress.card.body":
+    "이 세션에서 {address} 주소가 막혔습니다. 허용을 요청할 수 있으며, 누르기 전에는 요청이 가지 않습니다.",
+  "agentEgress.card.why": "에이전트가 적은 까닭: {why}",
   "agentEgress.request.action": "허용 요청",
   "agentEgress.request.for": "{address} 허용 요청",
   "agentEgress.request.title": "{address} 허용을 요청할까요?",
@@ -54,8 +47,8 @@ export const agentAccessKo = {
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
   "agentEgress.request.alreadyRequested":
     "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다.",
-  "agentEgress.error.already_allowed":
-    "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+  "agentEgress.request.alreadyAllowed":
+    "이미 허용됨: 워크스페이스 전체나 이 에이전트에 {address} 주소가 이미 허용되어 있습니다.",
   "agentEgress.error.not_denied":
     "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
   "agentEgress.error.web_session_required":
@@ -105,13 +98,6 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
   "agentEgress.private": "Private address",
-  "agentEgress.denied.title": "Blocked addresses",
-  "agentEgress.denied.description":
-    "The addresses this agent's sessions were refused, and why.",
-  "agentEgress.denied.empty": "No refusal is recorded.",
-  "agentEgress.denied.turns": "Refused in {count} turns",
-  "agentEgress.denied.first": "First {first}",
-  "agentEgress.denied.last": "last {last}",
   "agentEgress.column.address": "Address",
   "agentEgress.column.scope": "Allowed for",
   "agentEgress.column.secret": "Secrets sent",
@@ -119,9 +105,6 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.lastUsed": "Last used {last} (UTC)",
   "agentEgress.lastUsed.shared":
     "Another row overlaps this address. A use is shown on every row the address falls under, and which row let the agent through is not recorded.",
-  "agentEgress.column.turns": "Turns refused",
-  "agentEgress.column.last": "Last attempt",
-  "agentEgress.column.request": "Request",
   "agentEgress.state.none": "Not requested",
   "agentEgress.state.open": "Requested",
   "agentEgress.state.allowed": "Allowed",
@@ -133,6 +116,9 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.body":
     "The address is judged as it is when you add one under Website access. An address that cannot be opened is not allowed.",
   "agentEgress.allow.askers": "The agents that asked",
+  "agentEgress.card.body":
+    "{address} was blocked in this session. You can ask to allow it; nothing is sent until you press.",
+  "agentEgress.card.why": "The agent's reason: {why}",
   "agentEgress.request.action": "Ask to allow",
   "agentEgress.request.for": "Ask to allow {address}",
   "agentEgress.request.title": "Ask to allow {address}?",
@@ -145,8 +131,8 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.request.sent": "Asked to allow {address}.",
   "agentEgress.request.alreadyRequested":
     "Already requested: this agent has already asked for {address}.",
-  "agentEgress.error.already_allowed":
-    "Already allowed: this address is allowed for the whole workspace or for this agent.",
+  "agentEgress.request.alreadyAllowed":
+    "Already allowed: {address} is already allowed for the whole workspace or for this agent.",
   "agentEgress.error.not_denied":
     "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
   "agentEgress.error.web_session_required":
@@ -198,13 +184,6 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.scope.workspace": "ワークスペース全体",
   "agentEgress.scope.agent": "このエージェントのみ",
   "agentEgress.private": "プライベートアドレス",
-  "agentEgress.denied.title": "ブロックされたアドレス",
-  "agentEgress.denied.description":
-    "このエージェントのセッションが接続しようとして拒否されたアドレスと、その理由です。",
-  "agentEgress.denied.empty": "ブロックされたアドレスはありません。",
-  "agentEgress.denied.turns": "{count} 回のターンで拒否",
-  "agentEgress.denied.first": "最初 {first}",
-  "agentEgress.denied.last": "最後 {last}",
   "agentEgress.column.address": "アドレス",
   "agentEgress.column.scope": "許可した範囲",
   "agentEgress.column.secret": "付くシークレット",
@@ -212,13 +191,10 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.lastUsed": "最終使用 {last} (UTC)",
   "agentEgress.lastUsed.shared":
     "このアドレスと重なる行がほかにもあります。接続した日付は、そのアドレスが当てはまるすべての行に表示され、どの行で接続したかは記録に残りません。",
-  "agentEgress.column.turns": "拒否されたターン",
-  "agentEgress.column.last": "最後の試行",
-  "agentEgress.column.request": "申請",
   "agentEgress.state.none": "申請なし",
   "agentEgress.state.open": "申請済み",
   "agentEgress.state.allowed": "許可済み",
-  "agentEgress.state.returned": "却下済み",
+  "agentEgress.state.returned": "却下",
   "agentEgress.state.cancelled": "担当チームの変更により取り消し",
   "agentEgress.state.returnedReason": "却下の理由: {reason}",
   "agentEgress.allow.action": "許可する",
@@ -226,6 +202,9 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.body":
     "「外部サイトへのアクセス」でアドレスを追加するときと同じ判定を行います。開けないアドレスは許可されません。",
   "agentEgress.allow.askers": "申請したエージェントのみ",
+  "agentEgress.card.body":
+    "このセッションで {address} がブロックされました。許可を申請できます。押すまで申請は送られません。",
+  "agentEgress.card.why": "エージェントが書いた理由: {why}",
   "agentEgress.request.action": "許可を申請",
   "agentEgress.request.for": "{address} の許可を申請",
   "agentEgress.request.title": "{address} の許可を申請しますか？",
@@ -238,8 +217,8 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.request.sent": "{address} の許可を申請しました。",
   "agentEgress.request.alreadyRequested":
     "申請済み: このエージェントは {address} をすでに申請しています。",
-  "agentEgress.error.already_allowed":
-    "許可済み: このアドレスはワークスペース全体かこのエージェントにすでに許可されています。",
+  "agentEgress.request.alreadyAllowed":
+    "許可済み: {address} はワークスペース全体かこのエージェントにすでに許可されています。",
   "agentEgress.error.not_denied":
     "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
   "agentEgress.error.web_session_required":

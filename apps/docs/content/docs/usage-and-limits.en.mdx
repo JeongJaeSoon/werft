@@ -9,7 +9,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
-| Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Owners set it; owners and the agent's managers can view it |
+| Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers also see the agents they manage; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
@@ -43,7 +43,7 @@ When the agent cannot answer because its budget is short, used up or held by oth
 
 ### Set the budget
 
-1. As an owner, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.
+1. As an owner, open **Agents**, select the agent, and go to its **Budget** page.
 2. Enter an amount in **Monthly budget (USD)**.
 3. Click **Save** in that section.
 
@@ -99,7 +99,7 @@ One turn runs for up to 60 minutes, approval waits included. This time is fixed.
 Changes to session cost and token limits take effect within 10 seconds: lowered limits block a running session's next model call, while raised limits apply the next time the session gets a worker.
 
 - Reaching **Most one session may cost** stops further turns, queued messages, and resumes (incoming messages still queue).
-- **Zero-cost model sessions** (on a `billing: none` connection or a model set to 0 cost, fixed at session creation) ignore the cost limit and enforce only the token limit ([Configure model connections](/run-server/self-hosting/model-connections)).
+- **Zero-cost model sessions** (on a `billing: none` connection or a model set to 0 cost, fixed at session creation) ignore the cost limit and enforce only the token limit ([Connect a model](/run-server/self-hosting/model-connections)).
 - Sessions that count no cost automatically pause between turns every **10,000,000** additional tokens (fixed value). This is not a failure. A message or resume continues the session ([Waiting for approval and resuming](/sessions/waiting-and-resume)). If **Most tokens one session may use** was hit first, an owner must raise the limit to continue.
 
 ### Give-way threshold and conversation turns
@@ -276,5 +276,5 @@ An agent with a budget of 0 never runs, so it has no alerts.
 ## Read next
 
 - [Status and lifecycle](/sessions/lifecycle): session usage APIs and pause states
-- [Configure model connections](/run-server/self-hosting/model-connections): billing modes and zero-cost models
+- [Connect a model](/run-server/self-hosting/model-connections): billing modes and zero-cost models
 - [API guide](/reference/api-guide): querying usage and controlling sessions via HTTP

@@ -178,7 +178,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       merged: "{pr}의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
       closed: "{pr}: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
       push_failed:
-        "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
+        "{pr} 일의 push가 됐는지 알 수 없어요. 여기에 글을 쓰면 이어서 해요.",
     },
     turnOff: "끄기",
     told: {
@@ -266,7 +266,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       merged: "{pr} がマージされました。ここに書き込むと続けます。",
       closed: "{pr} はマージされずに閉じられました。ここに書き込むと続けます。",
       push_failed:
-        "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
+        "{pr} のプッシュができたかどうか分かりません。ここに書き込むと続けます。",
     },
     turnOff: "オフにする",
     told: {
@@ -359,7 +359,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       closed:
         "{pr} was closed without being merged. Write here and I'll carry on.",
       push_failed:
-        "The push for {pr} did not go through. Write here and I'll carry on.",
+        "I can't tell whether the push for {pr} went through. Write here and I'll carry on.",
     },
     turnOff: "Turn off",
     told: {

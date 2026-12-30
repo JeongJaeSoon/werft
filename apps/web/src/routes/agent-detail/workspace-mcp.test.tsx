@@ -19,7 +19,7 @@ import { mcpSignInOf } from "../mcp-sign-in-mark.ts";
 
 const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=mcp`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const id = (n: number) => `3f2b1c4d-0000-4000-8000-00000000000${n}`;
 
@@ -41,7 +41,7 @@ function server(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: "MCP 서버" })).closest(
+  (await screen.findByRole("heading", { level: 2, name: "MCP 서버" })).closest(
     "section",
   ) as HTMLElement;
 const closedSection = section;
@@ -101,9 +101,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       "연결 전에는 도구가 보이지 않습니다.",
     );
     await user.click(within(mcp).getByRole("switch", { name: "srv-2 켜기" }));
-    expect(
-      await within(mcp).findByText("켠 서버를 저장했습니다."),
-    ).toBeDefined();
+    expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
       { server_ids: [id(1), id(2)], seen_server_ids: [id(1), id(2), id(3)] },
     ]);
@@ -158,9 +156,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await user.click(
       await within(mcp).findByRole("switch", { name: "srv-2 켜기" }),
     );
-    expect(
-      await within(mcp).findByText("켠 서버를 저장했습니다."),
-    ).toBeDefined();
+    expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
       { server_ids: [id(1), id(3)], seen_server_ids: [id(1), id(2), id(3)] },
     ]);
@@ -184,7 +180,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       await within(mcp).findByRole("switch", { name: "srv-1 켜기" }),
     );
     expect(
-      await within(mcp).findByText(/워크스페이스에 없는 서버입니다/),
+      await screen.findByText(/워크스페이스에 없는 서버입니다/),
     ).toBeDefined();
     // On opening, before the save and after its refusal.
     await waitFor(() => expect(reads()).toBe(3));
@@ -537,9 +533,7 @@ describe("에이전트 계정 연결", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(mcp).findByText(
-        ko("agentMcpConnection.tokenSaved", "srv-1"),
-      ),
+      await screen.findByText(ko("agentMcpConnection.tokenSaved", "srv-1")),
     ).toBeDefined();
     expect(writes(api).map((c) => [c.method, c.path, c.body])).toEqual([
       ["PUT", `${SERVERS}/${id(1)}/token`, { token: value }],
@@ -629,7 +623,7 @@ describe("에이전트 계정 연결", () => {
       }),
     );
     expect(
-      await within(mcp).findByText(
+      await screen.findByText(
         ko("agentMcpConnection.disconnectedNotRevoked", "srv-1"),
       ),
     ).toBeDefined();

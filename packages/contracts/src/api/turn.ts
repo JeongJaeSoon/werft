@@ -26,6 +26,7 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { messageTextSchema } from "../shared/message-text.ts";
+import { FILES_WITHHELD_VALUES } from "./output.ts";
 import { receiptStatusSchema } from "./receipt.ts";
 import { attemptStateSchema, turnStatusSchema } from "./session.ts";
 
@@ -287,6 +288,10 @@ export const turnSummarySchema = z.object({
     description:
       "The files the agent handed over with its answer, once the turn completed. Absent when there are none, for a deleted source, and from a server before the field.",
   }),
+  files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
+    description:
+      "Present when `files`, `unread_files`, `sent_files` or `unsent_files` leaves out a file that is given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why. Absent otherwise, and from a server before the field.",
+  }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:
       "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
@@ -298,7 +303,7 @@ export const turnSummarySchema = z.object({
   terminal_reason: z.string().min(1).nullable(),
   error_code: z.string().min(1).nullable().default(null).meta({
     description:
-      "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
+      "The code of the error that ended a `failed` turn; the logs, the metrics and the turn's trace carry the same one. When the model gave no answer: `PROVIDER_BUSY` (its provider turned the call away for its load), `PROVIDER_REFUSED` (it did not take the connection's key, permission or payment), `PROVIDER_UNREACHED` (it could not be reached), `PROVIDER_INTERRUPTED` (its answer was cut off partway) or `PROVIDER_FAILED` (any other error of its). Otherwise one of `BACKEND_UNAVAILABLE`, `BUDGET_EXCEEDED`, `CATALOG_MISMATCH`, `FORBIDDEN`, `LAUNCH_FAILED`, `SESSION_STOPPED`, `SOURCE_DELETED`, `TOOL_CALL_LIMIT`, `WORKER_OWNERSHIP_LOST` and `WORKSPACE_QUOTA_EXCEEDED`. More may be added. Null for a turn that did not fail, for a failure no code names, when Slack deleted the message the turn's instruction came from, and from a server before the field.",
   }),
   prepended_turn_id: turnIdSchema.nullable().default(null).meta({
     description:

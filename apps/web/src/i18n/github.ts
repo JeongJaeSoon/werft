@@ -1,6 +1,6 @@
 export const githubKo = {
   "github.description":
-    "에이전트가 저장소를 clone하고, 승인된 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 탭에서 고릅니다.",
+    "에이전트가 저장소를 clone하고, 작업한 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
   "github.newTab": "(새 탭에서 열림)",
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
@@ -258,10 +258,10 @@ export const githubKo = {
     "PR에 코멘트·변경 요청·승인 리뷰를 남깁니다. 리뷰 승인용 App이 있어야 켤 수 있습니다.",
   "github.feature.merge": "PR 병합",
   "github.feature.mergeHint":
-    "사람이 부탁한 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 기본은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 합니다.",
+    "사람이 부탁한 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 기본은 꺼짐이고, 에이전트의 GitHub 화면에서도 켜야 합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
-    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
+    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 화면에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name} App으로 · {using}",
@@ -334,7 +334,7 @@ export const githubKo = {
 
 export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "The GitHub connection agents use to clone repositories, push approved results and open pull requests. Each agent picks its repositories in its own GitHub tab.",
+    "The GitHub connection agents use to clone repositories, push their work and open pull requests. Each agent picks its repositories on its own GitHub page.",
   "github.newTab": "(opens in a new tab)",
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
@@ -595,10 +595,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Leave comments, change requests and approvals on pull requests. Needs a reviewer App.",
   "github.feature.merge": "Merge PRs",
   "github.feature.mergeHint":
-    "Merges a PR when a person asks for it, whoever opened it. The repository's rules decide on required checks and reviews. Off by default, and the agent's GitHub tab must have it on as well.",
+    "Merges a PR when a person asks for it, whoever opened it. The repository's rules decide on required checks and reviews. Off by default, and the agent's GitHub page must have it on as well.",
   "github.ceiling.title": "Features agents may use",
   "github.ceiling.hint":
-    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
+    "The workspace's ceiling. Each agent turns features on on its own GitHub page. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
     "{count} agents turn it on in their current settings",
@@ -673,7 +673,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "エージェントがリポジトリを clone し、承認された結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub タブで選びます。",
+    "エージェントがリポジトリを clone し、作業した結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
   "github.newTab": "(新しいタブで開きます)",
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
@@ -934,10 +934,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "PR にコメント・変更依頼・承認のレビューを残します。レビュー承認用 App があると有効にできます。",
   "github.feature.merge": "PR のマージ",
   "github.feature.mergeHint":
-    "人が依頼した PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
+    "人が依頼した PR をマージします。だれが開いた PR でも対象です。必須チェックとレビューはリポジトリのルールが決めます。既定はオフで、エージェントの GitHub 画面でもオンにする必要があります。",
   "github.ceiling.title": "エージェントが使える機能",
   "github.ceiling.hint":
-    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
+    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub 画面で行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
   "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",

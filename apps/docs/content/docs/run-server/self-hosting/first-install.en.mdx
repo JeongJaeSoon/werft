@@ -80,7 +80,7 @@ Every agent needs a managing team and a fresh installation has none, so create a
 
 ### 7. Install the Slack app and pick a home channel [#7-slack-앱-설치와-홈-채널]
 
-In the **Connect channel** step or the agent detail's **Slack** tab, follow steps 1–3 of [Connect Slack in the console](/integrations/slack).
+In the **Connect channel** step or the agent detail's **Slack** page, follow steps 1–3 of [Connect Slack in the console](/integrations/slack).
 
 1. Choose **Create and install Slack app** and approve the install on Slack's consent screen.
 2. Back in Werft, pick a public channel under **Choose a home channel**.
@@ -107,15 +107,15 @@ Your first install is done when the agent replies in the mention's thread. `/rea
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Create and install Slack app is disabled**: Read the reason below the button. Return to step 5 if the token is missing or must be registered again, or set `CONSOLE_ORIGIN` from step 1 if the console address is unknown.
-- **Events Request URL stays at Waiting for Slack or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** in the **Slack** tab.
-- **No reply after mentioning the agent**: In the **Slack** tab's channel table, check the connection state and the **Enabled** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack action needed** link on the agents list collects what is left to do.
+- **Events Request URL stays at Waiting for Slack or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** on the **Slack** page.
+- **No reply after mentioning the agent**: On the **Slack** page's channel table, check the connection state and the **Enabled** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack action needed** link on the agents list collects what is left to do.
 - **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Do step 8.
 - **Error saying no usable key exists for the model connection**: Add a usable key to the model connection from step 4.
 
 ## Roll back [#되돌리기]
 
-To undo only the Slack setup, disconnect or delete the app under **Danger zone** in the agent's **Slack** tab ([Connect Slack in the console](/integrations/slack)). To stop or remove the server, follow [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) or [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거).
+To undo only the Slack setup, disconnect or delete the app under **Danger zone** on the agent's **Slack** page ([Connect Slack in the console](/integrations/slack)). To stop or remove the server, follow [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) or [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거).
 
 ## Next steps [#다음에-읽을-곳]
 
-[Setup checklist](/run-server/self-hosting#설치-뒤-설정-점검), [Issue per-user keys](/run-server/self-hosting/users-and-keys#2-사용자별-key-발급), [Members](/members), [Slack](/integrations/slack), [GitHub](/integrations/github), [Back up and restore](/run-server/self-hosting/backup-and-restore).
+[Setup checklist](/run-server/self-hosting/after-install#console-settings), [Issue per-user keys](/api-keys), [Members](/members), [Slack](/integrations/slack), [GitHub](/integrations/github), [Back up and restore](/run-server/self-hosting/backup-and-restore).

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { UploadsPurge } from "../checkpoints/index.ts";
 import type {
   SessionPurge,
   SessionPurgeClaim,
@@ -57,6 +58,11 @@ function store(calls: string[], refuse?: string) {
       if (sessionId === refuse) throw new Error("objects refused");
       return { archiveObjects: 1, objects: 4 };
     },
+    async purgeUploads(options: UploadsPurge) {
+      if (options.dryRun || !options.deletedOnly) throw new Error("not asked");
+      if (refuse === "uploads") throw new Error("uploads refused");
+      return 5;
+    },
   };
 }
 
@@ -102,7 +108,20 @@ describe("a run of the purge", () => {
       objects: 8,
       archiveObjects: 2,
       objectsNotCounted: 0,
+      uploads: 5,
     });
+  });
+
+  test("uploads that could not be deleted fail the run, for the next to delete them", async () => {
+    const { calls, steps } = recorded([claimOf("a")]);
+    const heard: string[] = [];
+    const run = await purgeDeletedSessions({
+      objects: store(calls, "uploads"),
+      onFailure: (error) => heard.push(String(error)),
+      steps,
+    });
+    expect(heard).toEqual(["Error: uploads refused"]);
+    expect(run).toMatchObject({ purged: 1, failed: 1, uploads: 0 });
   });
 
   test("a session whose objects could not be deleted keeps every row, and the next session is purged", async () => {
@@ -152,6 +171,7 @@ describe("a run of the purge", () => {
           calls.push(`objects ${sessionId}`);
           return null;
         },
+        purgeUploads: async () => 0,
       }),
     ],
   ] as const)(

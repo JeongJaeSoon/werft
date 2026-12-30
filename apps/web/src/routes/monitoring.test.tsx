@@ -15,7 +15,7 @@ import {
   monitoringResponseSchema,
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   monitoringEn,
   monitoringJa,
@@ -246,7 +246,10 @@ describe("the card", () => {
       }),
     );
     await press("테스트 전송");
-    await said("메트릭 테스트 전송에 실패했습니다.");
+    // Where the button's result goes, not over the page's foot.
+    await within(screen.getByRole("main")).findByText(
+      "메트릭 테스트 전송에 실패했습니다.",
+    );
     expect(screen.getByText("일부 전송 실패")).toBeDefined();
     expect(api.calls.some(({ path }) => path === `${API}/test`)).toBe(true);
   });
@@ -317,20 +320,22 @@ describe("the form", () => {
     expect(document.body.innerHTML.includes(key)).toBe(false);
   });
 
-  test("asks for each field that is empty, at that field, and sends nothing", async () => {
+  test("marks each field that is empty, says the first beside the button, and sends nothing", async () => {
     const { api } = await open(null);
     for (const name of ["로그", "메트릭", "트레이스"])
       await user.click(screen.getByRole("checkbox", { name }));
     await press("테스트 후 연결");
-    for (const text of [
+    expect((await refusalNote()).textContent).toBe(
       "OTLP 엔드포인트를 입력하세요.",
+    );
+    for (const text of [
       "인스턴스 ID를 입력하세요.",
       "전송 항목을 하나 이상 고르세요.",
     ])
-      expect(await screen.findByText(text)).toBeDefined();
+      expect(screen.getByText(text)).toBeDefined();
     const endpoint = screen.getByLabelText("OTLP 엔드포인트");
     expect(endpoint.getAttribute("aria-invalid")).toBe("true");
-    await waitFor(() => expect(document.activeElement).toBe(endpoint));
+    expect(document.activeElement?.textContent).toBe("테스트 후 연결");
     expect(puts(api)).toEqual([]);
   });
 
@@ -343,9 +348,9 @@ describe("the form", () => {
     await type("인스턴스 ID", "1");
     await type(KEY, typedKey());
     await press("테스트 후 연결");
-    expect(
-      await screen.findByText(ko["monitoring.endpoint.invalid"]),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toBe(
+      ko["monitoring.endpoint.invalid"],
+    );
     expect(puts(api)).toEqual([]);
 
     await choose("직접 입력");
@@ -358,7 +363,7 @@ describe("the form", () => {
     ]);
   });
 
-  test("a refused address is said at its field", async () => {
+  test("a refused address is said beside the button, its field marked", async () => {
     await open(
       null,
       answers({
@@ -370,15 +375,11 @@ describe("the form", () => {
     await choose("직접 입력");
     await type("OTLP 엔드포인트", "http://otlp.example.com");
     await press("테스트 후 연결");
-    expect(
-      await screen.findByText(ko["monitoring.failure.https_required"]),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toBe(
+      ko["monitoring.failure.https_required"],
+    );
     const endpoint = screen.getByLabelText("OTLP 엔드포인트");
     expect(endpoint.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      screen.getByText("연결되지 않았습니다. 고친 뒤 다시 시도하세요."),
-    ).toBeDefined();
-    await waitFor(() => expect(document.activeElement).toBe(endpoint));
   });
 
   test("Langfuse asks for its region first and takes traces alone", async () => {
@@ -425,9 +426,9 @@ describe("the form", () => {
     );
     await type("OTLP 엔드포인트", "https://elsewhere.example.com/otlp");
     await press("테스트 후 저장");
-    expect(
-      await screen.findByText(/^엔드포인트를 바꾸면 .*도 다시 입력하세요\.$/),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toMatch(
+      /^엔드포인트를 바꾸면 .*도 다시 입력하세요\.$/,
+    );
     expect(puts(api)).toEqual([]);
 
     await type("OTLP 엔드포인트", "https://otlp.example.com/otlp/");
@@ -518,11 +519,9 @@ describe("the form", () => {
     );
     expect(screen.getByText(ko["monitoring.keepsSending"])).toBeDefined();
     await press("테스트 후 저장");
-    expect(
-      await screen.findByText(
-        /^저장되지 않았습니다\. 지금 설정으로 계속 전송됩니다\./,
-      ),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toMatch(
+      /^저장되지 않았습니다\. 지금 설정으로 계속 전송됩니다\./,
+    );
   });
 
   test("a server that cannot answer leaves the form as it is", async () => {
@@ -637,7 +636,7 @@ describe("the engine's card", () => {
       [`DELETE ${ENGINE_API}`]: () => json(200, shown(connectionOf())),
     });
     await press("테스트 전송");
-    await said("테스트 전송에 실패했습니다.");
+    await (await card()).findByText("테스트 전송에 실패했습니다.");
     expect((await card()).getByText("전송 실패")).toBeDefined();
     expect(screen.getAllByText("연결됨")).toHaveLength(1);
     await press("연결 해제");
@@ -732,7 +731,10 @@ describe("every reason is a whole sentence in each language", () => {
         if (reason === "credential_required") continue;
         await press(words["monitoring.test"]);
         await waitFor(() => {
-          const shown = document.querySelector("main .text-destructive");
+          // The last: the result of the test itself stands above the reasons.
+          const shown = [
+            ...document.querySelectorAll("main .text-destructive"),
+          ].at(-1);
           expect(shown?.textContent).toStartWith(start ?? "");
           expect(shown?.textContent).not.toMatch(/[{}]|undefined|null/);
         });

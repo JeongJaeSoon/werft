@@ -308,13 +308,21 @@ export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
-export const webSearchRequestSchema = z
+const namesOne = (body: object) => Object.keys(body).length > 0;
+const NAMES_ONE = { message: "Name at least one value to change" };
+
+const webSearchSettingSchema = z
   .object({
     web_search: z.boolean(),
     web_search_domains: webSearchDomainsSchema.nullable(),
   })
   .strict();
-export const webSearchResponseSchema = webSearchRequestSchema
+export type WebSearchSetting = z.infer<typeof webSearchSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const webSearchRequestSchema = webSearchSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export const webSearchResponseSchema = webSearchSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
@@ -352,27 +360,37 @@ export const githubSetupSkipResponseSchema = githubSetupSkipRequestSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
-export const channelReadingRequestSchema = z
+const channelReadingSettingSchema = z
   .object({
     channel_history_days: channelHistoryDaysSchema,
     channel_history_posts: channelHistoryPostsSchema,
     channel_search: z.boolean(),
   })
   .strict();
-export type ChannelReadingSetting = z.infer<typeof channelReadingRequestSchema>;
-export const channelReadingResponseSchema = channelReadingRequestSchema
+export type ChannelReadingSetting = z.infer<typeof channelReadingSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const channelReadingRequestSchema = channelReadingSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type ChannelReadingRequest = z.infer<typeof channelReadingRequestSchema>;
+export const channelReadingResponseSchema = channelReadingSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
-export const sharedChannelsRequestSchema = z
+const sharedChannelsSettingSchema = z
   .object({
     shared_channel_calls: z.boolean(),
     shared_channel_tools: z.boolean(),
     shared_channel_files: z.boolean(),
   })
   .strict();
-export type SharedChannelsSetting = z.infer<typeof sharedChannelsRequestSchema>;
-export const sharedChannelsResponseSchema = sharedChannelsRequestSchema
+export type SharedChannelsSetting = z.infer<typeof sharedChannelsSettingSchema>;
+/** The values sent change; the rest stay as they are. */
+export const sharedChannelsRequestSchema = sharedChannelsSettingSchema
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type SharedChannelsRequest = z.infer<typeof sharedChannelsRequestSchema>;
+export const sharedChannelsResponseSchema = sharedChannelsSettingSchema
   .extend({ receipt_id: receiptIdSchema })
   .strict();
 
@@ -469,6 +487,13 @@ export const workspaceSchema = z
   })
   .strict();
 
+/**
+ * What ended or blocked someone's access: a manager of the workspace, or Slack
+ * saying their account there is deactivated.
+ */
+export const ACCESS_ENDED_BY_VALUES = ["manager", "slack"] as const;
+export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
+
 export const memberViewSchema = z
   .object({
     user_id: userIdSchema,
@@ -486,7 +511,8 @@ export const memberViewSchema = z
  * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
  * reason), or `unchanged` when it would answer 200 and change nothing. A list
  * never says `last_owner`: only two owners demoting or disabling each other at
- * once reach it, and the write's row locks decide.
+ * once reach it, or a caller whose own sign-in is blocked, and the write's row
+ * locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
@@ -514,6 +540,28 @@ export const memberActionsSchema = z
       .strict(),
     disable: memberVerdictSchema,
     enable: memberVerdictSchema,
+    /** Absent from a server that blocks no sign-in. */
+    unblock: memberVerdictSchema.exactOptional(),
+  })
+  .strict();
+
+export const MEMBER_TOKEN_REVOCATION_STATE_VALUES = [
+  "revoking",
+  "unconfirmed",
+] as const;
+
+/** A token of a disabled member's own connection that is not known revoked. */
+export const memberTokenRevocationSchema = z
+  .object({
+    id: z.uuid(),
+    state: z.enum(MEMBER_TOKEN_REVOCATION_STATE_VALUES).meta({
+      description:
+        "`revoking` while Werft still asks the service to revoke it, for up to a day. `unconfirmed` when the service has no way to be asked, or never did it: Werft deleted its copy, and somebody has to cut it off at the service.",
+    }),
+    server_name: z.string(),
+    server_origin: z.string().meta({
+      description: "Where the service is, such as `https://mcp.example.com`.",
+    }),
   })
   .strict();
 
@@ -538,6 +586,17 @@ export const memberRowSchema = memberViewSchema
         "Whether the member is the workspace's primary owner: an owner, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
     actions: memberActionsSchema,
+    blocked_at: timestampSchema.nullable().exactOptional().meta({
+      description:
+        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
+    }),
+    token_revocations: z
+      .array(memberTokenRevocationSchema)
+      .exactOptional()
+      .meta({
+        description:
+          "Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field.",
+      }),
     assigned_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
@@ -686,6 +745,36 @@ export const setAccessResponseSchema = z
   })
   .strict();
 
+export const unblockMemberResponseSchema = z
+  .object({
+    member: memberViewSchema,
+    /** Null when they were not blocked: nothing was written. */
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
+export const memberDepartureSchema = z
+  .object({
+    agents_without_manager: z
+      .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
+      .meta({
+        description:
+          "Agents of this workspace whose managing team would have no active manager without the member.",
+      }),
+    pending_invites: z.int().nonnegative().meta({
+      description:
+        "How many invites they sent can still be accepted, and could not be once they are disabled or no owner any more.",
+    }),
+  })
+  .strict();
+
+export const memberTokenRevocationParamsSchema = z
+  .object({ user_id: userIdSchema, revocation_id: z.uuid() })
+  .strict();
+export const confirmMemberTokenRevokedResponseSchema = z
+  .object({ receipt_id: receiptIdSchema })
+  .strict();
+
 export const MEMBER_SEARCH_MAX_CHARS = 200;
 export const MEMBER_USER_IDS_MAX = PAGE_LIMIT_MAX;
 export const listMembersQuerySchema = paginationQuerySchema.extend({
@@ -756,6 +845,8 @@ export type MemberView = z.infer<typeof memberViewSchema>;
 export type MemberRefusal = z.infer<typeof memberRefusalSchema>;
 export type MemberVerdict = z.infer<typeof memberVerdictSchema>;
 export type MemberActions = z.infer<typeof memberActionsSchema>;
+export type MemberTokenRevocation = z.infer<typeof memberTokenRevocationSchema>;
+export type MemberDeparture = z.infer<typeof memberDepartureSchema>;
 export type MemberRow = z.infer<typeof memberRowSchema>;
 export type Invite = z.infer<typeof inviteSchema>;
 export type ListMembersQuery = z.infer<typeof listMembersQuerySchema>;

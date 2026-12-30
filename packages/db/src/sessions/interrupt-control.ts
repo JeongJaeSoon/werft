@@ -11,7 +11,7 @@ import type {
   TurnInterrupts,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 import { lockSessionWriter } from "../access-control/index.ts";
 import {
   controlReplay,
@@ -26,6 +26,7 @@ import type { Database } from "../queries.ts";
 import {
   controlIntents,
   pendingRequests,
+  sessionStops,
   sessions,
   turnContinuations,
   turns,
@@ -35,9 +36,16 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import type { HandingSessionParticipation } from "./handed-participation.ts";
+import type {
+  AccountWaitsParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import {
+  type ContinuationSources,
+  closeParkedGroup,
+  goesOnWithWaiting,
+} from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
   insertIdempotencyKey,
@@ -46,9 +54,38 @@ import {
 } from "./receipt-writes.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
+import { settleRest } from "./taken-along.ts";
 import { interruptReceiptResult } from "./turn-interrupts.ts";
 
 const INTERRUPT = "interrupt";
+
+/**
+ * Whether the stop of this person's asked for under this key stopped that turn.
+ * Else the key says nothing: it is unique among interrupts alone, so the row of
+ * one is kept under its receipt's.
+ */
+async function stopHolds(
+  tx: Database,
+  stop: { sessionId: string; runningTurnId: string; askedBy: string | null },
+  idempotencyKey: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ kind: sessionStops.kind })
+    .from(sessionStops)
+    .where(
+      and(
+        eq(sessionStops.sessionId, stop.sessionId),
+        eq(sessionStops.idempotencyKey, idempotencyKey),
+        eq(sessionStops.kind, "stop"),
+        eq(sessionStops.runningTurnId, stop.runningTurnId),
+        stop.askedBy === null
+          ? isNull(sessionStops.askedBy)
+          : eq(sessionStops.askedBy, stop.askedBy),
+        or(isNotNull(sessionStops.heldBy), isNotNull(sessionStops.ownInputOf)),
+      ),
+    );
+  return row !== undefined;
+}
 
 /**
  * Interrupts an open turn, or gives up the resume an ended one is parked for,
@@ -179,12 +216,16 @@ export function createPostgresTurnInterrupts(
   db: Database,
   sources: ContinuationSources &
     OutsideStopParticipation &
+    AccountWaitsParticipation &
     HandingSessionParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
   if (typeof sources.stoppedOutside !== "function") {
     throw new Error("the interrupts need the part of the surface that tells");
+  }
+  if (typeof sources.accountWaitsStopped !== "function") {
+    throw new Error("the interrupts need the part of what waits for accounts");
   }
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("the interrupts need the part of the work handed on");
@@ -292,7 +333,18 @@ export function createPostgresTurnInterrupts(
               )
               .limit(1);
         const turnOnly = writer.turnOnly();
-        const keepParked = turnOnly !== null;
+        const stop = {
+          sessionId,
+          kind: INTERRUPT,
+          cancelled: 0,
+          runningTurnId: String(turn.sequence),
+          askedBy: input.principal.actor?.userId ?? null,
+        } as const;
+        // The stop this is the second half of; it parked in between, maybe.
+        const held =
+          input.ofRestart === true ||
+          (await stopHolds(tx, stop, input.idempotencyKey));
+        const keepParked = turnOnly !== null && !held;
         await sources.handingSessionStopped(tx, {
           sessionId,
           askedBy: turnOnly,
@@ -318,6 +370,33 @@ export function createPostgresTurnInterrupts(
           },
           sources,
         );
+        // It stays stopped until the word it waits for (session-rest.ts).
+        const whole = turnOnly === null && scope.actor !== null;
+        const stops = whole ? open || parked !== undefined : open;
+        if (!held && stops && (whole || turnOnly !== null)) {
+          await sources.accountWaitsStopped(tx, {
+            sessionId,
+            askedBy: turnOnly,
+          });
+          await tx.insert(sessionStops).values({
+            ...stop,
+            idempotencyKey: `${INTERRUPT}:${receiptId}`,
+            // The session goes on; what this turn hung on outside waits for
+            // their word (heldWithTurn).
+            ...(turnOnly === null
+              ? { heldBy: scope.actor }
+              : { ownInputOf: turnOnly }),
+            createdAt: at,
+          });
+        }
+        if (whole && stops) {
+          await settleRest(tx, sessionId);
+          if (parked) {
+            const { actor, requestId } = scope;
+            const by = { at, actor, requestId: requestId ?? null };
+            await goesOnWithWaiting(tx, sessionId, by, sources);
+          }
+        }
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: open ? "accepted" : "succeeded",

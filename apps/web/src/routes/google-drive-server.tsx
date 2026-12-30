@@ -411,7 +411,7 @@ export function GoogleDriveServer({
                 <Link
                   to="/agents/$id"
                   params={{ id: agent.id }}
-                  search={{ tab: "connect" }}
+                  search={{ tab: "mcp" }}
                   className="wrap-anywhere"
                 >
                   {agent.name}

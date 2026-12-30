@@ -14,7 +14,11 @@ import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession, claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { noticeIfRefused, RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
+import {
+  noticeIfRefused,
+  RESTORE_FAILURE_LIMIT,
+  startupFailedAttention,
+} from "./restore-failures.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -297,13 +301,39 @@ describe("a session its repository refused", () => {
     await stoppedAs("execution_gone");
     expect(told).toEqual([]);
     await stoppedAs("remote_base_refused");
+    await stoppedAs("remote_base_refused:docs");
+    // A worker's own words, which no thread is shown.
+    await stoppedAs("remote_base_refused:<!channel> hello");
 
-    expect(told).toEqual([
-      {
-        sessionId: worker.sessionId,
+    const one = {
+      sessionId: worker.sessionId,
+      checkpointRevision: 0,
+      restoreSuccessCount: 1,
+    };
+    expect(told).toEqual([one, { ...one, attachedId: "docs" }, one]);
+  });
+
+  test.each([
+    ["remote_base_refused", {}],
+    ["remote_base_refused:docs", { repository_id: "docs" }],
+    ["remote_base_refused:not an id", {}],
+  ])("the session says which repository refused (%s)", (reason, named) => {
+    expect(
+      startupFailedAttention({
+        admissionState: "recovery_required",
+        checkpointPendingReason: null,
         checkpointRevision: 0,
-        restoreSuccessCount: 1,
-      },
-    ]);
+        contextResetCheckpointRevision: null,
+        restoreFailureCount: RESTORE_FAILURE_LIMIT,
+        restoreFailureReason: reason,
+        restoreRetryAt: null,
+      }),
+    ).toEqual({
+      code: "RESTORE_FAILED",
+      reason: "remote_base_refused",
+      failures: RESTORE_FAILURE_LIMIT,
+      retry_at: null,
+      ...named,
+    });
   });
 });

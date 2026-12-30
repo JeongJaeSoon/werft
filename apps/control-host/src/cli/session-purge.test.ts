@@ -127,6 +127,7 @@ function stores(
           calls.push(`objects ${sessionId}`);
           return purgeSession(sessionId);
         },
+        purgeUploads: async () => 0,
       },
       close: async () => {
         calls.push("close");
@@ -147,6 +148,7 @@ const NOTHING = {
   objects: 0,
   archive_objects: 0,
   objects_not_counted_count: 0,
+  uploads: 0,
 };
 
 test("with no session due it exits 0, and its one line counts nothing", async () => {

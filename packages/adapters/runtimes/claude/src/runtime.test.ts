@@ -12,13 +12,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERMISSION_MODE_VALUES } from "@werft-ai/contracts";
-import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
+import {
+  PLATFORM_AUTO_MODE,
+  platformAutoMode,
+  TRUSTED_PLATFORM_AUTO_MODE,
+} from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import {
   hidingIsAskedFor,
   MEMORY_SEEN_FROM_HERE,
+  WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
@@ -31,6 +36,7 @@ import {
   writeEngineSettings,
 } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
+import { workspaceRules } from "./workspace-permissions.ts";
 
 const config: ClaudeRuntimeConfig = {
   appendSystemPrompt: "platform rules",
@@ -493,7 +499,7 @@ describe("Claude SDK adapter options", () => {
     expect(options.systemPrompt).toEqual({
       type: "preset",
       preset: "claude_code",
-      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${MEMORY_SEEN_FROM_HERE}`,
+      append: `platform rules\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`,
       snapshot: true,
     });
     expect(options.plugins).toEqual([
@@ -535,7 +541,7 @@ describe("Claude SDK adapter options", () => {
     } as Parameters<typeof canUseTool>[2];
     expect(await canUseTool("Bash", { command: "pwd" }, context)).toEqual({
       behavior: "deny",
-      message: "Tool is outside the server allowlist",
+      message: expect.stringContaining("tool_not_given"),
       toolUseID: "tool-1",
     });
     expect(callbackCount).toBe(0);
@@ -665,8 +671,9 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "A checkpoint is being saved; no tool may start until it is committed",
+        permissionDecisionReason: expect.stringContaining(
+          "The session is being saved",
+        ),
       },
     });
     grant.lease?.release();
@@ -808,8 +815,9 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "The platform could not record that this tool is starting, so it was not run. This is not a user decision.",
+        permissionDecisionReason: expect.stringContaining(
+          "That it was starting could not be recorded",
+        ),
       },
     });
   });
@@ -1133,7 +1141,7 @@ describe("Claude SDK adapter options", () => {
           { ...served, permissionMode: "auto" },
           { onPermission: async () => ({ behavior: "allow" as const }) },
         ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-        expect(settings.autoMode).toBe(PLATFORM_AUTO_MODE);
+        expect(settings.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
       });
     });
 
@@ -1151,7 +1159,7 @@ describe("Claude SDK adapter options", () => {
         { ...trusted, permissionMode: "auto" },
         hooks,
       ).settings as { autoMode: typeof TRUSTED_PLATFORM_AUTO_MODE };
-      expect(small.autoMode).toBe(TRUSTED_PLATFORM_AUTO_MODE);
+      expect(small.autoMode.allow).toBe(TRUSTED_PLATFORM_AUTO_MODE.allow);
       const rules = JSON.stringify(small.autoMode);
       expect(rules).toContain("committing secrets or credentials");
       expect(rules).not.toContain("Repository Reading");
@@ -1160,7 +1168,7 @@ describe("Claude SDK adapter options", () => {
         { ...untrusted, permissionMode: "auto" },
         hooks,
       ).settings as { autoMode: typeof PLATFORM_AUTO_MODE };
-      expect(full.autoMode).toBe(PLATFORM_AUTO_MODE);
+      expect(full.autoMode.allow).toBe(PLATFORM_AUTO_MODE.allow);
     });
   });
 
@@ -1265,7 +1273,7 @@ describe("Claude SDK adapter options", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason: "Tool is outside the server allowlist",
+        permissionDecisionReason: expect.stringContaining("tool_not_given"),
       },
     });
     // Refused before the ledger admitted it, so nothing is left in flight.
@@ -1325,7 +1333,7 @@ describe("Claude SDK adapter options", () => {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: "Tool is outside the server allowlist",
+          permissionDecisionReason: expect.stringContaining("tool_not_given"),
         },
       });
       expect(ledger.prepareCheckpoint().status).toBe("ready");
@@ -1361,11 +1369,12 @@ describe("Claude SDK adapter options", () => {
         }
       ).permissions;
       expect(permissions?.allow).toContain(`Edit(/${config.cwd}/**)`);
-      // In auto the classifier judges git, whose flags the rules cannot carve.
-      expect(permissions?.allow.includes("Bash(git *)")).toBe(
-        permissionMode !== "auto",
-      );
-      expect(permissions?.allow).toContain("Bash(gh *)");
+      // In auto the classifier judges every line, whichever its program.
+      for (const program of ["git", "gh"]) {
+        expect(permissions?.allow.includes(`Bash(${program} *)`)).toBe(
+          permissionMode !== "auto",
+        );
+      }
       expect(permissions?.ask).toContain(`Edit(/${config.cwd}/.git/**)`);
       expect(permissions?.deny).toContain(`Edit(/${config.cwd}/**/*.pem)`);
     }
@@ -1396,7 +1405,13 @@ describe("Claude SDK adapter options", () => {
       ...(auto.settings as Record<string, unknown>),
       permissions: routine.permissions,
     };
-    expect(autoSettings).toEqual({ ...routine, autoMode: PLATFORM_AUTO_MODE });
+    expect(autoSettings).toEqual({
+      ...routine,
+      autoMode: platformAutoMode(
+        false,
+        workspaceRules(config.cwd, { auto: true }).allow,
+      ),
+    });
     for (const section of Object.values(PLATFORM_AUTO_MODE)) {
       expect(section[0]).toBe("$defaults");
     }
@@ -1501,7 +1516,6 @@ describe("Claude SDK adapter options", () => {
     expect(rest.settings).toEqual(
       buildSdkOptions({ ...config, permissionMode: "auto" }, allow).settings,
     );
-    expect(rest.settings).toHaveProperty("autoMode", PLATFORM_AUTO_MODE);
     expect(JSON.stringify(rest)).not.toContain("werft-dev[bot]");
     expect(rest).not.toHaveProperty("extraArgs");
     expect(
@@ -2024,8 +2038,9 @@ describe("Claude SDK wakeups and Monitor sources", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "Monitor watches a command's output only; other sources are not allowed here",
+        permissionDecisionReason: expect.stringContaining(
+          "Monitor watches only a command's output here",
+        ),
       },
     });
     expect(prechecked).toEqual([]);

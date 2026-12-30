@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { FieldError, SettingRow, Switch, Text } from "@werft-ai/ui";
+import { DoneNotice } from "@werft-ai/react/components";
+import { RefusalNote, SettingRow, Switch, Text } from "@werft-ai/ui";
 import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -62,14 +63,9 @@ export function DmSetting({
           {/* The switch says it to whoever has one. */}
           {manages ? null : value}
           {save.error ? (
-            <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
+            <RefusalNote>{agentRefusal(t, save.error, role)}</RefusalNote>
           ) : null}
-          <output
-            aria-live="polite"
-            className={notice ? "text-control" : "sr-only"}
-          >
-            {notice}
-          </output>
+          <DoneNotice>{notice}</DoneNotice>
         </>
       }
       control={

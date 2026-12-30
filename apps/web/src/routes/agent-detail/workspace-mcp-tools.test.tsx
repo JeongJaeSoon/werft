@@ -14,7 +14,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
+const ACCESS = `/agents/${AGENT_ID}?tab=mcp`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
@@ -56,7 +56,7 @@ function server(
 
 async function opened() {
   const mcp = (
-    await screen.findByRole("heading", { name: "MCP 서버" })
+    await screen.findByRole("heading", { level: 2, name: "MCP 서버" })
   ).closest("section") as HTMLElement;
   const user = await setupUser();
   await user.click(await within(mcp).findByRole("button", { name: "wiki" }));
@@ -94,7 +94,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       }),
     );
     expect(
-      await within(mcp).findByText(
+      await screen.findByText(
         "wiki에서 이 에이전트가 막은 도구를 저장했습니다. 실행 중인 세션에서도 다음 호출부터 거절됩니다.",
       ),
     ).toBeDefined();
@@ -274,7 +274,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
           name: "edit_page 이 에이전트에서 막기",
         }),
       );
-      expect(await within(mcp).findByText(says)).toBeDefined();
+      expect(await screen.findByText(says)).toBeDefined();
       await waitFor(() =>
         expect(
           api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)

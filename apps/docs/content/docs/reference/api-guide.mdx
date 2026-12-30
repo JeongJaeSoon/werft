@@ -34,6 +34,8 @@ WERFT_COOKIE=<login-cookie>
 
 POST 요청에는 `Idempotency-Key` 헤더도 붙인다. 예시는 `$(uuidgen)`으로 새 값을 만든다([9절](#9-idempotency-key로-안전하게-재시도하기)).
 
+콘솔과 API는 같은 입력 규칙을 쓴다.
+
 {/*
 ```bash
 scripts/local.sh up --fake-model
@@ -540,5 +542,6 @@ scripts/local.sh down
 - 받은 파일의 `sha256`이 목록과 같은지 비교하면 온전히 받았는지 알 수 있다.
 - 받다가 끊기면 처음부터 다시 받는다.
 - `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없다.
+- 부탁한 글이 [Slack에서 지워지면](/integrations/slack-data#근거가-된-글이-지워지면) 그 부탁의 파일은 `items`에 나오지 않고 내려받으면 `404`다. 까닭은 `withheld`에 온다. `session_request`는 세션을 시작한 글, `later_request`는 이어서 한 부탁, `copied_request`는 복제하기 전 세션의 부탁이 지워진 것이다. `source_emptied`는 원래 세션이 비워져 어느 부탁의 파일인지 알 수 없는 것이다. 가린 파일이 없으면 `null`이다.
 
 에이전트가 답과 함께 건넨 파일만 받으려면 [턴](/reference/http-api/messages-and-turns/getSessionTurn)의 `sent_files`를 본다. `state`가 `ready`인 항목의 `id`로 [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile)를 부른다. 사람이 메시지에 붙인 파일은 같은 턴의 `files`에 있고 같은 방법으로 받는다. 파일을 올리는 것은 [메시지 보내기](/messages/send#attachments)를 본다.

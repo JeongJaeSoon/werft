@@ -18,7 +18,7 @@ import {
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import type { Outcome } from "../../components/outcome.tsx";
-import { reasonRefusal } from "../../components/refusal.ts";
+import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { useScreenWrite } from "../../components/screen-write.ts";
 import type { MessageKey } from "../../i18n/i18n.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -26,16 +26,15 @@ import { addressOf } from "../egress-allow-requests-data.ts";
 import { AllowDialog, decideAllow } from "../network-access-requests.tsx";
 import { FormDialog } from "../settings-entries.tsx";
 
-/** One sentence for each reason the server refuses an ask. */
+/** One sentence for each reason the server refuses an ask, said in its window. */
 const REFUSALS = {
-  already_allowed: "agentEgress.error.already_allowed",
   not_denied: "agentEgress.error.not_denied",
   host_invalid: "networkAccess.error.host_invalid",
   agent_not_found: "networkAccess.error.agent_not_found",
   web_session_required: "agentEgress.error.web_session_required",
 } as const satisfies Record<string, MessageKey>;
 
-const STATES = {
+export const REQUEST_STATES = {
   open: "agentEgress.state.open",
   allowed: "agentEgress.state.allowed",
   returned: "agentEgress.state.returned",
@@ -106,8 +105,8 @@ export function RequestState({
         }
       >
         {/* A state from a newer server shows as sent. */}
-        {Object.hasOwn(STATES, request.state)
-          ? t(STATES[request.state])
+        {Object.hasOwn(REQUEST_STATES, request.state)
+          ? t(REQUEST_STATES[request.state])
           : request.state}
       </Badge>
       {request.state === "returned" && request.reason !== null ? (
@@ -117,12 +116,6 @@ export function RequestState({
       ) : null}
     </>
   );
-}
-
-/** The badge of an address that is allowed again, whoever allowed it and how. */
-export function AllowedBadge() {
-  const { t } = useI18n();
-  return <Badge variant="green">{t(STATES.allowed)}</Badge>;
 }
 
 /**
@@ -136,9 +129,13 @@ export function AllowRefused({
   request,
   onOutcome,
 }: {
-  readonly agentId: string;
+  /** Null for a session that ran without an agent: only everyone is offered. */
+  readonly agentId: string | null;
   readonly line: Pick<EgressDenialSummary, "host" | "port" | "methods">;
-  readonly request: EgressAllowRequest | undefined;
+  readonly request:
+    | (Pick<EgressAllowRequest, "id" | "state"> &
+        Partial<Pick<EgressAllowRequest, "agents">>)
+    | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
@@ -164,7 +161,9 @@ export function AllowRefused({
         onOpenChange={setOpen}
         host={host}
         port={port}
-        refusals={answers ? request.agents : [{ denied_methods: line.methods }]}
+        refusals={
+          (answers && request.agents) || [{ denied_methods: line.methods }]
+        }
         description={t(
           answers
             ? "networkAccess.requests.allowBody"
@@ -172,10 +171,16 @@ export function AllowRefused({
         )}
         // Another agent may have joined the request, which this screen is not
         // told; answering it allows every one that asked.
-        agentScope={t(
-          answers ? "agentEgress.allow.askers" : "agentEgress.scope.agent",
-        )}
-        defaultScope="agent"
+        agentScope={
+          agentId === null
+            ? undefined
+            : t(
+                answers
+                  ? "agentEgress.allow.askers"
+                  : "agentEgress.scope.agent",
+              )
+        }
+        defaultScope={agentId === null ? "workspace" : "agent"}
         write={
           answers
             ? decideAllow(request.id)
@@ -185,7 +190,9 @@ export function AllowRefused({
                     body: {
                       host,
                       port,
-                      ...(scope === "agent" ? { agent_id: agentId } : {}),
+                      ...(scope === "agent" && agentId !== null
+                        ? { agent_id: agentId }
+                        : {}),
                       ...rest,
                     },
                   }),
@@ -205,19 +212,27 @@ export function AskToAllow({
   agentId,
   host,
   port,
+  note,
   request,
   onOutcome,
 }: {
   readonly agentId: string;
   readonly host: string;
   readonly port: number;
-  readonly request: EgressAllowRequest | undefined;
+  /** What the note starts with, for the asker to change. */
+  readonly note?: string;
+  readonly request?: EgressAllowRequest | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const address = addressOf(host, port);
+  /** Nothing is left to ask for: said over the list, with the window closed. */
+  const settle = (key: MessageKey) => {
+    setOpen(false);
+    onOutcome({ kind: "notice", text: t(key, { address }) });
+  };
   const ask = useScreenWrite(
     (client, note: string) =>
       unwrap(
@@ -229,23 +244,24 @@ export function AskToAllow({
     {
       refusal: (translate, refusal, role) =>
         reasonRefusal(translate, refusal, REFUSALS, "agent.manage", role),
-      reread: (client) => [agentRequestsKey(client, agentId)],
+      reread: (client) => [
+        agentRequestsKey(client, agentId),
+        scopedKey(client, "agent-egress-destinations", agentId),
+        scopedKey(client, "egress-log"),
+      ],
       after: "settled",
     },
     {
-      onDone: (answer) => {
-        setOpen(false);
-        onOutcome({
-          kind: "notice",
-          text: t(
-            answer.outcome === "already_requested"
-              ? "agentEgress.request.alreadyRequested"
-              : "agentEgress.request.sent",
-            { address },
-          ),
-        });
-      },
-      onRefused: (text) => setError(text),
+      onDone: (answer) =>
+        settle(
+          answer.outcome === "already_requested"
+            ? "agentEgress.request.alreadyRequested"
+            : "agentEgress.request.sent",
+        ),
+      onRefused: (text, refusal) =>
+        reasonCode(refusal) === "already_allowed"
+          ? settle("agentEgress.request.alreadyAllowed")
+          : setError(text),
     },
   );
   if (request?.state === "open" || request?.state === "allowed") return null;
@@ -280,7 +296,12 @@ export function AskToAllow({
       >
         <Field>
           <FieldLabel>{t("agentEgress.request.note")}</FieldLabel>
-          <Input name="note" maxLength={500} autoComplete="off" />
+          <Input
+            name="note"
+            defaultValue={note}
+            maxLength={500}
+            autoComplete="off"
+          />
           <FieldDescription>
             {t("agentEgress.request.noteHint")}
           </FieldDescription>

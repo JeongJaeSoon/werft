@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
-const SETTINGS = `/agents/${AGENT_ID}?tab=settings`;
+const SETTINGS = `/agents/${AGENT_ID}?tab=instructions`;
 const PATCH = `PATCH /v1/agents/${AGENT_ID}`;
 const MAX = 256 * 1024;
 const BODY_MAX = 64 * 1024;
@@ -60,14 +60,13 @@ describe("에이전트 지침 구역", () => {
     const server = agentServer({ card: { ...CARD, agents_md: "가😀" } });
     renderAt(SETTINGS, routes(server, []));
     expect((await section()).querySelector("pre")?.textContent).toBe("가😀");
-    const { found, user } = await openEditor();
+    const { found } = await openEditor();
     expect(within(found).getByText("7 / 262,144바이트")).toBeDefined();
-    await user.click(
-      within(found).getByRole("button", {
-        name: "변경 이력에서 지난 지침 보기",
-      }),
-    );
-    expect(document.activeElement?.id).toBe("set-release");
+    expect(
+      within(found)
+        .getByRole("link", { name: "변경 이력에서 지난 지침 보기" })
+        .getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}?tab=history`);
   });
 
   test("상한과 같은 바이트는 저장하고, 1바이트 넘으면 저장 단추를 막고 까닭을 보인다", async () => {
@@ -254,7 +253,7 @@ describe("에이전트 지침 구역", () => {
     expect(within(found).queryByRole("button", { name: /초안/ })).toBeNull();
     await user.type(field, "표로 답한다.");
     await user.click(within(found).getByRole("button", { name: "저장" }));
-    await within(found).findByText(
+    await screen.findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
     expect(patches).toEqual([
@@ -342,9 +341,7 @@ describe("에이전트 지침 구역", () => {
     const { found, field, user } = await openEditor();
     await user.type(field, "지침");
     await user.click(within(found).getByRole("button", { name: "저장" }));
-    expect(
-      await within(found).findByText(/card\.agents_md: too big/),
-    ).toBeDefined();
+    expect(await screen.findByText(/card\.agents_md: too big/)).toBeDefined();
     expect(
       (within(found).getByLabelText("지침 (Markdown)") as HTMLTextAreaElement)
         .value,

@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { secretValueSchema } from "../access-control/slack-secrets.ts";
 import { ENV_VARIABLE_NAME_PATTERN } from "../agents/env-variables.ts";
-import { photoUrlSchema, timestampSchema } from "../shared/index.ts";
+import {
+  API_CONNECTION_HOST,
+  photoUrlSchema,
+  timestampSchema,
+} from "../shared/index.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -43,11 +47,7 @@ export const createApiConnectionRequestSchema = z.strictObject({
   hosts: z
     .array(
       z.strictObject({
-        host: z
-          .string()
-          .min(1)
-          .max(253)
-          .regex(/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/),
+        host: z.string().min(1).max(253).regex(API_CONNECTION_HOST),
         port: z.number().int().min(1).max(65535).optional(),
       }),
     )

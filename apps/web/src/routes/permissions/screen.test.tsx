@@ -8,7 +8,7 @@ import type {
   PermissionPreview,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { atWidth } from "../../test-support/at-width.ts";
 import {
   apiError,
@@ -1070,7 +1070,12 @@ test(
     expect(alert.textContent).toMatch(
       /프라이머리 오너에게는 거부를 직접 정할 수 없습니다/,
     );
-    expect(alert.getAttribute("data-variant")).toBe("red");
+    // Beside its button, and nothing over the page that would move it.
+    expect(alert.hasAttribute("data-refusal-note")).toBe(true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("변경 검토"),
+    );
     // The same document would be refused again.
     expect(within(alert).queryByRole("button") === null).toBe(true);
     expect(await denied()).toBe("true");
@@ -1078,7 +1083,7 @@ test(
 );
 
 test(
-  "a failed save says so in red and is tried again with the same document",
+  "a failed save says so beside its button, which sends the same document again",
   wide(async () => {
     let failing = true;
     const routes = serve(withDenial);
@@ -1095,10 +1100,13 @@ test(
     await press("저장");
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/저장하지 못했습니다/);
-    expect(alert.getAttribute("data-variant")).toBe("red");
-    await waitFor(() => expect(document.activeElement === alert).toBe(true));
+    expect(alert.hasAttribute("data-refusal-note")).toBe(true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("저장"),
+    );
     failing = false;
-    await press("다시 시도", alert);
+    await press("저장");
     await screen.findByText("권한을 저장했습니다.");
     const [first, second] = saves(api);
     expect(second?.body).toEqual(first?.body);
@@ -1290,7 +1298,7 @@ test("a file the server cannot read as a policy is refused inside the dialog", a
     ),
   );
   await press("변경 검토", dialog);
-  expect((await within(dialog).findByRole("alert")).textContent).toMatch(
+  expect((await screen.findByRole("alert")).textContent).toMatch(
     /이 내용으로는 저장할 수 없습니다/,
   );
 });
@@ -1334,8 +1342,7 @@ test("an export that fails says so in the dialog; the format picked is the one a
   const dialog = await screen.findByRole("dialog", { name: "내보내기" });
   await user.click(within(dialog).getByRole("button", { name: "YAML" }));
   await press("내려받기", dialog);
-  const alert = await within(dialog).findByRole("alert");
-  expect(alert.getAttribute("data-variant")).toBe("red");
+  await refusalNote();
   expect(
     api.calls
       .filter((c) => c.path.startsWith(`${endpoint}/export`))

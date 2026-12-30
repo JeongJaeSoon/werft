@@ -2702,7 +2702,7 @@ describe("lookAroundRunInput", () => {
         "",
         "Places:",
         "- s-code: the code of repository werft",
-        "- s-past: your own past tasks",
+        "- s-past: your own past tasks: read them with the find_work tool of the werft server, and propose nothing again that it says was not taken up",
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
@@ -2804,7 +2804,14 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
             ts: "1766000000.000100",
           },
         ],
-        inherited: [],
+        // Read there, and not what asked for the run.
+        inherited: [
+          {
+            team_id: PLACE.teamId,
+            channel_id: "C0SUPPORT",
+            ts: "1766000000.000100",
+          },
+        ],
       },
     });
     expect(world.created[0]?.[1].body.message).not.toContain(

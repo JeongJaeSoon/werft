@@ -8,6 +8,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
+import { FILES_WITHHELD_VALUES } from "./output.ts";
 import { admissionStateSchema, SESSION_STATUS_VALUES } from "./session.ts";
 
 export const SESSION_EVENT_NAMES = [
@@ -276,22 +277,6 @@ export const GITHUB_ACTION_FAILURE_VALUES = [
   "pr_uncertain",
 ] as const;
 export type GitHubActionFailure = (typeof GITHUB_ACTION_FAILURE_VALUES)[number];
-// Written once per push or pull request that did not happen, in the
-// transaction that ends it. `reason` is a public code (githubFailureWhy says
-// it in words); nothing an agent, a person or GitHub wrote goes in, but for
-// `files`: the paths whose names kept the push back.
-export const githubActionFailedEventDataSchema = z
-  .object({
-    type: z.literal("system"),
-    subtype: z.literal("github_action_failed"),
-    result: z.enum(GITHUB_ACTION_FAILURE_VALUES),
-    // `owner/name`, or the catalog's id when it has none.
-    repository: z.string().min(1),
-    branch: z.string().min(1),
-    reason: z.string().min(1).nullable(),
-    files: z.array(z.string().min(1)).optional(),
-  })
-  .strict();
 // `parked` when a park commits, `expired` when a parked group's last
 // requests expire, `held` when they expire while the platform's park keeps
 // the session paused on them, still taking an answer, `ended` when they
@@ -494,6 +479,10 @@ const sseEnvelopeSchema = z.object({
   source_deleted_at: timestampSchema.optional().meta({
     description:
       "Present on an event of a turn whose instruction Slack deleted (the turn's `source_deleted_at`): its text is left out. An `assistant` or `tool_use` keeps its `type` and the tool call's `id` and `name`, with an empty `input`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` an empty `input`; a `result` its `type`, `subtype`, `usage`, `turn` (with a null `terminal_reason`) and `runtime`; an engine's `system` event its `type` and `engine_event`, the platform's own as it is; an `error` its `code`, with a fixed `message`; a `status` event no `title`. Absent otherwise. A client that already streamed the event reads it again to see it withheld.",
+  }),
+  files_withheld: z.enum(FILES_WITHHELD_VALUES).optional().meta({
+    description:
+      "Present on an event of a turn whose files are given to nobody, as `withheld` of `GET /v1/sessions/{id}/outputs` says why: what its tools were told and returned is left out. An `assistant` or `tool_use` with a tool call keeps that call's `id` and `name`, with an empty `input`, and the agent's own `text`; one a subagent wrote keeps no `text`; a `tool_result` keeps `tool_result.tool_call_id` and `is_error` with an empty `text`; a `question` of `kind` `permission` keeps an empty `input`, and one the agent asked in words stays as it is; a `system` event of `workspace_paths_not_restored` names no path. Absent otherwise, and from a server older than the field.",
   }),
   occurred_at: timestampSchema.meta({
     description:

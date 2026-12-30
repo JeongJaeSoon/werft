@@ -145,6 +145,7 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
+import { wireAgentStatus, wireWorkFinding } from "../wiring/agent-status.ts";
 import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
@@ -383,6 +384,7 @@ import {
   checkBeyondRequest,
   listingBeyondRequest,
   registerSkillRepositoryRoutes,
+  skillCheckLogs,
 } from "./routes/extensions/skills/skill-repositories.ts";
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
@@ -1209,6 +1211,7 @@ const workspaceMcp = createWorkspaceMcpService({
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
+setInterval(() => void workspaceMcp.revokeDue(), 60_000).unref();
 const apiKeys = createApiKeyService({
   authorization,
   store: createPostgresWorkspaceKeyStore(db),
@@ -1468,6 +1471,7 @@ const githubMcp = wireGitHubMcp({
   store: githubMcpStore,
   tools,
   authorization,
+  consoleOrigin,
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
@@ -1580,17 +1584,25 @@ const slackFiles = wireSlackTurns(
   checkpoints.outputs,
   skillObjects,
 );
+const asked = { db, consoleOrigin, readers: sessionPlace, authorization };
+const work = wireWorkFinding({ ...asked, events: sessionReader });
+const agentStatus = wireAgentStatus({
+  ...asked,
+  version: werftVersion,
+  objectStoreUrl,
+  minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+});
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access },
+    { ...slackReads, slack: slackBotApi, access, consoleOrigin },
     installationConfig,
     github,
     tools,
     slackChannelKinds,
     slackFiles.tool,
   ),
-).concat(handoffs.tools);
+).concat(handoffs.tools, work.part, agentStatus.parts);
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
   version: werftVersion,
@@ -1633,22 +1645,7 @@ const skillRepositories =
         installation: (app, installationId) =>
           githubAppDirectory.installation(app, installationId),
         bundles: checkBeyondRequest(skillBundles),
-        // No error message: a store's can quote what a check found in a file.
-        failed: (error, fields) =>
-          logger.warn("A skill repository check failed", {
-            ...fields,
-            error_name: error instanceof Error ? error.name : typeof error,
-          }),
-        skipped: (fields) =>
-          logger.info(
-            "A skill repository check skipped skills whose tree already passed",
-            fields,
-          ),
-        unguarded: (fields) =>
-          logger.info(
-            "A skill repository write came without If-Match, so no generation was checked",
-            fields,
-          ),
+        ...skillCheckLogs(logger),
       });
 startDailySkillCheck(skillRepositories, logger);
 const skillGitSources = createPostgresSkillGitSourceStore(db);
@@ -1683,7 +1680,8 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   threads: slackLookups.threads,
   startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
-  events: sessionReader,
+  work: work.deps,
+  status: agentStatus.deps,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
@@ -1699,6 +1697,7 @@ const conversationTurns = createConversationRuntimeTurns({
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore),
+  everyTurnTools: conversationReads.everyTurnTools,
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1723,10 +1722,11 @@ const workers = createWorkerGateway({
   checkpoints: checkpoints.verifier,
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
-  ...requestJudges(githubMcpStore, {
-    sessions: sessionShares,
-    channelMembers: slackChannelMembers,
-  }),
+  ...requestJudges(
+    githubMcpStore,
+    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    consoleOrigin,
+  ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
@@ -1746,8 +1746,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access, authorization),
-    credentialFor: workspaceMcp.credentialFor,
+    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
   },
@@ -2016,6 +2015,7 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   open: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
+  consoleOrigin,
   listener,
 });
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
@@ -2175,7 +2175,7 @@ const app = createApiApp({
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),
       logger,
     });
-    workerReportRoutes({ db, authorization })(router);
+    workerReportRoutes({ db, authorization, objectStoreUrl })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);

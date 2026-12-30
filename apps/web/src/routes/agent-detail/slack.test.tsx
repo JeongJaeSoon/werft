@@ -2,11 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   agentAdminReads,
   MANAGER_ACTIONS,
 } from "../../test-support/agent-admins.ts";
+import { agentMenu } from "../../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -606,14 +607,14 @@ describe("Slack management", () => {
       within(status)
         .getByRole("link", { name: "개인 대화 꺼짐" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-basic`);
+    ).toBe(`/agents/${AGENT_ID}?tab=general`);
     const nav = screen.getByRole("navigation", { name: "이 쪽의 구역" });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
-      "Slack",
+      "상태",
       "대화",
       "채널",
       "공개 채널 검색",
@@ -623,7 +624,7 @@ describe("Slack management", () => {
       "위험 구역",
     ]);
     expect(
-      within(nav).getByRole("link", { name: "Slack" }).getAttribute("href"),
+      within(nav).getByRole("link", { name: "상태" }).getAttribute("href"),
     ).toBe("#slack-overview");
     expect(within(status).getByText("연결됨").dataset.slot).toBe("status-text");
     const danger = within(nav).getByRole("link", { name: "위험 구역" });
@@ -1122,8 +1123,11 @@ describe("Slack management", () => {
         );
       }
 
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      // The reason first, then the dialog.
+      await user.keyboard("{Escape}{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
       expect(
         within(list).getAllByRole("button", { name: /에서 멈춘 까닭 보기$/ }),
       ).toHaveLength(2);
@@ -1703,7 +1707,7 @@ describe("Slack management", () => {
       });
     }
 
-    test("what a save in a channel's settings says is said once, inside them", async () => {
+    test("what a save in a channel's settings says is said once", async () => {
       renderAt(DETAIL, {
         ...routes(APP, true),
         [`PATCH ${PATH}/slack-bindings`]: async (request: Request) =>
@@ -1715,13 +1719,9 @@ describe("Slack management", () => {
       const settings = await openSettings(user);
       const [listen, report] = within(settings).getAllByRole("combobox");
       await user.selectOptions(listen as HTMLElement, "mention");
-      await waitFor(() =>
-        expect(within(settings).getByRole("status").textContent).toBe(
-          "듣기를 저장했습니다.",
-        ),
-      );
+      await screen.findByText("듣기를 저장했습니다.");
       await user.selectOptions(report as HTMLElement, "progress");
-      const alert = await within(settings).findByRole("alert");
+      const alert = await screen.findByRole("alert");
       expect(document.querySelectorAll(`[id="${alert.id}"]`)).toHaveLength(1);
     });
 
@@ -1928,7 +1928,7 @@ describe("Slack management", () => {
     });
     await user.click(within(dialog).getByRole("checkbox", { name: "review" }));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await within(dialog).findByText(
+    await screen.findByText(
       "이 Slack 워크스페이스의 활성 봇이 아닙니다. 지워졌거나 비활성이 된 봇, 또는 사람 계정입니다.",
     );
     expect(document.body.textContent).not.toContain("internal message");
@@ -1986,9 +1986,7 @@ describe("Slack management", () => {
 
     await user.type(field, "not-an-id");
     await user.click(add);
-    await within(dialog).findByText(
-      "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
-    );
+    await screen.findByText("U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.");
     expect(
       api.calls.some(
         (call) => call.method === "PUT" && call.path.endsWith("/bots"),
@@ -2008,7 +2006,7 @@ describe("Slack management", () => {
       await user.clear(field);
       await user.type(field, id);
       await user.click(add);
-      await within(dialog).findByText(line);
+      await screen.findByText(line);
     }
     expect(document.body.textContent).not.toContain("internal message");
 
@@ -2097,18 +2095,10 @@ describe("Slack management", () => {
     await user.click(
       await screen.findByRole("button", { name: "#general 연결" }),
     );
-    await waitFor(() =>
-      expect(document.querySelector("[data-slot=toast]")?.textContent).toBe(
-        "Slack 앱을 설치한 뒤 채널을 연결하세요.",
-      ),
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Slack 앱을 설치한 뒤 채널을 연결하세요.",
     );
-    // The picker's alert reads the error; the toast only shows it.
-    expect(
-      within(screen.getByRole("dialog")).getByRole("alert").textContent,
-    ).toContain("Slack 앱을 설치한 뒤 채널을 연결하세요.");
-    expect(
-      document.querySelector("[data-slot=toast]")?.getAttribute("aria-hidden"),
-    ).toBe("true");
+    expect(document.querySelector("[data-slot=toast]") === null).toBe(true);
   });
 
   test("announces a copy made inside the open channel picker", async () => {
@@ -2726,8 +2716,7 @@ describe("Slack management", () => {
       name: "다시 확인",
     });
     await user.click(recheck);
-    expect(await within(app).findByRole("alert")).toBeDefined();
-    expect(within(channels).queryByRole("alert") === null).toBe(true);
+    expect(await screen.findAllByRole("alert")).toHaveLength(1);
     fail = false;
     await user.click(recheck);
     const sent = await within(app).findByText(
@@ -3111,15 +3100,14 @@ describe("Slack management", () => {
     const lock = await within(channels).findByRole("group", { name: LOCK });
     const app = screen.getByRole("region", { name: "Slack 앱" });
     await user.click(within(lock).getByRole("button", { name: "다시 확인" }));
-    expect(await within(lock).findByRole("alert")).toBeDefined();
-    expect(within(app).queryByRole("alert")).toBeNull();
+    expect(await screen.findAllByRole("alert")).toHaveLength(1);
     fail = false;
     await user.click(within(lock).getByRole("button", { name: "다시 확인" }));
     // Pending: the notice's button says so, and neither can send again.
     const working = await within(lock).findByRole("button", {
       name: "준비 중…",
     });
-    expect((working as HTMLButtonElement).disabled).toBe(true);
+    expect(working.getAttribute("aria-disabled")).toBe("true");
     expect(
       (
         within(app).getByRole("button", {
@@ -3443,7 +3431,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("the status row's one-to-one setting opens the Settings tab, which holds it", async () => {
+  test("the status row's one-to-one setting opens the General page, which holds it", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -3465,11 +3453,7 @@ describe("Slack management", () => {
     await user.click(
       await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
     );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("tab", { name: "설정" }).getAttribute("aria-selected"),
-      ).toBe("true"),
-    );
+    await waitFor(() => expect(agentMenu(screen).open()).toBe("일반"));
     expect(
       await screen.findByRole("switch", { name: "개인 대화" }),
     ).toBeDefined();
@@ -3526,7 +3510,7 @@ describe("Slack management", () => {
     await screen.findByRole("navigation", { name: "이 쪽의 구역" });
     await user.click(await screen.findByRole("button", { name: "채널 추가" }));
     const dialog = await screen.findByRole("dialog");
-    const alert = await within(dialog).findByRole("alert");
+    const alert = await screen.findByRole("alert");
     expect(alert.getAttribute("data-variant")).toBe("red");
     expect(alert.textContent).toContain("불러오지 못했습니다");
     const reads = (path: string) =>
@@ -3630,7 +3614,7 @@ describe("Slack management", () => {
           .getAllByRole("link")
           .map((link) => link.textContent),
       ).toEqual([
-        "Slack",
+        "상태",
         ...(installed ? ["대화", "채널", "공개 채널 검색", "판단 기록"] : []),
         "Slack 앱 생성",
         "Slack 앱",
@@ -3653,7 +3637,7 @@ describe("Slack management", () => {
   }
   test("the overview tab reads where the agent is reached, none of this tab's settings", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
-    await screen.findByRole("tab", { name: "Slack" });
+    await agentMenu(screen).ready();
     await waitFor(() =>
       expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(true),
     );
@@ -3867,7 +3851,7 @@ describe("Slack management", () => {
           failure: "timeout",
         },
       ],
-      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 탭에서 설치를 처음부터 다시 시작하세요.",
+      text: "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 화면에서 설치를 처음부터 다시 시작하세요.",
       absent: ["코드:"],
     },
     {
@@ -4396,6 +4380,21 @@ describe("Slack private channel states", () => {
     );
   });
 
+  test("someone who stopped being a manager is sent to the agent's managers, not to the owner", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, pending] }),
+      [`POST ${PATH}/slack-bindings/${PRIVATE_ID}/approve`]: () =>
+        apiError(403, "FORBIDDEN", "no"),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /^채널 승인/ }));
+    expect((await refusalNote()).textContent).toBe(
+      "이 에이전트의 관리자만 승인하거나 거절할 수 있습니다. 에이전트 관리자에게 요청하세요.",
+    );
+  });
+
   test("offers neither answer to a workspace owner who is not one of the agent's managers", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
@@ -4458,8 +4457,7 @@ describe("Slack private channel states", () => {
     const user = await setupUser();
     const list = await screen.findByRole("list", { name: "연결된 채널" });
     await user.click(await screen.findByRole("button", { name: /^채널 승인/ }));
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("다른 곳에서 먼저 바꿨습니다");
+    await screen.findByText(/다른 곳에서 먼저 바꿨습니다/);
     await within(list).findByText("채널에서 내보내짐");
     expect(screen.queryByText("승인 대기")).toBeNull();
     expect(screen.queryByRole("button", { name: /^채널 승인/ })).toBeNull();
@@ -4575,7 +4573,7 @@ describe("Slack private channel states", () => {
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(within(list).queryByText("삭제됨") === null).toBe(false);
   });
 

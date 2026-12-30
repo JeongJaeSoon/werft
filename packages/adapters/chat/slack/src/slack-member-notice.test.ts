@@ -43,6 +43,17 @@ const HIDDEN: MemberNotice = {
     reason: "sensitive",
   },
 };
+const SCHEDULED: MemberNotice = {
+  kind: "conversation_deletion_scheduled",
+  facts: {
+    ...HAD,
+    hidden_id: "h1",
+    booker_name: "Park",
+    requester_name: "Kim",
+    reason: "personal_data",
+    delete_after: "2026-12-25T00:00:00.000Z",
+  },
+};
 const LINKED: MemberNotice = {
   kind: "login_method_linked",
   facts: { method: "Google" },
@@ -227,6 +238,44 @@ describe("what a notice says", () => {
       text,
     ]),
     [
+      SCHEDULED,
+      "ko",
+      "대화 삭제가 예약됐습니다\nPark 님이 대화 삭제를 예약했습니다. 문서 에이전트와 나눈 스레드, 요청한 사람 Kim, 세션 ID 0a1b2c3d. 이유: 개인정보가 들어감. <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>까지 취소할 수 있습니다.",
+    ],
+    [
+      SCHEDULED,
+      "en",
+      "A conversation is set to be deleted\nPark scheduled the deletion of a conversation: thread with 문서, requested by Kim, session ID 0a1b2c3d. Reason: Holds personal data. You can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>.",
+    ],
+    [
+      SCHEDULED,
+      "ja",
+      "会話の削除が予約されました\nPark さんが会話の削除を予約しました。문서 とのスレッド、依頼者 Kim、セッション ID 0a1b2c3d。理由: 個人情報が含まれている。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まで取り消せます。",
+    ],
+    ...(
+      [
+        [
+          "ko",
+          "예약한 대화 삭제가 취소됐습니다\n예약하신 대화 삭제를 프라이머리 오너가 취소했습니다(세션 ID 0a1b2c3d). 대화는 삭제되지 않았고 숨긴 채로 있습니다.",
+        ],
+        [
+          "en",
+          "Scheduled deletion cancelled\nThe primary owner cancelled the conversation deletion you scheduled (session ID 0a1b2c3d). The conversation was not deleted and stays hidden.",
+        ],
+        [
+          "ja",
+          "予約した会話の削除が取り消されました\n予約された会話の削除を、プライマリーオーナーが取り消しました（セッション ID 0a1b2c3d）。会話は削除されず、非表示のままです。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_deletion_cancelled",
+        facts: { hidden_id: "h1", short_id: "0a1b2c3d" },
+      },
+      locale,
+      text,
+    ]),
+    [
       { kind: "conversation_deletions_released", facts: { count: 2 } },
       "ko",
       "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
@@ -371,6 +420,41 @@ describe("what a notice says", () => {
     },
   );
 
+  test("the owners are told who Slack turned off, what ended or was left, and where to undo it", () => {
+    const of = (
+      how: "disabled" | "blocked" | "still_in",
+      locale: "ko" | "en" | "ja",
+    ) =>
+      message(
+        {
+          kind: "member_access_ended",
+          facts:
+            how === "disabled"
+              ? { how, member_name: "Kim", invites: 2, agents: ["Docs", "Ops"] }
+              : { how, member_name: "Kim" },
+        },
+        locale,
+      ).text;
+    const [ko, en, ja] = (["ko", "en", "ja"] as const).map((locale) =>
+      of("disabled", locale),
+    );
+    expect(ko).toContain("Slack에서 Kim 님의 계정이 비활성화되었습니다.");
+    expect(ko).toContain("관리자가 없어진 에이전트: Docs, Ops.");
+    expect(ko).toContain("이 사람이 보낸 초대 2개가 취소되었습니다.");
+    expect(ko).toContain("멤버 화면에서 다시 활성화할 수 있습니다.");
+    expect(en).toContain("Agents left without a manager: Docs, Ops.");
+    expect(en).toContain("2 invites they sent were canceled.");
+    expect(ja).toContain(
+      "管理者がいなくなったエージェント: Docs、Ops。この人が送った招待 2 件が取り消されました。",
+    );
+    expect(of("blocked", "ko")).toContain("비활성화하지 않고");
+    // What the one told can do: only the operator moves that role for them.
+    expect(of("blocked", "ko")).toContain("서버 운영자에게 다른 오너를");
+    expect(of("blocked", "en")).toContain("ask the server operator");
+    expect(of("blocked", "ja")).toContain("サーバーの運用者に");
+    expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
+  });
+
   test("one queued before the roles were renamed still says whom to ask", () => {
     const queued = (restored_by: string) =>
       message(
@@ -414,6 +498,12 @@ describe("what a notice says", () => {
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
     ]);
+  });
+
+  test("a time is shown in the reader's own zone", () => {
+    expect(JSON.stringify(message(SCHEDULED).blocks)).toContain(
+      '{"type":"date","timestamp":1798156800,"format":"{date_short_pretty} {time}","fallback":"2026-12-25T00:00:00.000Z"},{"type":"text","text":"."}',
+    );
   });
 
   test("a name is shown as it was typed, never read as Slack markup", () => {
@@ -586,6 +676,7 @@ describe("the last notice of an app taken out", () => {
 describe("a request to hide a conversation, once settled", () => {
   const over = (state: "hidden" | "refused" | "cancelled" | null) => ({
     workspaceName: "Acme",
+    kind: "conversation_hide_asked" as const,
     settled: state && { state, requester_name: "Kim" },
   });
 
@@ -652,6 +743,58 @@ describe("a request to hide a conversation, once settled", () => {
   );
 });
 
+test.each([
+  [
+    "ko",
+    "cancelled",
+    "세션 ID 0a1b2c3d의 삭제 예약이 취소됐습니다. 하실 일은 없습니다.",
+  ],
+  [
+    "ko",
+    "begun",
+    "세션 ID 0a1b2c3d의 예약한 때가 지나 이제 취소할 수 없습니다.",
+  ],
+  ["ko", null, "하실 일은 없습니다."],
+  [
+    "en",
+    "cancelled",
+    "The scheduled deletion of session ID 0a1b2c3d was cancelled. There is nothing to do.",
+  ],
+  [
+    "en",
+    "begun",
+    "The scheduled time for session ID 0a1b2c3d has passed, so it can no longer be cancelled.",
+  ],
+  ["en", null, "There is nothing to do."],
+  [
+    "ja",
+    "cancelled",
+    "セッション ID 0a1b2c3d の削除予約は取り消されました。必要な操作はありません。",
+  ],
+  [
+    "ja",
+    "begun",
+    "セッション ID 0a1b2c3d は予約した日時を過ぎたため、もう取り消せません。",
+  ],
+  ["ja", null, "必要な操作はありません。"],
+] as const)(
+  "in %s, a booked deletion %s: says so with nothing to open",
+  (locale, state, body) => {
+    const { text, blocks } = slackMemberNoticeOverMessage(
+      {
+        workspaceName: "Acme",
+        locale,
+        kind: "conversation_deletion_scheduled",
+        settled: state && { state, short_id: "0a1b2c3d" },
+      },
+      CONSOLE,
+    );
+    expect(text.split("\n")[1]).toBe(body);
+    expect(JSON.stringify(blocks)).toContain(body);
+    expect(JSON.stringify(blocks)).not.toContain('"url"');
+  },
+);
+
 describe("a pass", () => {
   const claimOf = (id: string): MemberNoticeClaim => ({
     ...KEY,
@@ -715,6 +858,7 @@ describe("a pass", () => {
     slackTs: "1.0",
     locale: "en",
     attempts,
+    kind: "conversation_hide_asked",
     settled: { state: "refused", requester_name: "Kim" },
   });
   const noPost = () => Promise.reject(new Error("nothing is posted"));

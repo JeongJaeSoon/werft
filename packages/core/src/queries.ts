@@ -40,6 +40,7 @@ import type {
   ListTeamsResponse,
   ListTurnsResponse,
   LoginMethodsResponse,
+  MemberDeparture,
   SessionDetail,
   SessionRelation,
   SessionShareAccess,
@@ -197,6 +198,8 @@ export function queryKeysOf(client: ApiClient) {
   const s = scopedKey(client)[0];
   return {
     members: [s, "members"] as const,
+    memberDeparture: (userId: string) =>
+      [s, "member-departure", userId] as const,
     // Under "members", so every member change refreshes the loaded pages too.
     memberPages: (q: string | undefined) =>
       [s, "members", "pages", { q: q ?? null }] as const,
@@ -497,6 +500,19 @@ export function invitesQuery(client: ApiClient) {
   );
 }
 
+/** What the member's leaving, or no longer being an owner, leaves to see to. */
+export function memberDepartureQuery(client: ApiClient, userId: string) {
+  return queryOptions(
+    queryKeysOf(client).memberDeparture(userId),
+    () =>
+      unwrap(
+        client.GET("/v1/members/{user_id}/departure", {
+          params: { path: { user_id: userId } },
+        }),
+      ) as Promise<MemberDeparture>,
+  );
+}
+
 /** An agent's open sessions whose requester left, those the caller may read. */
 export function departedRequesterSessionsQuery(
   client: ApiClient,
@@ -595,7 +611,7 @@ export function repositoryDockerNoticesQuery(client: ApiClient) {
 }
 
 /**
- * The agents whose Slack tab asks a person for something, has private
+ * The agents whose Slack page asks a person for something, has private
  * channels the caller may approve waiting, or has sessions parked waiting on
  * an approval the caller may give, from the first page of the list; `more`
  * says the list went on past it.

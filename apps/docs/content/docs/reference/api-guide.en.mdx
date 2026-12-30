@@ -34,6 +34,8 @@ WERFT_COOKIE=<login-cookie>
 
 POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
 
+The console and the API use the same input rules.
+
 {/*
 ```bash
 scripts/local.sh up --fake-model
@@ -457,7 +459,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 - Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`). Read it with an API key.
 - Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
-- A model connection with no billing reports `cost.kind: "unmetered"` ([Configure model connections](/run-server/self-hosting/model-connections)).
+- A model connection with no billing reports `cost.kind: "unmetered"` ([Connect a model](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
 
@@ -540,5 +542,6 @@ scripts/local.sh down
 - Compare the file's `sha256` with the list to know you got all of it.
 - If a download breaks off, start it again from the beginning.
 - `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
+- When a request is [deleted in Slack](/integrations/slack-data#근거가-된-글이-지워지면), its files are not in `items` and downloading one answers `404`. `withheld` says why: `session_request` for the message that started the session, `later_request` for a later request, `copied_request` for a request in the session this one was copied from. `source_emptied` means the original session was emptied, so it is not known which request the files belong to. It is `null` when no file is withheld.
 
 To get only the files the agent handed over with its answer, read `sent_files` on the [turn](/reference/http-api/messages-and-turns/getSessionTurn). For an item whose `state` is `ready`, call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with its `id`. Files a person attached to the message are in `files` on the same turn, and download the same way. To upload files, see [Send a message](/messages/send#attachments).

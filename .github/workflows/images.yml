@@ -359,46 +359,6 @@ jobs:
           path: digests/${{ matrix.app }}-${{ matrix.arch }}.json
           if-no-files-found: error
 
-  # The docker slot runs the official dind image the chart pins by digest
-  # (ap.dockerImage), never built here. Scanned as pinned and judged in the
-  # daily and manual runs, where a finding opens the daily issue; a release
-  # does not wait on it. A fix is a new tag and its digest, changed together
-  # on that one line.
-  # Only vulnerability-report may need this job: a push or a tag skips it, and
-  # a skipped job skips every job after it (actions/runner#491).
-  docker-slot-scan:
-    needs: plan
-    if: needs.plan.outputs.images == 'build' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Vulnerability scan
-        timeout-minutes: 10
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          pin="$(grep -o 'docker:[^"]*-dind@sha256:[a-f0-9]\{64\}' deploy/helm/werft/templates/_helpers.tpl)"
-          if [ -z "$pin" ] || [ "$(printf '%s\n' "$pin" | wc -l)" -ne 1 ]; then
-            echo "::error::the chart pins no single dind image: ${pin}"
-            exit 1
-          fi
-          .github/scripts/image-scan.sh "docker-slot-${ARCH}" "$pin" vulnerabilities
-      - if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: vulnerabilities-docker-slot-${{ matrix.arch }}
-          path: vulnerabilities/docker-slot-${{ matrix.arch }}.*
-          if-no-files-found: ignore
-      - name: Verdict (fails on a fixable high or critical)
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: .github/scripts/supply-chain-verdict.sh vulnerabilities fail "docker-slot-${ARCH}"
-
   # The required check. One job name whatever the event, so branch protection
   # can hold on to it. `always()`, not `!cancelled()`: a skipped required check
   # counts as passed, so it runs even when a build failed or the run was
@@ -962,7 +922,11 @@ jobs:
   #   release-stage    the records of the images to publish: the digests main
   #                    already built, smoked and scanned
   #   chart-release    the chart of those images, installed on kind
-  #   release-approve  the `release` environment: whoever its settings ask
+  #   release-candidate  says in the run's summary what to confirm: the commit,
+  #                    the images and the chart
+  #   release-approve  the `release` environment waits here for its reviewer,
+  #                    days if need be, while main goes on; then the release
+  #                    pull request has to say this candidate was confirmed
   # The tag comes next and holds the version for this run; what it names is
   # published after it, the Release last. Each step takes what an earlier
   # attempt of this run did as done:
@@ -1026,6 +990,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh person
+      # Here too, so release-approve never starts without anyone to ask.
+      - name: The release waits for a reviewer
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh reviewers
       - name: ci.yml is green on this commit
         env:
           GH_REPO: ${{ github.repository }}
@@ -1205,19 +1175,61 @@ jobs:
       ARTIFACT_SUFFIX: -release
     steps: *chart-steps
 
+  # As soon as the chart is there, not after release-gate: confirming may start
+  # while ci.yml still runs.
+  release-candidate:
+    needs: [release-detect, chart-release]
+    if: needs.release-detect.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - &candidate-images
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: image-digests-published-release
+          path: published
+      - &candidate-chart
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: chart-release
+          path: chart-out
+      - name: What to confirm
+        run: bun .github/scripts/release-pr.ts candidate published chart-out >>"$GITHUB_STEP_SUMMARY"
+
   # The last job that may stop a release with nothing left behind: every check
-  # is in its `needs`.
+  # is in its `needs`. Its steps run once it is approved, and "Re-run failed
+  # jobs" asks for the approval again.
   release-approve:
-    needs: [release-detect, release-gate, sources-release, worker-compat-release, release-asserts, chart-release]
+    needs: [release-detect, release-gate, sources-release, worker-compat-release, release-asserts, chart-release, release-candidate]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release
+    outputs:
+      candidate: ${{ steps.confirmed.outputs.candidate }}
     steps:
-      - name: Approved
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - name: The approval was a reviewer's
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh reviewers
+      - *candidate-images
+      - *candidate-chart
+      - id: confirmed
+        name: This candidate was confirmed
         env:
           TAG: ${{ needs.release-detect.outputs.tag }}
-        run: echo "release ${TAG} of ${GITHUB_SHA} is approved; no tag exists yet"
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/release-pr.ts confirmed "$TAG" published chart-out
 
   # Before anything carries the version: only one run can make the tag, so
   # only one publishes under it. A GITHUB_TOKEN tag starts no run of its own;
@@ -1247,7 +1259,7 @@ jobs:
         run: .github/scripts/release-auto.sh tag
 
   promote-release:
-    needs: [release-detect, release-tag]
+    needs: [release-detect, release-approve, release-tag]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1276,13 +1288,17 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: What is promoted is what was confirmed
+        env:
+          CANDIDATE: ${{ needs.release-approve.outputs.candidate }}
+        run: diff <(grep -v '\.tgz@' <<<"$CANDIDATE") <(jq -r '"\(.image)@\(.digest)"' staged/*.json | LC_ALL=C sort)
       - name: Promote the staged digests under the release tag
         run: .github/scripts/image-promote.sh staged digests
       - name: What was published is what the chart was tested with
         run: diff -r tested digests
 
   chart-publish-release:
-    needs: [release-detect, promote-release]
+    needs: [release-detect, release-approve, promote-release]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1291,6 +1307,7 @@ jobs:
       packages: write
     env:
       ARTIFACT_SUFFIX: -release
+      CHART_CONFIRMED: ${{ needs.release-approve.outputs.candidate }}
     steps: *chart-publish-steps
 
   # The GitHub Release, once the images and the chart read back: its text is
@@ -1417,12 +1434,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run install-rehearsal.yml --ref "$TAG" -f "release_tag=$TAG"
 
-  # The daily run's failed verdict as an issue: nobody watches a scheduled
-  # run, and a PR's findings are already in its own checks. A manual run
-  # reports too, so the path can be exercised on demand.
+  # The daily run's verdict in an issue, which closes once it passes: nobody
+  # watches a scheduled run, and a PR's findings are already in its own checks.
+  # A manual run of main reports too, so a fix can be shown on demand.
   vulnerability-report:
-    needs: [build, supply-chain, docker-slot-scan]
-    if: always() && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && (needs.supply-chain.result != 'success' || needs.docker-slot-scan.result != 'success')
+    needs: [build, supply-chain]
+    if: always() && github.ref == 'refs/heads/main' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1435,15 +1452,10 @@ jobs:
           name: supply-chain-results
           path: vulnerabilities
         continue-on-error: true
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: vulnerabilities-docker-slot-*
-          path: vulnerabilities
-          merge-multiple: true
-        continue-on-error: true
       - env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.supply-chain.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
@@ -1452,11 +1464,11 @@ jobs:
             echo
             echo "| scan | result |"
             echo "| --- | --- |"
-            for scan in {control-host,worker,egress-proxy,docker-slot}-{amd64,arm64} npm; do
+            for scan in {control-host,worker,egress-proxy}-{amd64,arm64} npm; do
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo
-            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact (the dind image's in \`vulnerabilities-docker-slot-*\`). Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then a finding other than \`docker-slot\` fails every pull request's \`supply-chain\` check too. Close this issue once handled; the next finding opens a new one."
+            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact. Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then it fails every pull request's \`supply-chain\` check too."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-supply-chain \
-            "Supply chain: fixable high or critical vulnerabilities" body.md
+          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-supply-chain \
+            "Supply chain: fixable high or critical vulnerabilities" body.md supply-chain

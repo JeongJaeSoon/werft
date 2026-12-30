@@ -151,7 +151,7 @@ const calls = (
     .filter((call) => call.method === method && call.path === path)
     .map((call) => call.body);
 
-describe("기억 탭의 폴더와 파일", () => {
+describe("기억 쪽의 폴더와 파일", () => {
   test("the newest file is read first, beside who hears it and where it is read", async () => {
     renderAt(
       TAB,
@@ -405,12 +405,45 @@ describe("기억 파일 고치기와 일부 삭제", () => {
     const field = await doc.findByRole("textbox", { name: "고치기" });
     fireEvent.change(field, { target: { value: "- 이름이 없다" } });
     await user.click(doc.getByRole("button", { name: "저장" }));
-    await doc.findByText(/맨 위의 이름과 설명은 --- 두 줄 사이에/);
+    await screen.findByText(/맨 위의 이름과 설명은 --- 두 줄 사이에/);
     expect(calls(api, "PUT", PATH)).toEqual([]);
     fireEvent.change(field, { target: { value: `${BODY}긴 글` } });
     await user.click(doc.getByRole("button", { name: "저장" }));
-    await doc.findByText(/글이 비어 있거나 너무 길어 저장하지 않았습니다/);
+    await screen.findByText(/글이 비어 있거나 너무 길어 저장하지 않았습니다/);
   });
+
+  test.each([
+    ["ko", [3], "고치기", "저장", "글이 3번째 줄에 있어"],
+    ["ko", [2, 5, 6, 7], "고치기", "저장", "글이 2, 5–7번째 줄에 있어"],
+    ["en", [3], "Edit", "Save", "(line 3)"],
+    ["en", [2, 5, 6, 7], "Edit", "Save", "(line 2, 5–7)"],
+    ["ja", [3], "編集", "保存", "文が 3 行目にある"],
+    ["ja", [2, 5, 6, 7], "編集", "保存", "文が 2, 5–7 行目にある"],
+  ] as const)(
+    "%s: a text refused for a secret says every line it is on: %j",
+    async (locale, lines, edit, save, told) => {
+      const { api } = renderAt(
+        TAB,
+        world(() => [EVERYONE], {
+          [`PUT ${PATH}`]: () =>
+            apiError(400, "BAD_REQUEST", "no", false, {
+              reason_code: "secret",
+              lines,
+            }),
+        }),
+        locale,
+      );
+      const user = await setupUser();
+      const doc = within(await article("결제사 응답 다시 보내기"));
+      await user.click(await doc.findByRole("button", { name: edit }));
+      const field = await doc.findByRole("textbox", { name: edit });
+      fireEvent.change(field, { target: { value: `${BODY}- one more\n` } });
+      await user.click(doc.getByRole("button", { name: save }));
+      // In the note beside the button, which is no part of the file's own.
+      await screen.findByText((text) => text.includes(told));
+      expect(calls(api, "PUT", PATH)).toHaveLength(1);
+    },
+  );
 
   test("words that are not saved are asked about before another file or another page is opened", async () => {
     const { history } = renderAt(
@@ -756,7 +789,7 @@ describe("기억 파일의 폴더 옮기기", () => {
   });
 });
 
-describe("폰에서 보는 기억 탭", () => {
+describe("폰에서 보는 기억 쪽", () => {
   const { matchMedia } = window;
   afterEach(() => {
     window.matchMedia = matchMedia;

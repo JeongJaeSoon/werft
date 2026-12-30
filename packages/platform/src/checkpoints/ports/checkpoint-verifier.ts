@@ -46,6 +46,11 @@ export function checkpointOutputObjects(
   return [...byKey].map(([key, bytes]) => ({ key, bytes }));
 }
 
+const outputLine = (output: CheckpointOutput) =>
+  "omitted" in output
+    ? `${output.path}\0${output.omitted}\0${output.bytes}`
+    : `${output.path}\0${output.sha256}`;
+
 /**
  * The out/ list as achievements see it, path by path; null when it names no
  * file. Object keys alone miss a rename, a copy to a new path, and a file
@@ -55,14 +60,28 @@ export function checkpointOutputsDigest(
   outputs: readonly CheckpointOutput[] | undefined,
 ): string | null {
   if (outputs === undefined || outputs.length === 0) return null;
-  const lines = outputs
-    .map((output) =>
-      "omitted" in output
-        ? `${output.path}\0${output.omitted}\0${output.bytes}`
-        : `${output.path}\0${output.sha256}`,
-    )
-    .sort();
+  const lines = outputs.map(outputLine).sort();
   return createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
+/**
+ * An out/ file as a revision came to have it. Its digest tells the same
+ * content under another name; null over the limits, where nothing is stored.
+ */
+export type ChangedOutput = { path: string; sha256: string | null };
+
+/** The out/ files that are new in `after`, or not as `before` had them. */
+export function changedOutputs(
+  before: readonly CheckpointOutput[],
+  after: readonly CheckpointOutput[],
+): ChangedOutput[] {
+  const had = new Set(before.map(outputLine));
+  return after
+    .filter((output) => !had.has(outputLine(output)))
+    .map((output) => ({
+      path: output.path,
+      sha256: "omitted" in output ? null : output.sha256,
+    }));
 }
 
 export type CheckpointVerdict =
@@ -72,13 +91,17 @@ export type CheckpointVerdict =
   // finalize records them beside its row, and `outputsDigest` on it.
   // `runtime`: the manifest's fingerprint, recorded on its row.
   // `changes`: what it changed, recorded on its row when counted.
+  // `changedOutputs`: see `ManifestVerdict`; recorded on its row.
   // `remoteBaseCommit`: the first commit of a version 3 manifest's remote
-  // base, recorded on its row; absent for version 2.
+  // base, recorded on its row; absent for version 2. `remoteBaseAttached`:
+  // the ids of the attached repositories some of that base is of.
   | {
       status: "verified";
+      changedOutputs?: readonly ChangedOutput[];
       changes?: CheckpointChanges;
       outputs?: readonly CheckpointOutputObject[];
       outputsDigest?: string | null;
+      remoteBaseAttached?: string[];
       remoteBaseCommit?: string;
       runtime?: RuntimeFingerprint;
       transcriptBytes?: number;
@@ -156,14 +179,23 @@ export function serviceCheckpointVerifier(service: {
       const outputs = checkpointOutputObjects(verdict.manifest.outputs);
       const outputsDigest = checkpointOutputsDigest(verdict.manifest.outputs);
       const { runtime } = verdict.manifest;
-      const remoteBaseCommit =
-        verdict.manifest.workspace.remoteBase?.commits[0];
+      const { remoteBase } = verdict.manifest.workspace;
       return {
         status: "verified",
         ...(verdict.changes === undefined ? {} : { changes: verdict.changes }),
+        ...(verdict.changedOutputs && {
+          changedOutputs: verdict.changedOutputs,
+        }),
         outputs,
         outputsDigest,
-        ...(remoteBaseCommit === undefined ? {} : { remoteBaseCommit }),
+        ...(remoteBase?.commits[0] && {
+          remoteBaseCommit: remoteBase.commits[0],
+        }),
+        ...(remoteBase?.attached && {
+          remoteBaseAttached: remoteBase.attached.map(
+            ({ repositoryId }) => repositoryId,
+          ),
+        }),
         runtime,
         transcriptBytes: bytes,
         ...(verdict.versionsHeld === true ? { versionsHeld: true } : {}),

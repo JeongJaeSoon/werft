@@ -133,7 +133,14 @@ export function TeamReview({
       }),
       hint: t("teamReview.connectionsHint"),
       label: t("teamReview.connectionsOpen"),
-      open: () => onOpenTab("connect"),
+      open: () =>
+        onOpenTab(
+          cut.secrets.length > 0
+            ? "secrets"
+            : cut.mcp_servers.length > 0
+              ? "mcp"
+              : "network",
+        ),
     },
     repositories: {
       title: t("teamReview.repositories", { count: cut.repositories.length }),
@@ -404,7 +411,6 @@ function Reconnect({
         error={error}
         submitLabel={t("teamCut.reconnect")}
         pendingLabel={t("teamCut.reconnecting")}
-        gated
         onSubmit={(form) => {
           setError(null);
           write.mutate(form);

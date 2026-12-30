@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import { assignedAgents } from "../test-support/agent-admins.ts";
+import { agentMenu } from "../test-support/agent-menu.ts";
 import {
   AGENT_ID,
   agentServer,
@@ -212,19 +213,20 @@ function previewSession() {
   };
 }
 const DETAIL = `/agents/${AGENT_ID}`;
-const CARD_TAB = `${DETAIL}?tab=card`;
+const CARD_TAB = `${DETAIL}?tab=instructions`;
+const GENERAL = `${DETAIL}?tab=general`;
 
 /** Picks another reply language, which saves it at once. */
 async function pickLanguage(user: User, language: string) {
   await user.selectOptions(await screen.findByLabelText("답변 언어"), language);
 }
-const HISTORY_TAB = `${DETAIL}?tab=release`;
+const HISTORY_TAB = `${DETAIL}?tab=history`;
 
 const CONNECTION = "anthropic-main";
-/** The change history, a section of the settings tab. */
+const menu = agentMenu(screen);
 const findHistorySection = async () => {
-  await screen.findByRole("tabpanel");
-  return document.getElementById("set-release") as HTMLElement;
+  await menu.ready();
+  return menu.page();
 };
 const showList = async (user: User, name: string) =>
   user.click(await screen.findByRole("button", { name }));
@@ -1871,7 +1873,7 @@ describe("Slack 조치 링크", () => {
       );
   });
 
-  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 탭으로 간다", async () => {
+  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 쪽으로 간다", async () => {
     const agents = listed();
     renderAt("/agents", {
       ...meOk,
@@ -1925,7 +1927,7 @@ describe("Slack 조치 링크", () => {
     ).toBe("Slack 조치 필요: 설정 확인 필요");
   });
 
-  test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
+  test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 쪽으로 간다", async () => {
     const user = await setupUser();
     const agents = listed();
     const { history } = renderAt("/agents", {
@@ -2795,7 +2797,7 @@ describe("새 에이전트", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -2862,7 +2864,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -3122,7 +3124,7 @@ describe("게시 전 에이전트", () => {
     await within(preview).findByRole("link", { name: "세션 열기" });
     await user.type(field, "다음");
     await user.click(sendButton);
-    await within(preview).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(sendButton);
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));
     const keys = api.calls
@@ -3225,7 +3227,7 @@ describe("게시 전 에이전트", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByText(/보기만 할 수 있습니다/);
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     expect(within(basics).getByText("English")).toBeDefined();
     expect(
       within(basics).getByText(`${CONNECTION} · ${CARD.model}`),
@@ -3252,9 +3254,9 @@ describe("게시 전 에이전트", () => {
     expect(server.detail().draft?.failure).toBe("settings_refused");
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     // The basics' retry; a section that failed to read has its own.
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     await user.click(
       await within(basics).findByRole("button", { name: "다시 시도" }),
     );
@@ -3288,13 +3290,13 @@ describe("게시 전 에이전트", () => {
     expect(kept?.activated_at).toBeNull();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     expect(
       await within(card).findByText(
         "저장한 설정을 아직 쓰지 않습니다. 지금은 앞 설정으로 움직입니다.",
       ),
     ).toBeDefined();
-    const basics = document.getElementById("set-basic") as HTMLElement;
+    const basics = document.getElementById("set-model") as HTMLElement;
     await user.click(within(basics).getByRole("button", { name: "다시 시도" }));
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
@@ -3327,11 +3329,11 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    const edit = screen.getByRole("button", { name: "이름 변경" });
+    const edit = screen.getByRole("combobox", { name: "답변 언어" });
     edit.focus();
     expect(document.activeElement === edit).toBe(true);
     answer();
-    const card = screen.getByRole("tabpanel", { name: "설정" });
+    const card = menu.page();
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(document.activeElement === edit).toBe(true);
   });
@@ -3381,7 +3383,7 @@ describe("게시 전 에이전트", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
     });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const card = (await menu.ready(), menu.page());
     const alert = (
       await within(card).findByText(/^저장한 설정을 아직 쓰지 않습니다/)
     ).closest("[data-status=held]") as HTMLElement;
@@ -3595,13 +3597,11 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await pickLanguage(user, "en");
-    const basics = document.getElementById("set-basic") as HTMLElement;
-    expect((await within(basics).findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");
-    expect(language.closest("li")?.textContent).toContain("MCP 도구는");
   });
 
   test("상세는 게시 전이라고 알리고, 거기서 미리 써 보고 게시한다", async () => {
@@ -3945,7 +3945,7 @@ describe("게시 전 에이전트", () => {
         "C0123ABCD",
       );
       await user.click(publishButton(confirm));
-      await confirm.findByRole("alert");
+      await screen.findByRole("alert");
       expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
       expect(server.detail().agent.active_settings_id).toBeNull();
       expect(publishButton(confirm).disabled).toBe(false);
@@ -4066,7 +4066,7 @@ describe("에이전트 상세", () => {
 
   test("설명은 창에서 고쳐 그 칸만 저장하고, 포커스는 단추로 돌아오며 바로 반영된다고 말한다", async () => {
     const server = agentServer();
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       // The model list has no part in it.
@@ -4092,7 +4092,7 @@ describe("에이전트 상세", () => {
 
   test("거절된 이름은 창에 남아 까닭을 보이고, 빈 이름과 바꾸지 않은 이름은 보내지 않는다", async () => {
     const server = agentServer();
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       [`PATCH /v1/agents/${AGENT_ID}`]: () =>
@@ -4114,7 +4114,7 @@ describe("에이전트 상세", () => {
     expect(patchesOf(api)).toHaveLength(0);
     await user.type(name, "새 이름");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).not.toBe("");
+    expect((await refusalNote()).textContent).not.toBe("");
     expect(name.value).toBe("새 이름");
     expect(patchesOf(api).map((call) => call.body)).toEqual([
       { name: "새 이름" },
@@ -4134,7 +4134,7 @@ describe("에이전트 상세", () => {
     await screen.findByText(/^저장했지만 지금 설정으로 쓰지 못했습니다/);
     // The raw card still prints what the version stored; no setting does.
     const settings = within(
-      document.getElementById("set-basic") as HTMLElement,
+      document.getElementById("set-model") as HTMLElement,
     ).getByRole("list");
     expect(settings.textContent).not.toContain(EARLIER);
     const card = (
@@ -4528,7 +4528,7 @@ describe("에이전트 상세", () => {
         }),
     ).toBe(true);
   });
-  test("카드를 저장하면 릴리스 탭의 기록이 새 릴리스를 보인다", async () => {
+  test("카드를 저장하면 변경 이력이 새 릴리스를 보인다", async () => {
     const server = agentServer();
     await saveSettings(server);
     renderAt(CARD_TAB, { ...meOk, ...server.routes });
@@ -4537,6 +4537,7 @@ describe("에이전트 상세", () => {
     await screen.findByText(
       "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
+    await user.click(menu.row("변경 이력"));
     const table = await within(await findHistorySection()).findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(server.history).toHaveLength(2);
@@ -4597,7 +4598,7 @@ describe("두 탭 동시 되돌리기", () => {
     const rollbackB = await b.findByRole("button", rollbackTo(1));
     await user.click(await a.findByRole("button", rollbackTo(1)));
     await confirmRollback(user);
-    expect(await a.findByText(/되돌렸습니다/)).toBeDefined();
+    expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
 
     await user.click(rollbackB);
     await confirmRollback(user);
@@ -4636,7 +4637,9 @@ describe("두 탭 동시 되돌리기", () => {
     await user.click(await b.findByRole("button", rollbackTo(2)));
     await confirmRollback(user);
     expect(
-      await b.findByText(new RegExp(`${label(2)}의 설정으로 되돌렸습니다`)),
+      await screen.findByText(
+        new RegExp(`${label(2)}의 설정으로 되돌렸습니다`),
+      ),
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({
@@ -4931,11 +4934,9 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await within(await findHistorySection()).findByRole(
-      "alert",
-    );
-    expect(refusal.textContent).toContain(
-      "anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아",
+    // The window it was pressed in is closed, so it stands over the page's foot.
+    const refusal = await screen.findByText(
+      /anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아/,
     );
     expect(refusal.textContent).toContain(
       "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
@@ -5152,7 +5153,7 @@ describe("편집 중 다른 곳의 저장", () => {
     const server = agentServer();
     const answer = Promise.withResolvers<void>();
     const patch = `PATCH /v1/agents/${AGENT_ID}` as const;
-    const { api } = renderAt(CARD_TAB, {
+    const { api } = renderAt(GENERAL, {
       ...meOk,
       ...server.routes,
       [patch]: async (request: Request) => {
@@ -5299,7 +5300,7 @@ describe("식별자와 상태 문구", () => {
     };
   };
 
-  test("상세 머리는 상태 배지와 설명만 두고 식별자는 상세 설정 탭에 둔다", async () => {
+  test("상세 머리는 상태 배지와 설명만 두고 식별자는 일반에 둔다", async () => {
     renderAt(DETAIL, { ...meOk, ...describedAs(agentServer(), DESCRIPTION) });
     const heading = await screen.findByRole("heading", { level: 1 });
     const head = heading.closest("[data-slot=page-header]") as HTMLElement;
@@ -5308,8 +5309,8 @@ describe("식별자와 상태 문구", () => {
       within(head).getByText(new RegExp(`^${DESCRIPTION} · `)),
     ).toBeDefined();
     expect(within(head).queryByText(/billing/)).toBeNull();
-    const basics = document.getElementById("set-basic") as HTMLElement;
-    expect(within(basics).getByText("billing")).toBeDefined();
+    await (await setupUser()).click(menu.row("일반"));
+    expect(within(menu.page()).getByText("billing")).toBeDefined();
     expect(screen.queryByText(/000000000001/)).toBeNull();
   });
 

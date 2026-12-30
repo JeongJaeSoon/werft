@@ -157,6 +157,8 @@ export const sessionsKo = {
   "session.blocked.restoreFailed": "저장 지점에서 복원하지 못했습니다.",
   "session.blocked.remoteBaseRefused":
     "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
+  "session.blocked.attachedBaseRefused":
+    "이 세션에 붙인 저장소 {repository}에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -222,10 +224,8 @@ export const sessionsKo = {
   "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "입력 보기",
   "session.input.tool": "도구",
-  "session.input.change": "바뀌는 것",
   "session.input.reason": "이유",
-  "session.input.title": "제목",
-  "session.input.openedBy": "연 사람",
+  "session.input.rest": "나머지 입력",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
   "session.answer.allowFor": "허용: {tool} · {session}",
@@ -248,6 +248,8 @@ export const sessionsKo = {
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
   "session.sourceDeleted": "Slack에서 삭제됨",
+  "session.toolWordsWithheld":
+    "관련된 요청의 글이 Slack에서 삭제되어 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
   "session.chat.finished": "세션을 닫음",
@@ -265,6 +267,10 @@ export const sessionsKo = {
   "session.share.publicChannel": "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
   "session.share.people": "고른 사람 {count}명",
   "session.share.team": "고른 팀 {count}개",
+  "session.share.peopleInChannel":
+    "고른 사람 {count}명 가운데 지금 비공개 채널에 있는 사람",
+  "session.share.teamInChannel":
+    "고른 팀 {count}개의 사람 가운데 지금 비공개 채널에 있는 사람",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
   "session.share.workspaceLimited":
     "담당 팀이 보기(담당 팀, 에이전트 관리자, 오너)",
@@ -274,7 +280,7 @@ export const sessionsKo = {
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+    "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -442,7 +448,7 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 옮기지 못해 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 커밋을 다 옮기지 못한 다른 브랜치 {branches}개, 옮기지 못한 stash {stashes}개입니다.",
   ...lostBranchesKo,
   "session.event.workspaceStartedOver":
     "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
@@ -609,6 +615,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The session could not be restored from its checkpoint.",
   "session.blocked.remoteBaseRefused":
     "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
+  "session.blocked.attachedBaseRefused":
+    "The session could not be restored because {repository}, a repository attached to it, cannot be reached. The changed files are still in the checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
@@ -680,10 +688,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "you can carry on by writing in the session.",
   "session.answer.input": "Show input",
   "session.input.tool": "Tool",
-  "session.input.change": "Change",
   "session.input.reason": "Why",
-  "session.input.title": "Title",
-  "session.input.openedBy": "Opened by",
+  "session.input.rest": "Rest of the input",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
   "session.answer.allowFor": "Allow: {tool} · {session}",
@@ -707,6 +713,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Blocked destination: {destination} (not on the allow list)",
   "session.preview": "Preview",
   "session.sourceDeleted": "Deleted in Slack",
+  "session.toolWordsWithheld":
+    "A related request was deleted in Slack, so the file names and contents this tool handled are not shown.",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
   "session.chat.finished": "Session closed",
@@ -725,6 +733,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Follows the channel (everyone who can use this agent)",
   "session.share.people": "Chosen people: {count}",
   "session.share.team": "Chosen teams: {count}",
+  "session.share.peopleInChannel":
+    "Chosen people: {count} (only those in the private channel now)",
+  "session.share.teamInChannel":
+    "Chosen teams: {count} (only their people in the private channel now)",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
   "session.share.workspaceLimited":
     "Responsible team (the team, agent managers and owners)",
@@ -734,7 +746,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's managers and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
+    "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -905,7 +917,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits that could not be moved, left as uncommitted changes: {commits}. Could not be moved in full: other branches {branches}, stash entries {stashes}.",
   ...lostBranchesEn,
   "session.event.workspaceStartedOver":
     "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
@@ -1070,6 +1082,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.restoreFailed": "保存ポイントから復元できませんでした。",
   "session.blocked.remoteBaseRefused":
     "リポジトリにアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
+  "session.blocked.attachedBaseRefused":
+    "このセッションに追加したリポジトリ {repository} にアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1137,10 +1151,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "入力を表示",
   "session.input.tool": "ツール",
-  "session.input.change": "変わるもの",
   "session.input.reason": "理由",
-  "session.input.title": "タイトル",
-  "session.input.openedBy": "作成者",
+  "session.input.rest": "残りの入力",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
   "session.answer.allowFor": "許可: {tool} · {session}",
@@ -1165,6 +1177,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "ブロックした宛先: {destination}（許可リストにありません）",
   "session.preview": "プレビュー",
   "session.sourceDeleted": "Slack で削除済み",
+  "session.toolWordsWithheld":
+    "関連する依頼のメッセージが Slack で削除されたため、ツールが扱ったファイルの名前と内容は表示しません。",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
   "session.chat.finished": "セッションを閉じました",
@@ -1183,6 +1197,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "チャンネルに従う（このエージェントを使える人）",
   "session.share.people": "選んだ人: {count} 人",
   "session.share.team": "選んだチーム: {count}",
+  "session.share.peopleInChannel":
+    "選んだ人: {count} 人（今その非公開チャンネルにいる人だけ）",
+  "session.share.teamInChannel":
+    "選んだチーム: {count}（今その非公開チャンネルにいる人だけ）",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
   "session.share.workspaceLimited":
     "担当チーム（担当チーム、エージェント管理者、オーナー）",
@@ -1192,7 +1210,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
+    "このリクエストを依頼した人、エージェント管理者、このエージェントを担当するチームのチームメンバー、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
@@ -1358,7 +1376,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、移せずに未コミットの変更になったコミット {commits} 件です。コミットをすべては移せなかった他のブランチは {branches} 件、移せなかった stash は {stashes} 件です。",
   ...lostBranchesJa,
   "session.event.workspaceStartedOver":
     "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",

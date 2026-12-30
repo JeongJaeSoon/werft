@@ -385,6 +385,7 @@ function ServerRow({
           className="py-2 whitespace-normal"
           summary={
             <TableFacts
+              oneLine
               facts={[
                 state,
                 server.unchecked

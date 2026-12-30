@@ -1,9 +1,16 @@
-import type { LookAroundSource, LookAroundUnread } from "@werft-ai/contracts";
+import {
+  type LookAroundSource,
+  type LookAroundUnread,
+  WERFT_MCP_SERVER,
+} from "@werft-ai/contracts";
 import type { RepoRef } from "../action/ports/forge.ts";
+import { FIND_WORK_TOOL } from "../extensions/index.ts";
 import type {
   LookAroundPlaceRead,
   LookAroundReadEvidence,
 } from "./ports/look-around-read-store.ts";
+
+const FIND_WORK_CALL = `mcp__${WERFT_MCP_SERVER}__${FIND_WORK_TOOL}`;
 
 // Whether a look-around run read each of its places, from what the server
 // has on record and never from what the agent says, and what its channel is
@@ -103,11 +110,12 @@ function repositoryRead(
     : "not_read";
 }
 
-function connectorRead(
-  server: string,
+/** By the calls whose tool name starts so. */
+function toolRead(
+  prefix: string,
   { tools, toolRecords }: LookAroundReadEvidence,
 ): Judged {
-  const calls = tools.filter(({ name }) => name.startsWith(`mcp__${server}__`));
+  const calls = tools.filter(({ name }) => name.startsWith(prefix));
   if (calls.some(({ outcome }) => outcome === "ok")) return null;
   if (toolRecords !== "in") return undefined;
   if (calls.length === 0) return "not_read";
@@ -124,14 +132,14 @@ export function lookAroundPlaceUnread(
 ): Judged {
   switch (source.kind) {
     case "past_tasks":
-      return "not_yet";
+      return toolRead(FIND_WORK_CALL, evidence);
     case "channel":
       return evidence.channels.find(({ sourceId }) => sourceId === source.id)
         ?.unread;
     case "connector":
       return named.server === null
         ? undefined
-        : connectorRead(named.server, evidence);
+        : toolRead(`mcp__${named.server}__`, evidence);
     default: {
       // The session's files are the code, whatever else it asked GitHub for.
       if (

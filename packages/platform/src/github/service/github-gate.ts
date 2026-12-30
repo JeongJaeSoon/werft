@@ -56,12 +56,14 @@ import {
   type GitHubWork,
   githubRefusalMessage,
   LOCKFILE_READ_PERMISSIONS,
+  type PrivateRepositories,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
 } from "../ports/github-gate.ts";
 import {
   createGitHubConnectionResolver,
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
+import { privateRepositoriesOf } from "./private-repositories.ts";
 
 /**
  * How long a run may wait to be sent: its branch is held for a minute, and
@@ -70,6 +72,9 @@ import {
 const RUN_SENT_WITHIN_MS = 30_000;
 
 const GITHUB_COM_API = { host: new URL(GITHUB_API_BASE).host, port: 443 };
+
+/** With more a session may still attach, none is asked about: not every one is known to be private. */
+const TO_ATTACH_ASKED = 20;
 
 /** How soon an App given the issues permission meanwhile is noticed. */
 const ISSUES_ASKED_AGAIN_MS = 10 * 60_000;
@@ -144,7 +149,11 @@ export function createGitHubGate(deps: {
   };
   async function contentsRead(
     read: GitHubReleaseRead | GitHubConfigRead,
-    purpose: "release_instructions" | "config_read" | "lockfile_read",
+    purpose:
+      | "release_instructions"
+      | "config_read"
+      | "lockfile_read"
+      | "visibility_read",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
     const release = "ownerId" in read;
@@ -237,8 +246,22 @@ export function createGitHubGate(deps: {
       : !githubEffectiveFeatures(settings.features, agent.ceiling).workflows
         ? "over_workspace_ceiling"
         : null;
+  // Its own first, unless the catalog no longer has it as it was pinned.
+  const sessionRepositoryIds = (context: GitHubSessionContext): string[] => {
+    const own = context.repositoryId;
+    const others = additionalRepositoriesOf(
+      catalog,
+      additionalContextOf(context),
+    ).map(({ id }) => id);
+    return own !== null &&
+      !ownRepositoryRevoked(catalog, context) &&
+      Object.hasOwn(catalog.repositories, own) &&
+      catalog.repositories[own]?.url === context.repository?.url
+      ? [own, ...others]
+      : others;
+  };
 
-  return {
+  const gate: ReturnType<typeof createGitHubGate> = {
     async grant(work: GitHubWork): Promise<GitHubGrant | null> {
       const context = await store.context(work.sessionId);
       if (context === null) {
@@ -904,6 +927,43 @@ export function createGitHubGate(deps: {
         .map(({ id }) => id);
     },
 
+    async privateRepositories(
+      sessionId: string,
+      { toAttach } = { toAttach: false },
+    ): Promise<PrivateRepositories> {
+      const context = await store.context(sessionId);
+      if (context === null) return { names: [], every: false };
+      const held = sessionRepositoryIds(context);
+      const others = toAttach
+        ? additionalRepositoriesOf(catalog, {
+            ...additionalContextOf(context),
+            attached: null,
+          })
+            .map(({ id }) => id)
+            .filter((id) => !held.includes(id))
+        : [];
+      if (others.length > TO_ATTACH_ASKED) return { names: [], every: false };
+      const workspaceId = context.agent?.workspaceId ?? context.ownerId;
+      const own = context.repositoryId;
+      const { names, every } = await privateRepositoriesOf(
+        (repositoryId) =>
+          held.includes(repositoryId)
+            ? gate.grant({
+                sessionId,
+                repositoryId,
+                purpose: "clone",
+                actor: null,
+                optional: true,
+              })
+            : contentsRead({ workspaceId, repositoryId }, "visibility_read"),
+        [...held, ...others].flatMap((id) => {
+          const url = catalog.repositories[id]?.url;
+          return url === undefined ? [] : [{ id, url }];
+        }),
+      );
+      return { names, every: every && (own === null || held.includes(own)) };
+    },
+
     async sessionGrant(
       sessionId: string,
       wanted: RepoRef | null,
@@ -958,19 +1018,7 @@ export function createGitHubGate(deps: {
                   message: `GitHub work refused: ${failure}`,
                 },
         });
-      const own = context.repositoryId;
-      const ids = additionalRepositoriesOf(
-        catalog,
-        additionalContextOf(context),
-      ).map(({ id }) => id);
-      if (
-        own !== null &&
-        !ownRepositoryRevoked(catalog, context) &&
-        Object.hasOwn(catalog.repositories, own) &&
-        catalog.repositories[own]?.url === context.repository?.url
-      ) {
-        ids.unshift(own);
-      }
+      const ids = sessionRepositoryIds(context);
       const atGitHubCom = at.host === GITHUB_COM_API.host;
       // One server's token is never for another's API.
       const answersThere = (id: string) => {
@@ -1134,6 +1182,7 @@ export function createGitHubGate(deps: {
       };
     },
   };
+  return gate;
 }
 
 /**

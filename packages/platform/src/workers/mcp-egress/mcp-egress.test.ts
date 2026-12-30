@@ -63,6 +63,7 @@ describe("createMcpEgress", () => {
         message:
           "The MCP server changed in the catalog since this attempt was claimed",
         receiptId: expect.any(String),
+        agent: expect.objectContaining({ code: "mcp_server_unavailable" }),
       });
     }
   });

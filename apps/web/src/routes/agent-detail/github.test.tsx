@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, type components } from "@werft-ai/client";
 import { putAgentGitHubSettingsRequestSchema } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentAdminReads } from "../../test-support/agent-admins.ts";
 import {
   AGENT_ID,
@@ -233,7 +233,7 @@ async function addWorkflow(
   await user.click(within(dialog).getByRole("button", { name: "추가" }));
 }
 
-describe("에이전트 GitHub 탭", () => {
+describe("에이전트 GitHub 쪽", () => {
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<
@@ -815,7 +815,7 @@ describe("에이전트 GitHub 탭", () => {
     // The workspace's App integrations > GitHub names and order, then what only
     // an agent has; the danger zone sits under "manage" with the receipts.
     const sections = [
-      ["GitHub", "github-overview"],
+      ["상태", "github-overview"],
       ["저장소", "github-repositories"],
       ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
@@ -981,15 +981,12 @@ describe("에이전트 GitHub 탭", () => {
     async function open(
       tab: Tab = TAB,
       extra: Parameters<typeof routesFor>[2] = {},
-      contract?: "warn",
     ) {
       const { server } = await activeAgent();
       const settings = settingsServer(tab);
       const rendered = renderAt(
         DETAIL,
         routesFor(server, tab, { ...settings.routes, ...extra }),
-        "ko",
-        contract,
       );
       const user = await setupUser();
       await screen.findByRole("heading", {
@@ -1032,7 +1029,7 @@ describe("에이전트 GitHub 탭", () => {
           apiError(403, "FORBIDDEN", "not yours"),
       });
       await user.click(switchNamed(WORKFLOWS));
-      await within(rowNamed(WORKFLOWS)).findByText(/^저장하지 못했습니다: /);
+      await screen.findByText(/^저장하지 못했습니다: /);
       expect(isOn(WORKFLOWS)).toBe(false);
       expect(screen.getAllByText(/^저장하지 못했습니다: /)).toHaveLength(1);
     });
@@ -1045,9 +1042,7 @@ describe("에이전트 GitHub 탭", () => {
       };
       change({ settings_revision: 4, github: theirs });
       await user.click(switchNamed(WORKFLOWS));
-      await within(rowNamed(WORKFLOWS)).findByText(
-        /다른 곳에서 먼저 바꿨습니다/,
-      );
+      await screen.findByText(/다른 곳에서 먼저 바꿨습니다/);
       expect(isOn(WORKFLOWS)).toBe(false);
       expect(isOn("리뷰 승인")).toBe(true);
       await user.click(switchNamed(WORKFLOWS));
@@ -1235,7 +1230,7 @@ describe("에이전트 GitHub 탭", () => {
           name: "켜기",
         }),
       );
-      await within(rowNamed("PR 병합")).findByText(/^저장하지 못했습니다: /);
+      await screen.findByText(/^저장하지 못했습니다: /);
       expect(screen.queryAllByRole("dialog")).toHaveLength(0);
       expect(isOn("PR 병합")).toBe(false);
     });
@@ -1303,58 +1298,40 @@ describe("에이전트 GitHub 탭", () => {
       expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
     });
 
-    // The last two are an older server's: both refuse a push now, and
-    // production only warns on an answer outside the contract.
-    test.each([
-      ["deny", { push_attached: "deny" }, undefined],
-      ["the retired ask", { push_attached: "ask" }, "deny"],
-      [
-        "the retired approval switch",
-        { github: { ...SETTINGS, push_approval: true } },
-        "deny",
-      ],
-    ])(
-      "pushes blocked by %s stay blocked through another save, and are unblocked once confirmed",
-      async (_name, held, kept) => {
-        const { user, sent } = await open(
-          { ...TAB, ...held } as Tab,
-          {},
-          "warn",
-        );
-        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
-        expect(screen.getAllByText("push 막힘")).toHaveLength(1);
-        await user.click(switchNamed(WORKFLOWS));
-        await waitFor(() => expect(sent).toHaveLength(1));
-        expect(sent[0]?.push_attached).toBe(kept as "deny");
-        expect("push_approval" in (sent[0]?.settings ?? {})).toBe(false);
-        await waitFor(() =>
-          expect(switchNamed(WORKFLOWS).hasAttribute("aria-disabled")).toBe(
-            false,
-          ),
-        );
-        expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+    test("blocked pushes stay blocked through another save, and are unblocked once confirmed", async () => {
+      const { user, sent } = await open({ ...TAB, push_attached: "deny" });
+      expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
+      expect(screen.getAllByText("push 막힘")).toHaveLength(1);
+      await user.click(switchNamed(WORKFLOWS));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect("push_attached" in (sent[0] ?? {})).toBe(false);
+      await waitFor(() =>
+        expect(switchNamed(WORKFLOWS).hasAttribute("aria-disabled")).toBe(
+          false,
+        ),
+      );
+      expect(screen.getAllByText(BLOCKED)).toHaveLength(1);
 
-        await user.click(screen.getByRole("button", { name: "막음 풀기" }));
-        const dialog = await screen.findByRole("dialog");
-        expect(dialog.textContent).toMatch(
-          /사람의 승인 없이 .*이 화면에서는 다시 막을 수 없습니다/,
-        );
-        await user.click(
-          within(dialog).getByRole("button", { name: "막음 풀기" }),
-        );
-        await screen.findByText("push 막음을 풀었습니다.");
-        expect(sent[1]).toMatchObject({
-          expected_revision: 4,
-          settings: { features: { workflows: true } },
-          push_attached: "allow",
-        });
-        await waitFor(() =>
-          expect(document.activeElement?.id).toBe("github-features"),
-        );
-        expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
-        expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
-      },
-    );
+      await user.click(screen.getByRole("button", { name: "막음 풀기" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toMatch(
+        /사람의 승인 없이 .*이 화면에서는 다시 막을 수 없습니다/,
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "막음 풀기" }),
+      );
+      await screen.findByText("push 막음을 풀었습니다.");
+      expect(sent[1]).toMatchObject({
+        expected_revision: 4,
+        settings: { features: { workflows: true } },
+        push_attached: "allow",
+      });
+      await waitFor(() =>
+        expect(document.activeElement?.id).toBe("github-features"),
+      );
+      expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+      expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
+    });
 
     test("cancelling keeps pushes blocked and sends nothing", async () => {
       const { user, sent } = await open({ ...TAB, push_attached: "deny" });
@@ -1382,17 +1359,21 @@ describe("에이전트 GitHub 탭", () => {
     const add = within(dialog).getByRole("button", { name: "추가" });
 
     await user.type(file, ".github/workflows/ci.yml");
+    const refused = async (why: RegExp) =>
+      waitFor(async () =>
+        expect((await refusalNote()).textContent).toMatch(why),
+      );
     await user.click(add);
-    await screen.findByText(/\.yml이나 \.yaml로 끝나는 파일 이름만/);
+    await refused(/\.yml이나 \.yaml로 끝나는 파일 이름만/);
     await user.clear(file);
     await user.type(file, "ci.yml");
     await user.type(ref, "agent/*");
     await user.click(add);
-    await screen.findByText(/agent\/ 브랜치는 에이전트가 내용을 정하므로/);
+    await refused(/agent\/ 브랜치는 에이전트가 내용을 정하므로/);
     await user.clear(ref);
     await user.type(ref, "release/*");
     await user.click(add);
-    await screen.findByText("이미 목록에 있는 항목입니다.");
+    await refused(/^이미 목록에 있는 항목입니다\.$/);
     expect(api.calls.filter((c) => c.method === "PUT")).toEqual([]);
   });
 
@@ -1441,7 +1422,7 @@ describe("에이전트 GitHub 탭", () => {
     ).toEqual([]);
   });
 
-  test("저장소 스위치가 거절되면 행이 원래대로 돌아가고 이유가 행에 보인다", async () => {
+  test("저장소 스위치가 거절되면 원래대로 돌아가고 이유가 스위치 곁에 뜬다", async () => {
     const { server } = await activeAgent();
     renderAt(
       DETAIL,
@@ -1452,20 +1433,10 @@ describe("에이전트 GitHub 탭", () => {
     const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
-    const row = repoSwitch("docs-site").closest(
-      '[role="row"], tr, li',
-    ) as HTMLElement;
-    expect(
-      await within(row).findByText(/저장소를 바꾸지 못했습니다/),
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).toMatch(
+      /저장소를 바꾸지 못했습니다/,
+    );
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("false");
-    expect(
-      within(
-        repoSwitch("werft-sandbox").closest(
-          '[role="row"], tr, li',
-        ) as HTMLElement,
-      ).queryByText(/저장소를 바꾸지 못했습니다/),
-    ).toBeNull();
     // The refusal stays reachable from the switch after the alert is read.
     expect(repoSwitch("docs-site").getAttribute("aria-invalid")).toBe("true");
     expect(describedBy(repoSwitch("docs-site"))).toMatch(
@@ -1488,15 +1459,9 @@ describe("에이전트 GitHub 탭", () => {
     const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
-    const row = repoSwitch("docs-site").closest(
-      '[role="row"], tr, li',
-    ) as HTMLElement;
-    expect(
-      await within(row).findByText(
-        "저장소를 바꾸지 못했습니다: 먼저 에이전트를 게시해야 GitHub 저장소를 켤 수 있습니다.",
-      ),
-    ).toBeTruthy();
-    expect(within(row).queryByText(/다른 곳에서 먼저 바꿨습니다/)).toBeNull();
+    expect((await refusalNote()).textContent).toBe(
+      "저장소를 바꾸지 못했습니다: 먼저 에이전트를 게시해야 GitHub 저장소를 켤 수 있습니다.",
+    );
   });
 
   test("진짜 revision 충돌은 그대로 다른 곳에서 먼저 바꿨다고 알린다", async () => {
@@ -1510,14 +1475,9 @@ describe("에이전트 GitHub 탭", () => {
     const user = await setupUser();
     await screen.findByRole("heading", { name: "저장소" });
     await user.click(repoSwitch("docs-site"));
-    const row = repoSwitch("docs-site").closest(
-      '[role="row"], tr, li',
-    ) as HTMLElement;
-    expect(
-      await within(row).findByText(
-        "저장소를 바꾸지 못했습니다: 다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
-      ),
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).toBe(
+      "저장소를 바꾸지 못했습니다: 다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
+    );
   });
 
   test("연속한 스위치는 겹치지 않고 클릭한 값 그대로 차례로 보낸다", async () => {
@@ -1652,12 +1612,9 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByRole("alert");
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
     await user.click(repoSwitch("docs-site"));
-    const row = repoSwitch("docs-site").closest(
-      '[role="row"], tr, li',
-    ) as HTMLElement;
-    expect(
-      await within(row).findByText(/저장소를 바꾸지 못했습니다/),
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).toMatch(
+      /저장소를 바꾸지 못했습니다/,
+    );
     // The server still holds "on": the failed re-read must not show "off".
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("true");
   });
@@ -1699,12 +1656,9 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(repoSwitch("docs-site"));
     await user.click(repoSwitch("docs-site"));
     release();
-    const row = repoSwitch("docs-site").closest(
-      '[role="row"], tr, li',
-    ) as HTMLElement;
-    expect(
-      await within(row).findByText(/저장소를 바꾸지 못했습니다/),
-    ).toBeTruthy();
+    expect((await refusalNote()).textContent).toMatch(
+      /저장소를 바꾸지 못했습니다/,
+    );
     // The second request (off) went through, so the server holds "off".
     expect(repoSwitch("docs-site").getAttribute("aria-checked")).toBe("false");
   });

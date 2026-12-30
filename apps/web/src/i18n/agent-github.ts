@@ -1,7 +1,6 @@
 // The agent detail's GitHub tab. Kept apart from
 // github.ts, which the workspace connection screen owns.
 export const agentGitHubKo = {
-  "agentGitHub.section.github": "GitHub",
   "agentGitHub.turnOn": "GitHub 켜기",
   "agentGitHub.disableRow": "GitHub 사용 끄기",
   "agentGitHub.addSubmit": "추가",
@@ -91,11 +90,23 @@ export const agentGitHubKo = {
     "실행할 수 있는 workflow {count}개도 목록에서 지워집니다. 다시 켜면 새로 골라야 합니다.",
   "agentGitHub.push.blocked":
     "이 에이전트의 push는 모든 저장소에서 막혀 있습니다.",
+  "agentGitHub.push.reason.approval_retired":
+    "push마다 사람의 승인을 받도록 설정했던 에이전트입니다. 이제 그 승인 절차가 없어 push가 막혔습니다.",
+  "agentGitHub.push.reason.set_to_deny":
+    "에이전트를 관리하던 사람이 push를 막도록 설정했습니다.",
+  "agentGitHub.push.reason.unknown": "막힌 까닭은 확인할 수 없습니다.",
+  "agentGitHub.push.who": "에이전트 관리자와 오너가 풀 수 있습니다.",
+  "agentGitHub.push.turnOnFirst":
+    "에이전트 관리자와 오너가 풀 수 있습니다. 먼저 이 에이전트의 GitHub를 켜세요.",
+  "agentGitHub.push.ask":
+    "에이전트 관리자와 오너만 풀 수 있습니다. 풀려면 에이전트 관리자에게 부탁하세요: {names}",
+  "agentGitHub.push.askUnnamed":
+    "에이전트 관리자와 오너만 풀 수 있습니다. 풀려면 이 사람들에게 부탁하세요.",
   "agentGitHub.push.blockedState": "push 막힘",
   "agentGitHub.push.unblock": "막음 풀기",
   "agentGitHub.push.unblockTitle": "push 막음을 풀까요?",
   "agentGitHub.push.unblockBody":
-    "풀면 에이전트가 사람의 승인 없이 켜 둔 저장소의 어느 브랜치로든 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
+    "풀면 에이전트가 사람의 승인 없이 켜 둔 저장소의 어느 브랜치로든 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 화면의 저장소 스위치를 쓰세요.",
   "agentGitHub.push.unblocked": "push 막음을 풀었습니다.",
   "agentGitHub.featureReason.app_permission_missing":
     "App에 이 권한이 없습니다.",
@@ -204,7 +215,6 @@ export const agentGitHubKo = {
 };
 
 export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
-  "agentGitHub.section.github": "GitHub",
   "agentGitHub.turnOn": "Turn GitHub on",
   "agentGitHub.disableRow": "Turn off GitHub",
   "agentGitHub.addSubmit": "Add",
@@ -295,11 +305,23 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The list of workflows it can run ({count}) is cleared too. After turning it on again you choose them anew.",
   "agentGitHub.push.blocked":
     "This agent's pushes are blocked in every repository.",
+  "agentGitHub.push.reason.approval_retired":
+    "It was set to ask a person to approve every push. That approval no longer exists, so its pushes are blocked.",
+  "agentGitHub.push.reason.set_to_deny":
+    "Someone who managed the agent set its pushes to be blocked.",
+  "agentGitHub.push.reason.unknown": "The reason for the block is not known.",
+  "agentGitHub.push.who": "The agent's managers and owners can unblock them.",
+  "agentGitHub.push.turnOnFirst":
+    "The agent's managers and owners can unblock them. Turn on GitHub for this agent first.",
+  "agentGitHub.push.ask":
+    "Only the agent's managers and owners can unblock them. To unblock them, ask the agent's managers: {names}",
+  "agentGitHub.push.askUnnamed":
+    "Only the agent's managers and owners can unblock them. Ask one of them to do it.",
   "agentGitHub.push.blockedState": "Pushes blocked",
   "agentGitHub.push.unblock": "Unblock",
   "agentGitHub.push.unblockTitle": "Unblock pushes?",
   "agentGitHub.push.unblockBody":
-    "The agent then pushes to any branch of the repositories turned on for it, without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
+    "The agent then pushes to any branch of the repositories turned on for it, without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this page.",
   "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission.",
@@ -411,7 +433,6 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
 };
 
 export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
-  "agentGitHub.section.github": "GitHub",
   "agentGitHub.turnOn": "GitHub をオンにする",
   "agentGitHub.disableRow": "GitHub をオフにする",
   "agentGitHub.addSubmit": "追加",
@@ -501,11 +522,23 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "実行できるワークフロー {count} 件もリストから消えます。もう一度オンにしたら選び直す必要があります。",
   "agentGitHub.push.blocked":
     "このエージェントの push はすべてのリポジトリで止められています。",
+  "agentGitHub.push.reason.approval_retired":
+    "push のたびに人の承認を受ける設定だったエージェントです。その承認がなくなったため、push が止まっています。",
+  "agentGitHub.push.reason.set_to_deny":
+    "エージェントを管理していた人が、push を止める設定にしました。",
+  "agentGitHub.push.reason.unknown": "止まっている理由は確認できません。",
+  "agentGitHub.push.who": "エージェント管理者とオーナーが解除できます。",
+  "agentGitHub.push.turnOnFirst":
+    "エージェント管理者とオーナーが解除できます。先にこのエージェントの GitHub をオンにしてください。",
+  "agentGitHub.push.ask":
+    "解除できるのはエージェント管理者とオーナーだけです。解除はエージェント管理者に依頼してください: {names}",
+  "agentGitHub.push.askUnnamed":
+    "解除できるのはエージェント管理者とオーナーだけです。どちらかに依頼してください。",
   "agentGitHub.push.blockedState": "push 停止中",
   "agentGitHub.push.unblock": "停止を解除",
   "agentGitHub.push.unblockTitle": "push の停止を解除しますか?",
   "agentGitHub.push.unblockBody":
-    "解除すると、エージェントは人の承認なしで、オンにしたリポジトリのどのブランチにも push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
+    "解除すると、エージェントは人の承認なしで、オンにしたリポジトリのどのブランチにも push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、この画面のリポジトリのスイッチを使ってください。",
   "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。",

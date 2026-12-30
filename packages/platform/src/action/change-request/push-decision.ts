@@ -69,19 +69,24 @@ export const requireGitHubWrite = (
 /**
  * The answer to a write GitHub did not take. Always of the retry case that
  * says so: the same request again answers from its receipt, not from GitHub.
+ * `cause` is never sent: `toolErrorOf` reads from it what GitHub said.
  */
-export const githubWriteNotTaken = (
+export function githubWriteNotTaken(
   code: ApiErrorCode,
   message: string,
   details: object | null,
-): SessionServiceError =>
-  new SessionServiceError(
+  cause?: unknown,
+): SessionServiceError {
+  const error = new SessionServiceError(
     code,
     message,
     undefined,
     details,
     "github_write_not_taken",
   );
+  error.cause = cause;
+  return error;
+}
 
 /**
  * Who may open a pull request from a push: a credential holding

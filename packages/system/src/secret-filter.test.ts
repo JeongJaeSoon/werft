@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Filter } from "@94soon/secret-filter";
 import {
   fakeBytes,
@@ -93,7 +93,8 @@ const dashed = (hex: string) =>
 const uuid = (label: string) => dashed(fakeBytes(label, 16).toString("hex"));
 /** One of two digits alone, as made by hand or by a counter. */
 const plainUuid = (label: string) => {
-  const [one = "0", other = "1"] = fakeBytes(label, 1).toString("hex");
+  const [one = "0"] = fakeBytes(label, 1).toString("hex");
+  const other = (Number.parseInt(one, 16) ^ 1).toString(16);
   return dashed(`${one.repeat(31)}${other}`);
 };
 /** With exactly `count` different digits, at least one of them a letter. */
@@ -803,6 +804,70 @@ describe("the time of a direct search", () => {
       }),
     );
     expect(searches).toBe(1);
+  });
+
+  /** Searches `texts` in one limit while each takes `ms` of the thread's clock. */
+  async function eachTaking(ms: number, texts: readonly string[]) {
+    findSecrets("a", "answer");
+    const { find } = Filter.prototype;
+    let clock = 0;
+    const reading = spyOn(process, "threadCpuUsage").mockImplementation(() => ({
+      user: clock * 1_000,
+      system: 0,
+    }));
+    try {
+      return await whileFinding(
+        function (this: Filter, ...asked) {
+          clock += ms;
+          return find.apply(this, asked);
+        },
+        () =>
+          inOneLimit(() =>
+            texts.map((text) => {
+              try {
+                return findSecrets(text, "answer").length > 0
+                  ? "found"
+                  : "none";
+              } catch (error) {
+                return (error as SecretFilterError).code;
+              }
+            }),
+          ),
+      );
+    } finally {
+      reading.mockRestore();
+    }
+  }
+  const key = `the key is ${fakeSecret("github-pat")}`;
+
+  test("several short texts are all searched to their end", async () => {
+    expect(
+      await eachTaking(INLINE_LIMIT_MS * 3, ["a note", key, "", key]),
+    ).toEqual(["none", "found", "none", "found"]);
+  });
+
+  test("a long text cut into short ones has the time of a long text", async () => {
+    const piece = "word ".repeat(200);
+    const found = await eachTaking(INLINE_LIMIT_MS, Array(8).fill(piece));
+    // Four of them are 4,000 characters, and with the fifth they are long.
+    expect(found).toEqual([
+      ...Array(4).fill("none"),
+      ...Array(4).fill("TIME_LIMIT"),
+    ]);
+    expect(await eachTaking(INLINE_LIMIT_MS, [long, key])).toEqual([
+      "found",
+      "TIME_LIMIT",
+    ]);
+  });
+
+  test("short texts have one second between them, and past it are refused", async () => {
+    expect(await eachTaking(400, Array(5).fill(key))).toEqual([
+      "found",
+      "found",
+      "found",
+      "TIME_LIMIT",
+      "TIME_LIMIT",
+    ]);
   });
 });
 

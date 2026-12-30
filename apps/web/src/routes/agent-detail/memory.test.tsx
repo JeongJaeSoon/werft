@@ -97,9 +97,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
-    await screen.findByText(
-      "이 탭은 워크스페이스 오너와 이 에이전트의 관리자만 볼 수 있습니다.",
-    );
+    await screen.findByText("에이전트 관리자와 오너만 볼 수 있습니다.");
     expect(
       api.calls.filter((call) => /\/memory(\/|-access)/.test(call.path)),
     ).toEqual([]);
@@ -632,7 +630,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
     const dialog = await screen.findByRole("alertdialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    await within(list).findByText(/지금 버전은 지울 수 없습니다/);
+    await screen.findByText(/지금 버전은 지울 수 없습니다/);
     expect(
       within(list).getByRole("button", { name: "plan.md 내용 보기" }),
     ).toBeTruthy();
@@ -694,7 +692,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
           name: "삭제",
         }),
       );
-      await within(list).findByText(text);
+      await screen.findByText(text);
       expect(
         within(list).getAllByRole("button", { name: /plan\.md/ }).length,
       ).toBe(2);

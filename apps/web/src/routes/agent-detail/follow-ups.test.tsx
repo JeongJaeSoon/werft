@@ -26,7 +26,7 @@ const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 type FollowUp = Extract<Watch, { type: "follow_up" }>["follow_up"];
 
-const TAB = `/agents/${AGENT_ID}?tab=conversations`;
+const TAB = `/agents/${AGENT_ID}?tab=routines#watching`;
 const LIST = "/v1/watches";
 const cancelFollowUp = (id: string) =>
   `/v1/agents/${AGENT_ID}/follow-ups/${id}/cancel`;
@@ -117,10 +117,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const names = api.calls.filter(({ search }) => search.includes(OTHER_ID));
     expect(names.length).toBe(1);
     expect(names[0]?.search).not.toContain("undefined");
-    const section = screen.getByRole("region", { name: "지켜보는 일" });
-    // Slack's answer to a press of [Turn off] links to #watch.
-    expect(section.id).toBe("watch");
-    expect(within(section).getByText("2")).toBeDefined();
     // Nothing has ended, so there is no fold to open.
     expect(screen.queryByRole("button", { name: /^끝난 것/ })).toBeNull();
     const [read] = api.calls.filter((call) => call.path === LIST);
@@ -439,7 +435,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
                 branch: "agent/x",
                 url: null,
               },
-              events: [event({ push_failure: "head_moved" })],
+              events: [
+                event({ push_failure: "head_moved" }),
+                event({ push_failure: "server_updated" }),
+              ],
             }),
           ]),
         ),
@@ -451,6 +450,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(details.textContent).toContain(
         "WerftPR을 올리지 못함 (head_moved)",
       );
+      expect(details.textContent).toContain("Werftpush가 됐는지 알 수 없음");
       expect(
         within(details).queryAllByRole("link", { name: /hanbit/ }),
       ).toEqual([]);
@@ -638,12 +638,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ),
     ).toEqual([1, 1, 0, 0]);
     expect(rows[2]?.textContent).toContain(`사용자 ${OTHER_ID.slice(0, 8)}`);
-    // Whether the turns are theirs to read is the server's to say.
-    expect(
-      await screen.findByText(
-        "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
-      ),
-    ).toBeDefined();
   });
 
   test("the ended ones are folded and unread until opened, then read how each ended and when, with no turn-off", async () => {
@@ -828,7 +822,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();
@@ -839,9 +833,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       TAB,
       adminRoutes(() => apiError(404, "NOT_FOUND", "not found")),
     );
-    await screen.findByRole("heading", { name: "최근 대화" });
     await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "지켜보는 일" })).toBeNull(),
+      expect(
+        screen.getByRole("tabpanel", { name: "지켜보는 일" }).childElementCount,
+      ).toBe(0),
     );
   });
 });

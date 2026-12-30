@@ -24,7 +24,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=settings`;
+const ACCESS = `/agents/${AGENT_ID}?tab=skills`;
 const PATH = `/v1/agents/${AGENT_ID}`;
 const AT = "2026-11-21T03:00:00.000Z";
 
@@ -129,7 +129,7 @@ async function runningOn(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { name: /^스킬$/ })).closest(
+  (await screen.findByRole("heading", { level: 2, name: /^스킬$/ })).closest(
     "section",
   ) as HTMLElement;
 
@@ -354,9 +354,7 @@ describe("에이전트의 스킬", () => {
   test("화면을 연 뒤 다른 사람이 끈 스킬은 현재 버전을 따라가게 골라도 켜지지 않고 까닭을 말한다", async () => {
     const { held, user, toggle, box } = await turnedOffSince();
     await user.selectOptions(box, "follow");
-    expect(
-      (await within(await section()).findByRole("alert")).textContent,
-    ).toBe(
+    await screen.findByText(
       "pdf 스킬은 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
     );
     expect(held.puts).toEqual([]);
@@ -371,9 +369,7 @@ describe("에이전트의 스킬", () => {
     renderAt(ACCESS, routes);
     const toggle = await switchOf("pdf");
     await (await setupUser()).click(toggle);
-    expect(
-      (await within(await section()).findByRole("alert")).textContent,
-    ).not.toBe("");
+    expect((await screen.findByRole("alert")).textContent).not.toBe("");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 

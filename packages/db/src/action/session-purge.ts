@@ -14,8 +14,7 @@ import { insertPullRequestOutcome } from "./pull-requests.ts";
  * transaction: its follow-ups, intents and requests, which hold a pull
  * request's title and body and the errors of a push. The pull requests it
  * opened stay, no longer naming the request that opened them. One with no
- * outcome yet is given it first, as the outcome fill finds a pull request by
- * that name and would not find it again. Returns the rows deleted.
+ * outcome yet is given it first. Returns the rows deleted.
  */
 export async function purgeSessionPushes(
   tx: Database,

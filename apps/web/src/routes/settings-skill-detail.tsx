@@ -338,10 +338,9 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
                 type="submit"
                 variant="outline"
                 disabled={picked === "" || busy}
+                busy={save.isPending && t("agentSkills.saving")}
               >
-                {save.isPending
-                  ? t("agentSkills.saving")
-                  : t("agentSkills.save")}
+                {t("agentSkills.save")}
               </Button>
             </div>
           </div>

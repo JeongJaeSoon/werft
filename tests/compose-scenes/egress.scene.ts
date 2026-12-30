@@ -79,7 +79,7 @@ const packages = String.raw`bun -e '
     files.filter(Boolean).length, environments.length,
     [...files, ...environments].filter((text) => token.test(text)).length,
     new URL(registry).hostname, answer.status,
-    (answer.headers.get("x-werft-refusal") ?? "none").split(":")[0]);
+    JSON.parse(answer.headers.get("x-werft-refusal") ?? "null")?.error.code ?? "none");
 '`;
 
 test(

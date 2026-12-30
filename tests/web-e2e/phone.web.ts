@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright-core";
+import { AGENT_TABS } from "../../apps/web/src/routes/agent-detail/navigation.ts";
 import { connections, DRIVE, STOPPED } from "./connections-fixture.ts";
 import {
   type Console,
@@ -7,6 +8,12 @@ import {
   openPage,
   startConsole,
 } from "./harness.ts";
+import {
+  BOOKED,
+  HIDDEN,
+  hiddenConversations,
+  UNSEEN,
+} from "./hidden-fixture.ts";
 import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
 
 /*
@@ -63,10 +70,10 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
     responses: {
       ...DEMO_FIXTURES.responses,
       ...Object.fromEntries(
-        Object.entries(connections(AGENT)).map(([path, json]) => [
-          path,
-          answer(json),
-        ]),
+        Object.entries({
+          ...connections(AGENT),
+          ...hiddenConversations(),
+        }).map(([path, json]) => [path, answer(json)]),
       ),
       [agentAt]: answer({
         ...detail,
@@ -229,21 +236,20 @@ const SCREENS = [
   "/sessions/cleanups",
   "/sessions/hidden",
   "/sessions/hidden/new",
+  ...[BOOKED, HIDDEN, `${HIDDEN}/delete`, UNSEEN, `${UNSEEN}/delete`].map(
+    (one) => `/sessions/hidden/${one}`,
+  ),
   "/operations",
   "/operations/usage",
   "/operations/model-calls",
   "/operations/tools",
   "/operations/limits",
   ...[
-    "overview",
-    "settings",
-    "permissions",
-    "memory",
-    "routines",
-    "slack",
-    "github",
-    "connect",
-    "conversations",
+    ...AGENT_TABS,
+    "routines#watching",
+    "secrets#con-secret-log",
+    "network#con-log",
+    "network#con-web",
   ].map(agentTab),
 ];
 
@@ -263,7 +269,7 @@ const PAGES: Readonly<Record<string, string>> = {
     "/operations/model-calls?call=00000000-0000-4000-8000-001700000006",
   "a role": `${settings("permissions")}?entry=roles:${ROLE}`,
   "a turn": `${agentTab("conversations")}&turn=00000000-0000-4000-8000-001400000002`,
-  "what a setting changed": `${agentTab("settings")}&changes=review-v9`,
+  "what a setting changed": `${agentTab("history")}&changes=review-v9`,
   "a held memory": `${agentTab("memory")}&held=${DOCUMENT}:2`,
   "a bot's missing features": `/agents/slack-approvals?off=${APP}`,
   "the judging model": "/achievements/rules?judge=open",
@@ -693,12 +699,16 @@ test("opening the usage filters moves neither their button nor the periods besid
 }, 60_000);
 
 test("on a phone a server's row is two lines, and names no more than one agent", async () => {
-  for (const width of [390, 360]) {
-    const page = await phonePage("ko-KR", width);
+  for (const [locale, width] of ["ko-KR", "en-US", "ja-JP"].flatMap((locale) =>
+    [390, 360].map((width) => [locale, width] as const),
+  )) {
+    const page = await phonePage(locale, width);
     await withLongName(page);
     await go(page, settings("mcp-servers"));
     const rows = await page
-      .getByRole("table", { name: "워크스페이스 서버" })
+      .getByRole("table", {
+        name: /워크스페이스 서버|Workspace servers|ワークスペースのサーバー/,
+      })
       .locator("tbody tr")
       .evaluateAll((items) =>
         items.map((item) => ({
@@ -706,9 +716,13 @@ test("on a phone a server's row is two lines, and names no more than one agent",
           text: item.textContent,
         })),
       );
-    expect(rows).toHaveLength(3);
-    expect(new Set(rows.map(({ height }) => height)).size).toBe(1);
-    expect(rows[0]?.text).toContain("문서 지기 외 3개");
+    const heights = rows.map(({ height }) => height);
+    expect({ locale, width, heights }).toEqual({
+      locale,
+      width,
+      heights: Array(5).fill(heights[0]),
+    });
+    if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();
   }
 }, 60_000);
@@ -717,7 +731,7 @@ test("on a tablet and a PC windows stand where they did", async () => {
   const middle = { x: 0.5, y: 0.5 };
   const windows = [
     ["/members/invites", "초대", middle],
-    [agentTab("settings"), "에이전트 삭제", middle],
+    [agentTab("general"), "에이전트 삭제", middle],
     // The repositories hang from the right edge, a search from above.
     [settings("integrations/github"), "저장소 관리", { right: 1, y: 0.5 }],
     ["/teams", "검색", { x: 0.5, top: 0.12 }],

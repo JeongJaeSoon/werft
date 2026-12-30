@@ -28,6 +28,8 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
+  PrivateRepositoriesRequest,
+  PrivateRepositoriesResponse,
   ProtectedCommitsRequest,
   ProtectedCommitsResponse,
   RegisterPendingRequest,
@@ -44,6 +46,8 @@ import type {
   SessionFileRequest,
   StartupReportRequest,
   StartupReportResponse,
+  ToldErrorsRequest,
+  ToldErrorsResponse,
   WorkerReadyRequest,
   WorkerReadyResponse,
   WorkspaceStampRequest,
@@ -112,6 +116,13 @@ export interface WorkerGatewayClient {
     request: AttachedEnvironmentRequest,
   ): Promise<AttachedEnvironmentResponse>;
   /**
+   * Which of the session's repositories are private. Optional: a worker
+   * without it takes them all for public.
+   */
+  privateRepositories?(
+    request: PrivateRepositoriesRequest,
+  ): Promise<PrivateRepositoriesResponse>;
+  /**
    * Seals the workspace volume on the way out. Optional: a worker without it
    * leaves the volume to be restored over.
    */
@@ -171,6 +182,11 @@ export interface WorkerGatewayClient {
    * files a worker without it leaves unchecked are not sent.
    */
   sentFiles?(request: SentFilesRequest): Promise<SentFilesResponse>;
+  /**
+   * What Werft stopped for the attempt while a command ran. Optional, as
+   * `memoryFiles`: without it a command's result stands as it is.
+   */
+  toldErrors?(request: ToldErrorsRequest): Promise<ToldErrorsResponse>;
   /**
    * Hands in what a turn changed in the agent's memory folder, after that
    * turn's finalize was taken. Optional, as `memoryFiles`: without it a

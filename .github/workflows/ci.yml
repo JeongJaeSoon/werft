@@ -258,6 +258,11 @@ jobs:
           # for a release or changelog commit, which keeps every domain.
           SELECTED_DOMAINS: ${{ !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && steps.plan.outputs.selected || '' }}
         run: bash .github/scripts/ci-reuse.sh >>"$GITHUB_OUTPUT"
+      # In a step name, for main-run-checks.sh: what that run passed clears the
+      # failure of an earlier push run.
+      - if: steps.reuse.outputs.reused != ''
+        name: Reused ${{ steps.reuse.outputs.reused }}
+        run: "true"
       # A release reads this step's conclusion (release-auto.sh k8s-smoke):
       # this push skips k8s-smoke only because the PR run of its tree passed it,
       # k8s-smoke-levels too. A push that needed no levels gives no such proof.
@@ -459,6 +464,35 @@ jobs:
           args=(--slice "$SLICE")
           [ "$DOCS_ONLY" = true ] || args=(--pages)
           files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")
+          mapfile -t files <<<"$files"
+          bun test --timeout=15000 "${files[@]}"
+
+  # The same tests on what the next release pull request will hold: the upgrade
+  # notes and the changelog fragments collected into their pages. A problem
+  # only the collected text has shows here, before that pull request. Main's
+  # full manual run alone has it, and no required check waits for it.
+  release-docs:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The history and the tags, which tell the release before.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
+      - name: Collect the next release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun .github/scripts/release-pr.ts prepare
+          git add --all -- .
+      - name: Repository policy and documentation tests
+        run: |
+          files=$(bun .github/scripts/unit-part.ts docs --slice rest)
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
 
@@ -1662,7 +1696,8 @@ jobs:
 
   # The built console in a real browser against the demo fixtures
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
-  # connection and a double press. A pull request runs it for the screens' own
+  # connection, a double press, and buttons that keep their place while a
+  # write is out and once it is refused. A pull request runs it for the screens' own
   # files (ci-plan.sh is_web_path), a main push when a release needs the
   # commit, and daily-suites.yml once a day; `integration` holds the result to
   # that plan.
@@ -1679,6 +1714,7 @@ jobs:
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - uses: ./.github/actions/headless-browser
+      - uses: ./.github/actions/cjk-font
       - name: Build the console
         run: bun run --cwd apps/web build
       - name: Scenes in the browser
@@ -1686,7 +1722,7 @@ jobs:
           WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
         run: |
           mkdir -p "$WEB_E2E_OUT"
-          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts --timeout 60000
+          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts ./tests/web-e2e/steady.web.ts --timeout 60000
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1716,28 +1752,7 @@ jobs:
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - uses: ./.github/actions/headless-browser
-      # The console's own fonts have no kanji: without a CJK font the
-      # Japanese screens are boxes. Pinned, since another build moves pixels.
-      # The package is cached and installed without apt's index: fetching from
-      # the mirror has taken 15 minutes. It depends on no other package.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/fonts-noto-cjk.deb
-          key: fonts-noto-cjk-20230817+repack1-3
-      - name: CJK font
-        env:
-          FONT_SHA256: 7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c
-          FONT_PATH: ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817%2Brepack1-3_all.deb
-        run: |
-          cd "$RUNNER_TEMP"
-          verify() { echo "${FONT_SHA256}  fonts-noto-cjk.deb" | sha256sum -c -; }
-          if ! verify; then
-            for host in azure.archive.ubuntu.com archive.ubuntu.com; do
-              curl -fsSL --speed-limit 200000 --speed-time 20 -o fonts-noto-cjk.deb "http://$host/$FONT_PATH" && break
-            done
-            verify
-          fi
-          sudo dpkg -i fonts-noto-cjk.deb
+      - uses: ./.github/actions/cjk-font
       - name: Build the console
         run: bun run --cwd apps/web build
       # A run that only takes a new baseline compares nothing, so it goes by
@@ -1866,11 +1881,9 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
       # Use step outcomes because continue-on-error keeps the run green.
       # Report setup failures too; the main-push monitor covers timeouts and cancellations.
-      # Manual probes must report failures too, so this step is not gated to push/main.
-      - if: >-
-          !cancelled()
-          && steps.harness.outcome != 'success'
-        name: Open or update the agent-sdk-compat failure issue
+      # A manual run of main counts like a push; a run of a branch does not.
+      - if: '!cancelled()'
+        name: Bring the agent-sdk-compat issue up to date
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -1885,7 +1898,7 @@ jobs:
             echo "| --- | --- |"
             echo "| scripts/agent-sdk-compat | ${HARNESS} |"
             echo
-            echo "The run itself is green (\`continue-on-error\`). Close this issue once the failure is understood; the next failure reopens a new one."
+            echo "The run itself is green (\`continue-on-error\`)."
           } >body.md
-          .github/scripts/upsert-ci-issue.sh ci-agent-sdk-compat-failure \
+          .github/scripts/upsert-ci-issue.sh "$HARNESS" ci-agent-sdk-compat-failure \
             "CI: agent-sdk-compat failed (non-blocking job)" body.md

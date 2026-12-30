@@ -16,7 +16,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 ## How to get to it (user POV)
 
-- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 탭. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
+- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 화면. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
 - push는 세션의 셸에서, PR·dispatch는 에이전트의 도구나 세션 API로 한다. 콘솔에는 세션 결과물의 push 기록과 PR 목록만 보인다.
 - GitHub 쪽 확인과 정리는 이 머신에 로그인된 `gh`로 한다.
 
@@ -234,7 +234,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 - R4의 `gh api`는 제목을 답하고, `update_pull_request` 뒤 GitHub의 본문은 새 글과 꼬리 하나다. `gh api -X PATCH`처럼 쓰는 호출은 거절된다.
 - R5는 `changed: true`이고 GitHub의 상태가 바뀐다. 이미 그 상태면 `changed: false`다.
 - R6은 `no_pull_request`로 거절되고 GitHub의 글은 그대로다.
-- 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 도구 호출은 MCP 허가에서 막혀 `tool_result`가 `egress token refused`다. 게이트까지 가지 않으므로 receipt가 없다.
+- 에이전트 GitHub 스위치를 끄면(`PUT /v1/agents/{id}/github/enabled {"enabled":false}`) 도구 호출은 MCP 허가에서 막혀 `tool_result`의 `error.code`가 `github_disabled`이고 `where`가 에이전트의 GitHub 탭이다. 게이트까지 가지 않으므로 receipt가 없다.
 
 ## 머지 허용 측정 (`merge_pull_request`)
 

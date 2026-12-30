@@ -6,10 +6,16 @@ import {
   MAX_PACKAGE_REDIRECTS,
   REDIRECT_STATUSES,
 } from "./credential-route.ts";
+import { packageUnchecked, saidOf } from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressPolicy } from "./policy.ts";
 
 type Dialing = ReturnType<typeof createDialing>;
+
+const ELSEWHERE = packageUnchecked(
+  "the registry sends this file from an address Werft does not follow",
+);
+const LFS_ELSEWHERE = "the LFS object is on a host this route does not reach";
 
 /** What the routes fetch from a host the grant did not name: redirects, LFS objects. */
 export function createRedirects({
@@ -71,7 +77,7 @@ export function createRedirects({
           status: response.status,
           reason: unusable,
         });
-        return { refused: reply(502, "upstream redirected", "packages") };
+        return { refused: reply(502, ELSEWHERE, "packages") };
       }
       const judged = await dialable(
         next,
@@ -82,13 +88,7 @@ export function createRedirects({
       );
       if (judged instanceof Response) {
         await judged.body?.cancel();
-        return {
-          refused: reply(
-            502,
-            "upstream redirected to a host the packages route does not follow",
-            "packages",
-          ),
-        };
+        return { refused: reply(502, ELSEWHERE, "packages") };
       }
       const self = judged.own?.();
       if (self != null) {
@@ -97,13 +97,7 @@ export function createRedirects({
           { ...who, redirect: true },
           "packages",
         ).body?.cancel();
-        return {
-          refused: reply(
-            502,
-            "upstream redirected to a host the packages route does not follow",
-            "packages",
-          ),
-        };
+        return { refused: reply(502, ELSEWHERE, "packages") };
       }
       logger.info("Credential route redirect followed", {
         ...who,
@@ -112,7 +106,7 @@ export function createRedirects({
         to_port: judged.port,
       });
       try {
-        response = await send(next, judged, {
+        response = await send(grant, next, judged, {
           method: request.method,
           target: `${next.pathname}${next.search}`,
           headers: [
@@ -133,7 +127,11 @@ export function createRedirects({
           error,
         });
         return {
-          refused: reply(502, "upstream connection failed", "packages"),
+          refused: reply(
+            502,
+            saidOf("unanswered", "packages", "upstream connection failed"),
+            "packages",
+          ),
         };
       }
       at = next;
@@ -162,12 +160,7 @@ export function createRedirects({
     );
     if (judged instanceof Response) {
       await judged.body?.cancel();
-      return {
-        refused: reply(
-          502,
-          "the LFS object is on a host this route does not reach",
-        ),
-      };
+      return { refused: reply(502, LFS_ELSEWHERE) };
     }
     const self = judged.own?.();
     if (self != null) {
@@ -176,12 +169,7 @@ export function createRedirects({
         { ...who, lfs_object: true },
         "repository",
       ).body?.cancel();
-      return {
-        refused: reply(
-          502,
-          "the LFS object is on a host this route does not reach",
-        ),
-      };
+      return { refused: reply(502, LFS_ELSEWHERE) };
     }
     logger.info("Credential route LFS object", {
       ...who,
@@ -190,7 +178,7 @@ export function createRedirects({
     });
     let response: Response;
     try {
-      response = await send(href, judged, {
+      response = await send(grant, href, judged, {
         method: "GET",
         target: `${href.pathname}${href.search}`,
         headers: [
@@ -215,7 +203,11 @@ export function createRedirects({
     const fetched = REDIRECT_STATUSES.has(response.status)
       ? await followRedirects(response, href, request, grant, who, signal)
       : { response };
-    if ("refused" in fetched) return fetched;
+    if ("refused" in fetched) {
+      // Worded for a package.
+      await fetched.refused.body?.cancel();
+      return { refused: reply(502, LFS_ELSEWHERE) };
+    }
     // A storage answer may echo a presigned location, the first or one it
     // redirected to; only the object and its length, type and encoding go
     // back, the encoding so the encoded-body check below still sees it.

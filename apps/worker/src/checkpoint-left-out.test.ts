@@ -68,6 +68,17 @@ test("the commit the session began on is read back, and nothing but a commit", a
   expect(await readAfter('{"began":"--all"}', 0)).toEqual({});
 });
 
+test("the commits attached repositories were given at are read back, and that none is known too", async () => {
+  const none = { ignored: { count: 0, paths: [] } };
+  const read = async (given: Record<string, string>) => {
+    const bytes = leftOutRecord(none, undefined, undefined, given);
+    return readAfter(new TextDecoder().decode(bytes), 0);
+  };
+  const docs = "a".repeat(40);
+  expect(await read({ docs, tools: "--all" })).toEqual({ given: { docs } });
+  expect(await read({})).toEqual({ given: {} });
+});
+
 test("entries git would not put back are counted with the ones the capture left out", async () => {
   expect(await readAfter(undefined, 3)).toEqual({
     stashLeftOut: { ignored: 0, overLimit: 0, skipped: 3 },

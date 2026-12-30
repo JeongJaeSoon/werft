@@ -23,6 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   EmptyState,
   Field,
   FieldDescription,
@@ -32,6 +33,7 @@ import {
   Input,
   Page,
   personInitials,
+  RefusalNote,
   SearchInput,
   Section,
   Table,
@@ -63,6 +65,8 @@ import {
   SlackThreadButton,
   UndoDeletionButton,
   useConversationNames,
+  useIsPrimaryOwner,
+  useMayUndo,
   useRereadHidden,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -143,7 +147,7 @@ function JustHidden({
   readonly rows: readonly HiddenConversationView[];
 }) {
   const { t } = useI18n();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const banner = useRef<HTMLDivElement>(null);
   const hid = useLocation({
     select: ({ state }) => state.hiddenConversations?.hid,
@@ -230,15 +234,6 @@ function Requests({ names }: { readonly names: ConversationNames }) {
         t("hiddenConversations.refused", {
           name: names.person(request.requested_by_user_id),
         }),
-      ),
-    onError: (error) =>
-      notify(
-        t(
-          error.code === "NOT_FOUND"
-            ? "hiddenConversations.askGone"
-            : errorKey(error.code),
-        ),
-        { tone: "error" },
       ),
     onSettled: (_, error, request) => {
       if (!error || error.code === "NOT_FOUND") {
@@ -371,6 +366,15 @@ function Requests({ names }: { readonly names: ConversationNames }) {
           </Table>
         </TableContainer>
       )}
+      {refuse.error ? (
+        <RefusalNote>
+          {t(
+            refuse.error.code === "NOT_FOUND"
+              ? "hiddenConversations.askGone"
+              : errorKey(refuse.error.code),
+          )}
+        </RefusalNote>
+      ) : null}
       <HideRequested
         request={hiding}
         names={names}
@@ -395,7 +399,7 @@ function HideRequested({
   const navigate = useNavigate();
   const notify = useNotify();
   const reread = useRereadHidden();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const hide = useMutation<HiddenConversationView, ApiError, string>({
     mutationFn: async (id) =>
       (await unwrap(
@@ -477,8 +481,9 @@ function FindDialog({
   const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const input = useRef<HTMLInputElement>(null);
+  const [empty, setEmpty] = useState(true);
   const [refused, setRefused] = useState<MessageKey | null>(null);
   const refuse = (key: MessageKey) => {
     setRefused(key);
@@ -512,6 +517,7 @@ function FindDialog({
       open={open}
       onOpenChange={(next) => {
         setRefused(null);
+        setEmpty(true);
         onOpenChange(next);
       }}
     >
@@ -524,7 +530,6 @@ function FindDialog({
             if (find.isPending) return;
             const typed = input.current?.value.trim() ?? "";
             if (typed) find.mutate(typed);
-            else refuse("hiddenConversations.findEmpty");
           }}
         >
           <DialogHeader>
@@ -537,7 +542,10 @@ function FindDialog({
               autoComplete="off"
               maxLength={2048}
               className="font-mono"
-              onChange={() => setRefused(null)}
+              onChange={(event) => {
+                setEmpty(event.target.value.trim() === "");
+                setRefused(null);
+              }}
             />
             <FieldDescription>
               {t(
@@ -554,9 +562,17 @@ function FindDialog({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-busy={find.isPending || undefined}>
-              {t("hiddenConversations.findAction")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={empty ? t("hiddenConversations.findEmpty") : undefined}
+            >
+              <Button
+                type="submit"
+                busy={find.isPending && t("common.working")}
+              >
+                {t("hiddenConversations.findAction")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -567,7 +583,7 @@ function FindDialog({
 function Hidden({ names }: { readonly names: ConversationNames }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const primary = useHasPermission("conversation.delete");
+  const primary = useIsPrimaryOwner();
   const [query, setQuery] = useState("");
   const [restoring, setRestoring] = useState<HiddenConversationView | null>(
     null,
@@ -714,7 +730,7 @@ function HiddenRow({
   readonly onRestore: () => void;
 }) {
   const { t, locale } = useI18n();
-  const primary = useHasPermission("conversation.delete");
+  const mayUndo = useMayUndo();
   const { conversation } = row;
   const place = conversation
     ? placeText(t, conversation.place)
@@ -756,15 +772,11 @@ function HiddenRow({
         }
       >
         <span className="flex flex-col items-start">
-          {primary ? (
-            <TextLink asChild variant="table">
-              <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
-                {place}
-              </Link>
-            </TextLink>
-          ) : (
-            place
-          )}
+          <TextLink asChild variant="table">
+            <Link to="/sessions/hidden/$id" params={{ id: row.id }}>
+              {place}
+            </Link>
+          </TextLink>
           {row.state === "delete_scheduled" && row.delete_after ? (
             <Badge variant="red">
               {t("hiddenConversations.deleteTag", {
@@ -812,7 +824,7 @@ function HiddenRow({
           >
             {t("hiddenConversations.restore")}
           </Button>
-        ) : row.state !== "deleting" && primary ? (
+        ) : mayUndo(row) ? (
           <UndoDeletionButton
             row={row}
             label={t("hiddenConversations.undoOf", { id })}

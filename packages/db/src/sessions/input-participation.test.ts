@@ -236,6 +236,10 @@ describe("the acceptance and the part a surface has in it", () => {
         calls.push("sessionHeld");
         return (await answers.sessionHeld?.(tx, sessionId)) ?? false;
       },
+      async goesOnStopped(tx, from) {
+        calls.push("goesOnStopped");
+        return (await answers.goesOnStopped?.(tx, from)) ?? false;
+      },
       async inputSources(tx, input) {
         calls.push("inputSources");
         handed.input = input.from;
@@ -392,6 +396,7 @@ describe("the acceptance and the part a surface has in it", () => {
       "handedOnEnded",
       "lockBeforeSession",
       "sessionHeld",
+      "goesOnStopped",
       "inputSources",
       "takeInput",
     ]);
@@ -443,6 +448,17 @@ describe("the acceptance and the part a surface has in it", () => {
         ],
       },
       {
+        answers: { goesOnStopped: async () => true },
+        result: { outcome: "conflict" },
+        calls: [
+          "readOrigin",
+          "handedOnEnded",
+          "lockBeforeSession",
+          "sessionHeld",
+          "goesOnStopped",
+        ],
+      },
+      {
         answers: { inputSources: async () => ({ deleted: true }) },
         result: { outcome: "source_deleted" },
         calls: [
@@ -450,6 +466,7 @@ describe("the acceptance and the part a surface has in it", () => {
           "handedOnEnded",
           "lockBeforeSession",
           "sessionHeld",
+          "goesOnStopped",
           "inputSources",
         ],
       },

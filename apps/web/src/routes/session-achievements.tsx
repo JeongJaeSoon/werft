@@ -14,8 +14,8 @@ import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Badge,
   Code,
-  FieldError,
   Link,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowLines,
@@ -182,6 +182,8 @@ function EvidenceLink({
 }: {
   readonly achievement: SessionAchievement;
 }) {
+  const { t } = useI18n();
+  if (achievement.title === null) return t("session.outputs.withheld.name");
   if (achievement.evidence_kind === "out_file") {
     // The file is listed further down this tab.
     return (
@@ -292,7 +294,7 @@ function AchievementRow({
               : null}
           </Text>
         </Text>
-        {failure === null ? null : <FieldError>{failure}</FieldError>}
+        <RefusalNote>{failure}</RefusalNote>
       </RowLines>
       {reviewable && open ? (
         <div className="flex flex-none gap-1.5">
@@ -355,7 +357,7 @@ function RejudgeButton({
       <RowAction disabled={rejudge.isPending} onClick={() => rejudge.mutate()}>
         {t("session.achievements.rejudge")}
       </RowAction>
-      {failure === null ? null : <FieldError>{failure}</FieldError>}
+      <RefusalNote>{failure}</RefusalNote>
     </div>
   );
 }

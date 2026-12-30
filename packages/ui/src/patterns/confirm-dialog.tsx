@@ -11,6 +11,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "../primitives/dialog.tsx";
+import { DisabledReason } from "./disabled-reason.tsx";
 
 export interface ConfirmDialogProps {
   readonly open: boolean;
@@ -38,7 +39,14 @@ export interface ConfirmDialogProps {
    * answers: 승인·활성화·취소에 optimistic 성공을 쓰지 않는다.
    */
   readonly busy?: boolean | undefined;
+  /** What the confirm button is doing meanwhile, read out in its place. */
+  readonly busyLabel?: string | undefined;
   readonly confirmDisabled?: boolean | undefined;
+  /**
+   * Why it cannot be confirmed yet, such as a reason still to be written: the
+   * confirm button keeps the focus and says so itself.
+   */
+  readonly confirmReason?: string | undefined;
   /** The id of what says why the confirm button is disabled. */
   readonly confirmDescribedBy?: string | undefined;
   readonly tone?: "default" | "danger" | undefined;
@@ -68,7 +76,9 @@ export function ConfirmDialog({
   cancelLabel = "취소",
   cancelVariant = "ghost",
   busy = false,
+  busyLabel,
   confirmDisabled = false,
+  confirmReason,
   confirmDescribedBy,
   tone = "default",
   role = "dialog",
@@ -173,18 +183,21 @@ export function ConfirmDialog({
               </Button>
             </DialogClose>
           )}
-          <Button
-            type="button"
-            variant={tone === "danger" ? "destructive" : "default"}
-            onClick={onConfirm}
-            disabled={busy || confirmDisabled}
-            aria-describedby={confirmDescribedBy}
+          <DisabledReason
+            mode="control"
+            reason={busy ? undefined : confirmReason}
           >
-            {busy ? (
-              <span className="werft-button__spinner" aria-hidden="true" />
-            ) : null}
-            {confirmLabel}
-          </Button>
+            <Button
+              type="button"
+              variant={tone === "danger" ? "destructive" : "default"}
+              onClick={onConfirm}
+              disabled={busy || confirmDisabled}
+              aria-describedby={confirmDescribedBy}
+              busy={busy ? (busyLabel ?? confirmLabel) : undefined}
+            >
+              {confirmLabel}
+            </Button>
+          </DisabledReason>
         </DialogFooter>
       </DialogContent>
     </Dialog>

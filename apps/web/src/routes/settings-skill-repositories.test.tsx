@@ -551,7 +551,7 @@ describe("스킬 저장소 추가", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "저장소는 owner/name 또는 https://github.com/owner/name 꼴로 적습니다.",
       ),
     ).toBeDefined();
@@ -662,7 +662,7 @@ describe("스킬 저장소 추가", () => {
         "acme/private-skills",
       );
       await user.click(within(dialog).getByRole("button", { name: "추가" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
       expect(screen.queryByRole("dialog") === null).toBe(false);
     },
   );
@@ -680,7 +680,7 @@ describe("스킬 저장소 추가", () => {
       "anthropics/skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    const alert = await within(dialog).findByRole("alert");
+    const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("GitHub");
     expect(alert.textContent).not.toContain("GitHub did not answer");
   });
@@ -708,7 +708,7 @@ describe("스킬 저장소 추가", () => {
       "acme/private-skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
     );
     const install = await within(dialog).findByRole("link", {
@@ -741,7 +741,7 @@ describe("스킬 저장소 추가", () => {
       "anthropics/skills",
     );
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(within(dialog).queryByRole("link") === null).toBe(true);
   });
 });
@@ -1401,7 +1401,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
+        "pdf 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보이고, 새 버전은 아래 승인 대기에서 승인을 기다립니다.",
       ),
     ).toBeDefined();
   });
@@ -1430,7 +1430,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/스위치가 다시 꺼졌습니다/) === null).toBe(true);
@@ -1453,7 +1453,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([
@@ -1505,7 +1505,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1548,7 +1548,7 @@ describe("스킬 스위치", () => {
     held.answer?.();
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
   });
@@ -1582,7 +1582,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     generation = skillRepositoryGenerationSchema.parse(4);
@@ -1591,7 +1591,7 @@ describe("스킬 스위치", () => {
     await waitFor(() => expect(reads).toBeGreaterThan(before));
     expect(
       await screen.findByText(
-        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(/pdf 스킬을 켰습니다/) === null).toBe(true);
@@ -1626,7 +1626,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Removed and registered again elsewhere: every switch is off.
@@ -1670,7 +1670,7 @@ describe("스킬 스위치", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 설정 탭에서 다시 지정합니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 스킬에서 다시 지정합니다.",
       ),
     ).toBeDefined();
     // Pointed at a ref without the directory: the row stays, switched on.
@@ -2357,7 +2357,7 @@ describe("저장소 확인과 ref", () => {
     await user.clear(input);
     await user.type(input, "gone");
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "저장소에서 그 ref를 찾지 못했습니다.",
     );
     await user.clear(input);
@@ -2787,7 +2787,7 @@ describe("스킬을 켠 결과", () => {
       "새 검사가 밀리면 앞 버전이 보인다고 말한다",
       on(1, "pdf"),
       "queued",
-      "pdf 스킬을 켰습니다. 현재 버전이 에이전트 설정 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
+      "pdf 스킬을 켰습니다. 현재 버전이 에이전트의 스킬 화면에 보입니다. 새 내용을 검사하면 그 결과가 표의 이 행에 보입니다.",
     ],
     [
       "새 내용이 막히면 앞 버전이 남았다고 말한다",
@@ -3097,7 +3097,7 @@ describe("스킬을 켠 결과", () => {
       await user.clear(input);
       await user.type(input, "v2");
       await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+      expect((await screen.findByRole("alert")).textContent).toBe(text);
     },
   );
 });
@@ -4126,7 +4126,7 @@ describe("GitHub 한도로 기다리는 저장소", () => {
     await user.type(address, "anthropics/skills");
     await user.type(ref, "v2");
     await user.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
     );
     expect([address.value, ref.value]).toEqual(["anthropics/skills", "v2"]);
@@ -4145,7 +4145,7 @@ describe("GitHub 한도로 기다리는 저장소", () => {
     await user.clear(input);
     await user.type(input, "v2");
     await user.click(within(dialog).getByRole("button", { name: "바꾸기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "GitHub 한도로 기다림, 2026년 11월 28일 18:10:00 GMT+9 뒤에 다시 시도합니다. 넣은 값은 그대로 있습니다.",
     );
     expect(input.value).toBe("v2");
@@ -5808,7 +5808,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
   // the one the page read.
   const BACK = skillRepositoryGenerationSchema.parse(5);
   const ON =
-    "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.";
+    "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.";
   const OFF = "pdf 스킬을 껐습니다. 새 세션은 이 스킬 없이 시작합니다.";
   const QUEUED = "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.";
   const UNANSWERED =
@@ -6511,7 +6511,7 @@ describe("제거와 되살리기를 지난 쓰기", () => {
         heldBy(screen.getByRole("switch", { name: "pdf", hidden: true })),
       ).toBe(false),
     );
-    expect(confirm().disabled).toBe(true);
+    expect(heldBy(confirm())).toBe(true);
     await user.click(confirm());
     await landed();
     expect(held.length).toBe(1);
@@ -7388,7 +7388,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(CHANGED) === null).toBe(true);
@@ -7449,7 +7449,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(CHANGED) === null).toBe(true);
@@ -7877,7 +7877,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     );
     await user.click(await toggle("pdf"));
     const done =
-      "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.";
+      "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.";
     expect(await screen.findByText(done)).toBeDefined();
     held.refuse?.();
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
@@ -8069,7 +8069,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     held.turn?.();
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
     await waitFor(() =>
@@ -8477,7 +8477,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
     held.answer?.();
     expect(
       await screen.findByText(
-        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트의 스킬 화면에 보입니다.",
       ),
     ).toBeDefined();
   });

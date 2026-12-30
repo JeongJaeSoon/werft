@@ -3,6 +3,18 @@
 
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
+  addressAskPart,
+  type EveryTurnToolName,
+  errorResult,
+  FIND_WORK_TOOL,
+  type FindWorkPlace,
+  type FoundWork,
+  findWorkTool,
+  LISTED_AT_ONCE,
+  listedFrom,
+  nextField,
+  type StatusToolDeps,
+  statusTool,
   THREAD_POST_REQUEST_TOOL,
   toolInputSchema,
   WERFT_MCP_METHODS,
@@ -10,6 +22,10 @@ export {
   type WerftMcpPart,
   type WerftMcpTool,
   type WerftMcpToolResult,
+  WORK_PAGE_SIZE,
+  type WorkFinder,
+  type WorkQuery,
+  type WorkState,
   werftTool,
 } from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";

@@ -34,6 +34,7 @@ import {
   type GitHubSkillRepository,
   type GitHubTreeEntry,
   type GitTreeEntry,
+  MERGE_RESULT_READ,
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
@@ -48,7 +49,12 @@ import { createInstallationCredentials } from "./installation-credentials.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
-import { failure, onceFailure, statusOf } from "./once-failure.ts";
+import {
+  answeredFailure,
+  failure,
+  onceFailure,
+  statusOf,
+} from "./once-failure.ts";
 import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
@@ -274,7 +280,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw failure(logger, what, error);
+        throw answeredFailure(logger, what, error);
       }
     }
     // One that reads before it writes counts as the write: which of the two
@@ -286,11 +292,11 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw failure(logger, what, error, true);
+        throw answeredFailure(logger, what, error, true);
       }
     }
     // The work added with the gate: its errors keep GitHub's status and
-    // request id only, never the body, which may echo what was sent.
+    // request id, and its words for the caller alone, never for a log.
     async function quiet<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
@@ -449,7 +455,7 @@ export function createGitHubConnection(
             );
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw failure(logger, "pull request create", error, true);
+          throw answeredFailure(logger, "pull request create", error, true);
         }
       },
       async getPullRequest(number) {
@@ -539,12 +545,7 @@ export function createGitHubConnection(
         ).catch((error: unknown) => {
           // 409 is the request already pending, answered with its options.
           if (statusOf(error) !== 409) {
-            throw onceFailure(
-              logger,
-              "pull request merge",
-              error,
-              githubReason(error).github_reason,
-            );
+            throw onceFailure(logger, "pull request merge", error);
           }
           const { response } = error as { response?: { data?: unknown } };
           return { status: 409, data: response?.data };
@@ -575,16 +576,15 @@ export function createGitHubConnection(
         const pause = options.retryAfterBaseMs ?? MERGE_POLL_MS;
         for (let poll = 0; poll < MERGE_POLLS; poll += 1) {
           await new Promise((resolve) => setTimeout(resolve, pause));
-          const result = await quiet("pull request merge result", () =>
+          const result = await quiet(MERGE_RESULT_READ, () =>
             request(
               "GET /repos/{owner}/{repo}/pulls/{pull_number}/merge-async/{uuid}",
               { ...target, pull_number: number, uuid: first.uuid, headers },
             ),
           );
           const polled = mergeAsyncOf(result.data);
-          if (polled === null) {
-            throw new GitHubCallError("pull request merge result", null, null);
-          }
+          if (polled === null)
+            throw new GitHubCallError(MERGE_RESULT_READ, null, null);
           if (polled.status !== "pending") {
             return joined && polled.status === "merged"
               ? { ...mergedOf(polled), already: true }

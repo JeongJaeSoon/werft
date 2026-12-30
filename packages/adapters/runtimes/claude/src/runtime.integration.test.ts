@@ -1613,7 +1613,7 @@ describe("checkpoint quiescence against the actual SDK", () => {
         is_error: true,
       }),
     );
-    expect(JSON.stringify(results)).toContain("A checkpoint is being saved");
+    expect(JSON.stringify(results)).toContain("The session is being saved");
   }, 30_000);
 });
 

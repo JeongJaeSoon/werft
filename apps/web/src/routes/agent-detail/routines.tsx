@@ -12,6 +12,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -37,11 +38,11 @@ import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { lookedUpText } from "../../components/channel-text.ts";
+import { proposalsKey } from "../../components/inbox-proposals.ts";
 import { LIST_READ } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
-import { proposalsKey } from "./conversation-turn-detail.tsx";
 import { RoutineFormDialog } from "./routine-form.tsx";
 import { useSlackChannelNames } from "./slack/queries.ts";
 
@@ -201,13 +202,10 @@ export function scheduleText(
 export function RoutinesTab({
   agentId,
   manages,
-  mounted,
 }: {
   readonly agentId: string;
   /** Workspace owner, the agent's manager or its managing team. */
   readonly manages: boolean;
-  /** Read once the tab has been opened. */
-  readonly mounted: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -223,7 +221,6 @@ export function RoutinesTab({
           params: { path: { id: agentId } },
         }),
       ) as Promise<ListRoutines>,
-    enabled: mounted,
     retry: false,
   });
   const rows = list.data?.items ?? [];
@@ -263,12 +260,7 @@ export function RoutinesTab({
           </Button>
         ) : null}
       </div>
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {list.isPending ? (
         <Skeleton lines={2} label={t("agent.routines.loading")} />
       ) : list.error ? (

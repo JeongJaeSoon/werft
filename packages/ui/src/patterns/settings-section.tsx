@@ -8,6 +8,7 @@ import {
 
 import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
+import { usePageSays } from "./page-says.ts";
 
 export interface SettingsSectionProps {
   /** A fragment others link to. */
@@ -41,6 +42,8 @@ export interface SettingsSectionProps {
   readonly box?: boolean | undefined;
   /** SettingRows in their own card under the body. */
   readonly rows?: ReactNode | undefined;
+  /** What a button in the rows was pressed to read, under them. */
+  readonly result?: ReactNode | undefined;
   readonly foot?: ReactNode | undefined;
   /** Wraps the body, rows and foot in a form. */
   readonly onSubmit?: ((event: FormEvent) => void) | undefined;
@@ -64,11 +67,13 @@ export function SettingsSection({
   actions,
   box = false,
   rows,
+  result,
   foot,
   onSubmit,
   children,
 }: SettingsSectionProps): JSX.Element {
   const titleId = useId();
+  const said = usePageSays(title);
   const content = (
     <>
       {children && box ? (
@@ -83,6 +88,7 @@ export function SettingsSection({
           {rows}
         </RowList>
       ) : null}
+      {result}
       {foot ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           {foot}
@@ -103,16 +109,39 @@ export function SettingsSection({
         className,
       )}
     >
-      <div className="flex flex-col gap-1">
+      <div
+        className={cn(
+          "flex flex-col gap-1",
+          // With no title to stand under, the description takes its line.
+          said &&
+            (badge || actions) &&
+            "md:flex-row-reverse md:items-center md:justify-between md:gap-3",
+          said && !badge && !actions && !description && "sr-only",
+        )}
+      >
         {/* Wraps so a wide action (a select, several buttons) drops under the
             title at 390px instead of pushing the page sideways. */}
-        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-2",
+            said ? "flex-none" : "min-h-8 justify-between",
+            said && !badge && !actions && "sr-only",
+          )}
+        >
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-2",
+              said && !badge && "sr-only",
+            )}
+          >
             <Heading
               id={titleId}
               ref={titleRef}
               tabIndex={titleRef ? -1 : undefined}
-              className="m-0 font-semibold text-part tracking-[-0.01em]"
+              className={cn(
+                "m-0 font-semibold text-part tracking-[-0.01em]",
+                said && "sr-only",
+              )}
             >
               {title}
             </Heading>

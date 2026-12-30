@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type {
-  AdditionalWorkspaceRepository,
   AllowCheckRequest,
   AllowCheckResponse,
   AppendEventsRequest,
@@ -34,13 +33,9 @@ import type {
   RepositoryAttachOrder,
   RepositoryPinsRequest,
   RepositoryPinsResponse,
-  RequestParkRequest,
-  RequestParkResponse,
   RestorePlanRequest,
   RestorePlanResponse,
   RuntimeConfig,
-  SessionAllowRequest,
-  SessionAllowResponse,
   SessionId,
   WorkerEvent,
   WorkerReadyRequest,
@@ -60,6 +55,7 @@ import {
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
@@ -176,6 +172,7 @@ import {
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { approvalConfigOf, claimGrantsOf } from "./claim-grants.ts";
 import { claimLeaseOnWire } from "./claim-lease-wire.ts";
+import { additionalWorkspaceRepositories } from "./claim-repositories.ts";
 import {
   type ClaimSessionDeps,
   claimSessionFields,
@@ -196,6 +193,7 @@ import {
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   type ConnectedToolsRefusal,
+  gitHubPackageRefused,
   githubRefused,
   requireConnectedTools,
 } from "./github-refusals.ts";
@@ -215,6 +213,7 @@ import {
 } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
+  claimAttachmentsOf,
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
@@ -565,7 +564,7 @@ export function createWorkerGateway(
     // Absent, the catalog is taken as it is.
     settingsCaughtUp?: () => Promise<void>;
     restorableRuntimes?: Parameters<typeof restorablePlan>[0];
-    // Absent, `/session-allow` stands for nothing and every call is asked.
+    // Absent, `/allow-check` allows nothing and every call is asked.
     authorization?: AuthorizationPolicy;
     // Absent, events are stored without the engine-neutral fields beside them.
     neutralize?: NeutralizeEvent;
@@ -876,9 +875,7 @@ export function createWorkerGateway(
       revision: ref.revision,
       manifestRef: ref.manifest_ref,
       manifestSha256: ref.manifest_sha256,
-      ...(ref.manifest_version === undefined
-        ? {}
-        : { manifestVersion: ref.manifest_version }),
+      ...(ref.manifest_version && { manifestVersion: ref.manifest_version }),
       versionsHeld: verdict.versionsHeld === true,
       ...(verdict.transcriptBytes === undefined
         ? {}
@@ -887,6 +884,9 @@ export function createWorkerGateway(
       ...(verdict.remoteBaseCommit === undefined
         ? {}
         : { remoteBaseCommit: verdict.remoteBaseCommit }),
+      ...(verdict.remoteBaseAttached && {
+        remoteBaseAttached: verdict.remoteBaseAttached,
+      }),
       answersThrough: answers_through,
     };
   }
@@ -1179,44 +1179,6 @@ export function createWorkerGateway(
     return owners.npm.length + owners.rubygems.length === 0 ? null : owners;
   }
 
-  // The repositories besides its own the session's release lets it work on,
-  // reached with the attempt's
-  // repository token on the route named for each. The list is not pinned at
-  // the claim: the gate reads the release and catalog again on every fetch.
-  // Each one's commit is, for a worker that parses it: the session's pin.
-  // One whose pin a worker could not fetch again is left out, whatever the
-  // worker parses, rather than fetched at the branch tip unasked.
-  async function additionalWorkspaceRepositories(
-    sessionId: string,
-    token: string,
-    pinned: boolean,
-  ): Promise<AdditionalWorkspaceRepository[]> {
-    const ids = (await deps.github?.additionalRepositories?.(sessionId)) ?? [];
-    const pins =
-      pinned && ids.length > 0
-        ? await deps.repositoryPins?.list(sessionId)
-        : undefined;
-    const lost =
-      ids.length > 0
-        ? await deps.repositoryPins?.restoreFailures(sessionId)
-        : undefined;
-    return ids.flatMap((id) => {
-      const entry = own(catalog.repositories, id);
-      const commit = pins?.get(id);
-      return entry === undefined || lost?.has(id) === true
-        ? []
-        : [
-            {
-              id,
-              url: entry.url,
-              branch: entry.branch,
-              access: { kind: "egress_token" as const, token },
-              ...(commit === undefined ? {} : { commit }),
-            },
-          ];
-    });
-  }
-
   const { marked, heldPublic } = createUpstreamMarking(deps);
 
   const accessed = egressAccessRecorder(deps.recordEgressAccess);
@@ -1458,7 +1420,7 @@ export function createWorkerGateway(
         "The turn this token's attempt was running was stopped",
         undefined,
         EGRESS_TURN_STOPPED_REASON,
-      );
+      ).tells(agentError("SESSION_STOPPED"));
     }
     if (result.outcome !== "ok") {
       const stopped = result.outcome === "workspace_stopped";
@@ -1470,7 +1432,7 @@ export function createWorkerGateway(
           : "The attempt this token belongs to no longer owns its session",
         undefined,
         stopped ? WORKSPACE_STOPPED_REASON : undefined,
-      );
+      ).tells(agentError(stopped ? "WORKSPACE_STOPPED" : "STALE_EPOCH"));
     }
     return result;
   }
@@ -1534,13 +1496,10 @@ export function createWorkerGateway(
   async function judgeAllow(
     principal: WorkerPrincipal,
     request: AllowCheckRequest,
-    olderWorker = false,
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
-      requirePending().sessionAllowAtomic(
-        allowCheckInputOf(fence, request, olderWorker),
-      );
+      requirePending().sessionAllowAtomic(allowCheckInputOf(fence, request));
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
@@ -1709,6 +1668,7 @@ export function createWorkerGateway(
         case "renamed_extension_plugins_unsupported":
         case "workspace_restore_unsupported":
         case "remote_base_restore_unsupported":
+        case "attached_base_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -1727,14 +1687,13 @@ export function createWorkerGateway(
         default: {
           const binding = result.binding;
           egressTrust.reportUnread(binding.attemptId);
-          const trust = request.capabilities?.platform_tool_trust === true;
-          const worker = {
-            trust,
-            werft: request.capabilities?.werft_mcp === true,
-          };
-          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
-          const mcp = attachedMcpServers(attached, "claimed");
           const current = sessionRuntimeConfig(binding, providerToken);
+          const attached = await claimAttachmentsOf(
+            { builtin: builtinMcp, github: deps.github },
+            { ...binding, mode: current.permission_mode },
+            request.capabilities,
+          );
+          const mcp = attachedMcpServers(attached, "claimed");
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
           // the release was made on.
@@ -1801,6 +1760,7 @@ export function createWorkerGateway(
           });
           const issued = await issuedBundlesOf(binding.sessionId);
           const additional = await additionalWorkspaceRepositories(
+            deps,
             binding.sessionId,
             repositoryToken,
             request.capabilities?.repository_pins === true,
@@ -2069,13 +2029,7 @@ export function createWorkerGateway(
           regrant: request.regrant === true,
         });
         if (decision.kind === "refused") {
-          throw new WorkerGatewayError(
-            403,
-            "FORBIDDEN",
-            `GitHub Packages request refused: ${decision.reason}`,
-            decision.receiptId ?? undefined,
-            decision.reason,
-          );
+          throw gitHubPackageRefused(decision.reason, decision.receiptId);
         }
         return {
           session_id: result.sessionId,
@@ -2813,21 +2767,6 @@ export function createWorkerGateway(
       return { invalidated: result.invalidated };
     },
 
-    // A worker that does not ask `/allow-check` hears a caller limit's
-    // refusal as a plain no: the call goes to a person.
-    async sessionAllow(
-      principal: WorkerPrincipal,
-      request: SessionAllowRequest,
-    ): Promise<SessionAllowResponse> {
-      const { grant_request_id: requestId, ...call } = request;
-      const judged = await judgeAllow(
-        principal,
-        { ...call, allow: "session", request_id: requestId },
-        true,
-      );
-      return { allowed: judged.allowed };
-    },
-
     allowCheck(
       principal: WorkerPrincipal,
       request: AllowCheckRequest,
@@ -2846,35 +2785,6 @@ export function createWorkerGateway(
       });
       if (result.outcome !== "ok") return rejected(result);
       return { reverted: result.reverted };
-    },
-
-    async requestPark(
-      principal: WorkerPrincipal,
-      request: RequestParkRequest,
-    ): Promise<RequestParkResponse> {
-      const fence = requireScope(principal, request);
-      const result = await requirePending().requestParkAtomic({
-        fence,
-        turnId: request.turn_id,
-      });
-      switch (result.outcome) {
-        case "ok":
-          return { pause_control_id: result.pauseControlId };
-        case "not_found":
-          throw new WorkerGatewayError(
-            404,
-            "NOT_FOUND",
-            "Unknown turn_id, or the turn is not running on this attempt",
-          );
-        case "refused":
-          throw new WorkerGatewayError(
-            409,
-            "REQUEST_STALE",
-            `The turn cannot be parked: ${result.reason}`,
-          );
-        default:
-          return rejected(result);
-      }
     },
 
     async finalize(

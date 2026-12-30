@@ -63,6 +63,7 @@ import {
 } from "./request-bodies.ts";
 import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
+import { createToldReporter, type TellAgent } from "./told-report.ts";
 import type { McpToolList } from "./tool-list-report.ts";
 
 const MIB = 1024 * 1024;
@@ -193,6 +194,11 @@ export async function main(
             token: config.credential.authorizerToken,
             logger,
           }),
+          tellAgent: createToldReporter({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
         }),
   });
   const access =
@@ -248,7 +254,10 @@ export async function main(
         }),
     };
   }
-  const credential = startCredentialProxy(options.credential);
+  const credential = startCredentialProxy({
+    ...options.credential,
+    ...(access === null ? {} : { access }),
+  });
   // Every address of this proxy, for the API to hold off a private
   // upstream: on a network the API shares, its name answers with one alone.
   const reports = startAddressReports({
@@ -363,11 +372,15 @@ export function listenerOptions(
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
     reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
     reportMcpToolList?: (list: McpToolList) => void;
+    tellAgent?: TellAgent;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
   const { logger, rooms } = parts;
   const waitRoom = createWaitRoom(parts.connections.count);
+  const { tellAgent } = parts;
+  const told = tellAgent === undefined ? {} : { tellAgent };
   const forward: EgressProxyOptions = {
+    ...told,
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
     connectionsFrom: parts.connections.from,
     ...(parts.connections.roomBytes === null
@@ -413,6 +426,7 @@ export function listenerOptions(
     // grant carries, the network of the setting that names it. A grant with
     // no mark the proxy keeps to is refused, wherever it points.
     policy: { allow: [], allowPrivate: [] },
+    ...told,
     ...parts.packages,
     ...(parts.reportModelCall === undefined
       ? {}

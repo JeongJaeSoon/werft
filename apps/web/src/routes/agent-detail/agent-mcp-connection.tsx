@@ -400,11 +400,10 @@ export function AgentConnection({
             <RowAction
               disabled={busy || notReady}
               aria-label={t("agentMcpConnection.signInFor", { name })}
+              busy={(start.isPending || held) && t("workspaceMcp.connecting")}
               onClick={() => setDialog("signIn")}
             >
-              {start.isPending || held
-                ? t("workspaceMcp.connecting")
-                : t("agentMcpConnection.signIn")}
+              {t("agentMcpConnection.signIn")}
             </RowAction>
           ) : null}
           {readAgain}

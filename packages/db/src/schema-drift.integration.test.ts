@@ -144,9 +144,9 @@ const HAND_WRITTEN = [
   // 0291: a decision model turned on with none other on starts the judging window.
   "function primary_owner_stays_admin() trigger language plpgsql volatility=v parallel=u body md5 efb37f941b5fd3e93ea31edc9a7123f0",
   "function provider_connections_judging_since() trigger language plpgsql volatility=v parallel=u body md5 7e25c026fad58f740bc09a4cd195d22c",
-  "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 51a5dbe75562562eb9d0788546a19357",
+  "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 f7d73d0c7ca4ac0eace2bf8d0132093f",
   "function provider_usage_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 85a0b1f735cb692332ac4baaa297ba69",
-  "function provider_usage_totals_recount() trigger language plpgsql volatility=v parallel=u body md5 21f013ae13ff4eeb4ca390ed5296bf34",
+  "function provider_usage_totals_recount() trigger language plpgsql volatility=v parallel=u body md5 523bf52f19be1d2a568bafcdd36f2151",
   // 0285: a binding written after a credential carry is stored as the new one.
   "function push_requests_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 1465c4cb3cdcbef3ad8805665fceb678",
   // 0000: the queue's admission count.

@@ -9,7 +9,7 @@ import type {
   SessionPush,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -270,6 +270,35 @@ describe("session outputs", () => {
     expect(row("one.txt").textContent).not.toContain("1 lines");
     expect(row("notes.md").textContent).toContain("12 lines");
   });
+
+  test.each([
+    [
+      "later_request",
+      "요청한 글이 Slack에서 삭제됨",
+      "만든 파일과 웹에서 건넨 파일은 서버에 남아 있습니다.",
+    ],
+    [
+      "source_emptied",
+      "원래 세션이 비워져 가져온 파일을 열 수 없음",
+      "파일은 서버에 남아 있습니다.",
+    ],
+  ])(
+    "[보안] says once why files are given to nobody (%s), names none and counts none",
+    async (withheld, why, kept) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        routes(() => json(200, { ...outputs, items: [], withheld })),
+      );
+      const panel = await openOutputs();
+      expect(await within(panel).findAllByText(why)).toHaveLength(1);
+      expect(panel.textContent).toContain(kept);
+      expect(panel.textContent).not.toContain("아직 결과물이 없습니다.");
+      expect(within(panel).queryAllByRole("link")).toHaveLength(0);
+      expect(
+        screen.getByRole("tab", { name: /^결과물/ }).textContent,
+      ).not.toMatch(/[1-9]/);
+    },
+  );
 
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(
@@ -1404,7 +1433,7 @@ describe("the session's GitHub work", () => {
     const user = await setupUser();
     const not = () => within(area).getByRole("button", { name: "push 안 됨" });
     await user.click(not());
-    await within(area).findByRole("alert");
+    await refusalNote();
     refuse = false;
     await user.click(not());
     await waitFor(() =>
@@ -1615,6 +1644,24 @@ describe("the session's changed files", () => {
     ],
   ] as const)("is partial when %s", (_, items, current, complete) => {
     expect(changedFilesOf(items, current, complete).partial).toBe(true);
+  });
+
+  test.each([
+    [
+      "files not named for a deleted request alone make no part of a list",
+      2,
+      false,
+    ],
+    ["more left out than those are still a part", 5, true],
+  ] as const)("%s", (_, more, partial) => {
+    const one = checkpoint(1, null, [change("a.ts", 1, 0)], more);
+    const changes = one.changes && {
+      ...one.changes,
+      withheld: { reason: "later_request" as const, files: 2 },
+    };
+    expect(changedFilesOf([{ ...one, changes }], 1, true).partial).toBe(
+      partial,
+    );
   });
 
   test("with no checkpoint there is nothing", () => {

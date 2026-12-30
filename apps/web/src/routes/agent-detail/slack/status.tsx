@@ -2,10 +2,10 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import {
   Button,
   Code,
-  FieldError,
   IntegrationHeader,
   Link,
   MoreLink,
+  RefusalNote,
   Skeleton,
   StatusText,
 } from "@werft-ai/ui";
@@ -138,9 +138,7 @@ export function SlackHeader({
             <RouterLink
               to="/agents/$id"
               params={{ id: agentId }}
-              search={{ tab: "settings" }}
-              hash="set-basic"
-              replace
+              search={{ tab: "general" }}
             >
               {t("agent.conversations.dm.title")}{" "}
               {t(
@@ -215,7 +213,7 @@ export function SlackHeader({
           </SlackApprovalBanner>
         ) : null}
         {slack.approveError ? (
-          <FieldError>{slackFailure(slack.approveError, t)}</FieldError>
+          <RefusalNote>{slackFailure(slack.approveError, t)}</RefusalNote>
         ) : null}
       </IntegrationHeader>
     </section>

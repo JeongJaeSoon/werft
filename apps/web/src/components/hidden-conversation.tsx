@@ -21,21 +21,22 @@ import {
   Code,
   ConfirmDialog,
   Field,
-  FieldError,
   FieldLabel,
   formatTableDateTime,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   SettingRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, useId } from "react";
 import {
   agentsQuery,
   memberSummariesQuery,
   scopedKey,
 } from "../api/queries.ts";
+import { useMe } from "../auth/guard.tsx";
 import {
   errorKey,
   type MessageKey,
@@ -67,6 +68,9 @@ declare module "@tanstack/react-router" {
     readonly hiddenConversations?: HiddenConversationNews;
   }
 }
+
+/** The one who is shown, and may call off, more than another owner. */
+export const useIsPrimaryOwner = () => useMe()?.user?.primary_owner === true;
 
 /** Every hidden conversation the caller may list: the screen searches them. */
 export const hiddenConversationsQuery = (client: ApiClient) =>
@@ -213,58 +217,35 @@ export type ConversationNames = ReturnType<typeof useConversationNames>;
 
 /** A radio per reason in a row, one under another on a phone. */
 export function ReasonChoice<R extends string>({
-  ref,
   choices,
   value,
   onChange,
-  missing,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
   readonly choices: readonly (readonly [R, string])[];
   readonly value: R | null;
   readonly onChange: (reason: R) => void;
-  /** Asked to go on with none picked. */
-  readonly missing: boolean;
 }) {
   const { t } = useI18n();
   const id = useId();
   return (
-    <div ref={ref} className="flex flex-col gap-1">
-      <RadioGroup
-        value={value ?? ""}
-        onValueChange={(next) => onChange(next as R)}
-        aria-label={t("hiddenConversations.reason")}
-        aria-describedby={missing ? `${id}-missing` : undefined}
-        aria-required
-        className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
-      >
-        {choices.map(([reason, label]) => (
-          <Field
-            key={reason}
-            orientation="horizontal"
-            className="min-h-8 w-auto"
-          >
-            <RadioGroupItem
-              id={`${id}-${reason}`}
-              value={reason}
-              aria-invalid={missing || undefined}
-            />
-            <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
-              {label}
-            </FieldLabel>
-          </Field>
-        ))}
-      </RadioGroup>
-      <FieldError id={`${id}-missing`}>
-        {missing ? t("hiddenConversations.reasonNeeded") : null}
-      </FieldError>
-    </div>
+    <RadioGroup
+      value={value ?? ""}
+      onValueChange={(next) => onChange(next as R)}
+      aria-label={t("hiddenConversations.reason")}
+      aria-required
+      className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
+    >
+      {choices.map(([reason, label]) => (
+        <Field key={reason} orientation="horizontal" className="min-h-8 w-auto">
+          <RadioGroupItem id={`${id}-${reason}`} value={reason} />
+          <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
+            {label}
+          </FieldLabel>
+        </Field>
+      ))}
+    </RadioGroup>
   );
 }
-
-/** Takes the keyboard to the choice that is still to be made. */
-export const focusReason = (choice: HTMLElement | null) =>
-  choice?.querySelector<HTMLElement>('[role="radio"]')?.focus();
 
 /** Which conversation a step is about. */
 export function ConversationHead({
@@ -444,16 +425,27 @@ function pullName(url: string): string {
   return named ? `${named[1]}#${named[2]}` : url;
 }
 
+/**
+ * The answer is about something no longer as it was drawn: reading it again
+ * takes the button away, and a note beside it would go too.
+ */
+export const hasMoved = ({ code }: ApiError) =>
+  code === "NOT_FOUND" || code === "REQUEST_STALE";
+
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
+  switch (reasonCode(error)) {
+    case "already_hidden":
+      return "hiddenConversations.already";
+    case "sessions_changed":
+      return "hiddenConversations.sessionsChanged";
+    case "scheduled_by_another":
+      return "hiddenConversations.bookedOnly";
+    case "role":
+      return "guard.only.owner";
+  }
   if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
-  if (reasonCode(error) === "already_hidden")
-    return "hiddenConversations.already";
-  if (reasonCode(error) === "sessions_changed")
-    return "hiddenConversations.sessionsChanged";
-  return error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
-    ? "hiddenConversations.moved"
-    : errorKey(error.code);
+  return hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code);
 }
 
 /** Asks once more, then brings the conversation back. */
@@ -538,6 +530,15 @@ export const hiddenByText = (
     ? t("hiddenConversations.byBackup")
     : names.person(row.hidden_by_user_id);
 
+/** Whether the viewer may call its deletion off: who booked it, and the primary owner. */
+export function useMayUndo() {
+  const me = useMe()?.user;
+  return (row: HiddenConversationView) =>
+    row.state === "delete_scheduled" &&
+    (row.deletion_cancellable ??
+      (me?.primary_owner === true || row.delete_by_user_id === me?.id));
+}
+
 /** Calls a booked deletion off; the conversation stays hidden. */
 export function UndoDeletionButton({
   row,
@@ -558,22 +559,30 @@ export function UndoDeletionButton({
         }),
       ),
     onSuccess: () => notify(t("hiddenConversations.undone")),
-    onError: (error) => notify(t(hiddenRefusalKey(error)), { tone: "error" }),
+    onError: (error) => {
+      if (hasMoved(error))
+        notify(t(hiddenRefusalKey(error)), { tone: "error" });
+    },
     onSettled: () => void reread(),
   });
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      aria-busy={undo.isPending || undefined}
-      onClick={() => {
-        if (!undo.isPending) undo.mutate();
-      }}
-    >
-      {t("hiddenConversations.undo")}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={label}
+        aria-busy={undo.isPending || undefined}
+        onClick={() => {
+          if (!undo.isPending) undo.mutate();
+        }}
+      >
+        {t("hiddenConversations.undo")}
+      </Button>
+      {undo.error && !hasMoved(undo.error) ? (
+        <RefusalNote>{t(hiddenRefusalKey(undo.error))}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 

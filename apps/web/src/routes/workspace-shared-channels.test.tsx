@@ -28,7 +28,7 @@ const TOOLS = "연결한 도구 쓰기";
 const FILES = "파일 올리기";
 const NEEDS_CALLS = "에이전트 부르기를 켜야 쓸 수 있습니다.";
 
-test("an owner turns each on, and turning calls off locks the other two without losing what they were", async () => {
+test("an owner's switch sends itself alone, and turning calls off locks the other two without losing what they were", async () => {
   let stored = {
     shared_channel_calls: true,
     shared_channel_tools: false,
@@ -47,7 +47,7 @@ test("an owner turns each on, and turning calls off locks the other two without 
       });
     },
     [`POST ${SHARED}`]: async (request: Request) => {
-      stored = (await request.json()) as typeof stored;
+      stored = { ...stored, ...((await request.json()) as object) };
       return json(200, { ...stored, receipt_id: crypto.randomUUID() });
     },
   });
@@ -60,7 +60,11 @@ test("an owner turns each on, and turning calls off locks the other two without 
       expect((await one(name)).getAttribute("aria-checked")).toBe(then),
     );
   };
+  await one(TOOLS);
+  // Another owner's save, after this screen was read.
+  stored.shared_channel_files = true;
   await press(TOOLS, "true");
+  expect((await one(FILES)).getAttribute("aria-checked")).toBe("true");
   await press(CALLS, "false");
   for (const name of [TOOLS, FILES]) {
     const locked = await one(name);
@@ -74,17 +78,11 @@ test("an owner turns each on, and turning calls off locks the other two without 
   expect((await one(TOOLS)).getAttribute("aria-checked")).toBe("true");
   expect(
     api.calls.filter((call) => call.path === SHARED).map((call) => call.body),
-  ).toEqual(
-    [
-      [true, true, false],
-      [false, true, false],
-      [true, true, false],
-    ].map(([calls, tools, files]) => ({
-      shared_channel_calls: calls,
-      shared_channel_tools: tools,
-      shared_channel_files: files,
-    })),
-  );
+  ).toEqual([
+    { shared_channel_tools: true },
+    { shared_channel_calls: false },
+    { shared_channel_calls: true },
+  ]);
 });
 
 test("a member reads the three and cannot change them", async () => {

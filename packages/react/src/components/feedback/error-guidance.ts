@@ -19,11 +19,13 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "허용되지 않은 연결·모델·저장소이거나 이 세션에서는 할 수 없는 작업입니다 — 목록에서 다시 고르거나 새 세션을 만드세요.",
   RATE_LIMITED: "요청이 몰렸습니다 — 잠시 뒤 다시 시도하세요.",
   STORAGE_LIMIT_EXCEEDED:
-    "저장 한도를 다 썼습니다 — 운영자에게 한도를 늘려 달라고 요청하세요.",
+    "저장 한도를 다 썼습니다 — 오너에게 ‘받은 메시지 보관 용량’을 늘려 달라고 요청하세요.",
   BUDGET_EXCEEDED:
     "세션 비용 또는 토큰 한도를 다 썼습니다 — 운영자에게 한도를 늘려 달라고 요청하세요.",
   WORKSPACE_QUOTA_EXCEEDED:
     "작업 공간 한도를 넘었습니다 — 파일을 정리해 사용량을 줄인 뒤 다시 시도하세요.",
+  TOOL_CALL_LIMIT:
+    "한 턴에 부를 수 있는 도구 호출을 다 써서 멈췄습니다 — 그때까지 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   INTERNAL_ERROR: "서버에서 처리하지 못했습니다 — 잠시 뒤 다시 시도하세요.",
   REVISION_CONFLICT: "다른 곳에서 먼저 바꿨습니다 — 다시 불러온 뒤 시도하세요.",
   IDEMPOTENCY_CONFLICT:
@@ -148,7 +150,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "Slack App Configuration Token을 쓸 수 없습니다 — 오너가 새 token을 붙여 넣으세요.",
   SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SLACK_APP_GONE:
-    "Slack에 이 앱이 없습니다 — Slack 탭에서 앱을 삭제하고 다시 설치하세요.",
+    "Slack에 이 앱이 없습니다 — Slack 화면에서 앱을 삭제하고 다시 설치하세요.",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
   GITHUB_LINK_NOT_CONFIGURED:
@@ -178,11 +180,13 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This connection, model or repository isn't allowed, or this session can't do that — pick again from the list or start a new session.",
   RATE_LIMITED: "Too many requests at once — try again shortly.",
   STORAGE_LIMIT_EXCEEDED:
-    "The storage limit is used up — ask an operator to raise it.",
+    "The storage limit is used up — ask an owner to raise “Space for received messages”.",
   BUDGET_EXCEEDED:
     "The session's cost or token limit is used up — ask an operator to raise it.",
   WORKSPACE_QUOTA_EXCEEDED:
     "The workspace exceeded its quota — remove files to reduce usage, then try again.",
+  TOOL_CALL_LIMIT:
+    "The turn stopped after as many tool calls as one turn may make — check what it did, then go on with a new message.",
   INTERNAL_ERROR: "The server couldn't handle it — try again shortly.",
   REVISION_CONFLICT: "Someone changed this first — reload and try again.",
   IDEMPOTENCY_CONFLICT:
@@ -308,7 +312,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The Slack App Configuration Token can't be used — an owner should paste a new token.",
   SLACK_APP_CREATING: "The Slack app is being created — try again shortly.",
   SLACK_APP_GONE:
-    "Slack no longer has this app — delete it on the Slack tab and install again.",
+    "Slack no longer has this app — delete it on the Slack page and install again.",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack account linking isn't available yet — ask a workspace owner to set up Slack in App integrations.",
   GITHUB_LINK_NOT_CONFIGURED:
@@ -346,11 +350,13 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   RATE_LIMITED:
     "リクエストが集中しています — しばらくしてからもう一度お試しください。",
   STORAGE_LIMIT_EXCEEDED:
-    "保存容量の上限に達しました — 運用者に上限の引き上げを依頼してください。",
+    "保存容量の上限に達しました — オーナーに「受け取ったメッセージの保存容量」を増やすよう依頼してください。",
   BUDGET_EXCEEDED:
     "セッションの費用またはトークンの上限に達しました — 運用者に上限の引き上げを依頼してください。",
   WORKSPACE_QUOTA_EXCEEDED:
     "作業領域の上限を超えました — ファイルを整理して使用量を減らしてから、もう一度お試しください。",
+  TOOL_CALL_LIMIT:
+    "1ターンで使えるツール呼び出しを使い切って止まりました — それまでの作業を確認してから、新しいメッセージで続けてください。",
   INTERNAL_ERROR:
     "サーバーで処理できませんでした — しばらくしてからもう一度お試しください。",
   REVISION_CONFLICT:
@@ -488,7 +494,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   SLACK_APP_CREATING:
     "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
-    "Slack にこのアプリがありません — Slack タブでアプリを削除し、もう一度インストールしてください。",
+    "Slack にこのアプリがありません — Slack 画面でアプリを削除し、もう一度インストールしてください。",
   SLACK_LINK_NOT_CONFIGURED:
     "Slack アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > Slack の設定を依頼してください。",
   GITHUB_LINK_NOT_CONFIGURED:

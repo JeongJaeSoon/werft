@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type {
   Skill,
   SkillGitSource,
@@ -6,7 +6,11 @@ import type {
   SkillVersion,
   SkillVersionFiles,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  refusedFrom,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import { assignedAgents } from "../test-support/agent-admins.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -349,12 +353,12 @@ describe("스킬 상세", () => {
     await user.selectOptions(mode, "required");
     await user.click(within(section).getByRole("button", { name: "지정" }));
     expect(
-      await within(section).findByText("release-notes 스킬을 지정했습니다."),
+      await screen.findByText("release-notes 스킬을 지정했습니다."),
     ).toBeDefined();
     expect(await within(section).findByText(/^필수 · v1/)).toBeDefined();
     await user.click(within(section).getByRole("button", { name: "빼기" }));
     expect(
-      await within(section).findByText("release-notes 스킬을 뺐습니다."),
+      await screen.findByText("release-notes 스킬을 뺐습니다."),
     ).toBeDefined();
     expect(
       await within(section).findByText(
@@ -407,7 +411,7 @@ describe("스킬 상세", () => {
       "required",
     );
     await user.click(within(section).getByRole("button", { name: "지정" }));
-    await within(section).findByText("release-notes 스킬을 지정했습니다.");
+    await screen.findByText("release-notes 스킬을 지정했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       follow: true,
       mode: "required",
@@ -833,6 +837,71 @@ describe("업로드 거절", () => {
   });
 });
 
+describe("업로드 창", () => {
+  test("이름의 형식이 틀리면 채우라고 막지 않고, 보낼 때 브라우저가 그 칸과 형식을 말한다", async () => {
+    const { api } = renderAt("/settings/workspace/skills", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /업로드/ }));
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByLabelText<HTMLInputElement>("이름");
+    const files =
+      dialog.querySelector<HTMLInputElement>("input[type=file]") ??
+      expect.unreachable();
+    await user.type(name, "My Skill");
+    files.removeAttribute("webkitdirectory");
+    await user.upload(files, new File(["x"], "SKILL.md"));
+    const send = within(dialog).getByRole("button", { name: "업로드" });
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+    await user.click(send);
+    expect(name.validity.patternMismatch).toBe(true);
+    expect(name.title).toContain("영어 소문자");
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  test.each([
+    ["읽지 못하면", false, "파일을 읽지 못했습니다"],
+    ["서버가 거절하면", true, "처리하지 못했습니다"],
+  ])(
+    "파일을 읽는 사이 다른 것을 눌러도, %s 이유는 [업로드] 곁에 뜬다",
+    async (_, readable, said) => {
+      const { api } = renderAt("/settings/workspace/skills", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...listed(),
+        "POST /v1/workspace/skills": () => apiError(500, "INTERNAL", "boom"),
+      });
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: /업로드/ }));
+      const dialog = await screen.findByRole("dialog");
+      const name = within(dialog).getByLabelText<HTMLInputElement>("이름");
+      await user.type(name, "notes");
+      const files =
+        dialog.querySelector<HTMLInputElement>("input[type=file]") ??
+        expect.unreachable();
+      files.removeAttribute("webkitdirectory");
+      const read = Promise.withResolvers<ArrayBuffer>();
+      const file = new File(["x"], "SKILL.md");
+      file.arrayBuffer = () => read.promise;
+      await user.upload(files, file);
+      // The test DOM leaves an uploaded file out of the form's data.
+      const picked = spyOn(FormData.prototype, "getAll").mockReturnValue([
+        file,
+      ]);
+      const send = within(dialog).getByRole("button", { name: "업로드" });
+      await user.click(send);
+      picked.mockRestore();
+      await user.click(name);
+      if (readable) read.resolve(new ArrayBuffer(1));
+      else read.reject(new Error("unreadable"));
+      expect((await refusalNote()).textContent).toContain(said);
+      expect(refusedFrom() === send).toBe(true);
+      expect(api.calls.some((call) => call.method === "POST")).toBe(readable);
+    },
+  );
+});
+
 describe("업로드 파일", () => {
   test("첫 줄이 #!인 파일만 실행 파일로 올린다", async () => {
     const files = await uploadFilesOf([
@@ -863,10 +932,10 @@ async function adding(
   return { form, versions };
 }
 
-describe("에이전트 설정 탭의 스킬 추가", () => {
+describe("에이전트의 스킬 쪽의 스킬 추가", () => {
   test("고른 버전이 다시 읽은 목록에서 빠지면 보이는 버전을 보낸다", async () => {
     let v2Review: SkillVersion["review"] = "approved";
-    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    const { api, services } = renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -906,7 +975,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
 
   test("라이브러리를 읽지 못하면 이유와 다시 시도가 보이고, 다시 읽으면 추가할 수 있다", async () => {
     let failing = true;
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [SKILLS]: () =>
@@ -917,7 +986,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
     });
     const user = await setupUser();
     const section = (
-      await screen.findByRole("heading", { name: "스킬" })
+      await screen.findByRole("heading", { level: 2, name: "스킬" })
     ).closest("section") as HTMLElement;
     const retry = await within(section).findByRole(
       "button",
@@ -936,7 +1005,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   }, 20000);
 
   test("승인됐어도 서버가 내주지 않는 판은 추가할 버전에 없다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -954,7 +1023,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   });
 
   test("추가할 수 있는 판이 없는 스킬은 고를 수 없고, 하나도 없으면 그 까닭을 말한다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -979,7 +1048,7 @@ describe("에이전트 설정 탭의 스킬 추가", () => {
   test("워크스페이스가 준 스킬은 바꿀 수 없고, 승인된 버전을 골라 이 에이전트에 추가한다", async () => {
     // The attached list answers what the write left.
     let saved = false;
-    const { api } = renderAt(`/agents/${AGENT_ID}?tab=settings`, {
+    const { api } = renderAt(`/agents/${AGENT_ID}?tab=skills`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(
@@ -1094,7 +1163,7 @@ describe("저장소 스킬", () => {
     expect(screen.getByText("skills/triage")).toBeDefined();
     expect(
       screen.getByText(
-        "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트 설정 화면에서 에이전트마다 지정합니다.",
+        "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트의 스킬 화면에서 에이전트마다 지정합니다.",
       ),
     ).toBeDefined();
     expect(

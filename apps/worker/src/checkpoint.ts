@@ -45,6 +45,8 @@ export type RuntimeResumePlan =
       replacedBase?: ReplacedWorkspace & { revision: number };
       /** As for a resume. */
       lostSubmodules?: { count: number; paths: string[] };
+      /** As for a resume. */
+      placedRepositories?: string[];
     }
   | {
       mode: "resume";
@@ -83,6 +85,11 @@ export type RuntimeResumePlan =
       emptySubmodules?: { count: number; paths: string[] };
       /** Those no longer there, with commits no remote was seen to have. */
       lostSubmodules?: { count: number; paths: string[] };
+      /**
+       * The attached repositories the restore has already put at the commit the
+       * claim names now, by id: only their remote is left to add.
+       */
+      placedRepositories?: string[];
       /** Stash entries the restored checkpoint did not carry, by reason. */
       stashLeftOut?: StashLeftOut;
     };

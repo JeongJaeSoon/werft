@@ -328,6 +328,10 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
   await db.execute(sql`
+    INSERT INTO session_file_origins (session_id, workspace_id, scope)
+    SELECT session_id, workspace_id, 'known' FROM session_opened_files
+    WHERE session_id = ${id}`);
+  await db.execute(sql`
     INSERT INTO session_sent_files (id, session_id, turn_sequence, attempt_id,
       link_id, position, path)
     VALUES (gen_random_uuid(), ${id}, 1, ${attemptId}, gen_random_uuid(), 1,
@@ -348,6 +352,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       port)
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
+  await db.execute(sql`
+    INSERT INTO told_errors (session_id, attempt_id, digest, error)
+    VALUES (${id}, ${attemptId}, '\\x01', '{"code":"address_not_allowed"}')`);
   await db.execute(sql`
     INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
       call_key, phase, tool_name, decision, basis, source, record_version)
@@ -430,6 +437,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agent_releases r ON r.id = s.agent_release_id
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_connection_waits (id, server_id, session_id, turn_sequence,
+      requester_user_id, judged_at, since, expires_at)
+    VALUES (gen_random_uuid(), ${serverId}::uuid, ${id}, 1, ${ownerId}::uuid,
+      now(), now(), now() + interval '1 day')`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
@@ -769,7 +781,7 @@ describe("claiming a deleted session for its purge", () => {
     expect((await run()).claimed).toHaveLength(1);
   });
 
-  test("a deleted session something keeps is not purged, whatever keeps it", async () => {
+  test("a deleted session something keeps is not purged, whatever keeps it; a push request an earlier version left undecided keeps none", async () => {
     const undecided = await closedSession();
     const pushReceipt = await receipt(undecided.ownerId);
     await db.execute(sql`
@@ -797,10 +809,13 @@ describe("claiming a deleted session for its purge", () => {
     await hideSessions(db, randomUUID(), [
       { sessionId: hidden.sessionId, relation: "own" },
     ]);
-    const kept = [undecided, launched, unanswered, hidden];
-    for (const s of kept) await deleted(s.sessionId);
+    const kept = [launched, unanswered, hidden];
+    for (const s of [undecided, ...kept]) await deleted(s.sessionId);
 
-    expect(await run()).toEqual({ claimed: [], waiting: 4 });
+    expect(await run()).toEqual({
+      claimed: [{ sessionId: undecided.sessionId, takenOver: false }],
+      waiting: 3,
+    });
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }
@@ -1020,21 +1035,25 @@ describe("the rows of a purged session", () => {
       await deleted(s.sessionId);
       const { workspaceId, agentId } = await workspaceAndAgentOf(s);
       const read = createPostgresEgressDenialRead(db);
-      const before = await read.summaries({ workspaceId, limit: 10 });
+      const viewer = { userId: null, apiKeyId: null, agentIds: [agentId] };
+      const before = await read.summaries({ workspaceId, viewer, limit: 10 });
       expect(before?.items).toEqual([
         expect.objectContaining({
           agent_id: agentId,
           host: "example.invalid",
           port: 443,
-          denied_turns: 1,
         }),
       ]);
+      // No one views a deleted session, so no turn of it is counted.
+      expect(before?.items[0]).not.toHaveProperty("denied_turns");
 
       await run();
-      expect(await read.summaries({ workspaceId, limit: 10 })).toEqual(before);
-      expect(await read.summaries({ workspaceId, agentId, limit: 10 })).toEqual(
+      expect(await read.summaries({ workspaceId, viewer, limit: 10 })).toEqual(
         before,
       );
+      expect(
+        await read.summaries({ workspaceId, agentId, viewer, limit: 10 }),
+      ).toEqual(before);
     });
 
     test("stay past the workspace's audit retention once the session is purged", async () => {
@@ -1461,6 +1480,7 @@ describe("ending a purge", () => {
 
     // The first run stops part way: its surface's part fails.
     const stopping: SessionPurgeParticipation = {
+      async begin() {},
       async clear() {
         throw new Error("stopped");
       },

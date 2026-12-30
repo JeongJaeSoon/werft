@@ -13,8 +13,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Code,
@@ -29,6 +27,7 @@ import {
   EmptyState,
   formatTableDateTime,
   Page,
+  RefusalNote,
   RowList,
   SettingRow,
   Text,
@@ -292,11 +291,7 @@ function AssignDialog({
               {t("agentsWithoutManager.assignDescription")}
             </DialogDescription>
           </DialogHeader>
-          {error === null ? null : (
-            <Alert variant="red" role="alert">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          <RefusalNote>{error}</RefusalNote>
           <div className="flex flex-col gap-2">
             <label className="text-control font-medium" htmlFor={pickerId}>
               {t("agentAdmins.pick")}
@@ -347,10 +342,9 @@ function AssignDialog({
             <Button
               type="submit"
               aria-disabled={picked === null || assign.isPending || undefined}
+              busy={assign.isPending && t("agentsWithoutManager.assigning")}
             >
-              {assign.isPending
-                ? t("agentsWithoutManager.assigning")
-                : t("agentsWithoutManager.assign")}
+              {t("agentsWithoutManager.assign")}
             </Button>
           </DialogFooter>
         </form>

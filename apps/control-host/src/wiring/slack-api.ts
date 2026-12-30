@@ -7,6 +7,7 @@
 import { SLACK_BINDING_LIST_LIMIT } from "@werft-ai/contracts";
 import {
   agentNameOf,
+  createPostgresAccessEnds,
   createPostgresAgentStore,
   createPostgresBoundReplyStore,
   createPostgresChannelIntroductionStore,
@@ -22,6 +23,7 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
+  createPostgresSlackHomePlaces,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
@@ -39,6 +41,7 @@ import {
   type StructuredLogger,
 } from "@werft-ai/observability";
 import {
+  type AccessEnds,
   type AgentIdentityStore,
   type AgentStore,
   type AuditThreadReader,
@@ -122,6 +125,7 @@ import {
 } from "./chat-slack.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
+import { slackAddressAsker } from "./slack-address-ask.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackHome } from "./slack-home.ts";
@@ -527,6 +531,7 @@ export interface SlackServicesStageDeps {
   emoji: NonNullable<Param<typeof createSlackEventsService>["emoji"]>;
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
+  accountsSeen: AccessEnds["slackAccountsSeen"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
   codeChannels: NonNullable<
     Param<typeof createSlackEventsService>["codeChannels"]
@@ -570,6 +575,7 @@ export function slackEventsStores(
   | "emoji"
   | "mirrorEchoes"
   | "people"
+  | "accountsSeen"
   | "codeChannels"
   | "memberNotices"
 > {
@@ -588,6 +594,7 @@ export function slackEventsStores(
     },
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
+    accountsSeen: createPostgresAccessEnds(db).slackAccountsSeen,
     codeChannels: createPostgresCodeChannelStore(db),
   };
 }
@@ -740,6 +747,16 @@ export function wireSlackServices(
     emoji: deps.emoji,
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
+    accountsSeen(seen) {
+      // Whether Slack sends these at all, and nothing of whose they are.
+      if (seen.accounts.some((account) => account.deactivated)) {
+        deps.logger.info("Slack said an account is deactivated", {
+          received_at: new Date().toISOString(),
+          deleted: true,
+        });
+      }
+      return deps.accountsSeen(seen);
+    },
     searchPasses: deps.searchPasses,
     codeChannels: deps.codeChannels,
     apps: appStore,
@@ -841,12 +858,14 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),
+    addresses: slackAddressAsker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     home: slackHome(deps),
+    asked: createPostgresSlackHomePlaces(deps.db).askedOf,
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),

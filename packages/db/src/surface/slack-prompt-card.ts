@@ -11,7 +11,6 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { stopsHandedOn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
@@ -25,6 +24,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { nameableIn } from "./post-foot.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -48,23 +48,12 @@ export async function promptCardOf(
   const requestId = rest.join(":");
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
-  if (prefix === "push") {
-    const push = await pushCardOf(db, row, requestId);
-    if (push === null) return null;
-    const { decidedBy, ...drawn } = push;
-    display = { kind: "push", ...drawn };
-    // A Slack press decides as the installation; anyone else is the web's.
-    decidedVia =
-      decidedBy === null
-        ? null
-        : decidedBy === "installation"
-          ? "slack"
-          : "web";
-  } else if (prefix === "prompt") {
+  if (prefix === "prompt") {
     display = await createPostgresPendingRequests(db, {
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
       ...stopsHandedOn,
+      withheldTurns: judgedTurnsOf,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);
