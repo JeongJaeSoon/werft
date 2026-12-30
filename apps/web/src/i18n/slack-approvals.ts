@@ -76,9 +76,9 @@ export const slackApprovalsKo = {
     "Slack 앱을 만드는 토큰이 끊겨 승인할 수 없습니다.",
   "slackApprovals.token.unset":
     "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다.",
-  "slackApprovals.token.fix": "앱 연동에서 토큰 넣기",
+  "slackApprovals.token.fix": "워크스페이스의 {menu.slack} 설정에서 토큰 넣기",
   "slackApprovals.token.askAdmin":
-    "워크스페이스 오너에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.",
+    "워크스페이스 오너에게 워크스페이스의 {menu.slack} 설정에서 토큰을 넣어 달라고 부탁하세요.",
 
   "slackApprovals.search": "앱이나 팀 찾기",
   "slackApprovals.filterState": "상태",
@@ -187,9 +187,10 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
     "Apps can't be approved because the token that makes Slack apps stopped working.",
   "slackApprovals.token.unset":
     "Apps can't be approved because there is no token that makes Slack apps.",
-  "slackApprovals.token.fix": "Enter the token in App integrations",
+  "slackApprovals.token.fix":
+    "Enter the token in the workspace's {menu.slack} settings",
   "slackApprovals.token.askAdmin":
-    "Ask a workspace owner to enter the token in App integrations.",
+    "Ask a workspace owner to enter the token in the workspace's {menu.slack} settings.",
 
   "slackApprovals.search": "Find an app or team",
   "slackApprovals.filterState": "Status",
@@ -288,9 +289,10 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
     "Slack アプリを作るトークンが無効になり、承認できません。",
   "slackApprovals.token.unset":
     "Slack アプリを作るトークンがなく、承認できません。",
-  "slackApprovals.token.fix": "アプリ連携でトークンを入力",
+  "slackApprovals.token.fix":
+    "ワークスペースの {menu.slack} 設定でトークンを入力",
   "slackApprovals.token.askAdmin":
-    "ワークスペースオーナーに、アプリ連携でトークンを入力するよう依頼してください。",
+    "ワークスペースオーナーに、ワークスペースの {menu.slack} 設定でトークンを入力するよう依頼してください。",
 
   "slackApprovals.search": "アプリやチームを検索",
   "slackApprovals.filterState": "状態",

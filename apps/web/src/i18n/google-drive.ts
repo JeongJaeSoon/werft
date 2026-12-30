@@ -12,7 +12,8 @@ export const googleDriveKo = {
   "drive.agent": "그 에이전트만 볼 폴더가 있을 때 따로 연결합니다.",
   "drive.agent.pick":
     "계정은 에이전트의 MCP 서버 화면에서 연결합니다. 에이전트를 고르세요.",
-  "drive.person.ready": "멤버가 내 계정의 ‘연동 계정’에서 연결합니다.",
+  "drive.person.ready":
+    "멤버가 {menu.account}의 ‘{menu.linkedAccounts}’에서 연결합니다.",
   "drive.person.notReady":
     "Google 로그인을 준비하면 멤버가 직접 연결할 수 있습니다.",
   "drive.layerOff": "연결을 받지 않도록 껐습니다.",
@@ -165,7 +166,7 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.agent.pick":
     "An agent's account is connected on its MCP servers page. Pick an agent.",
   "drive.person.ready":
-    "Members connect theirs under Linked accounts in My account.",
+    "Members connect theirs under {menu.linkedAccounts} in {menu.account}.",
   "drive.person.notReady":
     "Once Google sign-in is set up, members can connect their own.",
   "drive.layerOff": "Turned off. No account can be connected here.",
@@ -319,7 +320,7 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.agent.pick":
     "アカウントはエージェントの MCP サーバー画面で接続します。エージェントを選んでください。",
   "drive.person.ready":
-    "メンバーがマイアカウントの「連携アカウント」で接続します。",
+    "メンバーが「{menu.account}」の「{menu.linkedAccounts}」で接続します。",
   "drive.person.notReady":
     "Googleログインを準備すると、メンバーが自分で接続できます。",
   "drive.layerOff": "接続を受け付けないようにオフにしています。",

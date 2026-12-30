@@ -1,5 +1,5 @@
 export const characterKo = {
-  "character.title": "캐릭터 고르기",
+  "character.title": "캐릭터 선택",
   "character.kind": "모양",
   "character.color": "색",
   "character.use": "이 캐릭터로 하기",
@@ -83,7 +83,7 @@ export const characterEn: Record<keyof typeof characterKo, string> = {
 };
 
 export const characterJa: Record<keyof typeof characterKo, string> = {
-  "character.title": "キャラクターを選ぶ",
+  "character.title": "キャラクターを選択",
   "character.kind": "形",
   "character.color": "色",
   "character.use": "このキャラクターにする",

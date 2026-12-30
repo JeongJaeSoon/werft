@@ -18,7 +18,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "에이전트",
   "hiddenConversations.column.requester": "요청자",
-  "hiddenConversations.column.set": "숨긴 것",
+  "hiddenConversations.column.set": "숨긴 항목",
   "hiddenConversations.column.by": "숨긴 사람",
   "hiddenConversations.column.byAt": "숨긴 사람·시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
@@ -85,10 +85,10 @@ export const hiddenConversationsKo = {
   "hiddenConversations.leadOwner":
     "주고받은 말과 여기서 연 세션이 숨겨지고, 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.all": "숨겨지는 것 모두 보기",
-  "hiddenConversations.words": "주고받은 말",
+  "hiddenConversations.words": "대화 내용",
   "hiddenConversations.wordsHint":
     "대화 화면, 검색, API에서 보이지 않습니다. 프라이머리 오너만 감사 보기에서 사유를 적고 읽을 수 있습니다.",
-  "hiddenConversations.opened": "여기서 연 세션 {count}개",
+  "hiddenConversations.opened": "시작한 세션 {count}개",
   "hiddenConversations.opened.one": "여기서 연 세션 1개",
   "hiddenConversations.thisSession": "이 세션",
   "hiddenConversations.handed": "다른 에이전트에게 맡긴 일",
@@ -115,7 +115,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.reason.unknown": "알 수 없는 이유",
   "hiddenConversations.reasonNeeded": "이유를 고르세요.",
 
-  "hiddenConversations.stays": "그대로 남는 것",
+  "hiddenConversations.stays": "남는 항목",
   "hiddenConversations.slack": "Slack에 올라간 글",
   "hiddenConversations.slackHint":
     "멤버가 쓴 글과 에이전트의 답이 그대로 남습니다. Slack에서 따로 삭제하세요.",
@@ -176,7 +176,7 @@ export const hiddenConversationsKo = {
 
   "hiddenConversations.oneHint":
     "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
-  "hiddenConversations.last": "마지막 글",
+  "hiddenConversations.last": "마지막 메시지",
   "hiddenConversations.sessionId": "세션 ID",
   "hiddenConversations.audit": "감사 보기에서 열람",
   "hiddenConversations.together": "함께 숨긴 것",
@@ -220,12 +220,12 @@ export const hiddenConversationsKo = {
   "hiddenConversations.tellPrimary":
     "프라이머리 오너도 알림을 받고 취소할 수 있습니다.",
   "hiddenConversations.untoldPrimary":
-    "프라이머리 오너에게 Slack으로 알림이 가지 않습니다. 예약한 삭제는 콘솔의 세션 관리 > 숨긴 대화에서 보고 취소할 수 있다고 직접 알려 주세요.",
+    "프라이머리 오너에게 Slack으로 알림이 가지 않습니다. 예약한 삭제는 콘솔의 {menu.sessions} > {menu.hiddenConversations}에서 보고 취소할 수 있다고 직접 알려 주세요.",
   "hiddenConversations.bookedBy": "삭제를 예약한 사람",
   "hiddenConversations.bookedWhy": "삭제하는 이유",
   "hiddenConversations.bookedOnly":
     "예약한 사람과 프라이머리 오너만 취소할 수 있습니다.",
-  "hiddenConversations.lost": "없어지는 것",
+  "hiddenConversations.lost": "삭제되는 항목",
   "hiddenConversations.lostWords": "대화 원문과 요약",
   "hiddenConversations.lostWordsHint":
     "에이전트가 언제 끼어들지 판단한 기록도 함께 삭제합니다.",
@@ -268,7 +268,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.passwordFirst":
     "{provider}에서는 본인인지 확인할 수 없습니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 이 화면에서 삭제할 수 있습니다.",
   "hiddenConversations.methodUnconfirmed":
-    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 그래도 확인되지 않거나 원래 수단을 쓸 수 없으면 서버에서 비밀번호를 다시 정해야 합니다.",
+    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 그래도 확인되지 않거나 원래 방법을 쓸 수 없으면 서버에서 비밀번호를 다시 정해야 합니다.",
   "hiddenConversations.resetDoc": "서버에서 비밀번호를 다시 정하는 방법",
   "hiddenConversations.domain":
     "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
@@ -282,7 +282,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.ask.slack":
     "Slack에 쓴 글은 남습니다. 필요하면 Slack에서 직접 삭제하세요.",
   "hiddenConversations.ask.reason": "이유(선택)",
-  "hiddenConversations.ask.noReason": "고르지 않음",
+  "hiddenConversations.ask.noReason": "선택 안 함",
   "hiddenConversations.ask.ok": "부탁하기",
   "hiddenConversations.ask.sent": "숨기기를 부탁했습니다 · {at}",
   "hiddenConversations.ask.wait":
@@ -338,7 +338,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "Agent",
   "hiddenConversations.column.requester": "Requester",
-  "hiddenConversations.column.set": "What is hidden",
+  "hiddenConversations.column.set": "Hidden items",
   "hiddenConversations.column.by": "Hidden by",
   "hiddenConversations.column.byAt": "Hidden by, time",
   "hiddenConversations.none": "No hidden conversations.",
@@ -408,10 +408,10 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.leadOwner":
     "What was said and the sessions opened from it are hidden, and the agent stops reading them.",
   "hiddenConversations.all": "See all that gets hidden",
-  "hiddenConversations.words": "What was said",
+  "hiddenConversations.words": "Messages",
   "hiddenConversations.wordsHint":
     "It no longer shows in conversations, search or the API. Only the primary owner can read it, in the audit view and with a reason.",
-  "hiddenConversations.opened": "{count} sessions opened from it",
+  "hiddenConversations.opened": "{count} sessions started",
   "hiddenConversations.opened.one": "1 session opened from it",
   "hiddenConversations.thisSession": "This session",
   "hiddenConversations.handed": "Handed to another agent",
@@ -439,7 +439,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.reason.unknown": "Unknown reason",
   "hiddenConversations.reasonNeeded": "Choose a reason.",
 
-  "hiddenConversations.stays": "What stays",
+  "hiddenConversations.stays": "Kept",
   "hiddenConversations.slack": "Messages in Slack",
   "hiddenConversations.slackHint":
     "What people wrote and the agent's answers stay. Delete them in Slack.",
@@ -549,12 +549,12 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.tellPrimary":
     "The primary owner is notified and can cancel it too.",
   "hiddenConversations.untoldPrimary":
-    "The primary owner gets no Slack notification. Tell them yourself that they can see and cancel the scheduled deletion in the console, under Sessions > Hidden conversations.",
+    "The primary owner gets no Slack notification. Tell them yourself that they can see and cancel the scheduled deletion in the console, under {menu.sessions} > {menu.hiddenConversations}.",
   "hiddenConversations.bookedBy": "Deletion scheduled by",
   "hiddenConversations.bookedWhy": "Reason for deletion",
   "hiddenConversations.bookedOnly":
     "Only the person who scheduled it and the primary owner can cancel.",
-  "hiddenConversations.lost": "What is deleted",
+  "hiddenConversations.lost": "Deleted",
   "hiddenConversations.lostWords": "The words and the summary",
   "hiddenConversations.lostWordsHint":
     "The record of when the agent decided to join in goes too.",
@@ -616,7 +616,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.ask.slack":
     "What you wrote in Slack stays. Delete it in Slack yourself if you need to.",
   "hiddenConversations.ask.reason": "Reason (optional)",
-  "hiddenConversations.ask.noReason": "Not given",
+  "hiddenConversations.ask.noReason": "Not selected",
   "hiddenConversations.ask.ok": "Send request",
   "hiddenConversations.ask.sent": "Asked to hide · {at}",
   "hiddenConversations.ask.wait":
@@ -674,7 +674,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "エージェント",
   "hiddenConversations.column.requester": "依頼者",
-  "hiddenConversations.column.set": "非表示の範囲",
+  "hiddenConversations.column.set": "非表示の項目",
   "hiddenConversations.column.by": "非表示にした人",
   "hiddenConversations.column.byAt": "非表示にした人・日時",
   "hiddenConversations.none": "非表示の会話はありません。",
@@ -742,10 +742,10 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.leadOwner":
     "やり取りした内容とここから開いたセッションが非表示になり、エージェントも読まなくなります。",
   "hiddenConversations.all": "非表示になるものをすべて見る",
-  "hiddenConversations.words": "やり取りした内容",
+  "hiddenConversations.words": "会話の内容",
   "hiddenConversations.wordsHint":
     "会話画面、検索、API に表示されません。プライマリーオーナーだけが、監査閲覧で理由を入力して読めます。",
-  "hiddenConversations.opened": "ここから開いたセッション {count}件",
+  "hiddenConversations.opened": "開始したセッション {count}件",
   "hiddenConversations.opened.one": "ここから開いたセッション 1件",
   "hiddenConversations.thisSession": "このセッション",
   "hiddenConversations.handed": "別のエージェントに任せた作業",
@@ -773,7 +773,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.reason.unknown": "不明な理由",
   "hiddenConversations.reasonNeeded": "理由を選んでください。",
 
-  "hiddenConversations.stays": "そのまま残るもの",
+  "hiddenConversations.stays": "残る項目",
   "hiddenConversations.slack": "Slack に投稿されたメッセージ",
   "hiddenConversations.slackHint":
     "メンバーの書き込みとエージェントの返信はそのまま残ります。Slack で別に削除してください。",
@@ -882,12 +882,12 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.tellPrimary":
     "プライマリーオーナーも通知を受け取り、取り消せます。",
   "hiddenConversations.untoldPrimary":
-    "プライマリーオーナーに Slack の通知は届きません。予約した削除はコンソールの「セッション管理 > 非表示の会話」で確認して取り消せることを、直接伝えてください。",
+    "プライマリーオーナーに Slack の通知は届きません。予約した削除はコンソールの「{menu.sessions} > {menu.hiddenConversations}」で確認して取り消せることを、直接伝えてください。",
   "hiddenConversations.bookedBy": "削除を予約した人",
   "hiddenConversations.bookedWhy": "削除の理由",
   "hiddenConversations.bookedOnly":
     "取り消せるのは、予約した人とプライマリーオーナーだけです。",
-  "hiddenConversations.lost": "削除されるもの",
+  "hiddenConversations.lost": "削除される項目",
   "hiddenConversations.lostWords": "会話の原文と要約",
   "hiddenConversations.lostWordsHint":
     "エージェントがいつ反応するかを判断した記録も一緒に削除します。",
@@ -945,7 +945,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.ask.slack":
     "Slack に書いたメッセージは残ります。必要なら Slack で自分で削除してください。",
   "hiddenConversations.ask.reason": "理由（任意）",
-  "hiddenConversations.ask.noReason": "選択なし",
+  "hiddenConversations.ask.noReason": "未選択",
   "hiddenConversations.ask.ok": "依頼する",
   "hiddenConversations.ask.sent": "非表示を依頼しました · {at}",
   "hiddenConversations.ask.wait":

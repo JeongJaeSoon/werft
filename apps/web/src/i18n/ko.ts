@@ -55,6 +55,7 @@ import { managingTeamChangeKo } from "./managing-team-change.ts";
 import { mcpToolChangesKo } from "./mcp-tool-changes.ts";
 import { membersKo } from "./members.ts";
 import { memoryAccessKo } from "./memory-access.ts";
+import { menuKo } from "./menu.ts";
 import { modelsKo } from "./models.ts";
 import { monitoringKo } from "./monitoring.ts";
 import { networkAccessKo } from "./network-access.ts";
@@ -112,7 +113,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 설정 > 연결·도구 > 앱 연동 > Slack의 'Slack 알림을 받는 주소'를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}의 'Slack 알림을 받는 주소'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -183,23 +184,24 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 모델과 지침에서 다시 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 {menu.instructions}에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
-    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+    "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. {menu.instructions}에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
   "slack.noActiveSettings.title": "지금 설정이 없습니다",
   "slack.noActiveSettings.body":
-    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 모델과 지침에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. {menu.instructions}에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
     "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-  "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
+  "slack.configToken.settings":
+    "워크스페이스의 {menu.slack} 설정에서 토큰 등록",
   "slack.configToken.askAdmin": "오너에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
@@ -248,7 +250,7 @@ export const slackKo = {
   "slack.noConnectedChannels": "연결된 채널이 없습니다",
   "slack.addChannelHint": "채널 추가에서 이 에이전트가 반응할 채널을 고르세요.",
   "slack.addChannel": "채널 추가",
-  "slack.tokenManage": "앱 연동 > Slack에서 관리",
+  "slack.tokenManage": "워크스페이스의 {menu.slack} 설정에서 관리",
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
@@ -579,6 +581,7 @@ export const ko = {
   ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
+  ...menuKo,
   ...usageKo,
   ...usingAgentsKo,
   ...achievementsKo,

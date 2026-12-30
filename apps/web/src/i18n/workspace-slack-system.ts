@@ -56,13 +56,14 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.received.where": "콘솔 위 알림 띠",
   "slackSystem.notices.given": "프라이머리 오너를 넘김",
   "slackSystem.notices.given.who": "넘긴 사람",
-  "slackSystem.notices.given.where": "콘솔 위 알림 띠, 감사 기록",
+  "slackSystem.notices.given.where": "콘솔 위 알림 띠, {menu.auditLog}",
   "slackSystem.notices.ended": "다른 오너가 Werft 앱을 해제하거나 삭제함",
   "slackSystem.notices.ended.who": "프라이머리 오너",
-  "slackSystem.notices.ended.where": "콘솔 위 알림 띠, 감사 기록",
+  "slackSystem.notices.ended.where": "콘솔 위 알림 띠, {menu.auditLog}",
   "slackSystem.notices.hidden": "오너가 대화를 숨김",
   "slackSystem.notices.hidden.who": "프라이머리 오너",
-  "slackSystem.notices.hidden.where": "세션 > 숨긴 대화",
+  "slackSystem.notices.hidden.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.hiddenYours": "말하던 대화를 오너가 숨김",
   "slackSystem.notices.hiddenYours.who": "그 대화에서 말한 사람",
   "slackSystem.notices.hiddenYours.where": "그 대화의 주소",
@@ -74,11 +75,12 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.hideRefused.where": "그 대화가 그대로 보임",
   "slackSystem.notices.hideAsked": "대화 숨기기 부탁이 옴",
   "slackSystem.notices.hideAsked.who": "부탁한 사람이 아닌 오너 모두",
-  "slackSystem.notices.hideAsked.where": "세션 > 숨긴 대화",
+  "slackSystem.notices.hideAsked.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.approve": "새 버전에서 승인할 Slack 앱이 생김",
   "slackSystem.notices.approve.who":
     "그 앱을 승인할 수 있는 사람(오너, 에이전트 관리자)",
-  "slackSystem.notices.approve.where": "에이전트 > Slack 앱 승인",
+  "slackSystem.notices.approve.where": "{menu.agents} > {menu.slackApprovals}",
   "slackSystem.installed":
     "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
   "slackSystem.back": "Slack 설정으로",
@@ -160,15 +162,16 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.given": "Transferred the primary owner role",
   "slackSystem.notices.given.who": "The person who gave it",
   "slackSystem.notices.given.where":
-    "The bar at the top of the console, Audit log",
+    "The bar at the top of the console, {menu.auditLog}",
   "slackSystem.notices.ended":
     "Another owner disconnected or deleted the Werft app",
   "slackSystem.notices.ended.who": "The primary owner",
   "slackSystem.notices.ended.where":
-    "The bar at the top of the console, Audit log",
+    "The bar at the top of the console, {menu.auditLog}",
   "slackSystem.notices.hidden": "An owner hid a conversation",
   "slackSystem.notices.hidden.who": "The primary owner",
-  "slackSystem.notices.hidden.where": "Sessions > Hidden conversations",
+  "slackSystem.notices.hidden.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.hiddenYours": "An owner hid a conversation you spoke in",
   "slackSystem.notices.hiddenYours.who": "Who spoke in it",
   "slackSystem.notices.hiddenYours.where": "The conversation's address",
@@ -182,11 +185,12 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.hideRefused.where": "The conversation, still there",
   "slackSystem.notices.hideAsked": "Someone asked to hide a conversation",
   "slackSystem.notices.hideAsked.who": "Every owner but the one who asked",
-  "slackSystem.notices.hideAsked.where": "Sessions > Hidden conversations",
+  "slackSystem.notices.hideAsked.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.approve": "A new version has Slack apps to approve",
   "slackSystem.notices.approve.who":
     "People who can approve them (owners, agent managers)",
-  "slackSystem.notices.approve.where": "Agents > Slack app approvals",
+  "slackSystem.notices.approve.where": "{menu.agents} > {menu.slackApprovals}",
   "slackSystem.installed":
     "Installed the Werft app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
@@ -266,13 +270,16 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.received.where": "コンソール上部の通知バー",
   "slackSystem.notices.given": "プライマリーオーナーを譲渡",
   "slackSystem.notices.given.who": "譲渡した人",
-  "slackSystem.notices.given.where": "コンソール上部の通知バー、監査ログ",
+  "slackSystem.notices.given.where":
+    "コンソール上部の通知バー、{menu.auditLog}",
   "slackSystem.notices.ended": "ほかのオーナーが Werft アプリを解除または削除",
   "slackSystem.notices.ended.who": "プライマリーオーナー",
-  "slackSystem.notices.ended.where": "コンソール上部の通知バー、監査ログ",
+  "slackSystem.notices.ended.where":
+    "コンソール上部の通知バー、{menu.auditLog}",
   "slackSystem.notices.hidden": "オーナーが会話を非表示",
   "slackSystem.notices.hidden.who": "プライマリーオーナー",
-  "slackSystem.notices.hidden.where": "セッション > 非表示の会話",
+  "slackSystem.notices.hidden.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.hiddenYours": "参加していた会話をオーナーが非表示",
   "slackSystem.notices.hiddenYours.who": "その会話で発言した人",
   "slackSystem.notices.hiddenYours.where": "その会話の URL",
@@ -284,12 +291,13 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.hideRefused.where": "その会話がそのまま表示される",
   "slackSystem.notices.hideAsked": "会話を非表示にする依頼が届いた",
   "slackSystem.notices.hideAsked.who": "依頼した人を除くすべてのオーナー",
-  "slackSystem.notices.hideAsked.where": "セッション > 非表示の会話",
+  "slackSystem.notices.hideAsked.where":
+    "{menu.sessions} > {menu.hiddenConversations}",
   "slackSystem.notices.approve":
     "新しいバージョンで承認待ちの Slack アプリが発生",
   "slackSystem.notices.approve.who":
     "そのアプリを承認できる人（オーナー、エージェント管理者）",
-  "slackSystem.notices.approve.where": "エージェント > Slack アプリの承認",
+  "slackSystem.notices.approve.where": "{menu.agents} > {menu.slackApprovals}",
   "slackSystem.installed":
     "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
   "slackSystem.back": "Slack の設定へ",

@@ -4,13 +4,13 @@ export const agentAdminsKo = {
   "agentAdmins.empty":
     "아직 에이전트 관리자가 없습니다. 오너는 여기에 없어도 모든 에이전트를 관리할 수 있습니다.",
   "agentAdmins.name": "이름",
-  "agentAdmins.how": "어떻게 관리자인가",
+  "agentAdmins.how": "지정 방법",
   "agentAdmins.viaTeam": "{team}의 팀 관리자",
   "agentAdmins.direct": "따로 지정",
   "agentAdmins.directTeam": "팀 관리자 {count}명",
   "agentAdmins.group.managing": "담당 팀",
   "agentAdmins.group.additional": "추가한 팀",
-  "agentAdmins.group.named": "따로 지정한 에이전트 관리자",
+  "agentAdmins.group.named": "개별 지정",
   "agentAdmins.unnamed": "이름 없는 멤버",
   "agentAdmins.inactive": "{name} (비활성)",
   "agentAdmins.noActive":
@@ -38,7 +38,7 @@ export const agentAdminsKo = {
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 멤버와 팀이 모두 이미 관리자입니다.",
   "agentAdmins.added": "관리자로 추가했습니다: {name}",
   "agentAdmins.removed": "관리자에서 뺐습니다: {name}",
-  "agentAdmins.mine.title": "내가 맡은 에이전트",
+  "agentAdmins.mine.title": "내 담당 에이전트",
   "agentAdmins.mine.intro":
     "내가 관리하거나 내 팀이 담당하는 에이전트입니다. 할 수 있는 일은 열어 보면 보입니다.",
   "agentAdmins.mine.empty": "아직 맡은 에이전트가 없습니다.",
@@ -93,13 +93,13 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.empty":
     "No agent managers yet. Owners can manage every agent without being listed here.",
   "agentAdmins.name": "Name",
-  "agentAdmins.how": "Manager through",
+  "agentAdmins.how": "Assigned through",
   "agentAdmins.viaTeam": "Team manager of {team}",
   "agentAdmins.direct": "Named directly",
   "agentAdmins.directTeam": "Team managers: {count}",
   "agentAdmins.group.managing": "Responsible team",
   "agentAdmins.group.additional": "Additional teams",
-  "agentAdmins.group.named": "Agent managers named directly",
+  "agentAdmins.group.named": "Assigned individually",
   "agentAdmins.unnamed": "Unnamed member",
   "agentAdmins.inactive": "{name} (inactive)",
   "agentAdmins.noActive":
@@ -127,7 +127,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
     "There is no one left to add. Every active member and team is already a manager.",
   "agentAdmins.added": "Added {name} as a manager.",
   "agentAdmins.removed": "{name} is no longer a manager.",
-  "agentAdmins.mine.title": "Agents I look after",
+  "agentAdmins.mine.title": "My agents",
   "agentAdmins.mine.intro":
     "Agents you manage or your team is responsible for. Open one to see what you can do there.",
   "agentAdmins.mine.empty": "You do not look after any agent yet.",
@@ -183,13 +183,13 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.empty":
     "エージェント管理者はまだいません。オーナーはここにいなくてもすべてのエージェントを管理できます。",
   "agentAdmins.name": "名前",
-  "agentAdmins.how": "管理者になった経路",
+  "agentAdmins.how": "指定方法",
   "agentAdmins.viaTeam": "{team}のチーム管理者",
   "agentAdmins.direct": "個別に指定",
   "agentAdmins.directTeam": "チーム管理者 {count}人",
   "agentAdmins.group.managing": "担当チーム",
   "agentAdmins.group.additional": "追加したチーム",
-  "agentAdmins.group.named": "個別に指定したエージェント管理者",
+  "agentAdmins.group.named": "個別に指定",
   "agentAdmins.unnamed": "名前のないメンバー",
   "agentAdmins.inactive": "{name}（無効）",
   "agentAdmins.noActive":
@@ -217,7 +217,7 @@ export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
     "追加できる人やチームがいません。有効なメンバーとチームはすべて管理者です。",
   "agentAdmins.added": "{name}を管理者に追加しました。",
   "agentAdmins.removed": "{name}を管理者から外しました。",
-  "agentAdmins.mine.title": "担当しているエージェント",
+  "agentAdmins.mine.title": "自分の担当エージェント",
   "agentAdmins.mine.intro":
     "自分が管理している、または自分のチームが担当しているエージェントです。開くとできることが表示されます。",
   "agentAdmins.mine.empty": "担当しているエージェントはまだありません。",

@@ -5,8 +5,8 @@
 export const loginProvidersKo = {
   "loginProviders.nav": "로그인",
   "loginProviders.title": "로그인",
-  "loginProviders.detailTitle": "공급자",
-  "loginProviders.sections": "이 쪽의 구역",
+  "loginProviders.detailTitle": "로그인 서비스",
+  "loginProviders.sections": "목차",
   "loginProviders.services": "로그인 서비스",
   "loginProviders.servicesHint": "테스트 로그인이 통과해야 켤 수 있습니다.",
   "loginProviders.add": "로그인 서비스 추가",
@@ -15,7 +15,7 @@ export const loginProvidersKo = {
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 로그인 서비스를 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "loginProviders.primaryOwnerOnly":
     "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다",
-  "loginProviders.join.section": "누가 들어오나",
+  "loginProviders.join.section": "가입 방식",
   "loginProviders.join.title": "초대받은 사람만",
   "loginProviders.join.does.invited": "이미 있는 멤버는 그대로 로그인합니다.",
   "loginProviders.join.does.open":
@@ -25,7 +25,7 @@ export const loginProvidersKo = {
   "loginProviders.join.mixed":
     "로그인 서비스마다 초대 규칙이 다릅니다. 초대 없이 들어올 수 있는 곳: {open}. 초대가 필요한 곳: {invited}.",
   "loginProviders.join.invited": "초대받은 사람만",
-  "loginProviders.join.open": "초대 없이도",
+  "loginProviders.join.open": "초대 없이 가입",
   "loginProviders.join.noDomains":
     "초대 없이 들어오게 하려면 먼저 로그인 서비스에 허용 도메인을 적으세요.",
   "loginProviders.join.domainsOf": "{name}의 허용 도메인",
@@ -84,7 +84,7 @@ export const loginProvidersKo = {
   "loginProviders.notFound": "이 공급자는 없습니다. 지워졌을 수 있습니다.",
   "loginProviders.section.general": "일반",
   "loginProviders.rename": "이름 바꾸기",
-  "loginProviders.section.register": "공급자에 등록할 값",
+  "loginProviders.section.register": "로그인 서비스에 등록할 값",
   "loginProviders.section.registerHint":
     "공급자(IdP)에서 앱을 만들 때 이 redirect URI를 등록하세요.",
   "loginProviders.redirectUri": "Redirect URI",
@@ -93,14 +93,14 @@ export const loginProvidersKo = {
   "loginProviders.copy": "복사",
   "loginProviders.copied": "복사했습니다.",
   "loginProviders.copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
-  "loginProviders.hosts": "서버가 요청을 보내는 곳",
+  "loginProviders.hosts": "요청 주소",
   "loginProviders.hostsHint":
     "로그인할 때 이 서버가 이 host들로 요청을 보냅니다.",
   "loginProviders.discovery": "설정 문서",
   "loginProviders.discoveryChecked": "마지막으로 읽은 때",
   "loginProviders.refresh": "다시 읽기",
   "loginProviders.refreshing": "읽는 중…",
-  "loginProviders.section.client": "Client",
+  "loginProviders.section.client": "클라이언트 정보",
   "loginProviders.section.clientHint": "공급자에서 앱을 만들면 받는 값입니다.",
   "loginProviders.clientId": "Client ID",
   "loginProviders.unset": "아직 없음",
@@ -126,7 +126,7 @@ export const loginProvidersKo = {
     "저장하면 다시 테스트해야 켤 수 있습니다.",
   "loginProviders.secretDescriptionOn":
     "새 값은 바로 쓰이지 않고 테스트 로그인을 기다립니다. 지금 쓰는 값을 다시 넣으면 기다리는 값을 거둡니다.",
-  "loginProviders.section.rules": "누가 들어올 수 있나",
+  "loginProviders.section.rules": "가입 조건",
   "loginProviders.section.rulesHint":
     "이 공급자의 계정 가운데 누구를 받을지 정합니다.",
   "loginProviders.rulesEdit": "규칙 바꾸기",
@@ -172,7 +172,7 @@ export const loginProvidersKo = {
   "loginProviders.enable": "켜기",
   "loginProviders.enabling": "켜는 중…",
   "loginProviders.disable": "끄기",
-  "loginProviders.disableRow": "이 공급자 끄기",
+  "loginProviders.disableRow": "이 로그인 서비스 끄기",
   "loginProviders.disableDescription":
     "로그인 화면에서 빠지고, 이 공급자로 로그인한 세션이 모두 끊깁니다.",
   "loginProviders.disableTitle": "{name} 공급자를 끌까요?",
@@ -180,7 +180,7 @@ export const loginProvidersKo = {
     "이 공급자로 로그인한 사람은 모두 로그아웃됩니다. 이 공급자로 로그인했다면 내 세션도 끊깁니다. 나중에 다시 켤 수 있습니다.",
   "loginProviders.disableReason": "이미 꺼져 있습니다.",
   "loginProviders.delete": "삭제",
-  "loginProviders.deleteRow": "이 공급자 삭제",
+  "loginProviders.deleteRow": "이 로그인 서비스 삭제",
   "loginProviders.deleteDescription":
     "설정과 client secret을 지웁니다. 이 공급자로 들어온 사람의 계정은 남습니다.",
   "loginProviders.deleteTitle": "{name} 공급자를 지울까요?",
@@ -204,7 +204,7 @@ export const loginProvidersKo = {
   "loginProviders.result.subject": "Subject (sub)",
   "loginProviders.result.email": "이메일",
   "loginProviders.result.emailVerified": "email_verified",
-  "loginProviders.result.addressOwned": "주소 증명",
+  "loginProviders.result.addressOwned": "이메일 확인",
   "loginProviders.result.yes": "예",
   "loginProviders.result.no": "아니요",
   "loginProviders.result.unsaid": "보내지 않음",
@@ -212,7 +212,7 @@ export const loginProvidersKo = {
     "공급자가 이 주소를 이 계정의 것으로 증명합니다.",
   "loginProviders.result.addressOwned.no":
     "공급자가 이 주소를 증명하지 않습니다. 이 주소로는 계정을 찾지도, 가입시키지도 않습니다.",
-  "loginProviders.result.entry": "이 계정이 로그인하면",
+  "loginProviders.result.entry": "로그인 결과",
   "loginProviders.result.entry.signs_in": "연결된 계정으로 로그인됩니다.",
   "loginProviders.result.entry.links":
     "같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다.",
@@ -302,9 +302,9 @@ export const loginProvidersKo = {
 export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "Login",
   "loginProviders.title": "Login",
-  "loginProviders.detailTitle": "Provider",
+  "loginProviders.detailTitle": "Sign-in service",
   "loginProviders.sections": "On this page",
-  "loginProviders.services": "Login services",
+  "loginProviders.services": "Sign-in services",
   "loginProviders.servicesHint":
     "One can be turned on once a test sign-in passes.",
   "loginProviders.add": "Add login service",
@@ -313,7 +313,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "The console's public address (CONSOLE_ORIGIN) is not set, so no login service can be made. Ask the operator to set it.",
   "loginProviders.primaryOwnerOnly":
     "Only the primary owner can change who needs an invitation, login services and password login",
-  "loginProviders.join.section": "Who can come in",
+  "loginProviders.join.section": "Joining",
   "loginProviders.join.title": "Invited people only",
   "loginProviders.join.does.invited": "Existing members sign in as before.",
   "loginProviders.join.does.open":
@@ -321,9 +321,9 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.join.does.mixed":
     "Your choice applies to every login service. Until then nothing changes.",
   "loginProviders.join.mixed":
-    "Login services have different rules now. No invitation needed: {open}. Invitation needed: {invited}.",
+    "Sign-in services have different rules now. No invitation needed: {open}. Invitation needed: {invited}.",
   "loginProviders.join.invited": "Invited people only",
-  "loginProviders.join.open": "Without an invitation too",
+  "loginProviders.join.open": "Join without an invitation",
   "loginProviders.join.noDomains":
     "To let people in without an invitation, first list allowed domains on a login service.",
   "loginProviders.join.domainsOf": "Allowed domains for {name}",
@@ -332,7 +332,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.join.change": "Change",
   "loginProviders.join.changeDomains": "Change allowed domains for {name}",
   "loginProviders.join.elsewhere": "Set once for every login service:",
-  "loginProviders.column.name": "Login service",
+  "loginProviders.column.name": "Sign-in service",
   "loginProviders.column.state": "State",
   "loginProviders.column.tested": "Last test",
   "loginProviders.state.draft": "Draft",
@@ -383,7 +383,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "This provider does not exist. It may have been deleted.",
   "loginProviders.section.general": "General",
   "loginProviders.rename": "Rename",
-  "loginProviders.section.register": "Values to register at the provider",
+  "loginProviders.section.register":
+    "Values to register with the sign-in service",
   "loginProviders.section.registerHint":
     "Register this redirect URI when you create the app at the provider (IdP).",
   "loginProviders.redirectUri": "Redirect URI",
@@ -392,14 +393,14 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.copy": "Copy",
   "loginProviders.copied": "Copied.",
   "loginProviders.copyFailed": "Could not copy. Select the text and copy it.",
-  "loginProviders.hosts": "Where the server sends requests",
+  "loginProviders.hosts": "Request addresses",
   "loginProviders.hostsHint":
     "During a sign-in this server sends requests to these hosts.",
   "loginProviders.discovery": "Configuration document",
   "loginProviders.discoveryChecked": "Last read",
   "loginProviders.refresh": "Read again",
   "loginProviders.refreshing": "Reading…",
-  "loginProviders.section.client": "Client",
+  "loginProviders.section.client": "Client details",
   "loginProviders.section.clientHint":
     "The values the provider gives you when you create the app.",
   "loginProviders.clientId": "Client ID",
@@ -426,7 +427,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Saving means another test before it can be turned on.",
   "loginProviders.secretDescriptionOn":
     "The new value is not used at once; it waits for a test sign-in. Entering the value in use again withdraws the one that waits.",
-  "loginProviders.section.rules": "Who can come in",
+  "loginProviders.section.rules": "Joining rules",
   "loginProviders.section.rulesHint":
     "Which of this provider's accounts are let in.",
   "loginProviders.rulesEdit": "Change rules",
@@ -471,7 +472,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.enable": "Turn on",
   "loginProviders.enabling": "Turning on…",
   "loginProviders.disable": "Turn off",
-  "loginProviders.disableRow": "Turn off this provider",
+  "loginProviders.disableRow": "Turn off this sign-in service",
   "loginProviders.disableDescription":
     "Leaves the login page and ends every session made through this provider.",
   "loginProviders.disableTitle": "Turn off {name}?",
@@ -479,7 +480,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Everyone who signed in through this provider is logged out. If you signed in through it, so are you. It can be turned on again later.",
   "loginProviders.disableReason": "It is already off.",
   "loginProviders.delete": "Delete",
-  "loginProviders.deleteRow": "Delete this provider",
+  "loginProviders.deleteRow": "Delete this sign-in service",
   "loginProviders.deleteDescription":
     "Deletes the settings and the client secret. The accounts of the people who came through it stay.",
   "loginProviders.deleteTitle": "Delete {name}?",
@@ -504,7 +505,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.result.subject": "Subject (sub)",
   "loginProviders.result.email": "Email",
   "loginProviders.result.emailVerified": "email_verified",
-  "loginProviders.result.addressOwned": "Address proof",
+  "loginProviders.result.addressOwned": "Email verification",
   "loginProviders.result.yes": "Yes",
   "loginProviders.result.no": "No",
   "loginProviders.result.unsaid": "Not sent",
@@ -512,7 +513,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "The provider vouches that this address belongs to this account.",
   "loginProviders.result.addressOwned.no":
     "The provider does not vouch for this address. It finds no account and joins nobody.",
-  "loginProviders.result.entry": "If this account signs in",
+  "loginProviders.result.entry": "Sign-in result",
   "loginProviders.result.entry.signs_in":
     "It signs in as the account it is connected to.",
   "loginProviders.result.entry.links":
@@ -605,8 +606,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
 export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.nav": "ログイン",
   "loginProviders.title": "ログイン",
-  "loginProviders.detailTitle": "プロバイダー",
-  "loginProviders.sections": "このページの項目",
+  "loginProviders.detailTitle": "ログインサービス",
+  "loginProviders.sections": "目次",
   "loginProviders.services": "ログインサービス",
   "loginProviders.servicesHint": "テストログインに成功するとオンにできます。",
   "loginProviders.add": "ログインサービスを追加",
@@ -615,7 +616,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "コンソールの公開アドレス（CONSOLE_ORIGIN）が設定されていないため、ログインサービスを作成できません。運用者に設定を依頼してください。",
   "loginProviders.primaryOwnerOnly":
     "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます",
-  "loginProviders.join.section": "参加できる人",
+  "loginProviders.join.section": "参加方法",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":
     "既存のメンバーはそのままログインできます。",
@@ -626,7 +627,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.join.mixed":
     "ログインサービスごとに招待のルールが異なります。招待なしで参加できる: {open}。招待が必要: {invited}。",
   "loginProviders.join.invited": "招待された人のみ",
-  "loginProviders.join.open": "招待なしでも",
+  "loginProviders.join.open": "招待なしで参加",
   "loginProviders.join.noDomains":
     "招待なしで参加できるようにするには、先にログインサービスに許可ドメインを書いてください。",
   "loginProviders.join.domainsOf": "{name} の許可ドメイン",
@@ -687,7 +688,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "このプロバイダーはありません。削除された可能性があります。",
   "loginProviders.section.general": "一般",
   "loginProviders.rename": "名前を変更",
-  "loginProviders.section.register": "プロバイダーに登録する値",
+  "loginProviders.section.register": "ログインサービスに登録する値",
   "loginProviders.section.registerHint":
     "プロバイダー（IdP）でアプリを作成するとき、この redirect URI を登録してください。",
   "loginProviders.redirectUri": "Redirect URI",
@@ -697,14 +698,14 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.copied": "コピーしました。",
   "loginProviders.copyFailed":
     "コピーできませんでした。選択してコピーしてください。",
-  "loginProviders.hosts": "サーバーのリクエスト先",
+  "loginProviders.hosts": "リクエスト先",
   "loginProviders.hostsHint":
     "ログイン時に、このサーバーがこれらの host にリクエストを送ります。",
   "loginProviders.discovery": "設定ドキュメント",
   "loginProviders.discoveryChecked": "最後に読んだ日時",
   "loginProviders.refresh": "読み直す",
   "loginProviders.refreshing": "読み込み中…",
-  "loginProviders.section.client": "Client",
+  "loginProviders.section.client": "クライアント情報",
   "loginProviders.section.clientHint":
     "プロバイダーでアプリを作成すると発行される値です。",
   "loginProviders.clientId": "Client ID",
@@ -731,7 +732,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "保存すると、オンにする前にもう一度テストが必要です。",
   "loginProviders.secretDescriptionOn":
     "新しい値はすぐには使われず、テストログインを待ちます。現在使っている値をもう一度入力すると、待っている値を取り下げます。",
-  "loginProviders.section.rules": "誰が入れるか",
+  "loginProviders.section.rules": "参加条件",
   "loginProviders.section.rulesHint":
     "このプロバイダーのアカウントのうち、誰を受け入れるかを決めます。",
   "loginProviders.rulesEdit": "ルールを変更",
@@ -777,7 +778,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.enable": "オンにする",
   "loginProviders.enabling": "オンにしています…",
   "loginProviders.disable": "オフにする",
-  "loginProviders.disableRow": "このプロバイダーをオフにする",
+  "loginProviders.disableRow": "このログインサービスをオフにする",
   "loginProviders.disableDescription":
     "ログイン画面から外れ、このプロバイダーでログインしたセッションがすべて終了します。",
   "loginProviders.disableTitle": "{name} をオフにしますか？",
@@ -785,7 +786,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "このプロバイダーでログインした人は全員ログアウトされます。自分がこのプロバイダーでログインしている場合、自分のセッションも終了します。あとでもう一度オンにできます。",
   "loginProviders.disableReason": "すでにオフです。",
   "loginProviders.delete": "削除",
-  "loginProviders.deleteRow": "このプロバイダーを削除",
+  "loginProviders.deleteRow": "このログインサービスを削除",
   "loginProviders.deleteDescription":
     "設定と client secret を削除します。このプロバイダーで入った人のアカウントは残ります。",
   "loginProviders.deleteTitle": "{name} を削除しますか？",
@@ -812,7 +813,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.result.subject": "Subject (sub)",
   "loginProviders.result.email": "メール",
   "loginProviders.result.emailVerified": "email_verified",
-  "loginProviders.result.addressOwned": "アドレスの証明",
+  "loginProviders.result.addressOwned": "メールの確認",
   "loginProviders.result.yes": "はい",
   "loginProviders.result.no": "いいえ",
   "loginProviders.result.unsaid": "送信なし",
@@ -820,7 +821,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "プロバイダーは、このアドレスがこのアカウントのものだと証明しています。",
   "loginProviders.result.addressOwned.no":
     "プロバイダーはこのアドレスを証明していません。このアドレスではアカウントを探さず、参加もさせません。",
-  "loginProviders.result.entry": "このアカウントがログインすると",
+  "loginProviders.result.entry": "ログイン結果",
   "loginProviders.result.entry.signs_in":
     "連携済みのアカウントでログインします。",
   "loginProviders.result.entry.links":

@@ -3,7 +3,7 @@ export const agentSettingsKo = {
   "agent.unpublished.body":
     "이 에이전트의 관리자와 워크스페이스 오너만 이 에이전트를 봅니다. 시험해 본 뒤 게시하면 담당 팀이 씁니다.",
   "agent.unpublished.failed":
-    "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 모델과 지침에서 고치면 시험할 수 있습니다.",
+    "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. {menu.instructions}에서 고치면 시험할 수 있습니다.",
   "agent.published":
     "게시했습니다. 이제 담당 팀 {team}의 사람이 이 에이전트를 씁니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
@@ -70,7 +70,7 @@ export const agentSettingsKo = {
   "agentCard.connectionHint":
     "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 바뀝니다.",
   "agentCard.connectionNone":
-    "켜진 모델 연결이 없습니다. 오너가 설정 > 시스템 설정 > AI 모델에서 연결과 모델을 추가해야 합니다.",
+    "켜진 모델 연결이 없습니다. 오너가 {menu.workspaceSettings} > {menu.group.basics} > {menu.models}에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (이 모델을 제공하지 않음)",
   "agent.save.reason.model_not_in_connection":
@@ -85,7 +85,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "Only this agent's managers and the workspace's owners see this agent. Test it, then publish it for the responsible team.",
   "agent.unpublished.failed":
-    "The settings saved last can't be tested: {reason}. Fix them under Model and instructions to test the agent.",
+    "The settings saved last can't be tested: {reason}. Fix them under {menu.instructions} to test the agent.",
   "agent.published":
     "Published. The responsible team {team} now uses this agent.",
   "agent.save.savedOnly": "Saved. These settings are not in use yet.",
@@ -157,7 +157,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "Where the agent calls its model. Saving switches it to this connection.",
   "agentCard.connectionNone":
-    "No model connection is enabled. An owner adds connections and their models under Settings > System > AI models.",
+    "No model connection is enabled. An owner adds connections and their models under {menu.workspaceSettings} > {menu.group.basics} > {menu.models}.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (does not offer this model)",
   "agent.save.reason.model_not_in_connection":
@@ -172,7 +172,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "このエージェントの管理者とワークスペースオーナーだけがこのエージェントを見られます。テストしてから公開すると担当チームが使えます。",
   "agent.unpublished.failed":
-    "最後に保存した設定ではテストできません: {reason}。「モデルと指示」で直すとテストできます。",
+    "最後に保存した設定ではテストできません: {reason}。「{menu.instructions}」で直すとテストできます。",
   "agent.published":
     "公開しました。担当チーム {team} がこのエージェントを使えます。",
   "agent.save.savedOnly": "保存しました。まだこの設定は使っていません。",
@@ -242,7 +242,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。オーナーが「設定 > システム設定 > AI モデル」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。オーナーが「{menu.workspaceSettings} > {menu.group.basics} > {menu.models}」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",

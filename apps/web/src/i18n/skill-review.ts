@@ -60,7 +60,7 @@ export const skillReviewKo = {
     "바뀐 줄을 보일 수 없습니다. 실행 비트만 바뀌었거나 바뀐 부분이 너무 큽니다. 아래 전체 내용을 확인하세요.",
   "skills.reviewPage.content": "전체 내용",
   "skills.reviewPage.removed": "이 버전에서 빠진 파일",
-  "skills.checks.title": "고정 규칙 검사",
+  "skills.checks.title": "규칙 검사",
   "skills.checks.description":
     "앞 승인 버전과 비교해 코드가 정해진 규칙으로 봅니다. 규칙은 우회될 수 있어, 걸린 것이 없어도 바뀐 줄을 읽어야 합니다.",
   "skills.checks.none": "걸린 규칙이 없습니다.",
@@ -182,7 +182,7 @@ export const skillReviewEn = {
     "Changed lines cannot be shown: only the execute bit changed, or the change is too large. Read the full content below.",
   "skills.reviewPage.content": "Full content",
   "skills.reviewPage.removed": "Files this version drops",
-  "skills.checks.title": "Fixed-rule checks",
+  "skills.checks.title": "Rule checks",
   "skills.checks.description":
     "Code reads the change from the previous approved version against fixed rules. Rules can be evaded, so read the changed lines even when nothing is caught.",
   "skills.checks.none": "No rule caught anything.",
@@ -306,7 +306,7 @@ export const skillReviewJa = {
     "変更行を表示できません。実行ビットだけが変わったか、変更が大きすぎます。下の全体の内容を確認してください。",
   "skills.reviewPage.content": "全体の内容",
   "skills.reviewPage.removed": "このバージョンで削除されたファイル",
-  "skills.checks.title": "固定ルール検査",
+  "skills.checks.title": "ルール検査",
   "skills.checks.description":
     "前の承認済みバージョンとの差分を、コードが決まったルールで調べます。ルールは回避できるため、何も検出されなくても変更行を読んでください。",
   "skills.checks.none": "検出されたルールはありません。",

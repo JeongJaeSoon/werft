@@ -1,6 +1,6 @@
 /** The task's closing rules and closed reason on the session detail. */
 export const sessionTaskKo = {
-  "session.task.title": "닫는 조건",
+  "session.task.title": "종료 조건",
   "session.task.closedTitle": "닫힌 이유",
   "session.task.soon": "곧 바뀌는 것",
   "session.task.soon.workspace":
@@ -82,7 +82,7 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
 };
 
 export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
-  "session.task.title": "Closing rules",
+  "session.task.title": "End conditions",
   "session.task.closedTitle": "Why it closed",
   "session.task.soon": "Changing soon",
   "session.task.soon.workspace":

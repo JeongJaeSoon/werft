@@ -4,7 +4,7 @@ export const managingTeamChangeKo = {
   "teamChange.title": "담당 팀 바꾸기",
   "teamChange.pick": "새 담당 팀 선택",
   "teamChange.loading": "바뀔 것을 확인하는 중…",
-  "teamChange.stops": "멈추는 것",
+  "teamChange.stops": "중단되는 항목",
   "teamChange.stopsNothing": "멈추는 것이 없습니다",
   "teamChange.cut": "{items} 끊습니다",
   "teamChange.cutNothing": "이 에이전트에만 붙인 것을 모두 넘깁니다",
@@ -13,7 +13,7 @@ export const managingTeamChangeKo = {
   "teamChange.cutHint": "이 에이전트에만 붙인 것입니다.",
   "teamChange.chooseCut": "넘길 것 고르기",
   "teamChange.fold": "접기",
-  "teamChange.group.secrets": "비밀 값과 붙는 주소",
+  "teamChange.group.secrets": "비밀 값과 사용 주소",
   "teamChange.group.addresses": "허용 주소",
   "teamChange.group.mcp": "MCP 서버",
   "teamChange.group.repositories": "저장소",
@@ -27,7 +27,7 @@ export const managingTeamChangeKo = {
   "teamChange.requests":
     "기다리는 승인, 질문, 주소 허용 요청 {count}개를 취소합니다",
   "teamChange.requestsHint": "요청한 사람에게 알립니다.",
-  "teamChange.people": "들어올 수 있는 사람",
+  "teamChange.people": "새로 볼 수 있는 사람",
   "teamChange.manages": "{to} {count}명과 오너가 관리합니다",
   "teamChange.removesNamed": "따로 지정한 {items} 뺍니다",
   "teamChange.removes": "{items} 뺍니다",
@@ -37,8 +37,8 @@ export const managingTeamChangeKo = {
   "teamChange.item.keys": "API 키 {count}개",
   "teamChange.keysHint": "뺀 API 키는 바로 쓸 수 없게 됩니다.",
   "teamChange.chooseKept": "남길 것 고르기",
-  "teamChange.group.users": "따로 지정한 사람",
-  "teamChange.group.teams": "따로 지정한 팀",
+  "teamChange.group.users": "개별 지정한 사람",
+  "teamChange.group.teams": "개별 지정한 팀",
   "teamChange.group.keys": "API 키",
   "teamChange.members": "멤버 {count}명",
   "teamChange.unnamedPerson": "이름 없는 멤버",
@@ -47,7 +47,7 @@ export const managingTeamChangeKo = {
   "teamChange.keyUnused": "쓴 적 없음",
   "teamChange.fromMayUse": "{from}의 사람은 말만 걸 수 있습니다",
   "teamChange.fromMayNot": "{from}의 사람은 더 쓸 수 없습니다",
-  "teamChange.sees": "{to}의 사람이 새로 보는 것",
+  "teamChange.sees": "{to}에 새로 공개되는 항목",
   "teamChange.seesSettings": "설정, 지침, 스킬, 변경 이력",
   "teamChange.seesMemory": "설정, 지침, 스킬, 변경 이력, 기억 {count}개",
   "teamChange.sessionsShut": "{from}만 보던 세션은 열리지 않습니다",
@@ -64,12 +64,12 @@ export const managingTeamChangeKo = {
   "teamChange.submit": "담당 팀 바꾸기",
   "teamChange.submitEmpty": "바꾸기",
 
-  "teamReview.title": "{to}의 사람이 확인할 것",
+  "teamReview.title": "{to}에서 확인할 항목",
   "teamReview.intro":
     "{at}에 담당 팀이 {from}에서 바뀌었습니다. 확인하기 전에는 이 에이전트가 하던 일의 일부를 하지 못합니다.",
   "teamReview.connections": "끊긴 연결 {count}개",
   "teamReview.connectionsHint":
-    "이름과 붙는 주소는 남아 있습니다. 비밀 값, MCP 서버, 외부 사이트 접속에서 쓸 것만 다시 연결하세요.",
+    "이름과 붙는 주소는 남아 있습니다. 비밀 값, MCP 서버, {menu.network}에서 쓸 것만 다시 연결하세요.",
   "teamReview.connectionsOpen": "연결 보기",
   "teamReview.repositories": "끊긴 저장소 {count}개",
   "teamReview.repositoriesHint": "쓸 저장소만 다시 켜세요.",
@@ -96,7 +96,7 @@ export const managingTeamChangeKo = {
   "teamCut.reconnectBody":
     "넣은 값은 다음 주소로 나가는 요청에만 붙습니다: {hosts}",
   "teamCut.reconnectAsk":
-    "주소는 워크스페이스 오너가 허용해야 열립니다. 막히면 외부 사이트 접속의 접속 기록에서 허용을 요청하세요.",
+    "주소는 워크스페이스 오너가 허용해야 열립니다. 막히면 {menu.network}의 접속 기록에서 허용을 요청하세요.",
   "teamCut.reconnecting": "연결하는 중…",
   "teamCut.reconnected": "다시 연결했습니다: {name}",
   "teamCut.taken":
@@ -110,7 +110,7 @@ export const managingTeamChangeEn: Record<
   "teamChange.title": "Change the responsible team",
   "teamChange.pick": "Pick a new team",
   "teamChange.loading": "Checking what will change…",
-  "teamChange.stops": "What stops",
+  "teamChange.stops": "Will stop",
   "teamChange.stopsNothing": "Nothing stops",
   "teamChange.cut": "Cuts {items}",
   "teamChange.cutNothing": "Hands over everything attached to this agent alone",
@@ -119,7 +119,7 @@ export const managingTeamChangeEn: Record<
   "teamChange.cutHint": "These are attached to this agent alone.",
   "teamChange.chooseCut": "Pick what goes over",
   "teamChange.fold": "Fold",
-  "teamChange.group.secrets": "Secrets and the addresses they go to",
+  "teamChange.group.secrets": "Secrets and their addresses",
   "teamChange.group.addresses": "Allowed addresses",
   "teamChange.group.mcp": "MCP servers",
   "teamChange.group.repositories": "Repositories",
@@ -133,7 +133,7 @@ export const managingTeamChangeEn: Record<
   "teamChange.requests":
     "Cancels waiting approvals, questions and address requests ({count})",
   "teamChange.requestsHint": "The people who asked are told.",
-  "teamChange.people": "Who can get in",
+  "teamChange.people": "New viewers",
   "teamChange.manages": "{to} (members: {count}) and owners manage it",
   "teamChange.removesNamed": "Removes separately added {items}",
   "teamChange.removes": "Removes {items}",
@@ -153,7 +153,7 @@ export const managingTeamChangeEn: Record<
   "teamChange.keyUnused": "never used",
   "teamChange.fromMayUse": "{from} can only talk to it",
   "teamChange.fromMayNot": "{from} can no longer use it",
-  "teamChange.sees": "What {to} now sees",
+  "teamChange.sees": "Newly visible to {to}",
   "teamChange.seesSettings":
     "Settings, instructions, skills and change history",
   "teamChange.seesMemory":
@@ -173,12 +173,12 @@ export const managingTeamChangeEn: Record<
   "teamChange.submit": "Change the team",
   "teamChange.submitEmpty": "Change",
 
-  "teamReview.title": "For {to} to check",
+  "teamReview.title": "To review by {to}",
   "teamReview.intro":
     "The responsible team changed from {from} at {at}. Until you check these, the agent cannot do some of what it did.",
   "teamReview.connections": "Cut connections: {count}",
   "teamReview.connectionsHint":
-    "Their names and addresses are kept. Under Secrets, MCP servers and Website access, reconnect only the ones you will use.",
+    "Their names and addresses are kept. Under Secrets, MCP servers and {menu.network}, reconnect only the ones you will use.",
   "teamReview.connectionsOpen": "View connections",
   "teamReview.repositories": "Cut repositories: {count}",
   "teamReview.repositoriesHint": "Turn on only the ones you will use.",
@@ -206,7 +206,7 @@ export const managingTeamChangeEn: Record<
   "teamCut.reconnectBody":
     "The value you enter is added only to requests to {hosts}.",
   "teamCut.reconnectAsk":
-    "A workspace owner has to allow the address. If it is blocked, ask for it in the access log under Website access.",
+    "A workspace owner has to allow the address. If it is blocked, ask for it in the access log under {menu.network}.",
   "teamCut.reconnecting": "Connecting…",
   "teamCut.reconnected": "Reconnected {name}.",
   "teamCut.taken":
@@ -220,7 +220,7 @@ export const managingTeamChangeJa: Record<
   "teamChange.title": "担当チームを変更",
   "teamChange.pick": "新しい担当チームを選ぶ",
   "teamChange.loading": "変わるものを確認しています…",
-  "teamChange.stops": "止まるもの",
+  "teamChange.stops": "停止する項目",
   "teamChange.stopsNothing": "止まるものはありません",
   "teamChange.cut": "{items}を切ります",
   "teamChange.cutNothing":
@@ -230,7 +230,7 @@ export const managingTeamChangeJa: Record<
   "teamChange.cutHint": "このエージェントだけに付けたものです。",
   "teamChange.chooseCut": "引き継ぐものを選ぶ",
   "teamChange.fold": "閉じる",
-  "teamChange.group.secrets": "シークレットと送り先のアドレス",
+  "teamChange.group.secrets": "シークレットと送信先",
   "teamChange.group.addresses": "許可したアドレス",
   "teamChange.group.mcp": "MCP サーバー",
   "teamChange.group.repositories": "リポジトリ",
@@ -244,7 +244,7 @@ export const managingTeamChangeJa: Record<
   "teamChange.requests":
     "待っている承認、質問、アドレスの許可申請{count}件を取り消します",
   "teamChange.requestsHint": "依頼した人に知らせます。",
-  "teamChange.people": "入れる人",
+  "teamChange.people": "新しく閲覧できる人",
   "teamChange.manages": "{to}の{count}人とオーナーが管理します",
   "teamChange.removesNamed": "個別に追加した{items}を外します",
   "teamChange.removes": "{items}を外します",
@@ -265,7 +265,7 @@ export const managingTeamChangeJa: Record<
   "teamChange.keyUnused": "使ったことなし",
   "teamChange.fromMayUse": "{from}は話しかけることだけできます",
   "teamChange.fromMayNot": "{from}はもう使えません",
-  "teamChange.sees": "{to}に新しく見えるもの",
+  "teamChange.sees": "{to}に新しく公開される項目",
   "teamChange.seesSettings": "設定、指示、スキル、変更履歴",
   "teamChange.seesMemory": "設定、指示、スキル、変更履歴、メモリ{count}件",
   "teamChange.sessionsShut": "{from}だけが見ていたセッションは開きません",
@@ -283,12 +283,12 @@ export const managingTeamChangeJa: Record<
   "teamChange.submit": "担当チームを変更",
   "teamChange.submitEmpty": "変更",
 
-  "teamReview.title": "{to}が確認すること",
+  "teamReview.title": "{to}の確認項目",
   "teamReview.intro":
     "{at}に担当チームが{from}から変わりました。確認するまで、このエージェントはこれまでの作業の一部ができません。",
   "teamReview.connections": "切れた接続{count}件",
   "teamReview.connectionsHint":
-    "名前と送り先のアドレスは残っています。シークレット、MCP サーバー、外部サイトへのアクセスで、使うものだけ接続し直してください。",
+    "名前と送り先のアドレスは残っています。シークレット、MCP サーバー、{menu.network}で、使うものだけ接続し直してください。",
   "teamReview.connectionsOpen": "接続を見る",
   "teamReview.repositories": "切れたリポジトリ{count}件",
   "teamReview.repositoriesHint":
@@ -315,7 +315,7 @@ export const managingTeamChangeJa: Record<
   "teamCut.reconnectFor": "{name}を接続し直す",
   "teamCut.reconnectBody": "入れた値は{hosts}へのリクエストにだけ付きます。",
   "teamCut.reconnectAsk":
-    "アドレスはワークスペースオーナーが許可すると開きます。ブロックされたら、外部サイトへのアクセスのアクセス記録から許可を依頼してください。",
+    "アドレスはワークスペースオーナーが許可すると開きます。ブロックされたら、{menu.network}のアクセス記録から許可を依頼してください。",
   "teamCut.reconnecting": "接続しています…",
   "teamCut.reconnected": "{name}を接続し直しました。",
   "teamCut.taken":

@@ -10,7 +10,7 @@ export const skillLibraryKo = {
   "skills.source.upload": "웹에서 업로드",
   "skills.source.github": "GitHub에서 가져옴",
   "skills.column.name": "이름",
-  "skills.column.latest": "최근 버전",
+  "skills.column.latest": "최신 버전",
   "skills.column.pending": "승인 대기",
   "skills.column.workspace": "워크스페이스 지정",
   "skills.versionLabel": "v{version} · {digest}",
