@@ -1,344 +1,412 @@
 import {
   effectiveToolsSchema,
-  ROOTED_REQUESTER_METHODS,
   sessionExtensionSchema,
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
-import type { WerftStatusFacts, WerftStatusStore } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { channelKindOf, readScope } from "../../access-control/index.ts";
-import { githubPolicyColumns, githubPolicyOfRow } from "../../github/index.ts";
+import type {
+  StatusAddress,
+  StatusApproval,
+  StatusAsk,
+  StatusConnections,
+  StatusSession,
+  StatusStopped,
+  StatusSwitch,
+  WerftStatusStore,
+} from "@werft-ai/platform";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { readAgentBudget } from "../../agents/index.ts";
+import {
+  githubPolicyColumns,
+  githubPolicyOfRow,
+  workspaceFeatureCeiling,
+} from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentGitHubSettings,
-  agentIdentities,
   agentReleases,
   agents,
   catalogRepositories,
-  conversations,
-  githubApps,
-  githubInstallationSnapshots,
   sessions,
-  slackApps,
-  slackInstallations,
-  surfaceBindings,
-  turns,
+  workspaces,
 } from "../../schema.ts";
-import { notDeleted } from "../../soft-delete.ts";
-import { heardListen } from "../../surface/index.ts";
+import { listAgentApiConnections } from "../api-connections/list.ts";
+import {
+  type CredentialRoutes,
+  judgeAddresses,
+} from "../api-connections/requests.ts";
+import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
+import { createPostgresAgentWorkspaceMcpStore } from "../mcp/agent-workspace-mcp.ts";
+import {
+  agentSlackApp,
+  agentSlackIdentity,
+  githubAppInstalled,
+  listeningChannels,
+} from "./connected-apps.ts";
 
-const objectOf = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+export type WerftStatusReads = {
+  /** The addresses Werft carries its own credentials to for a workspace. */
+  routesOf(workspaceId: string): Promise<CredentialRoutes>;
+  minReleaseAgeDays(): Promise<number>;
+  waits: WerftStatusStore["waits"];
+  session: {
+    told(sessionId: string): Promise<Told[]>;
+    toldById(sessionId: string, id: string): Promise<Told | null>;
+    /** The port each host was last refused at. */
+    deniedPorts(
+      sessionId: string,
+      hosts: readonly string[],
+    ): Promise<ReadonlyMap<string, number>>;
+    openApprovals(sessionId: string): Promise<StatusApproval[]>;
+    standing(sessionId: string): Promise<StatusSession | null>;
+    addresses(agent: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<StatusAddress[]>;
+  };
+};
+
+/** Something stopped in a session, with the names it was stopped for. */
+type Told = Pick<StatusStopped, "error" | "at"> & { names: string[] };
 
 /**
- * WerftStatusStore over the session's own rows. Only names, states and
- * switches are selected: no credential column, no Slack token and no
- * repository auth is read, so none can reach an answer.
+ * WerftStatusStore over the rows of the agent and of the session or thread it
+ * is asked in. Only names, states and switches are selected: no key value, no
+ * Slack token and no repository auth is read, so none can reach an answer.
  */
-export function createPostgresWerftStatusStore(db: Database): WerftStatusStore {
+export function createPostgresWerftStatusStore(
+  db: Database,
+  { routesOf, minReleaseAgeDays, waits, session }: WerftStatusReads,
+): WerftStatusStore {
+  const agentRow = async ({ workspaceId, agentId }: StatusAsk) => {
+    const [row] = await db
+      .select({
+        packages: agents.packagesEnabled,
+        publicWebRead: sql<boolean>`(${agents.publicWebRead} OR coalesce(${workspaces.settings} -> 'public_web_read' = 'true'::jsonb, false))`,
+      })
+      .from(agents)
+      .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId)));
+    return row;
+  };
+
+  /** Whether the agent's requests to each host refused in the session go through now. */
+  async function hostsOpened(
+    { workspaceId, agentId }: StatusAsk,
+    sessionId: string,
+    hosts: readonly string[],
+  ): Promise<ReadonlyMap<string, boolean>> {
+    if (hosts.length === 0) return new Map();
+    const [ports, routes] = await Promise.all([
+      session.deniedPorts(sessionId, hosts),
+      routesOf(workspaceId),
+    ]);
+    const places = [...new Set(hosts)].map((host) => ({
+      host,
+      port: ports.get(host) ?? 443,
+    }));
+    const judge = await judgeAddresses(db, routes, {
+      workspaceId,
+      agentId,
+      addresses: places,
+    });
+    return new Map(
+      await Promise.all(
+        places.map(
+          async (address) =>
+            [address.host, await judge.opened({ agentId, address })] as const,
+        ),
+      ),
+    );
+  }
+
+  async function judged(
+    ask: StatusAsk,
+    sessionId: string,
+    told: readonly Told[],
+  ): Promise<StatusStopped[]> {
+    const opened = await hostsOpened(
+      ask,
+      sessionId,
+      told.flatMap(({ error, names }) =>
+        error.code === "address_not_allowed" ? names.slice(0, 1) : [],
+      ),
+    );
+    const packages = told.some(({ error }) => error.code === "packages_off")
+      ? (await agentRow(ask))?.packages
+      : undefined;
+    const unless = (now: boolean | undefined) =>
+      now === undefined ? ("unknown" as const) : !now;
+    const stillOf = ({ error, names }: Told): StatusStopped["still"] => {
+      switch (error.code) {
+        case "address_not_allowed":
+          return unless(opened.get(names[0] ?? ""));
+        case "address_reserved":
+          return true;
+        case "packages_off":
+          return unless(packages);
+        case "release_too_new": {
+          const from = Date.parse(String(error.retry_after));
+          return Number.isNaN(from) ? "unknown" : from > Date.now();
+        }
+        default:
+          return "unknown";
+      }
+    };
+    return told.map((one) => ({
+      error: one.error,
+      at: one.at,
+      still: stillOf(one),
+    }));
+  }
+
   return {
-    async factsOf(call): Promise<WerftStatusFacts | null> {
-      const [session] = await db
-        .select({
-          workspaceId: sessions.ownerId,
-          agentReleaseId: sessions.agentReleaseId,
-          starter: sessions.createdByUserId,
-          extensions: sessions.extensions,
-          workspaceMcpStart: sessions.workspaceMcpStart,
-          agentId: agentReleases.agentId,
-          effectiveTools: agentReleases.effectiveTools,
-          enabled: agents.githubEnabled,
-          replyKind: conversations.kind,
-          replyConversationId: conversations.id,
-          replyPerson: conversations.personUserId,
-          shareScope: sql<string>`${readScope(sql`${sessions}`)}`,
-          ...githubPolicyColumns,
-        })
-        .from(sessions)
-        .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-        .leftJoin(agents, eq(agents.id, agentReleases.agentId))
-        .leftJoin(
-          agentGitHubSettings,
-          eq(agentGitHubSettings.agentId, agents.id),
-        )
-        // The conversation the session's text belongs to, as the outbox claim
-        // reads it.
-        .leftJoin(
-          conversations,
-          eq(conversations.id, sessions.parentConversationId),
-        )
-        .where(eq(sessions.id, call.sessionId))
-        .limit(1);
-      if (!session || session.agentReleaseId === null) return null;
-      const { workspaceId, agentId } = session;
+    connections: (ask) => connectionsOf(db, ask),
 
-      const [requester, githubApp, slackApp, identity, channels] =
-        await Promise.all([
-          requesterOf(db, call, session.starter),
-          githubAppInstalled(db, workspaceId),
-          agentSlackApp(db, workspaceId, agentId),
-          agentSlackIdentity(db, workspaceId, agentId),
-          listeningChannels(db, workspaceId, agentId),
-        ]);
-
-      const policy = githubPolicyOfRow(session);
-      const settings =
-        policy.settings === "invalid" || policy.settings === null
-          ? null
-          : policy.settings;
-      const repositoryIds = settings?.repositories ?? [];
-      const repositories =
-        repositoryIds.length === 0
-          ? []
-          : await db
-              .select({
-                owner: catalogRepositories.owner,
-                name: catalogRepositories.name,
-              })
-              .from(catalogRepositories)
-              .where(
-                and(
-                  inArray(catalogRepositories.id, [...repositoryIds]),
-                  isNull(catalogRepositories.removedAt),
-                ),
-              )
-              .orderBy(catalogRepositories.owner, catalogRepositories.name);
-
-      const servers = workspaceMcpStartSchema.safeParse(
-        session.workspaceMcpStart,
-      );
-      const extensions = Array.isArray(session.extensions)
-        ? session.extensions.flatMap((stored) => {
-            const parsed = sessionExtensionSchema.safeParse(stored);
-            return parsed.success ? [parsed.data] : [];
-          })
-        : [];
-      const tools = effectiveToolsSchema.safeParse(session.effectiveTools);
-      return {
-        workspaceId,
-        agentId,
-        requesterUserId: requester,
-        replyTo: replyToOf(session),
-        github: {
-          app: githubApp,
-          // Off now, or off as the session started: both close it.
-          agentEnabled:
-            settings !== null &&
-            (session.enabled ?? false) &&
-            policy.enabledAtStart,
-          repositories,
-        },
-        slack: { app: slackApp || identity, identity, channels },
-        workspaceMcpServers: servers.success
-          ? servers.data.servers.map((server) => server.name)
-          : [],
-        skills: extensions.map(({ name, scope }) => ({ name, scope })),
-        tools: tools.success ? tools.data.tools : [],
-      };
+    async stopped(ask) {
+      const { sessionId } = ask;
+      return sessionId === null
+        ? []
+        : judged(ask, sessionId, await session.told(sessionId));
     },
+
+    async stoppedOf(ask, id) {
+      const { sessionId } = ask;
+      if (sessionId === null) return null;
+      const told = await session.toldById(sessionId, id);
+      if (told === null) return null;
+      const [stopped] = await judged(ask, sessionId, [told]);
+      return stopped ?? null;
+    },
+
+    async packages(ask) {
+      const [agent, days] = await Promise.all([
+        agentRow(ask),
+        minReleaseAgeDays(),
+      ]);
+      return { enabled: agent?.packages === true, minReleaseAgeDays: days };
+    },
+
+    async addresses(ask) {
+      const [agent, entries] = await Promise.all([
+        agentRow(ask),
+        session.addresses(ask),
+      ]);
+      return { entries, publicWebRead: agent?.publicWebRead === true };
+    },
+
+    async secrets({ workspaceId, agentId }) {
+      const listed = await listAgentApiConnections(
+        db,
+        { workspaceId, agentId },
+        await routesOf(workspaceId),
+      );
+      return (listed?.connections ?? []).map((one) => ({
+        name: one.name,
+        variables: one.fields.map(({ env_name }) => env_name),
+        addresses: one.hosts.map(({ host, port }) => `${host}:${port}`),
+        set: one.has_key,
+      }));
+    },
+
+    budget: ({ workspaceId, agentId }) =>
+      readAgentBudget(db, workspaceId, agentId),
+
+    approvals: async ({ sessionId }) =>
+      sessionId === null ? [] : session.openApprovals(sessionId),
+
+    waits,
+
+    session: async ({ sessionId }) =>
+      sessionId === null ? null : session.standing(sessionId),
   };
 }
 
-function replyToOf(row: {
-  replyKind: string | null;
-  replyConversationId: string | null;
-  replyPerson: string | null;
-  shareScope: string;
-}): WerftStatusFacts["replyTo"] {
-  if (row.replyKind === "channel" && row.replyConversationId !== null) {
-    return { kind: "channel", conversationId: row.replyConversationId };
-  }
-  if (row.replyKind === "dm" && row.replyPerson !== null) {
-    return {
-      kind: "dm",
-      personUserId: row.replyPerson,
-      alone: row.shareScope === "private",
-    };
-  }
-  return null;
-}
-
-/**
- * The person of the attempt's running turn (its root's for a push
- * follow-up or a turn a wait woke, as requestPlace reads it), else the
- * session's starter.
- */
-async function requesterOf(
-  db: Database,
-  call: { sessionId: string; attemptId: string },
-  starter: string | null,
-): Promise<string | null> {
-  const [turn] = await db
-    .select({
-      kind: turns.requesterKind,
-      id: turns.requesterId,
-      auth: turns.requesterAuth,
-    })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, call.sessionId),
-        eq(turns.attemptId, call.attemptId),
-        eq(turns.status, "running"),
-      ),
-    )
-    .limit(1);
-  const auth = objectOf(turn?.auth);
-  const root = ROOTED_REQUESTER_METHODS.has(auth?.method)
-    ? objectOf(auth?.root)
-    : null;
-  const [kind, id] =
-    root !== null
-      ? [root.requester_kind, root.requester_id]
-      : [turn?.kind, turn?.id];
-  if (kind === "user" && typeof id === "string") return id;
-  return starter;
-}
-
-/** An author GitHub App of the workspace with an installation not suspended. */
-export async function githubAppInstalled(
-  db: Database,
-  workspaceId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ one: sql<number>`1` })
-    .from(githubApps)
-    .innerJoin(
-      githubInstallationSnapshots,
-      and(
-        eq(githubInstallationSnapshots.connectionId, githubApps.id),
-        eq(githubInstallationSnapshots.appId, githubApps.appId),
-      ),
-    )
-    .where(
-      and(
-        eq(githubApps.workspaceId, workspaceId),
-        eq(githubApps.role, "author"),
-        notDeleted(githubApps),
-        sql`exists (select 1 from jsonb_array_elements(${githubInstallationSnapshots.installations}) as installation where installation ->> 'suspendedAt' is null)`,
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-/** The app Werft created for the agent, as its Slack page reads it. */
-async function agentSlackApp(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: slackApps.id })
-    .from(slackApps)
-    .where(
-      and(
-        eq(slackApps.workspaceId, workspaceId),
-        eq(slackApps.kind, "agent"),
-        eq(slackApps.state, "created"),
-        eq(slackApps.agentId, agentId),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-/** An active bot identity whose app was not deleted (agentSummaries' rule). */
-async function agentSlackIdentity(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: agentIdentities.id })
-    .from(agentIdentities)
-    .innerJoin(
-      slackInstallations,
-      eq(slackInstallations.id, agentIdentities.installationId),
-    )
-    .where(
-      and(
-        eq(agentIdentities.workspaceId, workspaceId),
-        eq(agentIdentities.agentId, agentId),
-        eq(agentIdentities.provider, "slack_bot"),
-        eq(agentIdentities.status, "active"),
-        sql`not exists (${db
-          .select({ one: sql`1` })
-          .from(slackApps)
-          .where(
-            and(
-              eq(slackApps.appId, slackInstallations.appId),
-              eq(slackApps.state, "deleted"),
-            ),
-          )})`,
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-/**
- * The channels the agent listens in now. A channel is public only when its
- * bindings say so as the private channel's door reads them (channelKindOf:
- * any binding of the channel in that Slack team calling it private wins);
- * one no conversation has started in yet is held private.
- */
-async function listeningChannels(
-  db: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<WerftStatusFacts["slack"]["channels"]> {
-  const rows = await db
-    .select({
-      channelId: surfaceBindings.externalSurfaceId,
-      // What the channel hears, the agent's speaking first included.
-      listen: heardListen("surface_bindings"),
-      conversationId: conversations.id,
-      name: conversations.channelName,
-      kind: sql<string | null>`${channelKindOf(sql`${conversations}`)}`,
-    })
-    .from(surfaceBindings)
-    .innerJoin(
-      slackInstallations,
-      eq(slackInstallations.id, surfaceBindings.installationId),
-    )
-    .leftJoin(
-      conversations,
-      and(
-        eq(conversations.workspaceId, surfaceBindings.workspaceId),
-        eq(conversations.agentId, surfaceBindings.agentId),
-        eq(conversations.kind, "channel"),
-        eq(conversations.teamId, slackInstallations.teamId),
-        eq(conversations.channelId, surfaceBindings.externalSurfaceId),
-      ),
-    )
-    .where(
-      and(
-        eq(surfaceBindings.workspaceId, workspaceId),
-        eq(surfaceBindings.agentId, agentId),
-        eq(surfaceBindings.surface, "slack"),
-        eq(surfaceBindings.mode, "on"),
-        eq(surfaceBindings.status, "ready"),
-        ne(surfaceBindings.listen, "off"),
-        isNull(surfaceBindings.revokedAt),
-        sql`${surfaceBindings.surfaceKind} is distinct from 'dm'`,
-      ),
-    )
-    .orderBy(surfaceBindings.externalSurfaceId);
-  return rows.flatMap((row) =>
-    row.channelId === null || row.listen === "off"
-      ? []
-      : [
-          {
-            conversationId: row.conversationId,
-            channelId: row.channelId,
-            name: row.name,
-            private:
-              row.conversationId === null || row.kind !== "public_channel",
-            listen: row.listen,
-          },
-        ],
+/** The release and settings `ask` runs on: its session's, or the agent's now. */
+async function runsOn(db: Database, ask: StatusAsk) {
+  const columns = {
+    enabled: agents.githubEnabled,
+    effectiveTools: agentReleases.effectiveTools,
+    ...githubPolicyColumns,
+  };
+  const agent = and(
+    eq(agents.workspaceId, ask.workspaceId),
+    eq(agents.id, ask.agentId),
   );
+  if (ask.topicId === null) {
+    if (ask.sessionId === null) return null;
+    const [row] = await db
+      .select({
+        ...columns,
+        extensions: sessions.extensions,
+        mcpStart: sessions.workspaceMcpStart,
+      })
+      .from(sessions)
+      .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .leftJoin(agentGitHubSettings, eq(agentGitHubSettings.agentId, agents.id))
+      .where(and(eq(sessions.id, ask.sessionId), agent));
+    return row === undefined ? null : { ...row, inSession: true };
+  }
+  const [row] = await db
+    .select({
+      ...columns,
+      // As newSessionGitHubPolicy reads a session that starts now.
+      githubPolicySource: sql<string>`CASE WHEN ${agentGitHubSettings.agentId} IS NULL THEN 'release' ELSE 'agent' END`,
+      githubPolicyStart: sql<unknown>`NULL::jsonb`,
+      attachedRepositoryIds: sql<string[] | null>`NULL::text[]`,
+    })
+    .from(agents)
+    .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
+    .leftJoin(agentGitHubSettings, eq(agentGitHubSettings.agentId, agents.id))
+    .where(agent);
+  return row === undefined
+    ? null
+    : { ...row, extensions: null, mcpStart: null, inSession: false };
+}
+
+async function connectionsOf(
+  db: Database,
+  ask: StatusAsk,
+): Promise<StatusConnections | null> {
+  const { workspaceId, agentId } = ask;
+  const row = await runsOn(db, ask);
+  if (row === null) return null;
+  const policy = githubPolicyOfRow(row);
+  const settings = policy.settings === "invalid" ? null : policy.settings;
+  const [
+    app,
+    ceiling,
+    slackApp,
+    identity,
+    channels,
+    servers,
+    repositories,
+    skills,
+  ] = await Promise.all([
+    githubAppInstalled(db, workspaceId),
+    workspaceFeatureCeiling(db, workspaceId),
+    agentSlackApp(db, workspaceId, agentId),
+    agentSlackIdentity(db, workspaceId, agentId),
+    listeningChannels(db, workspaceId, agentId),
+    createPostgresAgentWorkspaceMcpStore(db).list(workspaceId, agentId),
+    repositoriesNamed(db, settings?.repositories ?? []),
+    row.inSession
+      ? skillsOf(row.extensions)
+      : skillsNow(db, workspaceId, agentId),
+  ]);
+  // Off now, or off as the session started: both close it.
+  const agentEnabled =
+    settings !== null && row.enabled && policy.enabledAtStart;
+  const switchOf = (feature: "review" | "actions" | "merge"): StatusSwitch =>
+    !ceiling[feature]
+      ? "off_for_workspace"
+      : agentEnabled && settings.features[feature] === true
+        ? "on"
+        : "off_for_agent";
+  const tools = effectiveToolsSchema.safeParse(row.effectiveTools);
+  return {
+    github: {
+      app,
+      agentEnabled,
+      repositories,
+      approveReviews: switchOf("review"),
+      runWorkflows: switchOf("actions"),
+      mergePullRequests: switchOf("merge"),
+    },
+    slack: { app: slackApp || identity, identity, channels },
+    mcpServers: mcpServersOf(
+      servers ?? [],
+      row.inSession ? row.mcpStart : undefined,
+    ),
+    skills,
+    tools: tools.success ? tools.data.tools : [],
+  };
+}
+
+async function repositoriesNamed(db: Database, ids: readonly string[]) {
+  if (ids.length === 0) return [];
+  return db
+    .select({
+      owner: catalogRepositories.owner,
+      name: catalogRepositories.name,
+    })
+    .from(catalogRepositories)
+    .where(
+      and(
+        inArray(catalogRepositories.id, [...ids]),
+        isNull(catalogRepositories.removedAt),
+      ),
+    )
+    .orderBy(catalogRepositories.owner, catalogRepositories.name);
+}
+
+type AgentServer = NonNullable<
+  Awaited<
+    ReturnType<ReturnType<typeof createPostgresAgentWorkspaceMcpStore>["list"]>
+  >
+>[number];
+
+/**
+ * The servers on for the agent. In a session (`started`, its snapshot) one is
+ * there only if the session began with it; elsewhere, if one started now
+ * would.
+ */
+function mcpServersOf(
+  servers: readonly AgentServer[],
+  started: unknown,
+): StatusConnections["mcpServers"] {
+  const start = workspaceMcpStartSchema.safeParse(started).data;
+  const inSession = new Set(start?.servers.map(({ id }) => id));
+  const signIn = new Set(start?.sign_in_again?.map(({ id }) => id));
+  return servers
+    .filter(({ on, unchecked }) => on && !unchecked)
+    .map(({ serverId, name, state, sessionLeftOut }) => {
+      const carried =
+        started === undefined
+          ? sessionLeftOut === undefined
+          : inSession.has(serverId);
+      // One the session carries with no account of the workspace's is called
+      // on a person's own.
+      const signedOut =
+        signIn.has(serverId) ||
+        state === "needs_reauth" ||
+        (state === "none" && !inSession.has(serverId));
+      return {
+        name,
+        state: signedOut
+          ? "sign_in_needed"
+          : carried
+            ? "connected"
+            : "left_out",
+      };
+    });
+}
+
+const skillsOf = (stored: unknown): StatusConnections["skills"] =>
+  (Array.isArray(stored) ? stored : []).flatMap((one) => {
+    const { data } = sessionExtensionSchema.safeParse(one);
+    return data === undefined ? [] : [{ name: data.name, scope: data.scope }];
+  });
+
+/** The skills a session started now would have: one forbidden anywhere is out. */
+async function skillsNow(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<StatusConnections["skills"]> {
+  const attached = await createPostgresExtensionBundleStore(db).listAttachments(
+    { workspaceId, agentId },
+  );
+  const forbidden = new Set(
+    attached.flatMap(({ mode, name }) => (mode === "forbidden" ? [name] : [])),
+  );
+  const skills = new Map(
+    attached
+      .filter(
+        ({ name, availability }) =>
+          availability === "ok" && !forbidden.has(name),
+      )
+      .map(({ name, scope }) => [name, { name, scope }]),
+  );
+  return [...skills.values()];
 }

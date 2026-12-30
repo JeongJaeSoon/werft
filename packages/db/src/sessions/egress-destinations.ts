@@ -108,7 +108,8 @@ export async function placedBundle(
   return found.id;
 }
 
-const rowColumns = {
+// Made as it is read: `userDisplayName` is not there yet as modules load.
+const rowColumns = () => ({
   id: egressBundleEntries.id,
   workspaceId: egressBundleEntries.workspaceId,
   agentId: egressBundlePlaces.agentId,
@@ -122,7 +123,7 @@ const rowColumns = {
   createdByUserId: egressBundleEntries.createdByUserId,
   createdByName: userDisplayName(sql`${egressBundleEntries.createdByUserId}`),
   createdAt: egressBundleEntries.createdAt,
-};
+});
 
 /**
  * Every allow, narrowed to methods or paths or not: what the console lists
@@ -133,7 +134,7 @@ const anyAllow = eq(egressBundleEntries.kind, "allow");
 /** The entries with their places, as the console's rows. */
 const placedRows = (db: Database) =>
   db
-    .select(rowColumns)
+    .select(rowColumns())
     .from(egressBundleEntries)
     .innerJoin(
       egressBundlePlaces,

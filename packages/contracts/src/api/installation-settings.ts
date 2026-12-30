@@ -200,9 +200,7 @@ export const modelRatesSchema = z
  * a `none` model they charge nothing: its calls count at them in an agent's
  * monthly budget. `priced` false: no price at all, so they take nothing from
  * it; absent from an older server.
- * `not_carried` beside `litellm`: why migrate left the snapshot's rates out
- * of the operator's own, so the model needs rates before the snapshot leaves
- * the release; `prompt_tiers`, its rates change with the prompt's length.
+ * Nothing answers `not_carried` now; it stays for programs that read it.
  */
 export const settingsModelBillingSchema = z
   .object({

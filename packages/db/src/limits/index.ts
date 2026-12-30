@@ -47,7 +47,6 @@ export {
   topicCallInProgress,
   turnCallOfExchangeIn,
   turnCallsAskedAgainIn,
-  unknownCallHolders,
   unknownPriceJudgeIn,
 } from "./conversation-calls.ts";
 export {

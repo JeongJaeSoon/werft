@@ -10,8 +10,8 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { loginMethods, memberships, userPhotos, users } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { findLiveMembership } from "./identity.ts";
 import { writeUserWorkspaceReceipt } from "./login-settings.ts";
+import { findLiveMembership } from "./member-blocks.ts";
 import { lockedRole } from "./people-locks.ts";
 
 /**

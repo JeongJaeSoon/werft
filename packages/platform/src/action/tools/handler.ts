@@ -1,9 +1,8 @@
 import type {
-  ActionRefusal,
   ActionResult,
   GITHUB_MCP_TOOL_ARGUMENTS,
   GitHubMcpTool,
-  GitHubSwitchesResponse,
+  ReadMergeStatusResponse,
   ReceiptActor,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
@@ -37,8 +36,8 @@ export type ToolContext = {
   receiptActor: ReceiptActor;
   sessionId: string;
   attemptId: string;
-  /** The agent's GitHub switches as this call was judged. */
-  switches: GitHubSwitchesResponse;
+  /** Whether the agent may merge, as this call was judged. */
+  mergingHere: ReadMergeStatusResponse["merging_here"];
   /** What is left of `seconds` counted from the start of the whole call. */
   waitLeft: (seconds: number | undefined) => { waitMs?: number };
 };
@@ -47,7 +46,7 @@ export type ToolArguments<Tool extends GitHubMcpTool> = z.infer<
   (typeof GITHUB_MCP_TOOL_ARGUMENTS)[Tool]
 >;
 
-/** One tool's body: the parsed arguments in, the result envelope out. */
+/** One tool's body: the parsed arguments in, the result out; it throws what failed. */
 export type ToolHandler<Tool extends GitHubMcpTool> = (
   context: ToolContext,
   args: ToolArguments<Tool>,
@@ -59,8 +58,4 @@ export type ToolHandlers = { [Tool in GitHubMcpTool]: ToolHandler<Tool> };
 export const done = (result: unknown): ActionResult<unknown> => ({
   ok: true,
   result,
-});
-export const refused = (refusal: ActionRefusal): ActionResult<unknown> => ({
-  ok: false,
-  refusal,
 });

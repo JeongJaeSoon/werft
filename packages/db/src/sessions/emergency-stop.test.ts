@@ -79,6 +79,7 @@ import {
   testWorkerGateway,
   workerOf,
 } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -419,7 +420,9 @@ async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   // What a new worker is told ahead of an input is cut-off-input's to test.
-  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  const message = withoutLastTurn(
+    next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, ""),
+  );
   return { ...next.input, message };
 }
 

@@ -1,5 +1,11 @@
 import { createHash } from "node:crypto";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { packageHashes } from "@werft-ai/system/package-advisories";
+import { tells } from "../credential-told.ts";
 import type { LockfileMiss, Release } from "./judge.ts";
 
 /**
@@ -276,43 +282,43 @@ const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A packages route's refusal: a JSON `error`, which npm appends to the line
- * it prints, or plain text.
+ * A packages route's refusal: as the string of a JSON `error`, which npm
+ * appends to the line it prints, or as the body itself.
  */
 export function packageRefusal(
-  error: string,
+  told: AgentError,
   registry = "npm",
   status = 403,
 ): Response {
-  return PLAIN_REFUSALS.has(registry)
+  const error = agentErrorJson(told);
+  const response = PLAIN_REFUSALS.has(registry)
     ? new Response(`${error}\n`, {
         status,
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
     : Response.json({ error }, { status });
+  return tells(response, told);
 }
 
 /**
- * The refusal a version known to be malicious gets, or, without a version,
- * a listing of a package whose every version is.
+ * Of a version known to be malicious, or, without a version, of a package
+ * whose every version is.
  */
-export function maliciousReply(
-  read: { registry: string; name: string; version?: string | undefined },
+export function maliciousError(
+  { name, version }: { name: string; version?: string | undefined },
   advisory: { id: string; everyVersion: boolean },
-): Response {
-  const { registry, name, version } = read;
-  const what =
-    version === undefined ? `Every version of ${name}` : `${name}@${version}`;
-  const next =
-    version === undefined
-      ? "Use another package"
-      : advisory.everyVersion
-        ? "Every version of it is, so use another package"
-        : "Use another version, or another package";
-  return packageRefusal(
-    `${what} is known to be malicious (${advisory.id}) and is not installed here. ${next}`,
-    registry,
-  );
+): AgentError {
+  const other =
+    version === undefined || advisory.everyVersion
+      ? "Every version of it is"
+      : "Other versions of it are not";
+  return agentError("PACKAGE_MALICIOUS", {
+    fill: {
+      package: version === undefined ? name : `${name}@${version}`,
+      advisory: advisory.id,
+      other,
+    },
+  });
 }
 
 const LOCKFILE_MISSES: Readonly<Record<LockfileMiss, string>> = {
@@ -325,19 +331,21 @@ const LOCKFILE_MISSES: Readonly<Record<LockfileMiss, string>> = {
 export function lockfileNote(miss: LockfileMiss | undefined): string {
   return miss === undefined
     ? ""
-    : `; the default branch's lockfile ${LOCKFILE_MISSES[miss]}, so it waits as any new release does`;
+    : ` The default branch's lockfile ${LOCKFILE_MISSES[miss]}, so it waits as any new release does.`;
 }
 
-/** The refusal a download of a young release gets. */
-export function heldReply(
+/** Of a young release, refused or left out of a listing. */
+export function tooNewError(
   name: string,
   version: string,
   publishedAt: number,
   days: number,
-  registry = "npm",
   note = "",
-): Response {
+): AgentError {
   const from = new Date(publishedAt + days * DAY_MS).toISOString();
-  const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})${note}`;
-  return packageRefusal(error, registry);
+  const date = new Date(publishedAt).toISOString();
+  return agentError("RELEASE_TOO_NEW", {
+    fill: { package: name, version, date, days, from, note },
+    retryAfter: from,
+  });
 }

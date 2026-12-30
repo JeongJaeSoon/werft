@@ -503,6 +503,14 @@ describe("a delete of a conversation's records", () => {
       });
       expect(made.outcome).toBe("handed");
     }
+    const { rows: written } = await client.query(
+      `SELECT actor ->> 'actor_user_id' AS asker,
+         target_ref #>> '{resource,id}' AS conversation
+       FROM receipts WHERE operation = 'hand_off_work' ORDER BY created_at`,
+    );
+    expect(written).toEqual(
+      [DELETED, KEPT].map(({ id }) => ({ asker, conversation: id })),
+    );
     await removeConversationRecords(db, {
       conversationId: DELETED.id,
       upTo: new Date(Date.now() + 1_000).toISOString(),

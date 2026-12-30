@@ -166,6 +166,7 @@ const releaseJobs = [
   "release-gate",
   "release-stage",
   "chart-release",
+  "release-candidate",
   "release-approve",
   "release-tag",
   "promote-release",
@@ -454,6 +455,7 @@ describe("the release jobs of a main run", () => {
     expect(jobs["release-gate"]?.steps.map((step) => step.run)).toEqual([
       undefined,
       ".github/scripts/release-auto.sh person",
+      ".github/scripts/release-auto.sh reviewers",
       ".github/scripts/release-auto.sh ci",
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
@@ -466,9 +468,9 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh free",
     ]);
     expect(
-      (jobs["release-gate"]?.steps[3] as { if?: string } | undefined)?.if,
+      (jobs["release-gate"]?.steps[4] as { if?: string } | undefined)?.if,
     ).toBeUndefined();
-    expect(jobs["release-gate"]?.steps[3]?.env?.EVENT).toBe(
+    expect(jobs["release-gate"]?.steps[4]?.env?.EVENT).toBe(
       "$" + "{{ github.event_name }}",
     );
     expect(jobs["release-gate"]?.permissions).toEqual({
@@ -494,6 +496,30 @@ describe("the release jobs of a main run", () => {
     // Every Debian source is verified, not only warned about, before the approval.
     expect(jobs["sources-release"]?.env?.RELEASE_REF).toBe(
       "refs/tags/${{ needs.release-detect.outputs.tag }}",
+    );
+  });
+
+  test("once approved, it asks for a reviewer and the confirmation before it succeeds, with no right to write", () => {
+    const approve = jobs["release-approve"];
+    expect(needsOf("release-approve")).toContain("release-candidate");
+    expect(approve?.permissions).toBeUndefined();
+    expect(approve?.steps.flatMap((step) => step.run ?? [])).toEqual([
+      ".github/scripts/release-auto.sh reviewers",
+      'bun .github/scripts/release-pr.ts confirmed "$TAG" published chart-out',
+    ]);
+    for (const step of approve?.steps ?? []) {
+      expect(step).not.toHaveProperty("if");
+      expect(step).not.toHaveProperty("continue-on-error");
+    }
+    // What the summary says to confirm is read from the same two artifacts.
+    const artifacts = (name: string) =>
+      jobs[name]?.steps.flatMap((step) => step.with?.name ?? []);
+    expect(artifacts("release-approve")).toEqual([
+      "image-digests-published-release",
+      "chart-release",
+    ]);
+    expect(artifacts("release-candidate")).toEqual(
+      artifacts("release-approve"),
     );
   });
 
@@ -2759,6 +2785,62 @@ echo "{\\"commit\\":\\"c\\",\\"images\\":{\\"control-host\\":$image,\\"worker\\"
       expect(run.code).toBe(1);
       expect(run.err).toContain("could not read who started run 77");
     });
+  });
+
+  describe("reviewers", () => {
+    /** The environment's rules as GitHub answers, through the script's own jq. */
+    const reviewersRun = (rules: object[]) =>
+      sandbox((directory) => {
+        mkdirSync(join(directory, "bin"));
+        writeFileSync(
+          join(directory, "environment.json"),
+          JSON.stringify({ name: "release", protection_rules: rules }),
+        );
+        writeFileSync(
+          join(directory, "bin", "gh"),
+          `#!/usr/bin/env bash
+[ "$1 $2 $3" = "api repos/owner/repo/environments/release --jq" ] || exit 9
+jq -r "$4" "${directory}/environment.json"
+`,
+          { mode: 0o755 },
+        );
+        return sh(directory, [script("release-auto.sh"), "reviewers"], {});
+      });
+    const branch = { type: "branch_policy" };
+
+    test("someone to ask lets the release go on", () => {
+      const run = reviewersRun([
+        branch,
+        {
+          type: "required_reviewers",
+          reviewers: [{ type: "User", reviewer: { login: "kim" } }],
+        },
+      ]);
+      expect(run).toMatchObject({ code: 0, err: "" });
+    });
+
+    test.each([
+      ["no rule", []],
+      ["only a branch rule", [branch]],
+      [
+        "a rule that names nobody",
+        [{ type: "required_reviewers", reviewers: [] }],
+      ],
+    ])("%s releases nothing", (_, rules) => {
+      const run = reviewersRun(rules);
+      expect(run.code).toBe(1);
+      expect(run.err).toContain("has no required reviewer");
+    });
+
+    test("one that cannot be read releases nothing", () =>
+      sandbox((directory) => {
+        fakeGh(directory, [
+          { match: "environments/release", code: 1, out: "HTTP 502" },
+        ]);
+        const run = sh(directory, [script("release-auto.sh"), "reviewers"], {});
+        expect(run.code).toBe(1);
+        expect(run.err).toContain("could not read the release environment");
+      }));
   });
 
   describe("tag", () => {

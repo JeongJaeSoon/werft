@@ -37,6 +37,7 @@ export {
 export { approverCandidatePages } from "./approver-candidates.ts";
 export {
   authzDecisionsAuditSource,
+  decidedTransaction,
   recordDecisionIn,
 } from "./authz-decisions.ts";
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
@@ -53,6 +54,7 @@ export {
   conversationsSeenBy,
   uuidIn,
 } from "./conversation-visibility.ts";
+export { departedPastKeeping, holdPastKeeping } from "./departed-traces.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
@@ -74,6 +76,7 @@ export {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+export { memberSignsIn } from "./member-blocks.ts";
 export {
   hearsMemoryFolder,
   memoryFolderReadBy,
@@ -109,6 +112,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { conversationToldTo, sessionToldTo } from "./place-readers.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
 export {

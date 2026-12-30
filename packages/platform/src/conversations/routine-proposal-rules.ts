@@ -71,8 +71,6 @@ type NamedPlaces = NonNullable<
  * MCP servers; a place named twice is watched once. A name that is none of
  * them, or more than one, refuses the draft. A place with no repository named
  * is of the agent's only one, and refuses it when there is none or several.
- * Past tasks cannot be read by a run yet, so they are left out: only a worker
- * from before that was said names them, and a draft of nothing else is refused.
  */
 export function routineDraftSources(
   named: NamedPlaces,
@@ -83,8 +81,9 @@ export function routineDraftSources(
 ): RoutineDraftSource[] | "unknown_repository" | "unknown_server" {
   const places = new Map<string, RoutineDraftSource>();
   for (const place of named) {
-    if (place.kind === "past_tasks") continue;
-    if (place.kind === "connector") {
+    if (place.kind === "past_tasks") {
+      places.set(place.kind, { kind: place.kind });
+    } else if (place.kind === "connector") {
       const server = serverOf(place.server, usable.servers);
       if (server === undefined) return "unknown_server";
       const { serverId, name } = server;

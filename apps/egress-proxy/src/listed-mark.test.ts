@@ -70,8 +70,9 @@ function marking(
 const UNREAD: UnlistedReply = {
   kind: "reply",
   status: 503,
-  message: "allow list could not be read",
-  head: "retry-after: 1\r\n",
+  message: expect.stringContaining('"code":"address_not_checked"'),
+  head: expect.stringMatching(/^retry-after: 1\r\n/),
+  error: expect.objectContaining({ code: "address_not_checked" }),
 };
 
 describe("the question about a destination on the proxy's own lists", () => {

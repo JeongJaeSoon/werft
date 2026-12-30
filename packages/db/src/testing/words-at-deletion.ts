@@ -103,6 +103,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Its note goes as it ends, or with a deletion where a restart ended it.
   agent_waits:
     "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
+  agent_work_reads: "channel_ids",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
@@ -131,7 +132,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // What they handed to another agent, and what the two wrote.
   agent_handoffs:
-    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason",
+    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason end_detail",
   handoff_lines: "channel_id look",
   handoff_messages: "written_key -body sources text_authors",
   handoff_wakes: "told",
@@ -294,7 +295,10 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   login_methods: "issuer subject email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
+  mcp_token_revocations:
+    "subject account_email oauth token nonce ciphertext wrapped_key key_ref",
   member_teams: "name managing_slack_channel_id",
+  memberships: "disabled_via blocked_via",
   password_resets: "token_hash",
   provider_connections:
     "id definition credential_source replaces_auth models model_families carried_auth billing_overrides",
@@ -303,6 +307,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   retired_catalog_mcp: "name url credential_ref",
   secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
+  slack_account_states: "team_id slack_user_id",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
   slack_apps:

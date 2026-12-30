@@ -182,6 +182,8 @@ import {
   egressRequestFileQuerySchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
+  accountAskParamsSchema,
+  answerAccountAskRequestSchema,
   endingNoticeParamsSchema,
   endSessionPushRequestSchema,
   eraseMemoryRevisionParamsSchema,
@@ -366,8 +368,12 @@ import {
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberPhotoQuerySchema,
+  memberDepartureSchema,
+  memberTokenRevocationParamsSchema,
   memberUserParamsSchema,
   memberViewSchema,
+  unblockMemberResponseSchema,
+  confirmMemberTokenRevokedResponseSchema,
   memoryCeilingSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
@@ -784,6 +790,7 @@ const requestComponents = {
   ListFollowUpsQuery: listFollowUpsQuerySchema,
   ListWatchesQuery: listWatchesQuerySchema,
   RearmSessionWaitRequest: rearmSessionWaitRequestSchema,
+  AnswerAccountAskRequest: answerAccountAskRequestSchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   EgressRequestFileQuery: egressRequestFileQuerySchema,
@@ -1035,6 +1042,9 @@ const responseComponents = {
   AcceptInviteResponse: acceptInviteResponseSchema,
   ListMembersResponse: listMembersResponseSchema,
   MemberView: memberViewSchema,
+  MemberDeparture: memberDepartureSchema,
+  UnblockMemberResponse: unblockMemberResponseSchema,
+  ConfirmMemberTokenRevokedResponse: confirmMemberTokenRevokedResponseSchema,
   SetAccessResponse: setAccessResponseSchema,
   ListSessionPushesResponse: listSessionPushesResponseSchema,
   ListPullRequestsResponse: listPullRequestsResponseSchema,
@@ -7768,7 +7778,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's managers, the people in its managing team and additional teams, and the workspace's owners; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_manager`), or was doing so for an agent with no manager when you administer the workspace (`owner`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty, and `pushable` is false where a push to GitHub cannot keep the work, because the session has no repository or the work is too large). Only those Slack could not tell you of are listed, and one told to you as a manager of the agent or of the workspace only while you still are one. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: unless you asked for the work, you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's managers, the people in its managing team and additional teams, and the workspace's owners; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer use the agent or the session) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions cut off while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own or for a person who is no longer a member (`agent_manager`), or was doing so for an agent with no manager when you administer the workspace (`owner`), whose result nobody could confirm. `cause` says what cut it off: `closed` (a person ended the session; GET /v1/sessions/{id} names the work in `unconfirmed_work`), `wait_expired` (a request its turn waited on expired with no answer; the session is still open), `cut_off` (its turn was cut off midway; the session is still open, and goes on from its last save once you write in it) or `saves_failing` (nothing was cut off yet: the open session cannot be saved, and its unsaved work is given up if that goes on; `work_kinds` is empty, and `pushable` is false where a push to GitHub cannot keep the work, because the session has no repository or the work is too large). Only those Slack could not tell you of are listed, and one told to you as a manager of the agent or of the workspace only while you still are one. `ended_at` is when the session was first asked to end or the turn ended, and `session` is null for one you cannot see now: unless you asked for the work, you then get the kinds of the work in `work_kinds`, which is empty otherwise, and `session_id` is null. `agent_name` is null for an agent you are not told of by name. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. `account_notices` lists what Slack asked you about an account of an MCP server that work of yours stopped for: `need` is `choose` (whether to use your own account there), `connect` (there is none to use) or `reconnect` (its connection ended). `account` says whose you can connect, and is null when someone else has to. `answers` names what POST /v1/account-asks/{id}/answer takes, and is empty for one that goes once the account is there. One to connect leaves the list a day after it was asked (`expires_at`); one to choose stays until you answer. These three fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -9065,7 +9075,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Change a member's role",
     description:
-      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last live owner (409 LAST_OWNER), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`) or whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `change_member_role` receipt when the role changes.",
+      "When several apply, the first answers: no `member.manage` (403 FORBIDDEN), your own role (403 SELF_PROTECTED), no such member (404), a suspended account (409 ACCOUNT_DISABLED), a disabled membership (409 MEMBER_DISABLED), the role it already has (200, nothing written), demoting the workspace's last owner who can sign in, one whose login is blocked not counted (409 LAST_OWNER), demoting the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`) or whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `change_member_role` receipt when the role changes.",
     auth: "session",
     body: "UpdateMemberRequest",
     success: { status: 200, schema: "MemberView" },
@@ -9138,7 +9148,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace and the pending invites they sent to it are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Owners may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live owner 409 LAST_OWNER. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live owner (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt, which names the revoked invites in `revoked_invite_ids`, unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no active manager: `agents_left_without_manager` names them. The active people of their teams still answer what they ask; an owner names a manager.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace, their linked Slack and GitHub accounts, their own MCP connections and the pending invites they sent to it are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. What they had an agent wait for or come back to ends too. The services of their MCP connections are asked to revoke the tokens, for up to a day (`token_revocations` of the member list). Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Owners may end them from `GET /v1/workspace/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last owner who can sign in 409 LAST_OWNER: one whose login is blocked is not counted. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last owner who can sign in (409), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`), whoever else still signs in with a password while that is closed (`emergency_login`). Writes a `disable_member` receipt, which names the revoked invites in `revoked_invite_ids`, unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no active manager: `agents_left_without_manager` names them. The active people of their teams still answer what they ask; an owner names a manager.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -9159,7 +9169,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions and personal keys stay revoked: the person signs in again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -9168,6 +9178,75 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN", "SELF_PROTECTED"],
       409: ["ACCOUNT_DISABLED"],
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/departure",
+    operationId: "getMemberDeparture",
+    tag: "Members",
+    summary: "What a member's leaving would leave the team to see to",
+    description:
+      "Signed-in workspace owners (`member.manage`). As it is now: the agents that would have no active manager without the member, and how many invites they sent would be canceled if they were disabled or stopped being an owner. A user who is no member of the workspace answers 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemberDeparture",
+      description: "What there is to see to; both are empty when nothing is.",
+      example: {
+        agents_without_manager: [
+          { id: EXAMPLE_AGENT_ID, name: "Support triage" },
+        ],
+        pending_invites: 2,
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/unblock",
+    operationId: "unblockMember",
+    tag: "Members",
+    summary: "Let a blocked member sign in again",
+    description:
+      "For a member whose sign-ins Werft blocked because their Slack account was deactivated and the workspace cannot do without them. Personal API keys that ended stay revoked. The same deactivation does not block them again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), not blocked (200, nothing written). Writes an `unblock_member` receipt when a block was lifted (`receipt_id` null otherwise).",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "UnblockMemberResponse",
+      description: "The member, who can sign in again.",
+      example: {
+        member: {
+          user_id: EXAMPLE_USER_ID,
+          email: "ada@example.com",
+          display_name: "Ada Owner",
+          role: "owner",
+          disabled_at: null,
+          created_at: "2026-10-23T09:00:00Z",
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    errorCodes: { 403: ["FORBIDDEN", "SELF_PROTECTED"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/token-revocations/{revocation_id}/confirm",
+    operationId: "confirmMemberTokenRevoked",
+    tag: "Members",
+    summary: "Say a token was cut off by hand",
+    description:
+      "Signed-in workspace owners (`member.manage`). Takes an `unconfirmed` entry off a disabled member's `token_revocations`, once somebody cut the connection off at the service itself. Werft asks the service nothing. An entry still `revoking`, or already gone, answers 404. Writes a `confirm_mcp_token_revoked` receipt.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ConfirmMemberTokenRevokedResponse",
+      description: "The entry is off the list.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -11769,7 +11848,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What agents are watching, newest first",
     description:
-      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer use the agent or the session), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's owners, the agent's managers and the people in its managing team and additional teams see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer use the agent or the session), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's owners, the agent's managers and the people in its managing team and additional teams see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through, or, as `server_updated`, is not known to have. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListWatchesQuery",
     success: {
@@ -11906,6 +11985,22 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     success: { status: 204, description: "Marked as seen." },
     errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/account-asks/{id}/answer",
+    operationId: "answerAccountAsk",
+    tag: "Pending requests",
+    summary: "Answer a question about your own account",
+    description:
+      "Answers one of `account_notices` in GET /v1/pending-requests with an answer its `answers` names. `use` goes on with the work you asked for in Slack with your own account of the MCP server, and shows you each answer before it is posted to the thread; `decline` leaves it undone. The work starts shortly after. Taken once, wherever it is given: a question already answered here or in Slack, or one that takes no answer any more, answers 409 `REQUEST_EXPIRED`. Only the person who was asked may call this; for anyone else it answers 404. Signed in; API keys are refused.",
+    auth: "session",
+    body: "AnswerAccountAskRequest",
+    requestExample: { choice: "use" },
+    success: { status: 204, description: "Taken." },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REQUEST_EXPIRED"] },
     idempotent: false,
   },
   {
@@ -17595,6 +17690,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path.startsWith("/v1/waits/{wait_id}/")) return waitParamsSchema;
   if (path === "/v1/session-endings/{id}/seen") return endingNoticeParamsSchema;
+  if (path === "/v1/account-asks/{id}/answer") return accountAskParamsSchema;
   if (path === "/v1/task-proposals/{proposal_id}/skip") {
     return skipTaskProposalParamsSchema;
   }
@@ -17627,6 +17723,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;
   if (path === "/v1/members/{user_id}/api-keys/{key_id}/revoke") {
     return memberApiKeyParamsSchema;
+  }
+  if (path.includes("/token-revocations/{revocation_id}")) {
+    return memberTokenRevocationParamsSchema;
   }
   if (path.startsWith("/v1/members/{user_id}")) return memberUserParamsSchema;
   if (path.startsWith("/v1/users/{user_id}")) return memberUserParamsSchema;

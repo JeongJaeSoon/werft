@@ -65,7 +65,8 @@ async function sawTheirsAlone(
                 '$.*[*] ? (!exists(@.input_id) || exists(@.ts))'), false)
             -- One that ended before it called its model saw nothing.
             AND (p.turn_id IS NULL AND ct.state = 'no_decision' OR COALESCE(
-              p.read_tools = '{}' AND ct.memory_folder_ids = '{}', false))
+              p.read_tools = '{}' AND NOT p.read_internal
+              AND ct.memory_folder_ids = '{}', false))
             AND NOT EXISTS (SELECT 1 FROM conversation_turn_channel_reads cr
               WHERE cr.turn_id = ct.id))
       ) AND NOT EXISTS (

@@ -1,3 +1,4 @@
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { unanswered } from "@werft-ai/system/upstream-http";
 import type { PackagesOff } from "./authorizer-refusals.ts";
 import { s3Error } from "./credential-bodies.ts";
@@ -5,7 +6,6 @@ import {
   BUDGET_EXCEEDED,
   BUDGET_EXCEEDED_ERROR_CODE,
   BUILTIN_RETRY_AFTER_SECONDS,
-  PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   TURN_STOPPED,
   UNDECIDED_RETRY_AFTER_SECONDS,
@@ -13,6 +13,7 @@ import {
 } from "./credential-constants.ts";
 import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
+import { type Said, saidOf, tells } from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { packageRefusal } from "./package-security/package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
@@ -29,19 +30,31 @@ export function unreached(answer: Response): Response {
 export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   function reply(
     status: number,
-    message: string,
+    said: Said,
     purpose?: EgressPurpose,
   ): Response {
-    if (purpose === "object_store") return s3Error(status, message);
-    return new Response(`${message}\n`, {
+    const words = typeof said === "string" ? said : said.message;
+    if (purpose === "object_store") return s3Error(status, words);
+    // The engine and git show the line as it stands; an agent reads the other
+    // routes' bodies.
+    const whole =
+      typeof said === "string" ||
+      purpose === "provider" ||
+      purpose === "repository"
+        ? words
+        : agentErrorJson(said);
+    const response = new Response(`${whole}\n`, {
       status,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
+    return typeof said === "string" || purpose === "provider"
+      ? response
+      : tells(response, said);
   }
 
   // Retryable, and said so: the client's own retry sends the same request.
-  function retryLater(purpose: EgressPurpose, message: string): Response {
-    const response = reply(503, message, purpose);
+  function retryLater(purpose: EgressPurpose, said: Said): Response {
+    const response = reply(503, said, purpose);
     response.headers.set("retry-after", String(UNDECIDED_RETRY_AFTER_SECONDS));
     return response;
   }
@@ -51,7 +64,10 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
   ): Response {
     // The operator's status names the cause.
-    const response = retryLater(purpose, undecidedMessage(answer.reasonCode));
+    const response = retryLater(
+      purpose,
+      saidOf("unchecked", purpose, undecidedMessage(answer.reasonCode)),
+    );
     const after = answer.retryAfterSeconds;
     if (after !== undefined) response.headers.set("retry-after", `${after}`);
     return response;
@@ -82,7 +98,11 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       ...fields,
       error,
     });
-    const failed = reply(502, "upstream connection failed", purpose);
+    const failed = reply(
+      502,
+      saidOf("unanswered", purpose, "upstream connection failed"),
+      purpose,
+    );
     return unanswered(error) ? unreached(failed) : failed;
   }
 
@@ -95,7 +115,12 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       purpose,
       ...fields,
     });
-    return unread(retryLater(purpose, "too many request bytes in flight"));
+    return unread(
+      retryLater(
+        purpose,
+        saidOf("busy", purpose, "too many request bytes in flight"),
+      ),
+    );
   }
 
   // Given up unread: the body is still on its way, and a request sent after
@@ -111,21 +136,25 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     route: CredentialRoute,
   ): Response | null {
     return error instanceof BodyTooLargeError
-      ? reply(413, "request body too large", route.purpose)
+      ? reply(
+          413,
+          saidOf("too_large", route.purpose, "request body too large"),
+          route.purpose,
+        )
       : null;
   }
 
   function builtinUnavailable(): Response {
-    return new Response(
-      "the control plane is unreachable, probably restarting; retry in a few seconds\n",
-      {
-        status: 503,
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-          "retry-after": String(BUILTIN_RETRY_AFTER_SECONDS),
-        },
-      },
+    const response = reply(
+      503,
+      agentError("ADDRESS_NOT_CONNECTED", {
+        fill: { host: "Werft's own tools" },
+        retryAfter: BUILTIN_RETRY_AFTER_SECONDS,
+      }),
+      "mcp",
     );
+    response.headers.set("retry-after", String(BUILTIN_RETRY_AFTER_SECONDS));
+    return response;
   }
 
   // A refusal in the called API's error shape, so the engine shows why. Its
@@ -158,9 +187,13 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
 
   // The worker reads nothing from it.
   function turnStoppedReply(purpose: EgressPurpose): Response {
-    const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
-    if (purpose !== "provider") return reply(403, message, purpose);
-    return messagesRefusal(message, TURN_STOPPED);
+    if (purpose !== "provider") {
+      return reply(403, agentError("SESSION_STOPPED"), purpose);
+    }
+    return messagesRefusal(
+      `${TURN_STOPPED}: the turn this call is for was stopped`,
+      TURN_STOPPED,
+    );
   }
 
   function packagesOffReply(off: PackagesOff, registry?: string): Response {
@@ -171,16 +204,20 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       agent_id: off.agentId,
       cause: off.cause,
     });
-    const reason = `${PACKAGES_OFF}: ${PACKAGES_OFF_REASONS.get(off.cause ?? "switched_off")}`;
+    const cause = off.cause ?? "switched_off";
+    const error = agentError("PACKAGES_OFF", {
+      fill: { why: PACKAGES_OFF_REASONS.get(cause) ?? cause },
+      next: cause === "switched_off" ? "ask_person" : "stop",
+    });
     const refused = packageRefusal(
-      reason,
+      error,
       registry,
       // Bundler reads a 401 or 403 from any of its fetches as a bad token; a
       // 409 it reports as a failed fetch.
       registry === "rubygems" ? 409 : 403,
     );
     // Bun prints no refusal's body, and its headers under --verbose.
-    refused.headers.set("x-werft-refusal", reason);
+    refused.headers.set("x-werft-refusal", agentErrorJson(error));
     return refused;
   }
 

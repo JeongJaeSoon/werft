@@ -2,6 +2,7 @@ import { createPostgresHandoffLineReader, type Database } from "@werft-ai/db";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
+  handoffLineOutside,
   type LinkedAccountStore,
   type SecretStore,
   type SurfaceBindingStore,
@@ -62,7 +63,7 @@ export function slackHandoffViewer(deps: {
       if (caller.actor?.linkedAccount === undefined) return "unlinked";
       // A refused presser carries no user: nothing of their own is opened.
       const { viewer } = await viewerFor(deps.authorization, caller);
-      return lines.read(
+      const line = await lines.read(
         {
           id: pressed.lineId,
           workspaceId: decision.workspaceId,
@@ -71,6 +72,9 @@ export function slackHandoffViewer(deps: {
         },
         viewer,
       );
+      return line !== null && viewer.userId === null
+        ? handoffLineOutside(line)
+        : line;
     },
   };
 }

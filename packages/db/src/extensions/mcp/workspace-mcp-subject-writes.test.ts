@@ -34,6 +34,7 @@ import {
   workspaceMcpConnections,
   workspaces,
 } from "../../schema.ts";
+import { createPostgresMcpTokenRevocationStore } from "../../secrets/token-revocations.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { allowFor } from "../../testing/member-manage-allow.ts";
@@ -381,7 +382,10 @@ describe("writing a person's workspace MCP connection", () => {
     expect(cut.outcome).toBe("disconnected");
     if (cut.outcome !== "disconnected") return;
     expect(cut.record.connection.state).toBe("none");
-    expect(cut.revocation?.token).toBe(ownRefresh);
+    const booked = await createPostgresMcpTokenRevocationStore(db, key).claim(
+      cut.revocationId ?? "",
+    );
+    expect(booked?.revocation.token).toBe(ownRefresh);
     expect(await secretOwnersOf(serverId)).toEqual([
       `workspace_mcp:${serverId}:workspace`,
       `workspace_mcp:${serverId}:workspace`,
@@ -558,7 +562,7 @@ describe("writing a person's workspace MCP connection", () => {
       serverId,
     });
 
-    expect(cut).toMatchObject({ outcome: "disconnected", revocation: null });
+    expect(cut).toMatchObject({ outcome: "disconnected", revocationId: null });
     expect(await kindsOf(serverId)).toEqual([
       { subject: "workspace", authKind: null },
     ]);
@@ -931,6 +935,7 @@ describe("writing a person's workspace MCP connection", () => {
       service: createWorkspaceMcpService({
         authorization,
         store: connections,
+        tokenRevocations: createPostgresMcpTokenRevocationStore(db, key),
         secretStoreOn: true,
         remote: { http: remote.http, allowsUrl: remote.allowsUrl },
         serverUrlProblem: () => null,

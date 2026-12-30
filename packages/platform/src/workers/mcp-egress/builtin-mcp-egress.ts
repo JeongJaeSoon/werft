@@ -1,3 +1,4 @@
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import { signBuiltinMcpGrant } from "../../action/index.ts";
 import { decideMcpCall, type McpCallRule } from "../../extensions/index.ts";
 import type {
@@ -9,6 +10,7 @@ import {
   forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
+  methodNotRouted,
   refuseMcpCall,
 } from "./mcp-egress.ts";
 
@@ -17,6 +19,7 @@ export type BuiltinMcpJudgment =
   | {
       kind: "refused";
       message: string;
+      agent: AgentError;
       /** Absent: refused with no receipt (the session pins no release). */
       reason?: Extract<McpCallRefusalReason, "server_off" | "no_actor">;
     }
@@ -24,7 +27,7 @@ export type BuiltinMcpJudgment =
       kind: "rule";
       rule: McpCallRule;
       /** What a `tools/call` the rule does not list is refused with. */
-      toolRefused: string;
+      toolRefused: { message: string; agent: AgentError };
     };
 
 /** A built-in server's route: its rule, and the grant its calls carry. */
@@ -67,11 +70,11 @@ export function createBuiltinMcpEgress(
   ): Promise<McpEgressDecision> {
     const refuse = async (
       reason: McpCallRefusalReason | undefined,
-      message: string,
+      { message, agent }: { message: string; agent: AgentError },
     ): Promise<McpEgressDecision> => {
       const { refusals } = audit;
       if (reason === undefined || refusals === undefined) {
-        return forbidden(message);
+        return forbidden(message, agent);
       }
       // Read for the receipt alone: a read that fails still refuses.
       let subject: McpSessionState | null;
@@ -79,20 +82,20 @@ export function createBuiltinMcpEgress(
         subject = await refusals.sessionState(fenced);
       } catch (error) {
         audit.onReceiptError?.(error);
-        return forbidden(message);
+        return forbidden(message, agent);
       }
-      if (subject === null) return forbidden(message);
+      if (subject === null) return forbidden(message, agent);
       return refuseMcpCall(
         refusals,
         subject,
         fenced,
         request,
-        { reason, message },
+        { reason, message, agent },
         audit,
       );
     };
     const judged = await egress.judge(fenced);
-    if (judged.kind === "refused") return refuse(judged.reason, judged.message);
+    if (judged.kind === "refused") return refuse(judged.reason, judged);
     const verdict = decideMcpCall({
       server: request.server,
       rpc: request.rpc,
@@ -102,7 +105,7 @@ export function createBuiltinMcpEgress(
       return refuse(
         verdict,
         verdict === "method_not_routed"
-          ? `JSON-RPC method ${request.rpc.method} is not routed`
+          ? methodNotRouted(request.rpc.method)
           : judged.toolRefused,
       );
     }

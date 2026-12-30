@@ -714,8 +714,7 @@ if [ -n "$FROM_RELEASE" ]; then
       fail "the ${component} runs $(image_of "$component") after the control phase"
   done
   [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the control phase changed the workers to $(env_of scheduler WORKER_IMAGES)"
-  # The first phase ran the migrate Job on the release's image, which may lack
-  # the step that stores this; the scheduler reads the check only by it.
+  # The scheduler reads the check only by what the migrate Job stored here.
   due="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
     "select details->'due' from isolation_checks where kind = 'worker' order by checked_at desc limit 1")"
   echo "isolation checks of the control phase: ${due}"

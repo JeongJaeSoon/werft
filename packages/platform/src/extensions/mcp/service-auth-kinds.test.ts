@@ -58,6 +58,7 @@ function setup(remoteOptions: FakeRemoteOptions = {}) {
   const service = createWorkspaceMcpService({
     authorization: createAuthorizationPolicy(),
     store: memory.store,
+    tokenRevocations: memory.tokenRevocations,
     secretStoreOn: true,
     remote: { http: remote.http, allowsUrl: remote.allowsUrl },
     serverUrlProblem: () => null,

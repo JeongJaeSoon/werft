@@ -6,6 +6,7 @@ import {
   type ConversationTurnTake,
   conversationChannelReadSchema,
   conversationDecisionToolsKnown,
+  conversationReadKind,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -33,6 +34,7 @@ import {
   registerScheduledWorkToolRoute,
   registerWaitToolRoute,
   type ScheduledWorkToolCall,
+  toldAnswer,
   type WaitToolCall,
 } from "../../conversation-follow-up-route.ts";
 import type { RuntimeEnrollmentService } from "../../conversation-runtime-enrollment.ts";
@@ -96,9 +98,12 @@ export function registerConversationRuntimeRoutes(
     /** Whose request lines carry the runtime token's id. */
     logger?: Pick<StructuredLogger, "withContext"> &
       Partial<Pick<StructuredLogger, "warn">>;
+    /** Where a refusal's screens are; left out, the way there in words. */
+    consoleOrigin?: string | null;
     stop?: AbortSignal;
   },
 ) {
+  const { consoleOrigin = null } = deps;
   router.use("*", async (context, next) => {
     // Enrolment takes no bearer of the runtime's or a worker's: its route
     // judges what it was sent, and the token table is not asked.
@@ -304,7 +309,15 @@ export function registerConversationRuntimeRoutes(
       switch (answered.outcome) {
         case "read":
         case "refused":
-          return jsonWithSchema(context, response, answered);
+          return jsonWithSchema(
+            context,
+            response,
+            toldAnswer(
+              conversationReadKind(body.tool),
+              answered,
+              consoleOrigin,
+            ),
+          );
         case "unknown_turn":
           throw new ApiHttpError(404, "NOT_FOUND", "No such turn");
         case "not_holder":
@@ -340,7 +353,11 @@ export function registerConversationRuntimeRoutes(
       switch (answered.outcome) {
         case "accepted":
         case "refused":
-          return jsonWithSchema(context, response, answered);
+          return jsonWithSchema(
+            context,
+            response,
+            toldAnswer("decision", answered, consoleOrigin),
+          );
         case "unknown_turn":
           throw new ApiHttpError(404, "NOT_FOUND", "No such turn");
         case "not_holder":
@@ -422,13 +439,11 @@ export function registerConversationRuntimeRoutes(
     },
   );
 
-  registerFollowUpToolRoute(router, deps.followUpTool, { ownProcess, caller });
-  registerWaitToolRoute(router, deps.waitTool, { ownProcess, caller });
-  registerScheduledWorkToolRoute(router, deps.scheduledWorkTool, {
-    ownProcess,
-    caller,
-  });
-  registerHandoffToolRoute(router, deps.handoffTools, { ownProcess, caller });
+  const runtime = { ownProcess, caller, consoleOrigin };
+  registerFollowUpToolRoute(router, deps.followUpTool, runtime);
+  registerWaitToolRoute(router, deps.waitTool, runtime);
+  registerScheduledWorkToolRoute(router, deps.scheduledWorkTool, runtime);
+  registerHandoffToolRoute(router, deps.handoffTools, runtime);
 }
 
 /**

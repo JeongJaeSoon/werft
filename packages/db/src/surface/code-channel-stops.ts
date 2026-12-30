@@ -4,6 +4,18 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { joinLatestPullRequest } from "../sessions/index.ts";
 
+/** A move the person asked for and Slack has not made is not made; no one is told. */
+export async function refuseCodeChannelsAskedBy(
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE code_channels SET state = 'refused', refusal = 'not_permitted',
+      told_at = now()
+    WHERE workspace_id = ${person.workspaceId}::uuid
+      AND requested_by = ${person.userId}::uuid AND state = 'asked'`);
+}
+
 /**
  * Has the steps an emergency stop met, of the rows `which` says of `cc`, say
  * nothing in Slack, then or once it is over: a move asked for is not made, and

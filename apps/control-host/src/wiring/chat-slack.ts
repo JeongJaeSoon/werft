@@ -2,6 +2,7 @@
 // factories and their types from here and receive the built services as
 // arguments.
 export {
+  type AddressAsker,
   agentSlackBotToken,
   authorizeSlackInput,
   batchAsksFor,
@@ -127,7 +128,9 @@ export {
   SlackOidcRejectedError,
   type SlackOidcTransport,
   SlackOidcUnavailableError,
+  type SlackPeopleDirectoryApi,
   type SlackPerson,
+  SlackRateLimitedError,
   type SlackSecretService,
   type SlackSystemAppService,
   type SlackThreadApi,

@@ -20,6 +20,8 @@ export const MCP_RESERVED_SERVER_NAMES = [
  * it. Nothing turns it off, and no other MCP server takes its name.
  */
 export const WERFT_MCP_SERVER = "werft";
+/** Its tool that writes a session's progress note. */
+export const WERFT_PROGRESS_TOOL = "update_progress";
 /**
  * Every built-in MCP server's name. A new one must be a name no workspace
  * server registers under, and a release policy may not name its tools.

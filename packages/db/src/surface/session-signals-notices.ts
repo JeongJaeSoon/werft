@@ -14,6 +14,10 @@ import type { Database } from "../queries.ts";
 import { agents, sessions, slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { agentAdminsInSlack } from "./agent-admin-dms.ts";
+import {
+  connectionWaitOffers,
+  saidToConnect,
+} from "./connection-wait-offers.ts";
 import { surelyOpensSession } from "./surely-opens-session.ts";
 
 /**
@@ -39,12 +43,39 @@ export async function withoutClosedSession<
   return opens ? row : { ...row, body };
 }
 
-/** Claimed rows as they go out now, in the order they were written. */
+/**
+ * Claimed rows as they go out now, in the order they were written. One about
+ * work that waits for an account offers to connect it to whom may do so now,
+ * and says no more than what stopped it once the work would not go on.
+ */
 export async function asTheyGoOut<
   T extends Parameters<typeof withoutClosedSession>[1] & { seq: number },
 >(db: Database, rows: readonly T[]): Promise<T[]> {
   const going: T[] = [];
-  for (const row of rows) going.push(await withoutClosedSession(db, row));
+  const waitOf = ({ dedupeKey }: T) =>
+    /^(?:dm:)?mcp_refused:.*:wait:([0-9a-f-]{36})$/.exec(dedupeKey)?.[1];
+  const offers = await connectionWaitOffers(
+    db,
+    rows.flatMap((row) => waitOf(row) ?? []),
+  );
+  for (const each of rows) {
+    const row = await withoutClosedSession(db, each);
+    const waitId = waitOf(row);
+    const offer = offers.get(waitId ?? "");
+    going.push(
+      waitId === undefined
+        ? row
+        : {
+            ...row,
+            body: saidToConnect(
+              row.body,
+              offer ?? { server: "", again: false },
+              offer?.account,
+              row.body.locale ?? DEFAULT_USER_LOCALE,
+            ),
+          },
+    );
+  }
   return going.sort((a, b) => a.seq - b.seq);
 }
 

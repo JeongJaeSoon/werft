@@ -277,6 +277,7 @@ const stoppedBefore = (
     tables: {
       egress_cas: none(),
       secret_values: none(),
+      mcp_token_revocations: none(),
       conversation_turn_queue: none(),
     },
     skippedTurnIds: [],

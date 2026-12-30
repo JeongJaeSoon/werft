@@ -6,6 +6,7 @@ import type { WaitArmRequest } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAuditLogReader } from "../access-control/audit-events.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import {
@@ -161,6 +162,44 @@ describe("arming", () => {
     const nextIn = (wait.nextCheckAt?.getTime() ?? 0) - before.getTime();
     expect(nextIn).toBeGreaterThanOrEqual(60_000);
     expect(nextIn).toBeLessThan(120_000);
+  });
+
+  test("the audit log says who had which agent wait, and in which session; a refused call leaves nothing", async () => {
+    const call = await running();
+    const waits = async () =>
+      (
+        await createPostgresAuditLogReader(db).page(
+          world.workspaceId,
+          { action: "arm_wait", agent_id: world.agentId },
+          undefined,
+          10,
+        )
+      ).items;
+    await store().arm(call, request(413, { until: new Date(0) }));
+    expect(await waits()).toEqual([]);
+    const asked = request();
+    await store().arm(call, asked);
+    expect(await waits()).toEqual([
+      expect.objectContaining({
+        actor: {
+          principal_kind: "user",
+          principal_id: idOf(world.asker),
+          user_id: idOf(world.asker),
+          agent_id: world.agentId,
+        },
+        target: { kind: "session", id: world.sessionId },
+        outcome: "succeeded",
+      }),
+    ]);
+    const [written] = await db
+      .select()
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "arm_wait"));
+    expect(written?.result).toEqual({
+      agent_id: world.agentId,
+      wait_id: asked.id,
+      waits_for: "pr_checks",
+    });
   });
 
   test("an end date a person named is taken, and one already past is refused", async () => {

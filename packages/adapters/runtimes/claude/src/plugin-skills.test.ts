@@ -407,8 +407,9 @@ describe("no tool runs in a session whose skills do not match", () => {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
-        permissionDecisionReason:
-          "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.",
+        permissionDecisionReason: expect.stringContaining(
+          "the engine's skills are not those of the session",
+        ),
       },
     });
     await expect(mismatched.ready()).rejects.toThrow("lint:secret");

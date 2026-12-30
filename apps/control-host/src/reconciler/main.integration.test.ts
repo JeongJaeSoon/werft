@@ -118,6 +118,7 @@ integration("reconciler process on PostgreSQL", () => {
       basis: "0".repeat(64),
       instructions: { digest: "", sure: true },
       internal: false,
+      toldWork: false,
       unposted: false,
       unseen: [],
       since: handedOutAt,

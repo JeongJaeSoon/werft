@@ -1,4 +1,7 @@
-import type { SlackInteractionValue } from "@werft-ai/contracts";
+import type {
+  AnswerAccountAskRequest,
+  SlackInteractionValue,
+} from "@werft-ai/contracts";
 import type {
   AskedRequest,
   SurfaceConversationScope,
@@ -73,6 +76,16 @@ export type SlackHome = {
     at: HomeAt,
     move: HomeMove,
   ): Promise<"moved" | "unchanged" | "refused">;
+  /**
+   * Their answer to a question about their account of an MCP server, taken
+   * once. `refused`: it takes none, or is no question of theirs.
+   */
+  answerAccount(
+    person: ConfirmedPerson,
+    at: HomeAt,
+    askId: string,
+    answer: AnswerAccountAskRequest,
+  ): Promise<"taken" | "refused">;
   /**
    * Unlinks an account of the person's own, for every agent. What they asked
    * for through it stops after, whatever comes of this call.

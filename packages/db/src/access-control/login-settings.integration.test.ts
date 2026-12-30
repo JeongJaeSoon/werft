@@ -39,7 +39,6 @@ import {
   bootstrapAdmin,
   consumePasswordReset,
   createWebSession,
-  findLiveMembership,
   issueOperatorPasswordReset,
   issuePasswordReset,
 } from "./identity.ts";
@@ -47,6 +46,7 @@ import { createPostgresInviteStore } from "./invites.ts";
 import { createPostgresLoginMethodStore } from "./login-methods.ts";
 import { createPostgresLoginProviderAdminStore } from "./login-providers.ts";
 import { createPostgresLoginSettingsStore } from "./login-settings.ts";
+import { findLiveMembership } from "./member-blocks.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const KEY = SecretKey.fromHex("ab".repeat(32), "test");

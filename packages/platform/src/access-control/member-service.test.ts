@@ -23,6 +23,15 @@ const member = {
   createdAt: new Date("2026-10-01T00:00:00Z"),
 };
 
+const STORE: MemberStore = {
+  setAccess: async () => ({ outcome: "not_found" }),
+  departureOf: async () => null,
+  unblock: async () => ({ outcome: "not_found" }),
+  confirmTokenRevoked: async () => ({ outcome: "not_found" }),
+  listFrozenSessions: async () => ({ items: [], total: 0 }),
+  listDepartedRequesterSessions: async () => null,
+};
+
 function serviceAnswering(result: SetAccessResult) {
   const calls: Parameters<MemberStore["setAccess"]>[0][] = [];
   const recorded: DecisionEntry[] = [];
@@ -31,12 +40,11 @@ function serviceAnswering(result: SetAccessResult) {
       decisions: { record: async (entry) => void recorded.push(entry) },
     }),
     store: {
+      ...STORE,
       setAccess: async (input) => {
         calls.push(input);
         return result;
       },
-      listFrozenSessions: async () => ({ items: [], total: 0 }),
-      listDepartedRequesterSessions: async () => null,
     },
   });
   return { service, calls, recorded };
@@ -70,8 +78,7 @@ test("the sessions of a departed requester are read through the doors the policy
       privateChannelsOf: async () => ({ ...doors, pending: false }),
     },
     store: {
-      setAccess: async () => ({ outcome: "not_found" }),
-      listFrozenSessions: async () => ({ items: [], total: 0 }),
+      ...STORE,
       listDepartedRequesterSessions: async ({ viewer }) => {
         viewers.push(viewer);
         return { items: [], total: 0 };
@@ -140,6 +147,16 @@ describe("member access", () => {
       ["deny", "role"],
       ["deny", "role"],
     ]);
+    // This store answers NOT_FOUND to whoever reaches it.
+    for (const caller of [asMember, asKey]) {
+      for (const ask of [
+        () => service.getDeparture(caller, ADMIN),
+        () => service.unblockMember(caller, ADMIN),
+        () => service.confirmTokenRevoked(caller, ADMIN, KEY),
+      ]) {
+        await expect(ask()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+    }
   });
 
   test("an allow is left for the store to keep with the change", async () => {
@@ -302,7 +319,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_owner" },
       error(
         "LAST_OWNER",
-        "The workspace must keep at least one live owner",
+        "The workspace must keep at least one owner who can sign in",
         409,
       ),
     ],
@@ -365,11 +382,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         authorization: createAuthorizationPolicy({
           decisions: { record: async () => {} },
         }),
-        store: {
-          setAccess: async () => result as never,
-          listFrozenSessions: async () => ({ items: [], total: 0 }),
-          listDepartedRequesterSessions: async () => null,
-        },
+        store: { ...STORE, setAccess: async () => result as never },
       });
       expect(await answerOf(() => RUN[method](service))).toEqual(expected);
     });

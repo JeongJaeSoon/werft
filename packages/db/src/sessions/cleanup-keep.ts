@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { pushRequestUndecided } from "../action/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -12,9 +11,9 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
  * first that holds:
  * - hidden: an owner hid it with a conversation. Its days stand still until
  *   it is brought back (`unhideSessions`).
- * - person: a request it asked that is neither closed nor expired, or a push
- *   request waiting on a decision. One expired is judged on the clock like
- *   any other, and an answer to it starts the clock again.
+ * - person: a request it asked that is neither closed nor expired. One expired
+ *   is judged on the clock like any other, and an answer to it starts the
+ *   clock again.
  * - running: a turn queued or running, a launch for it holding its slot, a
  *   legacy pod bound to it while it is not closed, or an admission settling.
  *   execution_id and pod_id stay set once the work is gone, so the slot is
@@ -30,8 +29,7 @@ export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
   WHEN ${sessionHiddenByAdmin(sql`s.id`)} THEN 'hidden'
   WHEN EXISTS (SELECT 1 FROM pending_requests pr
       WHERE pr.session_id = s.id AND pr.resolved_at IS NULL
-        AND pr.expires_at > now())
-    OR ${pushRequestUndecided(sql`s.id`)} THEN 'person'
+        AND pr.expires_at > now()) THEN 'person'
   WHEN EXISTS (SELECT 1 FROM turns t
       WHERE t.session_id = s.id AND t.status IN ('queued', 'running'))
     OR EXISTS (SELECT 1 FROM worker_launches wl

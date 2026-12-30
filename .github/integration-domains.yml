@@ -392,6 +392,7 @@ domains:
     docker: true
     inputs:
       - apps/control-host/
+      - apps/docs/content/docs/run-server/self-hosting/upgrade-compose.
       - apps/egress-proxy/
       - apps/worker/
       - packages/adapters/execution/

@@ -38,9 +38,9 @@ import { sendInput } from "../testing/sessions.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
-  askedPush,
   checksSeen,
   endTurn,
+  pushWait,
   saveSessionLimit,
   setWaitBudget,
   turnsOf,
@@ -483,14 +483,14 @@ describe("a wait that goes no further", () => {
       ]);
     });
 
-    test("a push that did not go through is told as that", async () => {
+    test("a push an update ended is told as one not known to have gone through", async () => {
       await read(await afterGuest(), {
         ...checksSeen(),
-        facts: { push_failure: "head_moved" },
+        facts: { push_failure: "server_updated" },
       });
       await wake();
       expect((await lines()).map((line) => line.text)).toEqual([
-        `<@${ASKER}> The push for PR #412 did not go through. Write here and I'll carry on.`,
+        `<@${ASKER}> I can't tell whether the push for PR #412 went through. Write here and I'll carry on.`,
       ]);
     });
 
@@ -762,15 +762,7 @@ describe("a wait that goes no further", () => {
   });
 
   test("a pull request never opened by the end date is told as that, not as checks that did not finish", async () => {
-    const { intentId, branch } = await askedPush(db, world.sessionId);
-    const id = await armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber: null,
-        push: { intentId, branch },
-      },
-    });
+    const id = await pushWait(db, world);
     await waitPastEnd(db, id);
     await wake();
     expect((await lines()).map(({ text }) => text)).toEqual([

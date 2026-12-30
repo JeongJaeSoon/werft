@@ -2,12 +2,17 @@ import {
   PROGRESS_BLOCKED_ON_MAX,
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
+  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { maskAnswer } from "@werft-ai/system";
 import { z } from "zod";
-import { type WerftMcpCall, type WerftMcpPart, werftTool } from "../part.ts";
-
-export const WERFT_PROGRESS_TOOL = "update_progress";
+import {
+  errorResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  werftTool,
+} from "../part.ts";
 
 export type ProgressCall = Pick<WerftMcpCall, "sessionId" | "attemptId">;
 
@@ -43,11 +48,11 @@ const input = z
     ),
     changed: line(
       PROGRESS_TEXT_MAX,
-      "What is different because of this work so far, not which files or steps.",
+      "What is different because of this work so far, not which files or steps. Give it from your first edit on; leave it out while nothing is different.",
     ),
     learned: line(
       PROGRESS_TEXT_MAX,
-      "What you found out that the people need to know. Leave it out once it no longer matters.",
+      "What you found out that the people need to know, such as the cause of a problem. Only what you confirmed, never a guess. Leave it out once it no longer matters.",
     ),
     blocked_on: line(
       PROGRESS_BLOCKED_ON_MAX,
@@ -87,15 +92,7 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
             );
             return written
               ? { content: [{ type: "text", text: "The note is updated." }] }
-              : {
-                  isError: true,
-                  content: [
-                    {
-                      type: "text",
-                      text: "Refused: no turn of this session is running.",
-                    },
-                  ],
-                };
+              : errorResult(agentError("NO_TURN_YET"));
           },
         }),
         writes: true,

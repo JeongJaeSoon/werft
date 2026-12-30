@@ -115,6 +115,12 @@ export type SessionInputParticipation<Part = unknown> = {
   /** Whether the surface holds the session stopped, with its row held. */
   sessionHeld(tx: Database, sessionId: string): Promise<boolean>;
   /**
+   * Whether what the input goes on with was stopped since it was taken up,
+   * with the session's row held: a stop holds it too, so it either finds the
+   * input queued or is found here.
+   */
+  goesOnStopped(tx: Database, from: InputFrom<Part>): Promise<boolean>;
+  /**
    * What the session's new turn is stored with, or that a source it would
    * carry is gone. `from` is null for a turn of the platform's own.
    */
@@ -207,6 +213,21 @@ export function originOf(
   return read;
 }
 
+/** What a stop refuses the input for, with the session's row held. */
+export async function inputStopped(
+  tx: Database,
+  participation: SessionInputParticipation,
+  sessionId: string,
+  from: InputFrom,
+): Promise<{ outcome: "emergency_stopped" } | { outcome: "conflict" } | null> {
+  if (await participation.sessionHeld(tx, sessionId)) {
+    return { outcome: "emergency_stopped" };
+  }
+  return (await participation.goesOnStopped(tx, from))
+    ? { outcome: "conflict" }
+    : null;
+}
+
 const NEEDS_SURFACE =
   "an input from a surface needs that surface's part in the acceptance";
 
@@ -242,6 +263,9 @@ export const withoutSurface: SessionInputParticipation = {
   },
   async lockBeforeSession() {},
   async sessionHeld() {
+    return false;
+  },
+  async goesOnStopped() {
     return false;
   },
   async inputSources() {

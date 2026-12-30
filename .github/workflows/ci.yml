@@ -467,6 +467,35 @@ jobs:
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
 
+  # The same tests on what the next release pull request will hold: the upgrade
+  # notes and the changelog fragments collected into their pages. A problem
+  # only the collected text has shows here, before that pull request. Main's
+  # full manual run alone has it, and no required check waits for it.
+  release-docs:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The history and the tags, which tell the release before.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
+      - name: Collect the next release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun .github/scripts/release-pr.ts prepare
+          git add --all -- .
+      - name: Repository policy and documentation tests
+        run: |
+          files=$(bun .github/scripts/unit-part.ts docs --slice rest)
+          mapfile -t files <<<"$files"
+          bun test --timeout=15000 "${files[@]}"
+
   # Integration domains already run every unit test with their services on.
   # Manual checks keep all shards. The web plan runs only the complement
   # of surface, retaining policy tests without repeating surface files.

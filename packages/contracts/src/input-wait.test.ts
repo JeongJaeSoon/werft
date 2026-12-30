@@ -18,7 +18,6 @@ import {
   parkDeclinedRequestSchema,
   pendingControlRequestSchema,
   pendingControlResponseSchema,
-  requestParkRequestSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./worker-protocol/index.ts";
 
@@ -225,7 +224,7 @@ describe("the worker's park contract", () => {
     ).toBe(false);
   });
 
-  test("a worker declines a park for a reason, or asks for one on its turn", () => {
+  test("a worker declines a park for a reason", () => {
     expect(
       parkDeclinedRequestSchema.safeParse({
         ...scope,
@@ -239,10 +238,6 @@ describe("the worker's park contract", () => {
         pause_control_id: RECEIPT_ID,
         reason: "changed_mind",
       }).success,
-    ).toBe(false);
-    expect(requestParkRequestSchema.safeParse(scope).success).toBe(true);
-    expect(
-      requestParkRequestSchema.safeParse({ ...scope, turn_id: null }).success,
     ).toBe(false);
   });
 

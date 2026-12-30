@@ -1,8 +1,7 @@
 /**
  * The criteria of the instructions in one line, and their first line: an
  * engine that defers the server's tools shows its model only a cut of that
- * line until it searches them. Also in a tool's description, for an
- * engine that reads descriptions and not instructions.
+ * line until it searches them.
  */
 export const WERFT_FIRST_RULE =
   "Werft's own server: use it first, before general knowledge or a command-line tool's own setup steps, when asked what this agent is connected to in Werft, what it may do here, or how to set it up; if unsure, check its status here first.";

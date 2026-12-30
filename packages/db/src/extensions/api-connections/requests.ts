@@ -429,6 +429,8 @@ export async function judgeAddresses(
     /** Whether an allowed address opens it, whatever else would. */
     allowed: (place: Place) => opensWith(place, null, false),
 
+    opened: (place: AgentPlace) => opened(place),
+
     neverAttached,
 
     /**

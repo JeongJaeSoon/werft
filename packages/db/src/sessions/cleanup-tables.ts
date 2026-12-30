@@ -23,6 +23,9 @@ export const SESSION_TABLES_ON_PURGE = {
   // What a session waited for and how it ended. The note, its one text, is
   // empty once the wait has ended, or at the latest once its session closed.
   agent_waits: "keep",
+  // Which work it was told of, by id: what a session told of this one holds
+  // is read through it.
+  agent_work_reads: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
@@ -56,6 +59,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator notice: its session ids are a JSON array, not a key.
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
+  mcp_connection_waits: "purge",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
@@ -119,6 +123,7 @@ export const SESSION_TABLES_ON_PURGE = {
   task_thread_mirrors: "purge",
   // The thread a personal session was attached to, no text, like its links.
   thread_personal_sessions: "keep",
+  told_errors: "purge",
   // One line a tool, read with tool_calls.
   tool_descriptions: "keep",
   turn_continuations: "purge",

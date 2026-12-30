@@ -645,6 +645,7 @@ describe("a repository only the agent's active release allows", () => {
         details: {
           reason_code: "allowed_in_newer_settings",
           receipt_id: "receipt-1",
+          in_new_session: !follows,
         },
       });
       expect(message).toContain(says);

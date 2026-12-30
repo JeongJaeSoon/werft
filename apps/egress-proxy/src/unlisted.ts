@@ -1,5 +1,13 @@
 import { isIP } from "node:net";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import type { EntryRule } from "@werft-ai/system/entry-rules";
+import {
+  agentReply,
+  refusedDestination,
+  toldHost,
+  uncheckedReply,
+  unresolvedReply,
+} from "./agent-reply.ts";
 import { withDeadline } from "./deadline.ts";
 import type { EgressDenial } from "./denial-report.ts";
 import type {
@@ -18,7 +26,7 @@ import {
   NOT_ALLOWLISTED,
 } from "./policy.ts";
 import type { Inspected } from "./proxy-state.ts";
-import { describe, loggedHost, refusalWords } from "./proxy-words.ts";
+import { loggedHost } from "./proxy-words.ts";
 import type { ProxyAuthorization } from "./request.ts";
 
 /**
@@ -27,7 +35,7 @@ import type { ProxyAuthorization } from "./request.ts";
  * it. The proxy writes what comes back; the judging and its logs are here.
  */
 
-export const UNREAD = "allow list could not be read";
+const UNREAD = "allow list could not be read";
 
 /** The client's answer; logged, and reported where that is due, already. */
 export type UnlistedReply = {
@@ -36,6 +44,8 @@ export type UnlistedReply = {
   message: string;
   /** Header lines to add, each ending in CRLF. */
   head?: string;
+  /** What `message` tells the agent. */
+  error?: AgentError;
   /** No verdict, as the authorizer gave no answer: worth asking again. */
   unanswered?: true;
 };
@@ -84,13 +94,13 @@ export type UnlistedRequest = {
 
 /**
  * `token` is the request's egress trace ID, read only off a destination
- * that may be echoed and reported; `words` is the lists' 403 text.
+ * that may be echoed and reported; `words` is the lists' refusal.
  */
 export type Unlisted = (
   request: UnlistedRequest,
   refused: Extract<EgressDecision, { allowed: false }>,
   token: string | undefined,
-  words: string,
+  words: AgentError,
   client: string,
   left: () => number,
 ) => Promise<UnlistedReply | UnlistedOpen>;
@@ -110,7 +120,7 @@ export async function judgeAgain(
     { kind: "connect", host, port, proxyAuthorization },
     { allowed: false, failure: "denied", reason: NOT_ALLOWLISTED },
     token,
-    refusalWords({ host, port }, NOT_ALLOWLISTED, true),
+    refusedDestination({ host, port }, NOT_ALLOWLISTED),
     client,
     left,
   );
@@ -130,13 +140,8 @@ export function createUnlisted(options: {
   inspects?: boolean;
 }): Unlisted {
   const { logger, resolve, forwardAllow } = options;
-  const unread: UnlistedReply = {
-    kind: "reply",
-    status: 503,
-    message: UNREAD,
-    head: "retry-after: 1\r\n",
-  };
-  const unanswered: UnlistedReply = { ...unread, unanswered: true };
+  const unanswered = (request: UnlistedRequest) =>
+    uncheckedReply(request, { unanswered: true });
 
   /**
    * The lists' refusal, told to the authorizer's old denial path when no
@@ -145,7 +150,7 @@ export function createUnlisted(options: {
   function refuse(
     request: UnlistedRequest,
     refused: Extract<EgressDecision, { allowed: false }>,
-    words: string,
+    words: AgentError,
     asked: "unasked" | "older" | "denied",
     token: string | undefined,
   ): UnlistedReply {
@@ -158,9 +163,7 @@ export function createUnlisted(options: {
     };
     if (unresolved) logger.warn("Egress lookup failed", fields);
     else logger.info("Egress denied", fields);
-    if (unresolved) {
-      return { kind: "reply", status: 502, message: refused.reason };
-    }
+    if (unresolved) return unresolvedReply(502, request);
     const destination = { host: request.host, port: request.port };
     // Only off a refused request, and only for the one refusal the
     // allowlist decides: an address the proxy never dials is no one's to
@@ -182,7 +185,7 @@ export function createUnlisted(options: {
     // npm falls back from a GitHub tarball to `git clone` only on an
     // HTTP error, so a refusal answers rather than drops
     // (npm-git-dependency.test.ts).
-    return { kind: "reply", status: 403, message: words };
+    return agentReply(403, words);
   }
 
   /** An allowed address the installation or a credential route holds. */
@@ -197,13 +200,9 @@ export function createUnlisted(options: {
       reason,
       list: "workspace",
     });
-    if (reason === UNREAD) return unanswered;
+    if (reason === UNREAD) return unanswered(request);
     // The reason names addresses inside the installation: logged, not said.
-    return {
-      kind: "reply",
-      status: 403,
-      message: `egress denied: the destination is not reachable directly (${describe({ host: request.host, port: request.port })})`,
-    };
+    return agentReply(403, refusedDestination(request, reason));
   }
 
   /**
@@ -233,11 +232,12 @@ export function createUnlisted(options: {
         reason: readsOnly ? "look_around_on_tunnel" : "entry_rules_on_tunnel",
         list: "workspace",
       });
-      return {
-        kind: "reply",
-        status: 403,
-        message: `egress denied: ${readsOnly ? "a look-around run only reads, and what a tunnel carries cannot be read here" : "this address's entries name methods or paths, which a tunnel does not carry"} (${describe({ host: request.host, port: request.port })})`,
-      };
+      return agentReply(
+        403,
+        agentError(readsOnly ? "ADDRESS_LOOK_AROUND" : "ADDRESS_NOT_READABLE", {
+          fill: { host: toldHost(request) },
+        }),
+      );
     }
     return refuseRead(
       { logger, report: options.reportDenial },
@@ -296,13 +296,13 @@ export function createUnlisted(options: {
         left(),
         `looking up ${request.host} timed out`,
       );
-    } catch (error) {
+    } catch {
       logger.warn("Egress lookup timed out", {
         ...loggedHost(request.host),
         port: request.port,
         list: "workspace",
       });
-      return { kind: "reply", status: 504, message: messageOf(error) };
+      return unresolvedReply(504, request);
     }
     if (!decision.allowed) {
       const unresolved = decision.failure === "unresolved";
@@ -315,12 +315,8 @@ export function createUnlisted(options: {
       if (unresolved) logger.warn("Egress lookup failed", fields);
       else logger.info("Egress denied", fields);
       return unresolved
-        ? { kind: "reply", status: 502, message: decision.reason }
-        : {
-            kind: "reply",
-            status: 403,
-            message: `egress denied: ${decision.reason}`,
-          };
+        ? unresolvedReply(502, request)
+        : agentReply(403, refusedDestination(request, decision.reason));
     }
     let judge: Awaited<ReturnType<ForwardAllow["judge"]>>;
     try {
@@ -339,7 +335,7 @@ export function createUnlisted(options: {
         reason: "the authorizer's addresses are unknown",
         list: "workspace",
       });
-      return unanswered;
+      return unanswered(request);
     }
     for (const address of decision.addresses) {
       const refusal = judge(address);
@@ -412,7 +408,7 @@ export function createUnlisted(options: {
         host: request.host,
         port: request.port,
       });
-      return unread;
+      return uncheckedReply(request);
     }
     const question = {
       token,
@@ -437,11 +433,19 @@ export function createUnlisted(options: {
       return refuse(request, refused, words, "older", token);
     }
     if (answer.kind === "deny") {
-      return refuse(request, refused, words, "denied", token);
+      // On the list, but served by a route no owner opens to the session.
+      const told =
+        answer.reason === "credential_route" &&
+        words.code === "address_not_allowed"
+          ? agentError("ADDRESS_OWN_ROUTE", {
+              fill: { host: toldHost(request) },
+            })
+          : words;
+      return refuse(request, refused, told, "denied", token);
     }
     // Not a verdict on the destination: the client may ask again.
-    if (answer.kind === "unread") return unread;
-    if (answer.kind === "unanswered") return unanswered;
+    if (answer.kind === "unread") return uncheckedReply(request);
+    if (answer.kind === "unanswered") return unanswered(request);
     return open(forwardAllow, request, question, answer.grant, left);
   };
 }
