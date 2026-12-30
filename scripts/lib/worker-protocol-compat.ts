@@ -102,7 +102,9 @@ function message(z: Zod, schema: Schema, io: Io): Message {
  * The protocol a worker of this tree speaks. The baseline keeps both sides
  * as input: what that worker's requests look like before any parse, and what
  * its response parse accepts. The current tree's responses are compared as
- * output, the shape the control-host's parse leaves on the wire.
+ * output, the shape the control-host's parse leaves on the wire. A response's
+ * code-only checks are listed as output on both sides: a transform has no JSON
+ * Schema there alone, so one listed for the current side only is always new.
  */
 export function describeProtocol(
   contracts: ContractsModule,
@@ -115,7 +117,10 @@ export function describeProtocol(
         path,
         {
           request: message(z, request, "input"),
-          response: message(z, response, responseIo),
+          response: {
+            schema: message(z, response, responseIo).schema,
+            opaque: message(z, response, "output").opaque,
+          },
         },
       ]),
     ),
@@ -132,8 +137,8 @@ const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 // Where a schema decides with code that JSON Schema cannot carry. A refine's
-// body is hashed; superRefine, transform and catch bodies are behind zod's
-// own wrappers, so only their place and kind are kept.
+// or transform's own body is hashed, not what it calls; superRefine and catch
+// bodies are behind zod's own wrappers, so only their place and kind are kept.
 export function opaqueParts(schema: Schema, path = "$"): string[] {
   const out: string[] = [];
   const walk = (node: Schema, at: string) => {
@@ -182,7 +187,7 @@ export function opaqueParts(schema: Schema, path = "$"): string[] {
         walk(child("in"), `${at}|in`);
         return walk(child("out"), `${at}|out`);
       case "transform":
-        out.push(`${at} transform`);
+        out.push(`${at} transform ${sha256(String(def.transform))}`);
         return;
       case "catch":
         out.push(`${at} catch`);
