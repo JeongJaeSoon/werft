@@ -25,6 +25,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { dbNow } from "../db-clock.ts";
 import {
   createPostgresRoutineStore,
+  createPostgresSessionControl,
   createPostgresWaitListStore,
   createPostgresWaitReadStore,
   runWaitWakes,
@@ -33,13 +34,23 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberships, sessionStops, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type { FollowUpWorld } from "../testing/follow-ups.ts";
+import {
+  emergencyStopOf,
+  STOP_REACHES,
+  type StopReachName,
+} from "../testing/emergency-stops.ts";
+import { type FollowUpWorld, followUpThread } from "../testing/follow-ups.ts";
 import { idOf, person } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
-import { BY_ROUTINE, type Running } from "../testing/session-at-work.ts";
+import {
+  BY_ROUTINE,
+  type Running,
+  type Worker,
+} from "../testing/session-at-work.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   RESTS,
+  STOPPED_THREAD_TS,
   stoppedThreadOwner,
   stoppedThreads,
 } from "../testing/stopped-threads.ts";
@@ -49,7 +60,9 @@ import {
   setWaitBudget,
   WAIT_SESSION_BUDGET,
 } from "../testing/waits.ts";
-import { cancelWait } from "./wait-store.ts";
+import { cancelTimeOfThread } from "./thread-time.ts";
+import { endWaitsOfHandedWork, endWaitsOfPerson } from "./wait-ends.ts";
+import { cancelWait, moveWait } from "./wait-store.ts";
 
 /**
  * While the work of a session is stopped or a call of it was refused, the time
@@ -57,6 +70,8 @@ import { cancelWait } from "./wait-store.ts";
  */
 
 const NOTE = "check whether the pull request merged";
+/** How what is told of a time that came as the work was stopped begins. */
+const REMINDER = "A reminder you set yourself";
 const HOUR = 3_600_000;
 const STOPPED = { state: "held", heldReason: "work_stopped" } as const;
 
@@ -177,6 +192,23 @@ async function ran(
   return { ...worker, turnId: String(sequence) };
 }
 
+/** A run of a routine in the session, as it is stored. */
+async function routineOf(at: Awaited<ReturnType<typeof atWork>>) {
+  const { workspaceId, agentId } = at.world;
+  const { sessionId } = at.worker;
+  const { id } = await createPostgresRoutineStore(db).create(
+    routineInput(
+      { workspaceId, agentId, installationId: at.installationId, sessionId },
+      { createdByUserId: idOf(owner) },
+    ),
+  );
+  return {
+    ...BY_ROUTINE,
+    requesterId: id,
+    requesterAuth: { method: "routine", slack_user_kind: "member" },
+  } as const;
+}
+
 const closes = (worker: Running) =>
   db
     .update(sessions)
@@ -294,21 +326,30 @@ describe.each([...RESTS])("the time of a session's work a person %s", (how) => {
     expect(await posts()).toBe(before);
   });
 
-  test("turned off meanwhile, it is told no more", async () => {
-    const { worker, world } = await atWork();
-    const id = await setsTime(worker, world);
-    await rests(worker, how);
-    await timeCame(id);
-    await passes();
-    await cancelWait(
-      db,
-      owner.ownerId as WorkspaceId,
-      id,
-      "person",
-      await dbNow(db),
-    );
-    expect((await says(worker)).message).not.toContain(NOTE);
-  });
+  test.each(["before the next words", "with those in line"])(
+    "turned off meanwhile, it is told no more: %s",
+    async (when) => {
+      const { worker, world } = await atWork();
+      const id = await setsTime(worker, world);
+      await rests(worker, how);
+      await timeCame(id);
+      await passes();
+      const inLine = when === "with those in line";
+      if (inLine) await sendInput(db, owner, worker.sessionId, "go on");
+      await cancelWait(
+        db,
+        owner.ownerId as WorkspaceId,
+        id,
+        "person",
+        await dbNow(db),
+      );
+      if (!inLine) await sendInput(db, owner, worker.sessionId, "go on");
+      await work.ends(worker);
+      const { message } = await work.takesTurn(worker);
+      expect(message).toContain("go on");
+      expect(message).not.toContain(REMINDER);
+    },
+  );
 
   test("told in vain, it goes with the turn after", async () => {
     const { worker, world } = await atWork();
@@ -324,22 +365,166 @@ describe.each([...RESTS])("the time of a session's work a person %s", (how) => {
   });
 });
 
-test("one asked for since the stop looks at its time, the session resting on", async () => {
-  const { worker, world, installationId } = await atWork();
-  const { workspaceId, agentId } = world;
-  const routine = await createPostgresRoutineStore(db).create(
-    routineInput(
-      { workspaceId, agentId, installationId, sessionId: worker.sessionId },
-      { createdByUserId: idOf(owner) },
-    ),
+describe("over while the next words are in line, it is told no more", () => {
+  type At = { id: WaitId; worker: Running; world: FollowUpWorld };
+  const workspaceId = () => owner.ownerId as WorkspaceId;
+  test.each<[string, (at: At) => Promise<unknown>]>([
+    [
+      "turned off in its thread",
+      async ({ world }) => {
+        const { agentId } = world;
+        const topicId = await followUpThread(db, world, STOPPED_THREAD_TS);
+        const asker = { kind: "user", id: idOf(owner) };
+        expect(
+          await cancelTimeOfThread(db, { agentId, topicId }, asker),
+        ).not.toBeNull();
+      },
+    ],
+    [
+      "another set in its place",
+      async ({ id }) =>
+        moveWait(db, workspaceId(), id, {
+          to: "ended",
+          reason: "done",
+          now: await dbNow(db),
+        }),
+    ],
+    [
+      "who asked disabled",
+      () =>
+        endWaitsOfPerson(db, {
+          workspaceId: workspaceId(),
+          userId: idOf(owner),
+        }),
+    ],
+    [
+      "the work it was handed over",
+      ({ worker }) => endWaitsOfHandedWork(db, worker.sessionId),
+    ],
+  ])("%s", async (_, ends) => {
+    const { worker, world } = await atWork();
+    const id = await setsTime(worker, world);
+    await rests(worker, "stopped on the web");
+    await timeCame(id);
+    await passes();
+    await sendInput(db, owner, worker.sessionId, "go on");
+    await ends({ id, worker, world });
+    expect((await stateOf(id)).state).toBe("ended");
+    await work.ends(worker);
+    expect((await work.takesTurn(worker)).message).not.toContain(REMINDER);
+  });
+});
+
+describe("an emergency stop over the rest", () => {
+  /** Stopped, turned on again and resumed; the worker that then runs. */
+  async function stopsOver(
+    worker: Running,
+    world: FollowUpWorld,
+    what: StopReachName,
+  ) {
+    const { stop, lift } = await emergencyStopOf(
+      db,
+      { ...world, asker: owner },
+      what,
+    );
+    expect((await stop()).outcome).toBe("stopped");
+    await work.goes["with no word"](worker);
+    expect(["reenabled", "ended"]).toContain((await lift()).outcome);
+    const { sessionId } = worker;
+    const ofIt = eq(sessions.id, sessionId);
+    const [row] = await db
+      .select({ revision: sessions.revision })
+      .from(sessions)
+      .where(ofIt);
+    const { outcome } = await createPostgresSessionControl(db).resumeAtomic({
+      principal: owner,
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      expectedRevision: row?.revision ?? 0,
+      now: new Date(),
+    });
+    expect(outcome).toBe("accepted");
+    const next = await work.nextWorker(sessionId);
+    await db.update(sessions).set({ admissionState: "active" }).where(ofIt);
+    return next;
+  }
+  const told = (text: string) => text.split(NOTE).length - 1;
+  const done = (turn: Running) =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql`UPDATE turns SET status = 'completed'
+        WHERE session_id = ${turn.sessionId}::uuid
+          AND sequence = ${turn.turnId}::int`);
+      await tx.execute(sql`DELETE FROM queue_messages
+        WHERE session_id = ${turn.sessionId}::uuid`);
+    });
+
+  test.each(
+    STOP_REACHES.flatMap((what) => [
+      { what, times: 1, when: "looked at before the next words" },
+      { what, times: 2, when: "once more, looked at before the next words" },
+      { what, times: 1, when: "the next words first" },
+    ]),
+  )(
+    "of the $what, $when: the time that came is told once in all",
+    async ({ what, times, when }) => {
+      const { worker, world } = await atWork();
+      const id = await setsTime(worker, world);
+      await rests(worker, "stopped on the web");
+      await work.ends(worker);
+      await timeCame(id);
+      await passes();
+      const looked = when !== "the next words first";
+      let next: Worker = worker;
+      for (let time = 0; time < times; time += 1) {
+        next = await stopsOver({ ...next, turnId: worker.turnId }, world, what);
+        if (looked) for (let i = 0; i < 3; i += 1) await passes();
+      }
+      await sendInput(db, owner, worker.sessionId, "go on");
+      const word = await work.takesTurn(next);
+      expect(told(word.message)).toBe(looked ? 1 : 0);
+      await done(word);
+      for (let i = 0; i < 4; i += 1) await passes();
+      if (!looked) {
+        const own = await work.takesTurn(next);
+        expect(told(own.message)).toBe(1);
+        expect(own.message).not.toContain(REMINDER);
+        await done(own);
+        await passes();
+      }
+      expect(await stateOf(id)).toMatchObject({
+        state: "ended",
+        endReason: "done",
+      });
+      expect(await work.queued(worker.sessionId)).toEqual([]);
+    },
   );
+
+  test("after the words told of it were stopped too, it is told no more", async () => {
+    const { worker, world } = await atWork();
+    const id = await setsTime(worker, world);
+    await rests(worker, "stopped on the web");
+    await timeCame(id);
+    await passes();
+    const word = await says(worker);
+    expect(told(word.message)).toBe(1);
+    await rests(word, "stopped on the web");
+    await work.ends(word);
+    const next = await stopsOver(word, world, "agent");
+    for (let i = 0; i < 3; i += 1) await passes();
+    expect((await stateOf(id)).endReason).toBe("done");
+    await sendInput(db, owner, worker.sessionId, "and then");
+    expect(told((await work.takesTurn(next)).message)).toBe(0);
+  });
+});
+
+test("one asked for since the stop looks at its time, the session resting on", async () => {
+  const placed = await atWork();
+  const { worker, world } = placed;
+  const byRoutine = await routineOf(placed);
   await rests(worker, "stopped in Slack");
   await work.ends(worker);
-  const run = await ran(worker, {
-    ...BY_ROUTINE,
-    requesterId: routine.id,
-    requesterAuth: { method: "routine", slack_user_kind: "member" },
-  });
+  const run = await ran(worker, byRoutine);
   const id = await setsTime(run, world);
   expect(await stateOf(id)).toMatchObject({ state: "waiting" });
   await timeCame(id);
@@ -403,7 +588,8 @@ describe("a turn alone stopped", () => {
     });
 
   test("the time it set starts no turn, says nothing, and goes with the words it waits for, not another's", async () => {
-    const { worker, world } = await atWork();
+    const placed = await atWork();
+    const { worker, world } = placed;
     const id = await setsTime(worker, world);
     await stopsTurn(worker);
     const before = await posts();
@@ -413,7 +599,11 @@ describe("a turn alone stopped", () => {
     expect(await posts()).toBe(before);
     expect(await stateOf(id)).toMatchObject(STOPPED);
 
+    await work.sends(worker.sessionId, "the run", await routineOf(placed));
     await work.ends(worker);
+    const run = await work.takesTurn(worker);
+    expect(run.message).not.toContain(REMINDER);
+    await work.ends(run);
     await otherSays(worker);
     await passes();
     expect(await stateOf(id)).toMatchObject(STOPPED);

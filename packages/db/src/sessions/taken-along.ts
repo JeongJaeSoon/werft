@@ -85,7 +85,21 @@ export async function settleRest(
     await settleStatus(tx, { sessionId, now });
   }
   // What came of a time goes with the word its own wait is for, while that
-  // wait is open for it.
+  // wait is open for it. A word in line that has it gives it back once the
+  // wait is not: over, held by another stop, or come anew.
+  await tx
+    .update(turns)
+    .set({ takenAlongBy: null })
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.terminalReason, TURN_TAKEN_ALONG_REASON),
+        sql`${turns.takenAlongBy} IN (SELECT q.sequence FROM turns q
+          WHERE q.session_id = ${sessionId}::uuid AND q.status = 'queued')`,
+        sql`EXISTS (SELECT 1 FROM agent_waits w
+          WHERE w.id = ${timeOf(TURNS)} AND NOT ${openForWord(TURNS)})`,
+      ),
+    );
   const wordOfWait = sql`
     SELECT q.sequence FROM turns q
     WHERE q.session_id = w.session_id AND q.status = 'queued'
@@ -96,7 +110,7 @@ export async function settleRest(
     FROM agent_waits w, LATERAL (${wordOfWait}) word
     WHERE h.session_id = ${sessionId}::uuid
       AND h.terminal_reason = ${TURN_TAKEN_ALONG_REASON}
-      AND w.id = ${timeOf(sql.raw("h"))} AND w.state = 'waking'
+      AND w.id = ${timeOf(sql.raw("h"))} AND ${openForWord(sql.raw("h"))}
       AND h.taken_along_by IS DISTINCT FROM word.sequence
       AND ${notTakenYet(sql.raw("h"))}`);
   const [word] = await tx
@@ -122,6 +136,15 @@ export async function settleRest(
 }
 
 const TURNS = sql.raw('"turns"');
+
+/**
+ * Whether the set-aside turn `h` is what a word is to be told of wait `w`, for
+ * a time: the last turn it woke, while it stands.
+ */
+const openForWord = (h: SQL) => sql`(w.state = 'waking' AND NOT EXISTS (
+  SELECT 1 FROM turns anew
+  WHERE anew.session_id = ${h}.session_id AND anew.sequence > ${h}.sequence
+    AND ${timeOf(sql.raw("anew"))} = w.id))`;
 
 /** Whether no turn took the set-aside turn `h` along yet, or only in vain. */
 export const notTakenYet = (h: SQL) => sql`(${h}.taken_along_by IS NULL

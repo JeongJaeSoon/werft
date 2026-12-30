@@ -45,13 +45,13 @@ export const unsavedWorkKo = {
   "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository":
     "서버가 내려가면서 이 작업이 멈췄습니다. 저장된 것이 없어서, 다시 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다.",
   "session.event.unsavedWorkDropped.emergencyStopped":
-    "긴급 정지로 바로 끊겨 마지막에 한 일은 저장하지 못했습니다. 정지를 푼 뒤[다시 시작]을 누르면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
+    "긴급 정지로 바로 끊겨 마지막에 한 일은 저장하지 못했습니다. 정지를 푼 뒤 [다시 시작]을 누르면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.event.unsavedWorkDropped.emergencyStopped.neverSaved":
-    "긴급 정지로 바로 끊겼고 저장된 것이 없습니다. 정지를 푼 뒤말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
+    "긴급 정지로 바로 끊겼고 저장된 것이 없습니다. 정지를 푼 뒤 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. GitHub에 올려 둔 것이 있으면 그대로 있습니다.",
   "session.event.unsavedWorkDropped.emergencyStopped.noRepository":
-    "긴급 정지로 바로 끊겨 마지막에 한 일은 저장하지 못했습니다. 정지를 푼 뒤[다시 시작]을 누르면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일, 나눈 이야기는 에이전트에게 남아 있지 않습니다.",
+    "긴급 정지로 바로 끊겨 마지막에 한 일은 저장하지 못했습니다. 정지를 푼 뒤 [다시 시작]을 누르면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일, 나눈 이야기는 에이전트에게 남아 있지 않습니다.",
   "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository":
-    "긴급 정지로 바로 끊겼고 저장된 것이 없습니다. 정지를 푼 뒤말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다.",
+    "긴급 정지로 바로 끊겼고 저장된 것이 없습니다. 정지를 푼 뒤 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다.",
 };
 
 export const unsavedWorkEn = {
@@ -96,13 +96,13 @@ export const unsavedWorkEn = {
   "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository":
     "This work stopped because its server shut down. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
   "session.event.unsavedWorkDropped.emergencyStopped":
-    "An emergency stop cut this work off at once, so the last of it was not saved. Once the stop is lifted,press [Resume] and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
+    "An emergency stop cut this work off at once, so the last of it was not saved. Once the stop is lifted, press [Resume] and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. Anything already pushed to GitHub is still there.",
   "session.event.unsavedWorkDropped.emergencyStopped.neverSaved":
-    "An emergency stop cut this work off at once, before anything was saved. Once the stop is lifted,your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
+    "An emergency stop cut this work off at once, before anything was saved. Once the stop is lifted, your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. Anything already pushed to GitHub is still there.",
   "session.event.unsavedWorkDropped.emergencyStopped.noRepository":
-    "An emergency stop cut this work off at once, so the last of it was not saved. Once the stop is lifted,press [Resume] and it goes on from the last save ({savedAt}). The agent no longer has the files changed or the conversation held after that.",
+    "An emergency stop cut this work off at once, so the last of it was not saved. Once the stop is lifted, press [Resume] and it goes on from the last save ({savedAt}). The agent no longer has the files changed or the conversation held after that.",
   "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository":
-    "An emergency stop cut this work off at once, before anything was saved. Once the stop is lifted,your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
+    "An emergency stop cut this work off at once, before anything was saved. Once the stop is lifted, your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
 };
 
 export const unsavedWorkJa = {
