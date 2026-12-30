@@ -33,18 +33,20 @@ export function sessionShownToPerson(
 ): SQL {
   const { userId, presentIn } = who;
   const at = sql`sessions.parent_conversation_id`;
-  const usable = agentUsable(
-    db,
-    sql`sessions.workspace_id`,
-    { userId, keyAgentId: null },
-    agentIdOfRelease(sql`sessions.agent_release_id`),
-  );
+  const usable = (agentId: SQL) =>
+    agentUsable(
+      db,
+      sql`sessions.workspace_id`,
+      { userId, keyAgentId: null },
+      agentId,
+    );
+  // The conversation work was handed on in is its giver's agent's.
   const door = sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${presentIn(at)}
       WHEN ${at} IS NULL THEN true
       ELSE EXISTS (SELECT 1 FROM conversations oc WHERE oc.id = ${at} AND (
         (oc.kind = 'dm' AND oc.person_user_id = ${userId})
         OR (oc.kind = 'channel' AND (${presentIn(sql`oc.id`)}
-          OR (${channelKindOf(sql`oc`)} = 'public_channel' AND ${usable})))))
+          OR (${channelKindOf(sql`oc`)} = 'public_channel' AND ${usable(sql`oc.agent_id`)})))))
       END AND ${codeChannelOpenTo(sql`sessions.id`, presentIn)})`;
   const share = sql`(${sql.join(
     [
@@ -60,6 +62,7 @@ export function sessionShownToPerson(
   const rule = sql`(${door} AND ${share})`;
   return sql`EXISTS (SELECT 1 FROM sessions
     WHERE sessions.id = ${who.sessionId}
-      AND (sessions.handed_by_agent_id IS NULL OR ${usable})
+      AND (sessions.handed_by_agent_id IS NULL
+        OR ${usable(agentIdOfRelease(sql`sessions.agent_release_id`))})
       AND ${unlessCleanedUp(andOfGiver(rule, rule))})`;
 }

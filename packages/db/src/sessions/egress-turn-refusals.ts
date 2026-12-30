@@ -2,10 +2,11 @@ import type { SessionViewer } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   addressAskerTold,
-  agentUsable,
   createPostgresSessionShareStore,
   managesAgent,
   sessionShownTo,
+  sessionShownToPerson,
+  uuidIn,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -129,7 +130,7 @@ export async function addressAskersNow(
     others,
   );
   for (const [userId, asked] of theirs) {
-    const seen = await firstSeenBy(db, of, userId, asked);
+    const seen = await firstSeenBy(db, userId, asked);
     if (seen !== null) now.set(userId, seen);
   }
   return now;
@@ -138,28 +139,21 @@ export async function addressAskersNow(
 /** The first of the sessions the person sees, one of no private channel first. */
 async function firstSeenBy(
   db: Database,
-  { workspaceId, agentId }: AgentAddress,
   userId: string,
   asked: readonly RefusedTurn[],
 ): Promise<AskedIn | null> {
   const places = new Map(asked.map((turn) => [turn.sessionId, turn.ownerId]));
   if (places.size === 0) return null;
-  const [use] = rowsOf<{ usable: boolean }>(
-    await db.execute(
-      sql`SELECT ${agentUsable(db, workspaceId, { userId, keyAgentId: null }, sql`${agentId}::uuid`)} AS usable`,
-    ),
-  );
   const shown = async (ids: string[], privateChannels: string[]) => {
     const rows = rowsOf<{ id: string }>(
       await db.execute(sql`
-        SELECT ${sessions.id} AS id FROM ${sessions}
-        WHERE ${sessions.id} = ANY(${sql.param(ids)}::uuid[])
-          AND ${sessionShownTo(db, {
-            userId,
-            apiKeyId: null,
-            agentIds: use?.usable ? [agentId] : [],
-            privateChannels,
-          })}`),
+        SELECT asked.id FROM unnest(${sql.param(ids)}::uuid[]) AS asked (id)
+        WHERE ${sessionShownToPerson(db, {
+          sessionId: sql`asked.id`,
+          userId: sql`${userId}::uuid`,
+          presentIn: (conversationId) =>
+            uuidIn(conversationId, privateChannels),
+        })}`),
     );
     return new Set(rows.map(({ id }) => id));
   };

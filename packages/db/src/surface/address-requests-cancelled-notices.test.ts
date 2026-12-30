@@ -28,6 +28,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
+import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Whoever asked for an address hears that a change of the agent's managing
@@ -358,6 +359,52 @@ test("[보안] an ask goes on only as someone's who may ask for the address then
   await cut(next);
   expect((await askNow())[0]).toBe("cancelled");
 });
+
+test.each([
+  ["they may use both agents", null],
+  ["they may not use the agent that handed it on", "giver"],
+  ["they may not use the agent that does it", "worker"],
+] as const)(
+  "[보안] of work handed on in another agent's public channel, an ask goes on as the next one's while they are shown it: %s",
+  async (_when, closed) => {
+    const [one, two] = [await asker("U0ONE"), await asker("U0TWO")];
+    const id = await asked(one, "a.example.com");
+    await after(two, id);
+    const release = await makeFixtureRelease(db, {
+      workspaceId: world.workspaceId,
+    });
+    const giver = (await releaseAgent(db, release)).agentId;
+    await client.exec(`
+      SET session_replication_role = replica;
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, installation_id,
+        external_surface_id, surface_kind, mode, ceiling_actions,
+        ceiling_disclosure, membership, status)
+      VALUES (gen_random_uuid(), '${world.workspaceId}', '${giver}',
+        '${world.installationId}', 'C0GIVER', 'public_channel', 'on', '{}',
+        'full', 'joined', 'ready');
+      WITH c AS (
+        INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+          channel_id)
+        SELECT gen_random_uuid(), '${world.workspaceId}', '${giver}', 'channel',
+          team_id, 'C0GIVER'
+        FROM slack_installations WHERE id = '${world.installationId}'
+        RETURNING id)
+      UPDATE sessions SET parent_conversation_id = c.id,
+        handed_by_agent_id = '${giver}', handed_share_scope = 'workspace'
+      FROM c WHERE sessions.id = '${world.sessionId}';
+      SET session_replication_role = DEFAULT;`);
+    if (closed !== null) {
+      await client.query(
+        "INSERT INTO agent_usage (agent_id, workspace_id, scope) VALUES ($1, $2, 'private')",
+        [closed === "giver" ? giver : world.agentId, world.workspaceId],
+      );
+    }
+    await cut(one);
+    const now = await askNow();
+    if (closed === null) expect(now).toEqual(["open", idOf(two), null]);
+    else expect(now[0]).toBe("cancelled");
+  },
+);
 
 test("no one who asked for an agent archived since is told the address is allowed", async () => {
   const one = await asker("U0ONE");

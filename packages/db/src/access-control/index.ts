@@ -182,6 +182,7 @@ export {
   turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
+export { sessionShownToPerson } from "./session-shown-to-person.ts";
 export {
   agentSpans,
   openedToLiveTeam,

@@ -610,6 +610,59 @@ describe("who is told what an owner answered", () => {
     );
     expect(await sent()).toEqual([]);
   });
+
+  test.each(["a conversation", "a session"])(
+    "[보안] of work another agent handed on from %s in a public channel, whoever the session's page answers",
+    async (from) => {
+      const giver = (
+        await releaseAgent(
+          db,
+          await makeFixtureRelease(db, { workspaceId: ws }),
+        )
+      ).agentId;
+      const [channel, given] = [crypto.randomUUID(), crypto.randomUUID()];
+      const slackId = `C0${channel}`;
+      await run(
+        "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', 'T0ACME', $4)",
+        [channel, ws, giver, slackId],
+      );
+      await run(
+        "INSERT INTO surface_bindings (id, workspace_id, agent_id, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, membership, status) VALUES (gen_random_uuid(), $1, $2, $3, $4, 'public_channel', 'on', '{}', 'full', 'joined', 'ready')",
+        [ws, giver, installation, slackId],
+      );
+      if (from === "a session") {
+        await run(
+          `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id, created_by_user_id, parent_conversation_id)
+           SELECT $1, $2::text, $2::uuid, 'none', active_release_id, $3, $4 FROM agents WHERE id = $5`,
+          [given, ws, idOf(people.asker), channel, giver],
+        );
+      }
+      await run(
+        "UPDATE sessions SET parent_conversation_id = $2, handed_by_agent_id = $3, handed_from_session_id = $4, handed_share_scope = 'workspace' WHERE id = $1",
+        [sessionId, channel, giver, from === "a session" ? given : null],
+      );
+      const opens = async (who: Who) =>
+        (await refusal(read(people[who]))) === null;
+      await (await decided("asker", "second"))();
+      expect((await written()).map((row) => row.to)).toEqual([
+        "U0asker",
+        "U0second",
+      ]);
+      const again = await decided("asker", "second");
+      await run(
+        "INSERT INTO agent_usage (agent_id, workspace_id, scope) VALUES ($1, $2, 'private')",
+        [giver, ws],
+      );
+      expect([await opens("asker"), await opens("second")]).toEqual([
+        false,
+        false,
+      ]);
+      expect(await sent()).toEqual([]);
+      await client.exec("DELETE FROM slack_outbox");
+      await again();
+      expect(await written()).toEqual([]);
+    },
+  );
 });
 
 describe("what allowing the address would open", () => {
