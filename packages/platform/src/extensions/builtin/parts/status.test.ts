@@ -75,9 +75,13 @@ const connections: StatusConnections = {
     ],
   },
   mcpServers: [
-    { name: "linear", state: "connected" },
-    { name: "notion", state: "sign_in_needed" },
-    { name: "sentry", state: "left_out" },
+    {
+      name: "linear",
+      state: "connected",
+      toolsOff: ["create_issue", "close_issue"],
+    },
+    { name: "notion", state: "sign_in_needed", toolsOff: [] },
+    { name: "sentry", state: "left_out", toolsOff: ["mute_alert"] },
   ],
   skills: [{ name: "review", scope: "workspace" }],
   tools: ["Read", "Bash"],
@@ -335,6 +339,7 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.slack.channels.*": TEAMS,
   "connections.mcp_servers.servers": INSIDE,
   "connections.mcp_servers.servers.*": TEAMS,
+  "connections.mcp_servers.tools_off": INSIDE,
   "connections.skills.skills": INSIDE,
   "connections.skills.skills.*": TEAMS,
   "connections.tools.tools": INSIDE,
@@ -399,6 +404,9 @@ const WORDS: Record<string, readonly Reader[]> = {
   C0PUBLIC: TEAMS,
   notion: TEAMS,
   linear: TEAMS,
+  create_issue: TEAMS,
+  mute_alert: TEAMS,
+  "stays off until a person": INSIDE,
   "review-skill": TEAMS,
   AskUserQuestion: TEAMS,
   "api.stripe.com": OPENS,
@@ -720,7 +728,7 @@ describe("what the status tool answers", () => {
     expect(told).toMatchObject({
       werft_version: "v9.9.9",
       connections:
-        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works), 1 skill.",
+        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works, 3 tools not turned on yet), 1 skill.",
       waits: "You wait for 1 thing.",
       budget: "Not told here.",
     });
@@ -750,6 +758,41 @@ describe("what the status tool answers", () => {
     });
   });
 
+  test("the tools a server added or changed are said with who turns them on: by server to those who may read the agent, as one number to others", async () => {
+    const mcpFor = async (reader: Reader) =>
+      (await asking(READERS[reader])({ about: "connections" })).mcp_servers as {
+        servers: unknown;
+        tools_off: unknown;
+      };
+    const all = {
+      count: 3,
+      reason: expect.stringContaining("You cannot turn them on"),
+      who: "a workspace owner",
+      where: expect.stringContaining("https://werft.example/"),
+    };
+    for (const reader of INSIDE) {
+      const { servers, tools_off } = await mcpFor(reader);
+      expect(tools_off).toEqual(all);
+      expect(servers).toEqual(
+        TEAMS.includes(reader)
+          ? [
+              {
+                name: "linear",
+                state: "connected",
+                tools_off: { count: 2, names: ["create_issue", "close_issue"] },
+              },
+              { name: "notion", state: "sign_in_needed" },
+              {
+                name: "sentry",
+                state: "left_out",
+                tools_off: { count: 1, names: ["mute_alert"] },
+              },
+            ]
+          : 3,
+      );
+    }
+  });
+
   test("an error's id says whether it still stands; one of no error here is not found", async () => {
     const get = asking({ alone: null });
     expect(await get({ error: "e_00000001" })).toMatchObject({
@@ -772,6 +815,7 @@ describe("what the status tool answers", () => {
     const mcpServers = Array.from({ length: 53 }, (_, n) => ({
       name: `server-${n}`,
       state: "connected" as const,
+      toolsOff: [],
     }));
     const told = await asking(
       { alone: MANAGER },

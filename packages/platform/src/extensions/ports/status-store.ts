@@ -62,6 +62,11 @@ export type StatusConnections = {
   mcpServers: readonly {
     name: string;
     state: "connected" | "sign_in_needed" | "left_out";
+    /**
+     * The names of its new or changed tools that stay off until a workspace
+     * owner turns them on. Nothing else of a tool is the server's to say here.
+     */
+    toolsOff: readonly string[];
   }[];
   skills: readonly { name: string; scope: string }[];
   /** The engine tools the release allows. */

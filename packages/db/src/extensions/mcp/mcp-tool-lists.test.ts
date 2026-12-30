@@ -29,6 +29,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../../schema.ts";
+import { sessionStatusReads } from "../../sessions/status-reads.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import {
   fixtureTeam,
@@ -40,6 +41,8 @@ import {
   activateRelease,
   makeFixtureRelease,
 } from "../../testing/spec-pins.ts";
+import { NO_CREDENTIAL_ROUTES } from "../api-connections/requests.ts";
+import { createPostgresWerftStatusStore } from "../builtin/status.ts";
 import { createPostgresAgentWorkspaceMcpStore } from "./agent-workspace-mcp.ts";
 import { listedTo, toolRulesOf } from "./tool-rules.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
@@ -813,6 +816,53 @@ describe("the tools a server lists to each account", () => {
       actor: { actor_user_id: idOf(at.admin) },
     });
     expect(JSON.stringify(saved).match(/tools_off/g)).toHaveLength(1);
+  });
+
+  test("an agent is told its own tools that are off by name alone, with nothing else the server wrote", async () => {
+    const at = await world();
+    const published = { workspaceId: at.ws, agentId: at.agentId };
+    await activateRelease(db, await makeFixtureRelease(db, published));
+    const mark = `mark-${randomUUID()}`;
+    const marked = (tool: { name: string }) => ({
+      ...tool,
+      title: mark,
+      description: mark,
+      inputSchema: { type: "object", properties: { [mark]: { title: mark } } },
+    });
+    const shared = await PLACES.workspace(at);
+    shared.list(read("search"), marked(write("create")), marked(read("look")));
+    await shared.refresh();
+    const own = await PLACES.person(at);
+    own.list(read("search"), marked(read("my_drafts")));
+    await own.refresh();
+
+    const told = async () => {
+      const found = await createPostgresWerftStatusStore(db, {
+        routesOf: async () => NO_CREDENTIAL_ROUTES,
+        minReleaseAgeDays: async () => 7,
+        waits: async () => [],
+        session: sessionStatusReads(db),
+      }).connections({
+        workspaceId: at.ws,
+        agentId: at.agentId,
+        sessionId: null,
+        topicId: randomUUID(),
+        alone: null,
+        outsiders: false,
+        opens: true,
+      });
+      expect(JSON.stringify(found)).not.toContain(mark);
+      return found?.mcpServers.map(({ toolsOff }) => toolsOff);
+    };
+    expect(await told()).toEqual([["create", "look"]]);
+
+    await rule(at, "read_only", { look: "allow" });
+    expect(await told()).toEqual([["create"]]);
+    await at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
+      tool_choices: { create: "block" },
+      expected_tool_choices: {},
+    });
+    expect(await told()).toEqual([[]]);
   });
 
   test("a person turns on what is off in their own list alone, as far as the workspace's rules go", async () => {

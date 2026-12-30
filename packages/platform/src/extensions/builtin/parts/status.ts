@@ -2,6 +2,7 @@ import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
   type AgentPlace,
   agentError,
+  agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
@@ -259,11 +260,18 @@ function connectionsTold(
   const signIns = facts.mcpServers.filter(
     ({ state }) => state === "sign_in_needed",
   );
+  const toolsOff = facts.mcpServers.flatMap((server) => server.toolsOff).length;
+  const ofServers = [
+    ...(signIns.length === 0
+      ? []
+      : [`${signIns.length} without a sign-in that works`]),
+    ...(toolsOff === 0 ? [] : [`${count(toolsOff, "tool")} not turned on yet`]),
+  ].join(", ");
   return {
     line: `GitHub ${spoken(githubState)}, Slack ${spoken(slackState)}, ${count(
       facts.mcpServers.length,
       "MCP server",
-    )}${signIns.length === 0 ? "" : ` (${signIns.length} without a sign-in that works)`}, ${count(facts.skills.length, "skill")}.`,
+    )}${ofServers && ` (${ofServers})`}, ${count(facts.skills.length, "skill")}.`,
     section: {
       state: "told",
       names: seen.names ? "shown" : "hidden",
@@ -302,7 +310,26 @@ function connectionsTold(
         setup: setup.slack,
       },
       mcp_servers: {
-        ...named("servers", facts.mcpServers),
+        ...named(
+          "servers",
+          facts.mcpServers.map(({ toolsOff: off, ...server }) => ({
+            ...server,
+            ...(off.length === 0
+              ? {}
+              : { tools_off: { count: off.length, ...listed("names", off) } }),
+          })),
+        ),
+        ...(toolsOff === 0
+          ? {}
+          : {
+              tools_off: {
+                count: toolsOff,
+                reason:
+                  "The servers added or changed these tools, and each stays off until a person turns it on. You cannot turn them on.",
+                who: agentWhoOf("workspace_owner"),
+                where: agentWhereOf("workspace_mcp", place),
+              },
+            }),
         setup: setup.mcp,
       },
       skills: { ...named("skills", facts.skills), setup: setup.skills },

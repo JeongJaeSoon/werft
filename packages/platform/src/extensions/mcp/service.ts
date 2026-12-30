@@ -76,6 +76,7 @@ import {
   SAVED_SINCE,
   toolRefused,
   UNCHECKED,
+  UNSUPPORTED_KIND,
   WOULD_DISCONNECT,
 } from "./refusals.ts";
 import {
@@ -293,10 +294,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       throw WOULD_DISCONNECT(saved.connections);
     }
     if (saved.outcome === "unsupported_kind") {
-      throw refused(
-        "auth_kind_unsupported",
-        "This release does not support the server's authentication; delete the server, or upgrade",
-      );
+      throw UNSUPPORTED_KIND();
     }
     if (saved.outcome === "oauth_unknown") throw CONNECTION_CHANGED();
     if (saved.outcome !== "saved") throw notDone(saved.outcome);
@@ -628,10 +626,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
             record.authKind !== "none" &&
             record.acceptedAuthKinds.length === 0
           ) {
-            throw refused(
-              "auth_kind_unsupported",
-              "This release does not support the server's authentication; delete the server, or upgrade",
-            );
+            throw UNSUPPORTED_KIND();
           }
           checkUrl(url);
           const network = await judgedNetwork(
@@ -1044,10 +1039,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (result.outcome === "no_credential") throw NO_CREDENTIAL();
       if (result.outcome === "unsupported_kind") {
-        throw refused(
-          "auth_kind_unsupported",
-          "This release does not support the server's authentication; delete the server, or upgrade",
-        );
+        throw UNSUPPORTED_KIND();
       }
       if (result.outcome !== "disconnected") throw notDone(result.outcome);
       return {

@@ -17,6 +17,12 @@ export const UNCHECKED = () =>
     "A workspace owner has to connect this server first: its address is not checked in this installation yet",
   );
 
+export const UNSUPPORTED_KIND = () =>
+  refused(
+    "auth_kind_unsupported",
+    "This release does not support the server's authentication; delete the server, or upgrade",
+  );
+
 /** A tool the request names under `field` that the save refused. */
 export const toolRefused = (
   field: string,
