@@ -264,6 +264,10 @@ const stillHas = scim(async (d) => {
   await d.add(account({ externalId: "e-1", userName: address }));
   return { userName: "second", addresses: [address] };
 }, "in");
+const sharesItsId = scim(async (d) => {
+  await d.add(account({ externalId: "e-2", userName: address }));
+  return { userName: "second", addresses: [address] };
+}, "in");
 const goneAtGoogle = atGoogle(["1", ["kim@example.invalid"], false, true], OFF);
 
 const PLACES: [string, Scene][] = [
@@ -327,8 +331,13 @@ describe("a new account with a member's address", () => {
     ["SCIM: deleted, with no id", deletedWithNoId],
     ["SCIM: on, with another address now", moved],
     ["SCIM: on, with the address too", stillHas],
+    ["SCIM: on, with the address and the id too", sharesItsId],
     ...PLACES.map(([name, scene]): [string, Scene] => [`SCIM: ${name}`, scene]),
     [`SCIM: ${ON_PLACE[0]}`, ON_PLACE[1]],
+    [
+      "SCIM: on, its place left without an id and then given another",
+      inPlace("e-1", [{}, { externalId: "e-2" }], "in"),
+    ],
     ["Google: deleted", goneAtGoogle],
     [
       "Google: on, with another address now",
@@ -375,13 +384,17 @@ describe("a new account with a member's address", () => {
       const other = await unfollowed();
       const { list } = await old(d);
       const tries = async () => {
-        for (const provider of [d.provider, other]) {
+        for (const provider of [other, d.provider]) {
           expect(await signIn(provider, subjects[1])).toBe("address_held");
           await d.store.addressHeld({ issuer: provider.issuer, address });
         }
       };
       await tries();
       expect(await heldTold()).toEqual([address]);
+      // Of the provider that says so, wherever they tried.
+      expect((await waiting()).map((facts) => facts.provider_id)).toEqual([
+        d.providerId,
+      ]);
       await list();
       await tries();
       expect(await accessOf(db, w.member)).toBe(access);
@@ -412,12 +425,39 @@ describe("a new account with a member's address", () => {
     expect(await signIn(d.provider, "s-1")).toBe("in");
   });
 
+  test("one that is off counts where theirs is on at another provider only", async () => {
+    const [d, other] = [
+      await directory(db, key, admin, "google"),
+      await directory(db, key, admin, "scim"),
+    ];
+    await signsInAs(w.member, d.provider.issuer, "1");
+    await d.hears(google("2", [address], false));
+    await other.add(account({ externalId: "e-1", userName: address }));
+    expect(await signIn(other.provider, "s-1")).toBe("address_held");
+  });
+
+  test("one that is off too lets nobody turn the member on", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    await place(d, at, { externalId: "e-1", active: false });
+    await place(d, at, { externalId: "e-2", active: false });
+    expect(await press(false)).toBe("company_account_off");
+  });
+
   test("whoever is joined to another provider already signs in there as before", async () => {
     const d = await directory(db, key, admin, "scim");
     const other = await unfollowed();
     await signsInAs(w.member, other.issuer, "o-1");
     await (await moved.old(d)).list();
     expect(await signIn(other, "o-1")).toBe("in");
+    // A test of the provider says so ahead of the sign-in.
+    expect(
+      await createPostgresLoginProviderAdminStore(db, key).previewEntry({
+        issuer: other.issuer,
+        subject: "o-2",
+        email: address,
+      }),
+    ).toBe("refused");
     expect(await signIn(other, "o-2")).toBe("address_held");
   });
 
@@ -490,7 +530,10 @@ describe("the same account", () => {
   test("its id left out and said again, or its place given back to it, is theirs", async () => {
     const d = await directory(db, key, admin, "scim");
     const at = await d.add(account({ externalId: "e-1", userName: address }));
+    await place(d, at, { active: false });
+    expect(await accessOf(db, w.member)).toBe(OFF);
     await place(d, at, {});
+    expect(await accessOf(db, w.member)).toBe("in");
     await place(d, at, { externalId: "e-1", active: false });
     expect(await accessOf(db, w.member)).toBe(OFF);
     await place(d, at, { externalId: "e-2" });
@@ -505,6 +548,7 @@ describe("the same account", () => {
 describe("once an owner turned the member on", () => {
   const settled: [string, Scene][] = [
     ["SCIM: deleted", deleted],
+    ["SCIM: deleted, with no id", deletedWithNoId],
     ...PLACES.map(([name, scene]): [string, Scene] => [`SCIM: ${name}`, scene]),
     [`SCIM: ${ON_PLACE[0]}`, ON_PLACE[1]],
     ["Google: deleted", goneAtGoogle],
@@ -573,6 +617,20 @@ describe("once an owner turned the member on", () => {
     // It is theirs whatever its address is.
     await d.says(theirs.id, false);
     expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+
+  test("whoever signed in by the new account's own id still does, by no address", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const before = await d.add(
+      account({ externalId: "e-1", userName: address }),
+    );
+    await d.says(before, false);
+    await signsInAs(w.member, d.provider.issuer, "e-2");
+    await d.add(
+      account({ externalId: "e-2", userName: "second", addresses: [address] }),
+    );
+    expect(await press(false)).toBe("changed");
+    expect(await signIn(d.provider, "e-2", { ownsEmail: false })).toBe("in");
   });
 
   test("with two new accounts to choose from, neither is theirs", async () => {
@@ -727,6 +785,20 @@ describe("connected to another company's Google", () => {
     await d.hears(google("1", [address], true));
     await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
     await d.connect("C-1");
+    await d.hears(google("1", [MOVED], true));
+    await d.hears(google("1", [MOVED], false));
+    expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+
+  test("an account that both companies had is the later one's from then on", async () => {
+    const d = await directory(db, key, admin, "google");
+    await d.hears(google("1", [address], true));
+    await d.hears(google("1", [address], false));
+    await d.connect("C-2");
+    await d.hears(google("1", [address], true));
+    expect(await accessOf(db, w.member)).toBe("in");
+    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+    await d.connect("C-2");
     await d.hears(google("1", [MOVED], true));
     await d.hears(google("1", [MOVED], false));
     expect(await accessOf(db, w.member)).toBe(OFF);
