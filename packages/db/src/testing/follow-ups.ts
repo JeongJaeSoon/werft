@@ -154,6 +154,18 @@ export async function followUpSession(
     INSERT INTO sessions (id, workspace_id, owner_id, repository_mode)
     VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid,
       ${world.workspaceId}, 'none')`);
+  await followUpLink(db, world, threadTs, sessionId, agoMs);
+  return sessionId;
+}
+
+/** Has the session be the work of the world's thread, since `agoMs` ago. */
+export async function followUpLink(
+  db: Database,
+  world: Pick<FollowUpWorld, "workspaceId" | "agentId">,
+  threadTs: string,
+  sessionId: string,
+  agoMs = 0,
+): Promise<void> {
   await db.execute(sql`
     INSERT INTO session_links (id, workspace_id, owner_id, session_id,
       installation_id, surface_binding_id, surface_ref, channel_id,
@@ -167,7 +179,6 @@ export async function followUpSession(
     FROM surface_bindings b JOIN agents a ON a.id = b.agent_id
     WHERE b.agent_id = ${world.agentId}::uuid
       AND b.external_surface_id = ${FOLLOW_UP_CHANNEL}`);
-  return sessionId;
 }
 
 /** A post the inbox took in from the thread, `agoMs` before the database's now. */

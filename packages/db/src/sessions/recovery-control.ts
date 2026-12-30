@@ -450,6 +450,7 @@ export function decideRecoveryAtomic(
         };
       }
       await closeSessionRow(tx, session, now);
+      await hold.workClosed(tx, sessionId);
       await hold.stoppedOutside(tx, {
         sessionId,
         kind: "ended",

@@ -37,6 +37,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { armedWait, waitPastEnd, waitWorld } from "../testing/waits.ts";
 import { cancelWait } from "../waits/wait-store.ts";
 import { closeAtomic, taskClosePayloadHash } from "./close-control.ts";
+import { closeWithoutSurface } from "./close-participation.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
 import {
@@ -1987,6 +1988,7 @@ describe("a task's time rules", () => {
         expectedRevision: row?.revision ?? 0,
         reason: null,
         now: new Date(),
+        work: closeWithoutSurface,
       });
       expect(closed.outcome).toBe("accepted");
       expect(await readSessionTask(db, sessionId)).toMatchObject({

@@ -268,6 +268,7 @@ export const TURN_SKELETON = {
   session_id: "keep",
   sequence: "keep",
   message: { emptied: "''" },
+  own_message_length: NULLED,
   status: "keep",
   started_at: "keep",
   ended_at: "keep",

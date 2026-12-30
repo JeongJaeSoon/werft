@@ -233,7 +233,7 @@ async function turnReads(
 /**
  * What sessions read, each with what it goes on from: the one whose words it
  * holds, the turns and the runs that gave it work, the turn that wrote its
- * routine, and both ways, work handed on.
+ * routine, those whose reminders it was told, and both ways, work handed on.
  */
 async function sessionReads(
   db: Database,
@@ -274,6 +274,10 @@ async function sessionReads(
       SELECT r.session_id::text, 'turn', rp.turn_id::text
       FROM routine_runs r JOIN routine_proposals rp ON rp.routine_id = r.routine_id
       WHERE r.session_id = ANY(${ids})
+      UNION ALL
+      SELECT told.session_id::text, 'turn', f.armed_turn_id::text
+      FROM turns told JOIN conversation_follow_ups f ON f.told_turn_id = told.id
+      WHERE told.session_id = ANY(${ids})
       UNION ALL
       SELECT h.giver_session_id::text, 'session', h.receiver_session_id::text
       FROM agent_handoffs h

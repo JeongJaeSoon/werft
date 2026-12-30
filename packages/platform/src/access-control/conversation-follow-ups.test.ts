@@ -119,6 +119,7 @@ function listed(
     endedAt: null,
     heldAt: null,
     sessionId: SESSION,
+    workStopped: false,
     thread: {
       teamId: "T0FOLLOW",
       channelId: "C0FOLLOW",
@@ -424,6 +425,15 @@ describe("who reads an agent's follow-ups", () => {
       ["held", "2026-12-14T03:04:05.000Z"],
       ["pending", null],
     ]);
+  });
+
+  test("an item says that its work was stopped, and nothing of it where it was not", async () => {
+    const { followUps } = service([
+      listed(PUBLIC, { workStopped: true }),
+      listed(PUBLIC),
+    ]);
+    const { items } = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
+    expect(items.map((item) => item.work_stopped)).toEqual([true, undefined]);
   });
 });
 

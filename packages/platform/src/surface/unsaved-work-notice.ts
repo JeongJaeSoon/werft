@@ -403,6 +403,40 @@ export function wentOnFromSaveText(locale: UserLocale, savedAt: Date): string {
   return WENT_ON_COPY[locale](slackDateTime(savedAt));
 }
 
+const STOPPED_UNSAVED_COPY: Record<
+  UserLocale,
+  { saved: (savedAt: string) => string; never: string }
+> = {
+  ko: {
+    saved: (savedAt) =>
+      `긴급 정지로 끊겨 마지막에 한 일은 저장하지 못했어요. 마지막으로 저장한 때(${savedAt})부터 이어서 했고, 그 뒤에 바꾼 파일은 남아 있지 않아요.`,
+    never:
+      "긴급 정지로 끊겼을 때 저장된 것이 없어서 새로 시작했어요. 그 전에 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
+  },
+  ja: {
+    saved: (savedAt) =>
+      `緊急停止で中断されたため、最後に行った作業は保存できませんでした。最後に保存した時点（${savedAt}）から続けました。その後に変更したファイルは残っていません。`,
+    never:
+      "緊急停止で中断されたとき、保存されたものがなかったため、新しく始めました。それまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
+  },
+  en: {
+    saved: (savedAt) =>
+      `An emergency stop cut me off before the last of the work was saved. I went on from the last save (${savedAt}), and the files changed after that are gone.`,
+    never:
+      "An emergency stop cut me off before anything was saved, so I made a new start. I don't remember the work before it, and the files I changed may be gone.",
+  },
+};
+
+/** The same after an emergency stop, which waits for no save; `savedAt` is
+ * null for a session that had none. */
+export function stoppedUnsavedText(
+  locale: UserLocale,
+  savedAt: Date | null,
+): string {
+  const { saved, never } = STOPPED_UNSAVED_COPY[locale];
+  return savedAt === null ? never : saved(slackDateTime(savedAt));
+}
+
 /** One post per time a session waits at its last save. */
 export function waitsAtSaveDedupeKey(
   endingId: string,
