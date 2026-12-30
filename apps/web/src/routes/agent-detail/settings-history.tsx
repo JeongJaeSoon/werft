@@ -164,11 +164,30 @@ export function SettingsHistory({
   const [confirming, setConfirming] = useState<SavedSettings | null>(null);
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
-  const names = usePeopleNames(detail.people);
-  const people = new Map(
-    (detail.people ?? []).map((person) => [person.user_id, person]),
-  );
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
+  const known = [...(detail.people ?? []), ...(activity.data?.people ?? [])];
+  const names = usePeopleNames(known);
+  const people = new Map(known.map((person) => [person.user_id, person]));
+  const nameOf = (userId: string | null | undefined) =>
+    userId
+      ? (names.get(userId) ?? t("agent.settingsHistory.byMember"))
+      : t("agent.settingsHistory.byUnknown");
+  const madeBy = (by: string, userId?: string | null) => {
+    const maker = userId ? people.get(userId) : undefined;
+    return (
+      <TableCell keepOnPhone className={PHONE_LINE}>
+        <span className="flex min-w-0 items-center gap-2">
+          {maker ? (
+            <MemberPhoto
+              name={maker.display_name ?? by}
+              photo={maker.photo_url}
+            />
+          ) : null}
+          <span className="truncate">{by}</span>
+        </span>
+      </TableCell>
+    );
+  };
   const entries: Entry[] = [
     ...used.map(
       (item): Entry => ({ kind: "settings", at: item.created_at, item }),
@@ -245,6 +264,7 @@ export function SettingsHistory({
             <TableBody>
               {entries.map((entry) => {
                 if (entry.kind === "access") {
+                  const { actor } = entry.item;
                   return (
                     <TableRow
                       key={entry.item.id}
@@ -254,8 +274,16 @@ export function SettingsHistory({
                       <TableCell className={WHEN_CELL}>
                         {at(entry.item.created_at)}
                       </TableCell>
-                      {/* The activity feed names no one. */}
-                      <TableCell>—</TableCell>
+                      {actor?.principal.kind === "api_key"
+                        ? madeBy(
+                            t("auditLog.actor.apiKey", {
+                              id: actor.principal.id.slice(0, 8),
+                            }),
+                          )
+                        : madeBy(
+                            nameOf(actor?.actor_user_id),
+                            actor?.actor_user_id,
+                          )}
                       <TableCell keepOnPhone className={WRAPPED_CELL}>
                         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
                           <Text as="span" weight="medium">
@@ -285,13 +313,7 @@ export function SettingsHistory({
                   settings: name,
                   connection: item.connection_id,
                 });
-                const maker = item.created_by
-                  ? people.get(item.created_by)
-                  : undefined;
-                const by = item.created_by
-                  ? (names.get(item.created_by) ??
-                    t("agent.settingsHistory.byMember"))
-                  : t("agent.settingsHistory.byUnknown");
+                const by = nameOf(item.created_by);
                 // Against the settings listed before it, not a hidden save.
                 const previous = previousSettings(used, item);
                 const when = (
@@ -309,17 +331,7 @@ export function SettingsHistory({
                     className={PHONE_ROW}
                   >
                     <TableCell className={WHEN_CELL}>{when}</TableCell>
-                    <TableCell keepOnPhone className={PHONE_LINE}>
-                      <span className="flex min-w-0 items-center gap-2">
-                        {maker ? (
-                          <MemberPhoto
-                            name={maker.display_name ?? by}
-                            photo={maker.photo_url}
-                          />
-                        ) : null}
-                        <span className="truncate">{by}</span>
-                      </span>
-                    </TableCell>
+                    {madeBy(by, item.created_by)}
                     <TableCell keepOnPhone className={WRAPPED_CELL}>
                       <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
                         <SettingsChangesSummary

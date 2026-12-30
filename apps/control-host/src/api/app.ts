@@ -16,6 +16,7 @@ import {
   readyResponseSchema,
   SETTINGS_IMPORT_BODY_MAX_BYTES,
   SKILL_UPLOAD_BODY_MAX_BYTES,
+  WEB_BUILD_HEADER_NAME,
   type WebSessionId,
 } from "@werft-ai/contracts";
 import {
@@ -96,7 +97,7 @@ import {
   routeTemplate,
 } from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
-import { createWebDistHandler } from "./web-dist.ts";
+import { createWebDistHandler, webBuildOf } from "./web-dist.ts";
 
 interface ApiVariables {
   // The alpha partition key; every existing route authorizes on it alone.
@@ -928,6 +929,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       if (context.req.method === "POST") {
         slackEventResponses.count(context.res.status);
       }
+    });
+  }
+  const webBuild = options.webDistDir && webBuildOf(options.webDistDir);
+  if (webBuild) {
+    app.use("/v1/*", async (context, next) => {
+      await next();
+      context.header(WEB_BUILD_HEADER_NAME, webBuild);
     });
   }
   // Ahead of both /v1 routers, so the public routes are bounded too.

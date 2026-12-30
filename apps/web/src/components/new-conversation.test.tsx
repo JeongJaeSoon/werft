@@ -204,11 +204,15 @@ describe("the new conversation dialog", () => {
     expect(
       document.activeElement === within(dialog).getByRole("searchbox"),
     ).toBe(true);
+    expect(dialog.textContent).toContain("에이전트를 고르고 첫 글을 씁니다.");
     cleanup();
 
     start();
-    const { text } = await openDialog();
+    const { dialog: chosen, text } = await openDialog();
     expect(document.activeElement === text).toBe(true);
+    // Nothing is left to pick, so nothing says to.
+    expect(chosen.textContent).toContain("첫 글을 씁니다.");
+    expect(chosen.textContent).not.toContain("고르고");
   });
 
   test("each row says the agent's state once: its dot, or the words that hold it", async () => {

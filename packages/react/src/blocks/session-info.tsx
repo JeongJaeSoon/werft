@@ -92,6 +92,35 @@ function shareShows(
 }
 
 /**
+ * What a session a routine opened says of who asked and where it began: the
+ * routine, and its schedule. Null for one no routine opened.
+ */
+function routineWords(
+  t: BlockText,
+  session: SessionDetailData,
+  routineSchedule: RoutineScheduleText | undefined,
+): { readonly by: string; readonly from: string } | null {
+  const routine = session.routine_source;
+  if (!routine) return null;
+  return {
+    by: t(
+      session.routine_deleted
+        ? "session.head.routineDeletedBy"
+        : "session.head.routine",
+    ),
+    from:
+      "schedule_text" in routine
+        ? t("session.head.routineFrom", {
+            schedule:
+              (session.routine_schedule &&
+                routineSchedule?.(session.routine_schedule)) ??
+              routine.schedule_text,
+          })
+        : t("session.head.routine"),
+  };
+}
+
+/**
  * The head's one line under the title: the agent, who asked, where it was
  * started, its forks, and who sees it. Grey; it wraps on a narrow screen.
  */
@@ -118,34 +147,11 @@ export function SessionHeadLine({
   const parts: { readonly key: string; readonly node: ReactNode }[] = [
     { key: "agent", node: <AgentName session={session} /> },
   ];
-  const routine = session.routine_source;
+  const routine = routineWords(t, session, routineSchedule);
   if (routine) {
-    // A routine asked, and its schedule is where it began.
     parts.push(
-      {
-        key: "by",
-        node: t("session.head.by", {
-          person: t(
-            session.routine_deleted
-              ? "session.head.routineDeletedBy"
-              : "session.head.routine",
-          ),
-        }),
-      },
-      {
-        key: "from",
-        node: t("session.head.from", {
-          channel:
-            "schedule_text" in routine
-              ? t("session.head.routineFrom", {
-                  schedule:
-                    (session.routine_schedule &&
-                      routineSchedule?.(session.routine_schedule)) ??
-                    routine.schedule_text,
-                })
-              : t("session.head.routine"),
-        }),
-      },
+      { key: "by", node: t("session.head.by", { person: routine.by }) },
+      { key: "from", node: t("session.head.from", { channel: routine.from }) },
     );
   } else if (person) {
     const [before, after] = t("session.head.by", { person: "\u0000" }).split(
@@ -282,8 +288,10 @@ export function SessionInfo({
   tokens,
   cost,
   received,
+  routineSchedule,
 }: ShareProps & {
   readonly session: SessionDetailData;
+  readonly routineSchedule: RoutineScheduleText | undefined;
   /** The work it was opened to do, when another agent handed it over. */
   readonly received: HandoffView | undefined;
   readonly title: ReactNode;
@@ -301,6 +309,7 @@ export function SessionInfo({
   const { renderLink } = useWerft();
   const person = session.created_by?.display_name;
   const channel = session.channel;
+  const routine = routineWords(t, session, routineSchedule);
   const ChannelIcon = channel ? CHANNEL_ICON[channel] : null;
   const none = t("sessions.none");
   const items: KeyValueItem[] = [
@@ -331,11 +340,17 @@ export function SessionInfo({
         </span>
       ),
     },
-    { id: "by", label: t("session.info.requester"), value: person || none },
+    {
+      id: "by",
+      label: t("session.info.requester"),
+      value: routine?.by ?? (person || none),
+    },
     {
       id: "from",
       label: t("session.info.source"),
-      value: channel ? (
+      value: routine ? (
+        routine.from
+      ) : channel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {ChannelIcon ? <ChannelIcon className="size-3.5 shrink-0" /> : null}
           {channel === "slack"

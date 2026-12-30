@@ -390,6 +390,7 @@ export function MembersScreen() {
           />
           <CursorListFailure list={members} />
           <ListPagination list={listed} />
+          <Text variant="meta">{t("members.primaryOwnerDoes")}</Text>
           {/* While the list has its own failure on screen, that alert speaks
               for the outage. */}
           {probe.error &&
@@ -654,8 +655,9 @@ function MemberTable({
                       as="span"
                       weight="medium"
                       truncate
-                      // Before its badge gives way, not after.
+                      // It gives way; its badge does not.
                       className="min-w-12"
+                      data-gives=""
                       title={member.display_name}
                     >
                       {member.display_name}

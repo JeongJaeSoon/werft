@@ -16,9 +16,7 @@ export type FolderTitle = {
 };
 
 export const channelName = (t: Translate, channel: MemoryChannel) =>
-  channel.name === null
-    ? t("slack.privateChannel", { id: channel.channel_id })
-    : `#${channel.name}`;
+  channel.name === null ? t("slack.privateChannel") : `#${channel.name}`;
 
 export const sameChannel = (a: MemoryChannel | null, b: MemoryChannel | null) =>
   a !== null &&

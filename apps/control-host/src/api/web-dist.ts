@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { WEB_BUILD_META_NAME } from "@werft-ai/contracts";
 import type { Context } from "hono";
 import { accepts } from "hono/accepts";
 
@@ -44,6 +46,14 @@ function fileUnder(root: string, path: string): string | null {
   if (decoded.includes("\0")) return null;
   const target = resolve(join(root, decoded));
   return target.startsWith(`${root}${sep}`) ? target : null;
+}
+
+/** The build's own name in its page (apps/web/vite.config.ts), if it has one. */
+export function webBuildOf(directory: string): string | undefined {
+  const page = readFileSync(join(directory, "index.html"), "utf8");
+  return page.match(
+    new RegExp(`<meta name="${WEB_BUILD_META_NAME}" content="([\\w-]+)"`),
+  )?.[1];
 }
 
 /**

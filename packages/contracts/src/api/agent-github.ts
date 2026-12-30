@@ -5,7 +5,7 @@ import {
   pushAttachedSchema,
 } from "../agents/agents.ts";
 import { repositoryRefSchema } from "../github/github-repository.ts";
-import { receiptIdSchema } from "../shared/index.ts";
+import { namedPeopleSchema, receiptIdSchema } from "../shared/index.ts";
 import { receiptListItemSchema } from "./receipt.ts";
 
 /** Why an optional permission cannot be turned on in the agent's GitHub tab. */
@@ -238,6 +238,7 @@ export const agentGitHubActivityResponseSchema = z.object({
       }),
     )
     .optional(),
+  people: namedPeopleSchema,
 });
 
 export type AgentGitHubResponse = z.infer<typeof agentGitHubResponseSchema>;

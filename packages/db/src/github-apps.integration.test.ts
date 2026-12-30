@@ -184,6 +184,7 @@ integration("the GitHub App on PostgreSQL", () => {
       usage: {
         pinned_repository_count: 0,
         agent_count: 0,
+        agent_count_exact: true,
         active_session_count: 0,
         user_link: true,
       },
@@ -242,6 +243,7 @@ integration("the GitHub App on PostgreSQL", () => {
           role: "author",
           pinned_repository_count: 0,
           agent_count: 0,
+          agent_count_exact: true,
           active_session_count: 0,
           user_link: true,
         },
@@ -913,8 +915,49 @@ integration("the GitHub App on PostgreSQL", () => {
     expect(await store.usage(ws, b.id)).toEqual({
       pinned_repository_count: 2,
       agent_count: 1,
+      agent_count_exact: true,
       active_session_count: 1,
       user_link: false,
+    });
+    // One whose release names no repositories may use any: no whole count.
+    const loose = randomUUID();
+    await fixtureAgent(db, {
+      id: loose,
+      workspaceId: ws,
+      managingTeamId: await fixtureTeam(db, ws),
+      slug: `a-${loose.slice(0, 8)}`,
+      name: "Loose",
+    });
+    const looseVersion = randomUUID();
+    await db.insert(agentVersions).values({
+      id: looseVersion,
+      agentId: loose,
+      versionNo: 1,
+      card: {},
+      contentSha256: "0".repeat(64),
+    });
+    await db.insert(agentReleases).values({
+      id: `rel-${loose}`,
+      agentId: loose,
+      versionId: looseVersion,
+      cardSha256: "sha",
+      connectionId: TEST_CONNECTION_ID,
+      ...releaseSpecColumns(),
+      runtimeConfigSnapshot: {},
+      effectiveTools: [],
+      policyPins: {},
+    });
+    await db
+      .update(agents)
+      .set({
+        activeReleaseId: `rel-${loose}`,
+        activationRevision: 0,
+        githubEnabled: true,
+      })
+      .where(eq(agents.id, loose));
+    expect(await store.usage(ws, b.id)).toMatchObject({
+      agent_count: 1,
+      agent_count_exact: false,
     });
     expect(await store.usage(ws, a.id)).toMatchObject({
       pinned_repository_count: 0,
