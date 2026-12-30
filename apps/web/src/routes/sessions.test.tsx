@@ -1292,9 +1292,9 @@ describe("sessions list", () => {
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
       // The phone's line under the title: status · agent · requester · start,
-      // the dots parts of their own.
+      // the dots parts of their own, each name after its face.
       expect.stringMatching(
-        /^배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
+        /^배포 점검진행 중·RHRelease helper·하나김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "작업 상태: 진행 중",
@@ -1393,7 +1393,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기실패 복구 필요·Release helper·\d+월 .+/,
+      /^미리 본 세션미리보기실패 복구 필요·RHRelease helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("작업 상태: 실패 복구 필요");
