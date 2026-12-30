@@ -112,7 +112,7 @@ scheduler는 `werft.egress-proxy=<installationId>` label이 붙은 실행 중 �
 
 ### forward proxy와 허용 목록
 
-forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER_GATEWAY_URL`의 host와 포트(값이 없으면 proxy가 기동을 거부한다)와, 값이 있을 때 `TRACE_INGEST_URL`의 host와 포트뿐이다. 나머지는 API에 물어 연다. 아래의 워크스페이스 허용 주소, 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/secrets#api-connection-addresses), GitHub를 켠 에이전트의 [GitHub API](/integrations/github#session-github), [공개 웹 읽기](/agents/web-reading#public-web-read)가 그 근거다(기본값은 [egress 설정표](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)).
+forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER_GATEWAY_URL`의 host와 포트(값이 없으면 proxy가 기동을 거부한다)와, 값이 있을 때 `TRACE_INGEST_URL`의 host와 포트뿐이다. 나머지는 API에 물어 연다. 아래의 워크스페이스 허용 주소, 워크스페이스 오너가 등록한 [API 연결의 주소](/agents/secrets#api-connection-addresses), GitHub를 켠 에이전트의 [GitHub API](/integrations/github-work#session-github), [공개 웹 읽기](/agents/web-reading#public-web-read)가 그 근거다(기본값은 [egress 설정표](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)).
 
 provider, 저장소, object store는 credential route로만 닿고, 각각 연결·저장소·object store 설정에 대한 API의 grant로 열린다. 콘솔은 이들을 허용 주소로 받지 않는다. proxy는 자기 목록을 두지 않으며 표시 없는 grant는 거절한다. 모든 목적지는 link-local(`169.254.0.0/16`, `fe80::/10`), multicast, reserved 주소, IPv4-mapped/NAT64 IPv6(`::ffff:a.b.c.d`, `64:ff9b::/96`)의 비허용 주소, `2000::/3` 밖 IPv6(`2002::/16`, `2001::/23`, `fec0::/10`), 앞자리 `0` IPv4(`010.0.0.1`)를 거부하며, API가 IdP·모델 공급자에 직접 보내는 요청도 같은 판정을 쓴다. 목록 밖 요청은 `403`, `/healthz` 외 non-absolute-form 요청은 `400`, DNS 미조회는 `502`, DNS 시간 초과는 `504`다.
 
@@ -196,7 +196,7 @@ worker 환경 변수와 claim 응답에는 provider 키와 저장소 로그인�
 - **credential route(`EGRESS_CREDENTIAL_PORT`, 기본 `3129`)**: provider API(Messages API), 저장소 clone(`git-upload-pack`)과 push(`git-receive-pack`, 저장소 자격 증명 없이 API로 넘긴다), Git LFS 받기, 세션 prefix object store, 원격 MCP 서버, 패키지 registry 읽기(`GET`·`HEAD`), 성과 판정 경로만 받고 그 밖은 `404`다. proxy는 요청마다 API authorizer(`EGRESS_AUTHORIZER_PORT` 기본 `3100`, `EGRESS_AUTHORIZER_TOKEN` bearer; compose는 `3100` 미노출, 기본 토큰은 로컬 전용, `EGRESS_AUTHORIZER_PORT`/`EGRESS_AUTHORIZER_URL`과 토큰 둘 중 하나만 설정되면 기동 거부)에 검증을 요청하고 worker token을 제거한 뒤 카탈로그 자격 증명을 붙여 upstream으로 보낸다.
 - **원격 MCP 서버**: 워크스페이스 등록 행이 허용 근거다. HTTPS 공개 호스트는 `allow: public_https`(3xx는 `502`), 사설로 등록된 서버(HTTP 가능)는 `allow: private`를 받는다(metadata와 설치 자신의 주소 차단). 열린 스트림은 `30`초마다 재확인해 삭제·거절 시 즉시 끊고, authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 각 route는 자기 credential만 붙인다.
 - **fail-closed와 재시도**: 허용은 캐시하지 않는다. authorizer 장애나 DB 읽기 실패 시 `503`과 `Retry-After`를 반환하며(attempt를 잃은 token은 `401`·`409`), provider 호출만 proxy가 `1`·`2`·`4`초 간격 최대 `20`초(동시 `64`건) 동안 재문의한다. 허용 주소(`/forward`)·저장소 읽기·공개 패키지 레지스트리는 허용이나 grant를 답하기 전에 그 턴의 접속 기록 첫 줄(`egress_accesses`, host·포트·네트워크만 적고 경로·헤더·본문은 적지 않음)을 쓰며, 쓰지 못하면 허용 없이 `503`을 반환한다. 요청 본문이 `20`초간 오지 않으면 `503`으로 닫고, upstream 3xx redirect는 패키지·LFS 예외 외 `502`다. 본문 상한은 provider·저장소 `32` MiB, object store `512` MiB(초과 `413`, object store chunked는 `411`)다.
-- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 엔진 자체를 non-dumpable로 설정해 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone과 fetch는 worker의 로컬 중계를 거쳐 `<route>/repository`로 간다. 중계가 worker 메모리에서 route token을 읽어 egress proxy에 보낸다. 엔진과 도구의 환경에는 token을 넣지 않고 `~/.config/git/config`에는 로컬 중계로 가는 URL 매핑만 쓴다. 공유 세션 안의 `git push`도 같은 중계를 지나 API로 가고, API가 [push를 검사](/integrations/github#git-push)한 뒤 GitHub App의 이름으로 보낸다. 개인 세션(DM, 나만 보기)이나 GitHub를 끈 에이전트의 `git push`는 `git push does not reach GitHub here`로 끝난다.
+- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 엔진 자체를 non-dumpable로 설정해 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone과 fetch는 worker의 로컬 중계를 거쳐 `<route>/repository`로 간다. 중계가 worker 메모리에서 route token을 읽어 egress proxy에 보낸다. 엔진과 도구의 환경에는 token을 넣지 않고 `~/.config/git/config`에는 로컬 중계로 가는 URL 매핑만 쓴다. 공유 세션 안의 `git push`도 같은 중계를 지나 API로 가고, API가 [push를 검사](/integrations/github-work#git-push)한 뒤 GitHub App의 이름으로 보낸다. 개인 세션(DM, 나만 보기)이나 GitHub를 끈 에이전트의 `git push`는 `git push does not reach GitHub here`로 끝난다.
 
 #### 혼잡 제어와 proxy 메모리 바닥
 
@@ -361,7 +361,7 @@ API server 인증은 `KUBECONFIG`가 있으면 해당 파일을 쓰고, 없으�
 
 ### worker 안에서 만든 commit의 작성자
 
-worker 이미지의 `/etc/gitconfig`에는 `user.name=Werft`, `user.email=noreply@werft.invalid`(예약 도메인 `.invalid`)가 기본값으로 설정되어 있고, 그 뒤에 `include.path=~/.werft/git-identity`가 포함된다. 세션 저장소가 콘솔의 작성용 GitHub App을 쓰면 worker가 `~/.werft/git-identity`에 App bot 계정(`<slug>[bot]`)을 써서 기본값을 덮는다([GitHub 계정 연결](/integrations/github#내-github-계정-연결)). checkpoint 내부 commit은 별도 주소(`checkpoint@werft.invalid`)를 쓴다.
+worker 이미지의 `/etc/gitconfig`에는 `user.name=Werft`, `user.email=noreply@werft.invalid`(예약 도메인 `.invalid`)가 기본값으로 설정되어 있고, 그 뒤에 `include.path=~/.werft/git-identity`가 포함된다. 세션 저장소가 콘솔의 작성용 GitHub App을 쓰면 worker가 `~/.werft/git-identity`에 App bot 계정(`<slug>[bot]`)을 써서 기본값을 덮는다([GitHub 계정 연결](/my-account#github)). checkpoint 내부 commit은 별도 주소(`checkpoint@werft.invalid`)를 쓴다.
 
 system 설정은 우선순위가 가장 낮으므로 세션 안에서 `git config user.name`·`git config user.email`로 workspace 저장소에 쓰거나 `git commit --author`로 author를 덮을 수 있다. 단, `git config --global`은 tmpfs `HOME`에 쓰여 worker 교체 시 사라지고, 저장소 설정도 checkpoint 복원 시 새 저장소를 만들면서 초기화되므로 이후 commit은 다시 기본 작성자를 쓴다. 카탈로그나 설치 설정으로 기본 작성자를 바꾸는 옵션은 없다.
 
@@ -376,7 +376,7 @@ GitHub를 켠 에이전트의 세션은 공유 세션이든 개인 세션(DM, �
 - 요청마다 세션, 턴, 에이전트, 메서드, 경로, 명의를 적은 줄을 token을 붙이기 전에 쓴다. 쓰지 못하면 token을 붙이지 않는다.
 - 허용 주소에 `api.github.com:443` 줄이 있으면 그 줄의 메서드와 경로 안에서만 열리고, 차단 줄이 있으면 닫힌다.
 
-동작마다 보이는 이름과 기록은 [GitHub 연동](/integrations/github#session-github)에 있다.
+동작마다 보이는 이름과 기록은 [코드 일 맡기기와 push](/integrations/github-work#session-github)에 있다.
 
 GitHub를 끈 에이전트의 세션에는 자리표시 값이 없고 `api.github.com`은 허용 주소 규칙만 따른다. 허용 주소에 없으면 `gh --version`·`gh help`처럼 오프라인 명령만 동작하고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다. 워크스페이스 오너가 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 이런 세션은 자체 token으로 GitHub API를 직접 호출할 수 있으며, 이 호출은 플랫폼의 push 정책과 검사, 기록을 거치지 않는다. 이런 세션이 GitHub에 쓰지 못하게 하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
 

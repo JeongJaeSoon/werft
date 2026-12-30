@@ -5,7 +5,7 @@ description: ワークスペースのエージェントが認証情報なしで�
 
 このページでは、ワークスペースオーナーとエージェント管理者がエージェントの外部ネットワーク許可アドレスを追加・確認し、拒否されたアドレスの閲覧や許可申請の処理を行う方法を説明します。
 
-Werft のセッションは既定で運用者の許可リスト外の外部接続をブロックします。**許可するアドレス**の一覧に `host:port` を登録すると、ワークスペース全体または特定のエージェントが認証情報なしでその宛先に接続できるようになります。何も登録もオンにもしなくても開く例外は公開パッケージの取得一つで、新しくインストールした Werft で作ったエージェントは[公開パッケージレジストリ](/agents/web-reading#package-registries)から取得できます。このほか、GitHub をオンにしたエージェントのセッションが呼び出す [GitHub API](/integrations/github#session-github)、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connection-addresses)、[公開 Web の読み取り](/agents/web-reading#public-web-read)をオンにした場合の公開アドレス（読み取り専用、既定はオフ）、Werft が[専用の経路で開くアドレス](#credential-addresses)は、この一覧になくても開きます。
+Werft のセッションは既定で運用者の許可リスト外の外部接続をブロックします。**許可するアドレス**の一覧に `host:port` を登録すると、ワークスペース全体または特定のエージェントが認証情報なしでその宛先に接続できるようになります。何も登録もオンにもしなくても開く例外は公開パッケージの取得一つで、新しくインストールした Werft で作ったエージェントは[公開パッケージレジストリ](/agents/web-reading#package-registries)から取得できます。このほか、GitHub をオンにしたエージェントのセッションが呼び出す [GitHub API](/integrations/github-work#session-github)、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connection-addresses)、[公開 Web の読み取り](/agents/web-reading#public-web-read)をオンにした場合の公開アドレス（読み取り専用、既定はオフ）、Werft が[専用の経路で開くアドレス](#credential-addresses)は、この一覧になくても開きます。
 
 追加したアドレスは最大 5 秒後の新しい接続から開き、削除したアドレスは次の新しい接続からブロックされます。すでに開いている接続は 30 秒ごとに再確認され、行が消えていれば切断されます。メタデータアドレスとこの設置自身のアドレスは開きません。認証情報が載る `host:port` は一覧にあっても認証情報経路が処理します。モデル接続のアドレスだけが[例外](#credential-addresses)です（同じ名前の別のポートとサブドメインは別に判定し、そこには認証情報が付きません）。80 などの平文ポートは暗号化されないまま開きます。egress proxy の詳細な判定構造とトークンの紐付けについては[隔離](/run-server/self-hosting/explanation/isolation)を参照してください。
 
