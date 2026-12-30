@@ -475,8 +475,8 @@ export function beginConversationTurn(
  * every message the turn read, held to the end of the caller's transaction, and
  * whether one was deleted. A turn whose sources overflowed is held as well to
  * every delete since it began in the channels those past the cut can be of: its
- * own, each one its conversation's turns read the posts of, each one the works
- * it was told of were said in, and the DM its web inputs were mirrored in.
+ * own, each one its conversation's turns read the posts of, and the DM its web
+ * inputs were mirrored in; any channel once it was told of the agent's works.
  * Takes no row lock: a caller locks the turn after, as a delete takes marks
  * before the rows holding them. `sources` is the set as checked, for a caller
  * to see it unchanged.
@@ -552,9 +552,9 @@ export async function lockedTurnReadDeleted(
           cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
           sql`, `,
         )})
-          -- Told of a work said in channels not known: any may be one.
+          -- What a work it was told of came from can be of any channel.
           OR EXISTS (SELECT 1 FROM agent_work_reads w
-            WHERE w.turn_id = ${turnId}::uuid AND w.channel_ids IS NULL))
+            WHERE w.turn_id = ${turnId}::uuid))
         AND marked_at >= ${turn.created_at}::timestamptz
       LIMIT 1`),
   );

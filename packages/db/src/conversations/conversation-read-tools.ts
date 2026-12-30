@@ -482,7 +482,7 @@ export function createPostgresConversationReadToolStore(
       return row?.closed === true;
     },
 
-    addDirectSources(turnId, keys, written) {
+    addDirectSources(turnId, keys, written, cut = false) {
       return db.transaction(async (tx) => {
         const [of] = rowsOf<{ workspace_id: string }>(
           await tx.execute(sql`
@@ -512,9 +512,14 @@ export function createPostgresConversationReadToolStore(
         if (turn === undefined) return false;
         await recordSlackPostAuthors(tx, of.workspace_id, written);
         await touchSlackPostAuthors(tx, of.workspace_id, keys);
-        const stored = storedSourceSet(
-          withDirectSources(sourceSetOf(turn.sources), readSources(keys)),
+        const set = withDirectSources(
+          sourceSetOf(turn.sources),
+          readSources(keys),
         );
+        const stored = storedSourceSet({
+          ...set,
+          overflow: set.overflow || cut,
+        });
         await tx.execute(sql`
           UPDATE conversation_turns
           SET sources = ${stored === null ? null : JSON.stringify(stored)}::jsonb

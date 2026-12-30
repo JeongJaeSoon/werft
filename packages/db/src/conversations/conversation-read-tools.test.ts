@@ -1470,7 +1470,18 @@ describe("the read tools' store on PostgreSQL", () => {
       );
     // Its own message stays its own, read again or not.
     const direct = [own, ...readSources([read])];
-    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
+    expect(await sourcesOf(turn.turnId)).toMatchObject({
+      direct,
+      overflow: false,
+    });
+    // Told of what came from more than it lists, its own list is cut too, and
+    // stays so.
+    await store().addDirectSources(turn.turnId, [], [], true);
+    await store().addDirectSources(turn.turnId, [read], []);
+    expect(await sourcesOf(turn.turnId)).toMatchObject({
+      direct,
+      overflow: true,
+    });
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })

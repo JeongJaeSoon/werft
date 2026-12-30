@@ -141,14 +141,14 @@ describe("what an agent was told of its other work", () => {
     expect(rows).toHaveLength(3);
   });
 
-  test("[보안] a turn whose list of sources was cut is held to the deletes in the channels its told works were said in, and to every one where those are not known", async () => {
-    const heldTo = async (channels: string[] | null, deletedIn: string) => {
+  test("[보안] a turn whose list of sources was cut is held to the deletes of every channel once it was told of a work, and else to those it read", async () => {
+    const heldTo = async (works: StoredWork[], deletedIn: string) => {
       const turnId = await conversationTurn("running");
       await db
         .update(schema.conversationTurns)
         .set({ sources: { direct: [], inherited: [], overflow: true } })
         .where(eq(schema.conversationTurns.id, turnId));
-      await store().keepForTurn(turnId, [told(channels)]);
+      await store().keepForTurn(turnId, works);
       await db.insert(schema.deletedSources).values({
         workspaceId: ws,
         teamId: TEAM,
@@ -162,9 +162,10 @@ describe("what an agent was told of its other work", () => {
       await db.delete(schema.deletedSources);
       return read?.deleted;
     };
-    expect(await heldTo(["C1"], "C1")).toBe(true);
-    expect(await heldTo(["C1"], "C2")).toBe(false);
-    expect(await heldTo(null, "C2")).toBe(true);
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([told(null) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([], "C2")).toBe(false);
+    expect(await heldTo([], OWN)).toBe(true);
   });
 
   test("[보안] a turn that ended keeps none, and says so", async () => {

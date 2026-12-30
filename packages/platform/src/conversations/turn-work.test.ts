@@ -91,7 +91,7 @@ function world(
   const notesRead: string[] = [];
   const places: WorkPlace[] = [];
   const settled: unknown[] = [];
-  const kept: { ids: string[]; sources: SourceKey[] } = {
+  const kept: { ids: string[]; sources: SourceKey[]; cut?: true } = {
     ids: [],
     sources: [],
   };
@@ -102,8 +102,9 @@ function world(
       async markNotesRead(turnId) {
         notesRead.push(turnId);
       },
-      async addDirectSources(_turnId, keys) {
+      async addDirectSources(_turnId, keys, _written, cut) {
         kept.sources.push(...keys);
+        if (cut) kept.cut = true;
         return over.ended !== "sources";
       },
     },
@@ -314,6 +315,22 @@ describe("conversationWorkTool", () => {
       const told = await world(turnOf(), { ended }).told();
       expect(told.isError).toBe(true);
       expect(told).not.toHaveProperty("works");
+    }
+  });
+
+  test("[보안] told of work that came from more posts than it lists, the turn keeps that it did, with none listed too", async () => {
+    for (const direct of [
+      [],
+      [{ team_id: "T1", channel_id: "C2", ts: "90.0" }],
+    ]) {
+      const cut = { direct, inherited: [], overflow: true };
+      const w = world(turnOf(), { found: [{ ...work, sources: [cut] }] });
+      await w.told();
+      expect(w.kept).toEqual({
+        ids: [work.id],
+        sources: direct.map(() => placeSource(SAID)),
+        cut: true,
+      });
     }
   });
 

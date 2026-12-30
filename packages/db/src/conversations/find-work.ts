@@ -216,7 +216,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         ELSE ${shownText(sql`begun.kept`, stands(sql`begun`))} END,
       'not_posted', begun.kept IS NOT NULL, 'sources', begun.sources)
     FROM (SELECT bt.id, bt.session_id, bt.attempt_id, bt.sequence, bt.sources,
-        kept.text AS kept
+        bt.ended_at, kept.text AS kept
       FROM turns bt
       LEFT JOIN LATERAL ${deniedIn(sql`bt`)} kept
         ON kept.tool = ${THREAD_POST_REQUEST_TOOL}
@@ -292,16 +292,16 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
       ${hits} AS hits`,
     from: sql`${fromSessions("sessions")}
       LEFT JOIN LATERAL (SELECT ft.session_id, ft.sequence, ft.message,
-          ft.sources
+          ft.sources, ft.ended_at
         FROM turns ft
         WHERE ft.session_id = ${s}.id AND ft.sequence = 1 LIMIT 1) first ON true
       LEFT JOIN LATERAL (SELECT dt.id, dt.session_id, dt.attempt_id,
-          dt.sequence, dt.sources
+          dt.sequence, dt.sources, dt.ended_at
         FROM turns dt
         WHERE dt.session_id = ${s}.id AND dt.status = 'completed'
         ORDER BY dt.sequence DESC LIMIT 1) done ON true
       LEFT JOIN LATERAL (SELECT et.id, et.session_id, et.sequence, et.status,
-          et.error_code, et.sources
+          et.error_code, et.sources, et.ended_at
         FROM turns et
         WHERE et.session_id = ${s}.id AND et.status <> 'cancelled'
         ORDER BY et.sequence DESC LIMIT 1) ended ON true
