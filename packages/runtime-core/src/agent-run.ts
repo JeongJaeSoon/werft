@@ -84,8 +84,8 @@ export interface AgentRun {
    * guard. Holding a second one replaces the first. A host that took an
    * approval checkpoint from a run without it fails the turn. The engine
    * still writes a result for a call the guard refused, and for the calls
-   * it gave up when stopped while the guard held one: the run publishes
-   * those results marked `not_run`, since none of them ran.
+   * it gave up when stopped before they started: the run publishes those
+   * results marked `not_run`, since none of them ran.
    */
   holdAdmission?(guard: (toolCallId: string) => Promise<void>): AdmissionHold;
   /**

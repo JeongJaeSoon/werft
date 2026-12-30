@@ -93,10 +93,10 @@ export class TurnLedger {
   /** Calls of the open turn the guard, a person or auto mode refused. */
   private readonly refused = new Set<string>();
   /**
-   * The engine wrote a result for a call the guard still held: the turn was
-   * stopped there, and it runs no call it had not admitted by then.
+   * The turn was interrupted, or the engine wrote a result for a call the
+   * guard still held: it runs no call it had not admitted by then.
    */
-  private stoppedAtGuard = false;
+  private stopped = false;
   #admissionGuard: ((toolUseId: string) => Promise<void>) | undefined;
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
@@ -151,7 +151,7 @@ export class TurnLedger {
     }
     if (message.type === "user") {
       const ids = toolResultIds(message);
-      if (ids.some((id) => this.atGuard.has(id))) this.stoppedAtGuard = true;
+      if (ids.some((id) => this.atGuard.has(id))) this.stopped = true;
       for (const id of ids) {
         this.toolsInFlight.delete(id);
         this.settledTools.add(id);
@@ -189,7 +189,7 @@ export class TurnLedger {
     this.admitted.clear();
     this.atGuard.clear();
     this.refused.clear();
-    this.stoppedAtGuard = false;
+    this.stopped = false;
     for (const listener of this.#resultListeners) listener();
     const last = message.user_message_uuid;
     if (typeof last === "string" && this.pending.has(last)) {
@@ -259,16 +259,22 @@ export class TurnLedger {
   /**
    * The result the engine wrote for this call stands for no run of it: the
    * host's admission guard refused the call, the permission it needed was not
-   * given, or the engine was stopped while the guard held a call, and so ran
-   * none it had not admitted by then. Any other call PreToolUse let through
-   * ran, whatever its result says. Asked when the call's result arrives.
+   * given or is still asked for, or the turn was stopped before the engine
+   * admitted it. Any other call PreToolUse let through ran, whatever its
+   * result says. Asked when the call's result arrives.
    */
   notRun(toolUseId: string): boolean {
     return (
       this.atGuard.has(toolUseId) ||
       this.refused.has(toolUseId) ||
-      (this.stoppedAtGuard && !this.admitted.has(toolUseId))
+      this.asking.includes(toolUseId) ||
+      (this.stopped && !this.admitted.has(toolUseId))
     );
+  }
+
+  /** The engine is about to be asked to stop the turn it runs. */
+  interrupting(): void {
+    this.stopped = true;
   }
 
   /** PostToolUse, PostToolUseFailure, or a refusal (`toolRefused`). */
