@@ -65,6 +65,10 @@ const connectionFields = {
     .regex(/^[\x20-\x7e]+$/, "must be printable ASCII")
     .nullable()
     .optional(),
+  expected_revision: z.number().int().positive().optional().meta({
+    description:
+      "The connection's `revision` as it was read when the change began; left out when there was no connection. 409 when it is not the one there is.",
+  }),
 };
 
 function takenSignals(

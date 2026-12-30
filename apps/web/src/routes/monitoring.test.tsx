@@ -77,6 +77,7 @@ function connectionOf(
     from_environment: false,
     include_content: false,
     updated_at: EARLIER,
+    revision: 3,
     ...over,
   };
 }
@@ -522,6 +523,47 @@ describe("the form", () => {
     expect((await refusalNote()).textContent).toMatch(
       /^저장되지 않았습니다\. 지금 설정으로 계속 전송됩니다\./,
     );
+  });
+
+  test("a connection changed elsewhere is not replaced: what was typed stays, over what is there now", async () => {
+    let connection = connectionOf();
+    const { api } = await open(connection, {
+      [`GET ${API}`]: () => json(200, { connection, engines: [] }),
+      [`PUT ${API}`]: async (request) =>
+        ((await request.json()) as { expected_revision?: number })
+          .expected_revision === connection.revision
+          ? json(200, { outcome: "connected", connection })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "monitoring_connection_changed",
+            }),
+    });
+    await type("인스턴스 ID", "2");
+    connection = connectionOf(
+      GRAFANA,
+      {},
+      { revision: 4, signals: connection.signals.slice(0, 1) },
+    );
+    await press("테스트 후 저장");
+    const conflict = await screen.findByRole("alert");
+    expect(conflict.textContent).toContain(
+      "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+    );
+    await user.click(
+      within(conflict).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/먼저 바꿨습니다/) === null).toBe(true),
+    );
+    await press("테스트 후 저장");
+    await said("저장했습니다.");
+    expect(puts(api)).toMatchObject([
+      { signals: ["logs", "metrics", "traces"], expected_revision: 3 },
+      {
+        target: { ...GRAFANA, instance_id: "2" },
+        signals: ["logs"],
+        expected_revision: 4,
+      },
+    ]);
   });
 
   test("a server that cannot answer leaves the form as it is", async () => {

@@ -280,6 +280,11 @@ export interface SurfaceBindingStore {
     agentId: string;
     channelId: string | null;
     channelKind: SurfaceChannelKind;
+    /**
+     * The revision of the live binding this was decided on, null for none. A
+     * save that would change another one is a `conflict`; absent, none is.
+     */
+    expectedRevision?: number | null;
     mode: BindingMode;
     /**
      * Absent keeps the channel's; a new channel then listens as
