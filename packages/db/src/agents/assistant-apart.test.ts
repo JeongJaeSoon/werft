@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agents, memberships, users } from "../schema.ts";
@@ -102,5 +103,21 @@ test("everyone it is open to uses it, and no one manages it", async () => {
       allowed: true,
       relation: role === "owner" ? "team_member" : "member",
     });
+  }
+});
+
+test("[보안] the assistant is among the agents of a person alone, asked one by one or together", async () => {
+  const usable = (from: Database, userId: string | null) =>
+    createDatabaseAgentAuthority(from).usableAgents?.(workspaceId, {
+      userId,
+      keyAgentId: null,
+    });
+  const together = oneRead(db);
+  for (const read of [
+    [await usable(db, member), await usable(db, null)],
+    await Promise.all([usable(together, member), usable(together, null)]),
+  ]) {
+    expect(read.map((ids) => ids?.includes(agent))).toEqual([true, true]);
+    expect(read.map((ids) => ids?.includes(assistant))).toEqual([true, false]);
   }
 });

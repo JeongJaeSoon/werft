@@ -25,6 +25,10 @@ export type SlackLinkedKinds = LinkedSurfaceKindCheckable & {
   ask(
     account: LinkedSurfaceAccount,
   ): Promise<SlackUserKind | "unconfirmed" | "unreadable">;
+  /** `kindOf` over the store of one read; what Slack is asked is shared. */
+  forOneRead(
+    accounts: Pick<LinkedSurfaceAccountStore, "accountsOf">,
+  ): LinkedSurfaceKindCheckable;
 };
 
 /**
@@ -109,10 +113,11 @@ export function createSlackLinkedKinds(deps: {
     return run;
   }
 
-  return {
-    ask,
+  const kindsIn = (
+    store: Pick<LinkedSurfaceAccountStore, "accountsOf">,
+  ): LinkedSurfaceKindCheckable => ({
     async kindOf({ workspaceId, userId }) {
-      const accounts = await deps.accounts.accountsOf(workspaceId, userId);
+      const accounts = await store.accountsOf(workspaceId, userId);
       return linkedStandingOf(
         await Promise.all(
           accounts.map(async (account) => {
@@ -125,5 +130,6 @@ export function createSlackLinkedKinds(deps: {
         ),
       );
     },
-  };
+  });
+  return { ask, ...kindsIn(deps.accounts), forOneRead: kindsIn };
 }

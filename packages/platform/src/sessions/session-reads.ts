@@ -133,11 +133,12 @@ function routineAgentReader(
   authorization: SessionServiceDeps["authorization"],
   actor: Caller,
 ) {
+  const oneRead = authorization.forOneRead?.() ?? authorization;
   const asked = new Map<string, Promise<boolean>>();
   return (id: string) => {
     let readable = asked.get(id);
     if (readable === undefined) {
-      readable = wouldAllow(authorization, actor, "agent.read", {
+      readable = wouldAllow(oneRead, actor, "agent.read", {
         kind: "agent",
         id,
       });

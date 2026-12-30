@@ -29,6 +29,7 @@ import {
   type AuthorizationPolicy,
   type ChannelGuestsReadable,
   type ChannelMemberCheckable,
+  type ChannelMemberReads,
   type ChannelReadAudience,
   type ChannelSharingReadable,
   channelNameGate,
@@ -94,7 +95,7 @@ export function agentSettingRoutes(deps: {
   agents: Pick<AgentStore, "get">;
   saveAgentSettings: AgentService["saveSettings"];
   threads: RoutineThreadFinder;
-  channelMembers: ChannelMemberCheckable;
+  channelMembers: ChannelMemberCheckable & ChannelMemberReads;
   channelSharing: ChannelSharingReadable;
   channelGuests: ChannelGuestsReadable;
   channelReads: Pick<ChannelReadAudience, "outsidersIn">;

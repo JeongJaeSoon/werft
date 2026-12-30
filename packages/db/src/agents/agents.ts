@@ -79,6 +79,7 @@ import {
   installDefaultsForNewAgent,
 } from "../extensions/index.ts";
 import { saveBudgetLimit, toStoredCost } from "../limits/index.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -120,6 +121,7 @@ import {
   type ReleaseRow,
 } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
+import { findRelease } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
@@ -207,14 +209,14 @@ async function activationSpans(
   return spans;
 }
 
-type ReadRelease =
+export type ReadRelease =
   | AgentRelease
   | { unreadable: UnreadableRelease; agent_id: string };
 
-const readable = (read: ReadRelease): read is AgentRelease =>
+export const readable = (read: ReadRelease): read is AgentRelease =>
   !("unreadable" in read);
 
-async function readReleases(
+export async function readReleases(
   db: Database,
   where: SQL | undefined,
 ): Promise<ReadRelease[]> {
@@ -680,15 +682,14 @@ export function createPostgresAgentStore(
       return row ? versionOf(row.version) : null;
     },
 
-    async findRelease(workspaceId, releaseId) {
-      const [release] = await readReleases(
-        db,
-        and(
-          eq(agentReleases.id, releaseId),
-          eq(agents.workspaceId, workspaceId),
-        ),
-      );
-      return release ?? null;
+    findRelease: (workspaceId, releaseId) =>
+      findRelease(db, workspaceId, releaseId),
+    forOneRead() {
+      const one = oneRead(db);
+      return {
+        findRelease: (workspaceId, releaseId) =>
+          findRelease(one, workspaceId, releaseId),
+      };
     },
 
     async agentStatus(workspaceId, agentId) {

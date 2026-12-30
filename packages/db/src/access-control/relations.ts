@@ -345,10 +345,11 @@ export function agentUsable(
     and(
       sql`NOT ${closed}`,
       agentPublished(db, agentId),
-      // The assistant works for a person and no one else.
-      who.userId === null
-        ? sql`NOT EXISTS (SELECT 1 FROM agents own WHERE own.id = ${agentId} AND own.kind = 'assistant')`
-        : undefined,
+      // The assistant works for a person and no one else. A row's own
+      // `userId` may be of no one too.
+      typeof who.userId === "string"
+        ? undefined
+        : sql`(${who.userId === null ? sql`false` : sql`${who.userId} IS NOT NULL`} OR NOT EXISTS (SELECT 1 FROM agents own WHERE own.id = ${agentId} AND own.kind = 'assistant'))`,
     ) as SQL,
   ];
   // A malformed id names nobody; it must not reach a uuid comparison.
