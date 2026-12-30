@@ -153,9 +153,11 @@ export function fakeSecrets(): FakeSecret[] {
   const aws = fakeSecret("aws-access-token");
   const google = fakeSecret("gcp-api-key");
   const npm = fakeSecret("npm-access-token");
-  const jwt = fakeSecret("jwt");
+  const issued = fakeSecret("jwt");
   const key = fakeSecret("private-key");
   const signed = fakeBytes("signature", 32).toString("base64url");
+  // A JSON Web Token is base64url all through.
+  const jwt = issued.replace(/[^0-9A-Za-z_.-]/g, "A");
   // Two small letters and `_` at its start would make the signature a token of
   // Werft by itself, and the near misses that hold it would rightly go.
   const signature = signed.replace(/^([a-z]{2})_/, "$1-");
