@@ -37,7 +37,7 @@ import {
 } from "./schema.ts";
 import {
   CUT_OFF_INPUT_LINE,
-  STOPPED_INPUT_LINE,
+  stoppedInputLines,
 } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import { slackLink } from "./testing/departing-member.ts";
@@ -362,7 +362,7 @@ test("the words after a stopped turn whose worker was lost say that its request 
   await noWait(worker.sessionId);
   await sendInput(db, owner, worker.sessionId, "do the docs instead");
   const input = await handed(await nextWorker(worker.sessionId));
-  expect(input?.message).toContain(STOPPED_INPUT_LINE);
+  expect(input?.message).toContain(stoppedInputLines("person")[0]);
   expect(input?.message).toEndWith("do the docs instead");
 });
 

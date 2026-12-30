@@ -257,7 +257,7 @@ export async function prepareTurnHandoff(
     {
       session,
       turn,
-      prepended: delivered.putFirst,
+      prepended: delivered.putFirst === null ? [] : [delivered.putFirst],
       quoted: delivered.quoted,
     },
     sources,

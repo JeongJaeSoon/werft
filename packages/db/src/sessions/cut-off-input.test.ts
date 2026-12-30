@@ -53,6 +53,7 @@ import {
   LEFT_TRACE_LINE,
   LEFT_TRACES_LINE,
   NEW_WORKER_LINE,
+  stoppedInputLines,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { LAST_TURN_LINE } from "./last-turn-error.ts";
@@ -934,7 +935,7 @@ describe("a cut-off routine's run", () => {
       terminalReason: TURN_EMERGENCY_STOPPED_REASON,
     });
     expect((await delivered(await nextWorker(stopped))).message).toBe(
-      "second input",
+      `${stoppedInputLines("emergency")[0]}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
 
     const reached = await runCutOffBehind({ forwardAllowedAt: new Date() });

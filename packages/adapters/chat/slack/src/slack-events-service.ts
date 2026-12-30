@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import {
+  messageTextSchema,
   SLACK_ACCEPTED_MESSAGE_SUBTYPES,
   SLACK_CHANNEL_CONVERSION_SUBTYPES,
   SLACK_INBOUND_EVENT_TYPES,
@@ -40,9 +41,9 @@ import { z } from "zod";
 import { placeInCodeChannel } from "./slack-code-channel-events.ts";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import { asksStop } from "./slack-edited-text.ts";
-import { heldSlackText } from "./slack-entities.ts";
+import { heldSlackText, typedSlackText } from "./slack-entities.ts";
 import { slackConversationKey } from "./slack-inbox.ts";
-import { mentionsBot } from "./slack-mention.ts";
+import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
 
@@ -96,6 +97,8 @@ export interface SlackSourceMarkStore {
       conversationKey: string;
       authorUserId: string;
     },
+    /** The text as the agent's turn would have it; null where one would not. */
+    input?: { agentId: string; text: string | null },
   ): Promise<"recorded" | "deleted">;
   /** A file deleted in Slack: no message has it from here. */
   dropFile(file: {
@@ -454,6 +457,12 @@ type SourceChange = {
     event: SlackEventCallback["event"];
   };
 };
+
+/** An edited text as a turn has a message, or null where it makes none. */
+function editedInputOf(held: string | undefined, botUserId: string) {
+  const text = typedSlackText(withoutBotMention(held ?? "", botUserId));
+  return messageTextSchema.safeParse(text).success ? text : null;
+}
 
 /**
  * The message an edit or a delete changed. A parent with replies becomes a
@@ -850,7 +859,10 @@ export function createSlackEventsService(deps: {
       await at(() =>
         change.kind === "deleted"
           ? deps.sourceMarks.markDeleted(mark)
-          : deps.sourceMarks.markEdited(mark, change.text, waits),
+          : deps.sourceMarks.markEdited(mark, change.text, waits, {
+              agentId,
+              text: editedInputOf(change.text, resolved.botUserId),
+            }),
       );
       return { status: "processed", marked: true };
     }

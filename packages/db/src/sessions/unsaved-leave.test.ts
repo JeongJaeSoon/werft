@@ -898,7 +898,7 @@ describe("the release of a worker that went without its last save", () => {
         await turnRequestersOf(db, {
           sessionId: worker.sessionId,
           sequence,
-          prepended: null,
+          prepended: [],
         })
       ).map((turn) => turn.sequence);
     expect(await counted(3)).toEqual([2, 3]);

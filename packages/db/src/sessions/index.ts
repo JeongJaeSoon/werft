@@ -98,6 +98,7 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
+export { keepEditedMessage } from "./edited-message.ts";
 export type {
   CancelledAddressRequest,
   DecidedAddressRequests,

@@ -430,7 +430,7 @@ export async function memorySince(
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
   return handed === undefined
     ? NO_MEMORY
-    : memoryNow(db, { ...handed, prepended: null, quoted: null }, readers);
+    : memoryNow(db, { ...handed, prepended: [], quoted: null }, readers);
 }
 
 /**
@@ -443,8 +443,8 @@ export async function memoryNow(
   input: {
     session: typeof sessions.$inferSelect;
     turn: typeof turns.$inferSelect;
-    /** The cut-off turn whose input it is about to be delivered with. */
-    prepended: number | null;
+    /** The turns before it whose input it is about to be delivered with. */
+    prepended: readonly number[];
     /** The work whose requests it is about to be told of. */
     quoted: QuotedWork | null;
   },
