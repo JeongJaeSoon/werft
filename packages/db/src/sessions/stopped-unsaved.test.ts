@@ -8,7 +8,13 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { events, sessionEndings, sessions, turns } from "../schema.ts";
+import {
+  events,
+  receipts,
+  sessionEndings,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { STOP_REACHES, stoppableThread } from "../testing/emergency-stops.ts";
 import {
@@ -156,6 +162,15 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
       const { worker, place } = await working(run);
       await place.stop(reach);
 
+      expect(await rowOf(worker)).toMatchObject({
+        admissionState: "active",
+        pauseReason: null,
+      });
+      const pauses = await db
+        .select()
+        .from(receipts)
+        .where(eq(receipts.operation, "pause"));
+      expect(pauses).toEqual([]);
       expect(await says(worker, "while it holds")).toBe("emergency_stopped");
       const cutOff = await turnsOf(worker);
       expect(cutOff.filter(({ status }) => status === "running")).toEqual([]);
