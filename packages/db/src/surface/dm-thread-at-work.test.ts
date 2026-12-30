@@ -24,6 +24,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
@@ -240,11 +241,21 @@ describe.each([
 
   const TOLD = "the code word is heron";
 
-  /** Said in the talk, answered, and posted in the Slack DM too. */
+  /** Said in the talk, and answered. */
   async function said(text: string) {
-    const { receipt, turnId } = await dm.writeOnWeb(text);
-    await dm.decided(turnId, "noted");
-    return dm.mirrored(receipt.inputId);
+    const written = await dm.writeOnWeb(text);
+    await dm.decided(written.turnId, "noted");
+    return written;
+  }
+  /** What was said there reaches the Slack DM too. */
+  async function posted({ receipt, turnId }: Awaited<ReturnType<typeof said>>) {
+    const { ts } = await dm.mirrored(receipt.inputId);
+    expect(await world.replies.post(turnId)).toBe("enqueued");
+    const answered = world.nextTs();
+    await db.execute(sql`
+      UPDATE slack_outbox SET status = 'sent', slack_ts = ${answered}
+      WHERE conversation_turn_id = ${turnId}::uuid`);
+    return { "the person's": ts, "the agent's": answered };
   }
   async function asked() {
     if (way === "work the talk opens") {
@@ -278,6 +289,7 @@ describe.each([
         origin: messageOrigin(
           { team_id, channel_id, ts, thread_ts: null, permalink: null },
           {
+            topic: { topicId: post.topicId, engagement: "mention" },
             sources: { direct: [], inherited: sources.direct },
             standings: [],
             talkBefore: { text: talk.text, direct: sources.direct },
@@ -297,21 +309,22 @@ describe.each([
     if (thread === undefined) throw new Error("no thread");
     return thread.session_id;
   }
-  const deleted = ({ ts }: { ts: string | null }) =>
+  const deleted = (ts: string) =>
     createPostgresSlackSourceMarkStore(db).markDeleted({
       workspaceId: world.workspaceId,
       ...dm.place,
-      ts: ts as string,
+      ts,
       at: new Date(),
     });
   const filesGo = async (sessionId: string) =>
     (await judgedTurnsOf(db, sessionId)).all;
 
   test("once, and its own message is shown without it", async () => {
-    await said(TOLD);
+    await posted(await said(TOLD));
     const sessionId = await asked();
-    const later = await said("and lunch?");
-    await deleted(later);
+    const later = await posted(await said("and lunch?"));
+    await deleted(later["the person's"]);
+    await deleted(later["the agent's"]);
     const first = await claimed(sessionId);
     expect(first.message).toContain("look into it");
     expect(first.message.split(TOLD)).toHaveLength(2);
@@ -332,21 +345,33 @@ describe.each([
     expect((await claimed(sessionId)).message).toContain(TOLD);
   });
 
-  test("no more once a message of it is deleted, with the files made; the person's own request stays", async () => {
-    const before = await said(TOLD);
-    const sessionId = await asked();
-    expect(await filesGo(sessionId)).toBeNull();
-    // The mark alone: what else a deletion does stops the session.
-    await db.insert(schema.deletedSources).values({
-      workspaceId: world.workspaceId,
-      ...dm.place,
-      ts: before.ts as string,
-      deletedAt: new Date(),
-    });
-    expect(await filesGo(sessionId)).toBe("session_request");
-    expect(JSON.stringify(await shownIn(sessionId))).toContain("look into it");
-    const { message } = await claimed(sessionId);
-    expect(message).toContain("look into it");
-    expect(message).not.toContain(TOLD);
-  });
+  test.each([
+    "the person's",
+    "the person's, posted since",
+    "the agent's",
+  ] as const)(
+    "no more once a message of it, %s, is deleted, with the files made; the person's own request stays",
+    async (which) => {
+      const before = await said(TOLD);
+      const late = which === "the person's, posted since";
+      const early = late ? null : await posted(before);
+      const sessionId = await asked();
+      const posts = early ?? (await posted(before));
+      expect(await filesGo(sessionId)).toBeNull();
+      // The mark alone: what else a deletion does stops the session.
+      await db.insert(schema.deletedSources).values({
+        workspaceId: world.workspaceId,
+        ...dm.place,
+        ts: posts[late ? "the person's" : which],
+        deletedAt: new Date(),
+      });
+      expect(await filesGo(sessionId)).toBe("session_request");
+      expect(JSON.stringify(await shownIn(sessionId))).toContain(
+        "look into it",
+      );
+      const { message } = await claimed(sessionId);
+      expect(message).toContain("look into it");
+      expect(message).not.toContain(TOLD);
+    },
+  );
 });

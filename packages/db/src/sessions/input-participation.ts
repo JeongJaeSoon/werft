@@ -7,10 +7,10 @@ import type {
   AcceptSessionInput,
   SessionInputOrigin,
   TextAuthor,
-  ToldTalk,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
+import type { TalkGiven } from "./schema-told-first.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -24,7 +24,7 @@ export type TurnGiven = {
   sources: TurnSources;
   textAuthors: TextAuthor[];
   /** The talk before the message a session starts with, told with it. */
-  talkBefore?: ToldTalk | undefined;
+  talkBefore?: TalkGiven | undefined;
 };
 
 /** What a turn keeps of the place its input came from, as its surface gave it. */

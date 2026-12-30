@@ -1,4 +1,3 @@
-import type { ToldTalk } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
@@ -14,7 +13,7 @@ export async function talkToldFirst(
   tx: Database,
   sources: Pick<SessionSourceParticipation, "directSourceDeletedAt">,
   session: SessionRow,
-): Promise<ToldTalk["text"] | null> {
+): Promise<string | null> {
   const [first] = await tx
     .select({ talk: turns.talkBefore })
     .from(turns)

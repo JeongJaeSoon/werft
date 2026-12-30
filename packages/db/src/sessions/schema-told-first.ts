@@ -1,6 +1,8 @@
-import type { ToldTalk } from "@werft-ai/platform";
 import { integer, jsonb, text } from "drizzle-orm/pg-core";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
+
+/** A talk's words, and the messages they are of, whose keys the surface reads. */
+export type TalkGiven = { text: string; direct: readonly unknown[] };
 
 /**
  * The `turns` columns on what a turn was told beside its own message, and
@@ -8,9 +10,9 @@ import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
  * first delivery judged it.
  */
 export const toldFirstColumns = {
-  // The talk before the message that began its session (`ToldTalk`), apart
-  // from `message` so that nobody who reads that is shown it. Null for none.
-  talkBefore: jsonb("talk_before").$type<ToldTalk>(),
+  // The talk before the message that began its session, apart from `message`
+  // so that nobody who reads that is shown it. Null for none.
+  talkBefore: jsonb("talk_before").$type<TalkGiven>(),
   // The turn right before, which its worker's lost lease cut off, as the
   // first delivery of this turn judged it: its input went in front of this
   // turn's, or, with a skip reason, was left out. A redelivery reads it
