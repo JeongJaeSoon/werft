@@ -76,6 +76,8 @@ const fullJobs = (): Job[] => [
   job("changes", `Tested tree ${sha.tree}`),
   // Typecheck and lint: a reusing push skips its own.
   job("check (static)"),
+  job("typecheck (shard 1/2)"),
+  job("typecheck (shard 2/2)"),
   ...domains.map((d) => job(`integration (${d})`, "Tests of this domain")),
   // No conformance, e2e, guide or workspace-quota jobs: no pull request runs
   // those suites, and reuse never asks for them.
@@ -659,17 +661,20 @@ describe("ci-reuse.sh", () => {
     const missing = fullJobs().filter((j) => j.name !== "integration (egress)");
     answer({ jobs: { jobs: missing } });
     refused(run(), "integration (egress)", true);
-    // The push skips its own static job, so the PR's must have passed.
-    for (const statics of [
-      [],
-      [{ ...job("check (static)"), conclusion: "failure" }],
+    // The push skips its own static and typecheck jobs, so the PR's must each
+    // have passed.
+    for (const name of [
+      "check (static)",
+      "typecheck (shard 1/2)",
+      "typecheck (shard 2/2)",
     ]) {
-      const jobs = [
-        ...fullJobs().filter((j) => j.name !== "check (static)"),
-        ...statics,
-      ];
-      answer({ jobs: { jobs } });
-      refused(run(), "check (static)", true);
+      for (const conclusion of [undefined, "failure", "cancelled", "skipped"]) {
+        const jobs = fullJobs().flatMap((j) =>
+          j.name !== name ? [j] : conclusion ? [{ ...j, conclusion }] : [],
+        );
+        answer({ jobs: { jobs } });
+        refused(run(), name, true);
+      }
     }
   });
 
