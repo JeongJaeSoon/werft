@@ -64,6 +64,8 @@ export const shellKo = {
   "shell.more.note.packageSecurity": "보안 업데이트, 차단, 설치 기록",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
   "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, API 키",
+  "shell.newVersion": "새 버전이 나왔어요",
+  "shell.newVersion.refresh": "새로 고침",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -232,6 +234,8 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "Organization, connections & tools, system",
   "shell.more.note.account":
     "Language & theme, linked accounts, signed-in devices, API keys",
+  "shell.newVersion": "A new version is out",
+  "shell.newVersion.refresh": "Refresh",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -402,6 +406,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
   "shell.more.note.account":
     "言語・テーマ、アカウント連携、ログイン中の端末、API キー",
+  "shell.newVersion": "新しいバージョンが出ました",
+  "shell.newVersion.refresh": "再読み込み",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",

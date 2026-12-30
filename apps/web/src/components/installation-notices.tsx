@@ -15,11 +15,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
+import { refresh } from "../new-version.ts";
+import { useAppServices } from "../services.tsx";
 
 // Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
@@ -482,6 +485,11 @@ export function InstallationNotices() {
     slackAccount !== undefined ||
     closeNotLinked !== undefined ||
     uncheckedMembers !== undefined;
+  const services = useAppServices();
+  const newVersion = useSyncExternalStore(
+    services.newVersion.subscribe,
+    services.newVersion.get,
+  );
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -489,7 +497,7 @@ export function InstallationNotices() {
   useLayoutEffect(() => {
     const element = box.current;
     const shell = element?.parentElement;
-    if (!shown || !element || !shell) return;
+    if (!(shown || newVersion) || !element || !shell) return;
     const measure = () =>
       shell.style.setProperty(NOTICE_HEIGHT, `${element.offsetHeight}px`);
     measure();
@@ -502,12 +510,11 @@ export function InstallationNotices() {
       observer?.disconnect();
       shell.style.removeProperty(NOTICE_HEIGHT);
     };
-  }, [shown]);
+  }, [shown, newVersion]);
 
-  if (!shown) return null;
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
-  return (
-    <div ref={box} data-slot="installation-notice">
+  const standing = shown ? (
+    <div data-slot="installation-notice">
       {given && closeGiven ? (
         <PersonalNotice
           slot="primary-owner-given"
@@ -737,6 +744,33 @@ export function InstallationNotices() {
           ) : null}
         </Alert>
       ) : null}
+    </div>
+  ) : null;
+  return (
+    <div ref={box}>
+      {/* There before its words are, so a screen reader says them as they come. */}
+      <div aria-live="polite">
+        {newVersion ? (
+          <Alert
+            variant="blue"
+            data-slot="new-version"
+            className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+          >
+            <div className="flex items-center justify-between gap-x-4">
+              <Text className="text-foreground">{t("shell.newVersion")}</Text>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={refresh}
+              >
+                {t("shell.newVersion.refresh")}
+              </Button>
+            </div>
+          </Alert>
+        ) : null}
+      </div>
+      {standing}
     </div>
   );
 }

@@ -8,6 +8,8 @@ import {
   healthResponseSchema,
   INT4_MAX,
   postSessionMessageRequestSchema,
+  WEB_BUILD_HEADER_NAME,
+  WEB_BUILD_META_NAME,
 } from "@werft-ai/contracts";
 import {
   ConnectionLineStalledError,
@@ -1083,7 +1085,7 @@ describe("web console (WEB_DIST_DIR)", () => {
       await mkdir(join(dist, "assets"));
       await writeFile(
         join(dist, "index.html"),
-        "<!doctype html><title>web</title>",
+        '<!doctype html><meta name="werft-build" content="1798628822152-2e034975"><title>web</title>',
       );
       await writeFile(join(dist, "assets", "index-abc.js"), "console.log(1)");
       await writeFile(join(dist, "assets", "app-def.js"), "console.log(2)");
@@ -1111,6 +1113,19 @@ describe("web console (WEB_DIST_DIR)", () => {
       expect(asset.headers.get("X-Content-Type-Options")).toBe("nosniff");
       const icon = await app.request("/favicon.svg");
       expect(icon.headers.get("Cache-Control")).toBe("no-cache");
+    });
+  });
+
+  test("names the console it serves on every /v1 answer, as the page does", async () => {
+    await withDist(async (app) => {
+      // Also a refused one: the page it reaches may be an old one.
+      const answer = await app.request("/v1/nothing-here");
+      expect(answer.status).toBe(401);
+      const build = answer.headers.get(WEB_BUILD_HEADER_NAME);
+      expect(build).toBe("1798628822152-2e034975");
+      expect(await (await app.request("/")).text()).toContain(
+        `<meta name="${WEB_BUILD_META_NAME}" content="${build}">`,
+      );
     });
   });
 
