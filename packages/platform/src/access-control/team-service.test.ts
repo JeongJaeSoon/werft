@@ -27,7 +27,11 @@ import type {
   TeamStore,
 } from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import { createTeamService, type TeamService } from "./team-service.ts";
+import {
+  createTeamService,
+  type ManagingChannels,
+  type TeamService,
+} from "./team-service.ts";
 
 // An owner makes, deletes and changes any team; its own manager changes that
 // one. An agent's manager and a team's plain members do not.
@@ -645,6 +649,7 @@ describe("every member reads the teams (item 2014)", () => {
     created_at: "2026-10-11T00:00:00.000Z",
     revision: 1,
     managing_slack_channel_id: null,
+    managing_slack_channel: null,
   };
   const WHOLE = {
     ...TEAM_VIEW,
@@ -1031,11 +1036,81 @@ describe("naming the channel a team's agents announce themselves in", () => {
     });
     expect(s.calls).toEqual([`channel:${USERS.admin}:null`]);
   });
+});
 
-  test("the team it answers with carries the channel", async () => {
-    const s = services();
-    const answer = await name(s, caller("admin"));
-    expect(answer.team.managing_slack_channel_id).toBe("C0123ABCD");
+describe("every answer names a team's managing channel as its reader may see it", () => {
+  const ID = "C0123ABCD";
+  const OPEN = { name: "ops", is_private: false };
+  const PRIVATE = { name: "deals", is_private: true };
+  const HIDDEN = { name: null, is_private: true };
+  const UNKNOWN = { name: null, is_private: null };
+
+  /** Every answer that carries the team, read by one owner. */
+  async function answers(channels?: ManagingChannels) {
+    const { store } = recordingStore();
+    const team = { ...TEAM_ROW, managingSlackChannelId: ID };
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        ...store,
+        create: async () => ({ outcome: "created", team }),
+        rename: async () => ({ outcome: "renamed", team }),
+        addMember: async () => ({ outcome: "added", team }),
+        removeMember: async () => ({ outcome: "removed", team }),
+        setMemberRole: async () => ({ outcome: "changed", team }),
+        list: async () => ({
+          items: [LISTED_ROW, { ...LISTED_ROW, managingSlackChannelId: ID }],
+          nextCursor: null,
+          total: 2,
+        }),
+        get: async () => ({ ...team, members: PEOPLE, hasAssignment: true }),
+      },
+      ...(channels && { channels }),
+    });
+    const who = caller("admin");
+    const person = USERS.member;
+    const changes = await Promise.all([
+      teams.createTeam(who, { name: "research" }),
+      teams.renameTeam(who, TEAM, { name: "research" }),
+      teams.setManagingChannel(who, TEAM, { channel_id: ID }),
+      teams.addTeamMember(who, TEAM, { user_id: person }),
+      teams.removeTeamMember(who, TEAM, person),
+      teams.setTeamMemberRole(who, TEAM, person, { role: "member" }),
+    ]);
+    return [
+      (await teams.listTeams(who, PAGE)).items[1],
+      await teams.getTeam(who, TEAM),
+      await teams.getTeam(caller("member"), TEAM),
+      ...changes.map((change) => change.team),
+    ];
+  }
+
+  for (const [what, channel, id] of [
+    ["a public channel", OPEN, ID],
+    ["a private channel they are in", PRIVATE, ID],
+    ["a private channel they are not in", HIDDEN, undefined],
+    ["a channel Slack could say nothing of", null, undefined],
+  ] as const) {
+    test(what, async () => {
+      const read = await answers(async (_caller, ids) =>
+        ids.map(() => channel),
+      );
+      expect(
+        read.map((team) => [
+          team?.managing_slack_channel,
+          team?.managing_slack_channel_id,
+        ]),
+      ).toEqual(read.map(() => [channel ?? UNKNOWN, id]));
+      if (id === undefined) expect(JSON.stringify(read)).not.toContain(ID);
+    });
+  }
+
+  test("with nothing to ask, the channel is told of as unknown", async () => {
+    const read = await answers();
+    expect(read.map((team) => team?.managing_slack_channel)).toEqual(
+      read.map(() => UNKNOWN),
+    );
+    expect(JSON.stringify(read)).not.toContain(ID);
   });
 });
 

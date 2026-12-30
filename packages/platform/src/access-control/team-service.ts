@@ -11,6 +11,7 @@ import type {
   ListTeamsResponse,
   SetTeamManagingChannelRequest,
   SetTeamMemberRoleRequest,
+  SlackStartChannel,
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
   TeamListItem as TeamListItemView,
@@ -107,7 +108,17 @@ function accepted<R extends { outcome: string }>(
   return result as Exclude<R, { outcome: Refusal }>;
 }
 
-export function teamView(team: Team): TeamView {
+/**
+ * Managing channels as the caller may see them now, in order: no name for a
+ * private one they are not in, null for one Slack could say nothing of.
+ */
+export type ManagingChannels = (
+  caller: Caller,
+  channelIds: readonly string[],
+) => Promise<readonly (SlackStartChannel | null)[]>;
+
+/** The team but for its managing channel, which not everyone may be told. */
+function teamView(team: Team): TeamView {
   return {
     id: team.id,
     workspace_id: team.workspaceId,
@@ -116,7 +127,6 @@ export function teamView(team: Team): TeamView {
     created_by: team.createdBy,
     created_at: team.createdAt.toISOString(),
     revision: team.revision,
-    managing_slack_channel_id: team.managingSlackChannelId,
   };
 }
 
@@ -176,10 +186,53 @@ export function candidatesView(
 export function createTeamService(deps: {
   authorization: AuthorizationPolicy;
   store: TeamStore;
+  /** Absent, a team's channel is told of as one Slack could say nothing of. */
+  channels?: ManagingChannels;
   newId?: () => string;
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
+
+  /** Each team as `view` has it, with its managing channel as `caller` may see it. */
+  async function told<T extends Team, V extends TeamView>(
+    caller: Caller,
+    teams: readonly T[],
+    view: (team: T) => V,
+  ): Promise<V[]> {
+    const ids = teams.flatMap((team) => team.managingSlackChannelId ?? []);
+    const answers =
+      ids.length === 0 ? [] : ((await deps.channels?.(caller, ids)) ?? []);
+    return teams.map((team) => {
+      const id = team.managingSlackChannelId;
+      if (id === null)
+        return {
+          ...view(team),
+          managing_slack_channel_id: null,
+          managing_slack_channel: null,
+        };
+      const channel = answers[ids.indexOf(id)] ?? {
+        name: null,
+        is_private: null,
+      };
+      return {
+        ...view(team),
+        ...(channel.name === null ? {} : { managing_slack_channel_id: id }),
+        managing_slack_channel: channel,
+      };
+    });
+  }
+
+  async function changed(
+    caller: Caller,
+    result: { outcome: string; team: Team },
+    receiptId: string,
+  ): Promise<TeamChangeResponse> {
+    const [team] = await told(caller, [result.team], teamView);
+    return {
+      team: team as TeamView,
+      receipt_id: result.outcome === "unchanged" ? null : receiptId,
+    };
+  }
 
   type TeamAction = "team.members.manage" | "team.channel.manage";
 
@@ -235,10 +288,7 @@ export function createTeamService(deps: {
           ),
       },
     );
-    return {
-      team: teamView(result.team),
-      receipt_id: result.outcome === "unchanged" ? null : receiptId,
-    };
+    return changed(caller, result, receiptId);
   }
 
   return {
@@ -252,7 +302,7 @@ export function createTeamService(deps: {
       });
       const page = await store.list(caller.ownerId, query);
       return {
-        items: page.items.map(teamListItemView),
+        items: await told(caller, page.items, teamListItemView),
         next_cursor: page.nextCursor,
         total: page.total,
       };
@@ -323,8 +373,11 @@ export function createTeamService(deps: {
           (one) => one.userId === userId && one.disabledAt === null,
         )?.role ?? null;
       const actions = actionsOf(caller, "team", relation);
+      const [view] = await told(caller, [team], (one) =>
+        whole ? detailView(one, emails) : publicDetailView(one),
+      );
       return {
-        ...(whole ? detailView(team, emails) : publicDetailView(team)),
+        ...(view as TeamDetailView | TeamPublicDetail),
         actions,
         ...(actions.includes("team.members.manage") && {
           has_assignment: team.hasAssignment,
@@ -361,7 +414,7 @@ export function createTeamService(deps: {
           name: request.name,
         }),
       );
-      return { team: teamView(result.team), receipt_id: receiptId };
+      return changed(caller, result, receiptId);
     },
 
     async renameTeam(
@@ -377,10 +430,7 @@ export function createTeamService(deps: {
       const result = accepted(
         await store.rename({ actor, receiptId, teamId, name: request.name }),
       );
-      return {
-        team: teamView(result.team),
-        receipt_id: result.outcome === "unchanged" ? null : receiptId,
-      };
+      return changed(caller, result, receiptId);
     },
 
     // Whoever may name the team's channel may search the channels to pick
@@ -425,10 +475,7 @@ export function createTeamService(deps: {
             ),
         },
       );
-      return {
-        team: teamView(result.team),
-        receipt_id: result.outcome === "unchanged" ? null : receiptId,
-      };
+      return changed(caller, result, receiptId);
     },
 
     async deleteTeam(
@@ -461,10 +508,7 @@ export function createTeamService(deps: {
           role: request.role,
         }),
       );
-      return {
-        team: teamView(result.team),
-        receipt_id: result.outcome === "unchanged" ? null : receiptId,
-      };
+      return changed(caller, result, receiptId);
     },
 
     addTeamMember: (

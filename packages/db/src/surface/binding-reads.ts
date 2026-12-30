@@ -1,5 +1,5 @@
 import type { SurfaceBindingRecord } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
@@ -38,6 +38,34 @@ export const liveChannel = readEach(
     });
   },
 );
+
+/** For each channel an agent of the workspace is bound to: the first that was. */
+export async function agentsBoundTo(
+  db: Database,
+  workspaceId: string,
+  channelIds: readonly string[],
+): Promise<Map<string, string>> {
+  const rows = await db
+    .select({
+      channelId: surfaceBindings.externalSurfaceId,
+      agentId: surfaceBindings.agentId,
+    })
+    .from(surfaceBindings)
+    .where(
+      and(
+        eq(surfaceBindings.workspaceId, workspaceId),
+        inArray(surfaceBindings.externalSurfaceId, [...channelIds]),
+        eq(surfaceBindings.status, "ready"),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    )
+    .orderBy(desc(surfaceBindings.createdAt), desc(surfaceBindings.id));
+  return new Map(
+    rows.flatMap((row) =>
+      row.channelId === null ? [] : [[row.channelId, row.agentId] as const],
+    ),
+  );
+}
 
 // Live, or revoked with a stop it still marks: the stop outlives it.
 export async function findBinding(

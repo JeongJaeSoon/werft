@@ -424,15 +424,10 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       ...dmOff(),
-      [`GET ${PATH}/slack/channels`]: async () => {
+      [`GET ${PATH}/slack-channels`]: async () => {
         await gate;
         return json(200, {
-          items: [
-            { id: "C123", name: "general", is_private: false, is_member: true },
-          ],
-          next_cursor: null,
-          stale: false,
-          truncated: false,
+          items: [{ id: "C123", name: "general", state: "known" }],
         });
       },
     });
@@ -444,12 +439,41 @@ describe("Slack management", () => {
             null,
         ).toBe(true),
       );
-      expect(within(status).queryByText("채널 ID: C123") === null).toBe(true);
+      expect(status.textContent).not.toContain("C123");
+      release();
+      await waitFor(() => expect(status.textContent).toContain("#general"));
     } finally {
       release();
     }
-    await screen.findByText("#general");
   });
+
+  for (const [what, item, said] of [
+    [
+      "a public home",
+      { id: "C123", name: "general", state: "known" },
+      "홈 채널#general",
+    ],
+    [
+      "a private home they are in",
+      { id: "C123", name: "deals", state: "known" },
+      "홈 채널#deals",
+    ],
+    [
+      "a private home they are not in",
+      { id: "C123", name: "unknown", state: "unknown" },
+      "홈비공개 채널",
+    ],
+  ] as const)
+    test(`the header names ${what}, never by its id`, async () => {
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        ...dmOff(),
+        [`GET ${PATH}/slack-channels`]: () => json(200, { items: [item] }),
+      });
+      const status = await screen.findByRole("region", { name: "Slack" });
+      await waitFor(() => expect(status.textContent).toContain(said));
+      expect(status.textContent).not.toContain("C123");
+    });
 
   test("includes the visible English home action in its accessible name", async () => {
     renderAt(
@@ -479,27 +503,6 @@ describe("Slack management", () => {
     expect(
       await screen.findByRole("button", { name: "Set home: #general" }),
     ).toBeDefined();
-  });
-
-  test("resolves the overview home from one shared first page", async () => {
-    const { api } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [BINDING] }),
-      [`GET ${PATH}/slack/channels`]: () =>
-        json(200, {
-          items: [
-            { id: "C123", name: "general", is_private: false, is_member: true },
-          ],
-          next_cursor: "next",
-          stale: false,
-          truncated: false,
-        }),
-    });
-    const status = await screen.findByRole("region", { name: "Slack" });
-    await waitFor(() => expect(status.textContent).toContain("#general"));
-    expect(
-      api.calls.filter((call) => call.path === `${PATH}/slack/channels`),
-    ).toHaveLength(1);
   });
 
   test("[보안] names a channel the first page of the picker's list left out, and one the server withholds stays without its name", async () => {
@@ -536,7 +539,7 @@ describe("Slack management", () => {
     const list = await screen.findByRole("list", { name: "연결된 채널" });
     expect(await within(list).findByText("#ops")).toBeDefined();
     expect(within(list).getByText("#release")).toBeDefined();
-    expect(within(list).getByText("비공개 채널 C0SECRET")).toBeDefined();
+    expect(within(list).getByText("비공개 채널")).toBeDefined();
     expect(within(list).getByText("채널 ID: C0GONE")).toBeDefined();
     expect(
       api.calls
@@ -1190,7 +1193,8 @@ describe("Slack management", () => {
     expect(within(list).queryByText("공개")).toBeNull();
     expect(
       within(list).getByText("비공개").parentElement?.textContent,
-    ).toContain("비공개 채널 C8");
+    ).toStartWith("비공개 채널");
+    expect(list.textContent).not.toContain("C8");
     await user.click(screen.getByRole("button", { name: "채널 추가" }));
     const dialog = screen.getByRole("dialog");
     await within(dialog).findByText("#secret");
@@ -1679,9 +1683,9 @@ describe("Slack management", () => {
         shown: "#old-launch (보관됨)",
       },
       {
-        name: "an archived channel whose name is withheld is said to be private, with its id",
+        name: "an archived channel whose name is withheld is said to be private, without its id",
         item: { id: "C123", name: "unknown", state: "unknown" },
-        shown: "비공개 채널 C123",
+        shown: "비공개 채널",
       },
     ] as const) {
       test(lookedUp.name, async () => {
@@ -4793,7 +4797,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     });
     const table = await screen.findByRole("table", { name: "채널별 판단" });
     expect(await within(table).findByText("#team-ops")).toBeDefined();
-    expect(within(table).getByText("비공개 채널 C456")).toBeDefined();
+    expect(within(table).getByText("비공개 채널")).toBeDefined();
   });
 
   test("each channel's posts dropped as listening stopped are a column of their own; an api that sends none reads as 0", async () => {

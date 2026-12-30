@@ -820,13 +820,10 @@ export function SlackChannels({
       known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
     if (name)
       return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
-    return t(
-      row.surface_kind === "private_channel" ||
-        (archived && lookedUp?.state === "unknown")
-        ? "slack.privateChannel"
-        : "slack.channelId",
-      { id: row.external_surface_id ?? "" },
-    );
+    return row.surface_kind === "private_channel" ||
+      (archived && lookedUp?.state === "unknown")
+      ? t("slack.privateChannel")
+      : t("slack.channelId", { id: row.external_surface_id ?? "" });
   };
   /** The row's second line: what stops the channel, and what mends it. */
   const whyOf = (row: Binding, name: string): ReactNode => {

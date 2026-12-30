@@ -41,7 +41,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { useAgentManagers } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
-import { lookedUpText } from "../../components/channel-text.ts";
+import { homeChannelText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useWaits } from "../now-figures.tsx";
@@ -469,9 +469,20 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const bindings = slackBindings?.items.filter(
     (row) => row.surface_kind !== "dm",
   );
-  const home = bindings?.find((row) => row.home)?.external_surface_id;
-  const channels = useSlackChannelNames(agentId, home ? [home] : [], installed);
-  const homeName = home && lookedUpText(t, channels.data?.items, home);
+  const home = bindings?.find((row) => row.home);
+  const homeId = home?.external_surface_id;
+  const channels = useSlackChannelNames(
+    agentId,
+    homeId ? [homeId] : [],
+    installed,
+  );
+  const homeText =
+    homeId &&
+    channels.data &&
+    homeChannelText(t, channels.data.items, {
+      id: homeId,
+      isPrivate: home.surface_kind === "private_channel",
+    }).join(" ");
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const repositoryCount = github.data?.selected_repositories?.length ?? 0;
@@ -505,7 +516,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
                   bindings.length +
                   (slackBindings?.hidden_private_channels ?? 0),
               }),
-            homeName && `${t("slack.home")} ${homeName}`,
+            homeText,
           ]
         : [],
     },
