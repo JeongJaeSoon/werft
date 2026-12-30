@@ -359,9 +359,11 @@ function AgentList({
             toFirstPage();
           }}
         />
-        {teams.data && teams.data.items.length > 0 ? (
+        {teams.isPending || (teams.data && teams.data.items.length > 0) ? (
           <NativeSelect
             aria-label={t("agents.team.label")}
+            aria-busy={teams.isPending || undefined}
+            disabled={teams.isPending}
             value={teamId}
             onChange={(event) => {
               setTeamId(event.target.value);
@@ -371,7 +373,7 @@ function AgentList({
             <NativeSelectOption value="">
               {t("agents.team.all")}
             </NativeSelectOption>
-            {teams.data.items.map((team) => (
+            {teams.data?.items.map((team) => (
               <NativeSelectOption key={team.id} value={team.id}>
                 {team.name}
               </NativeSelectOption>

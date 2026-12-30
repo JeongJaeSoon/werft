@@ -592,7 +592,8 @@ describe("에이전트 목록", () => {
       "GET /v1/usage/agent-costs": costs,
     });
     const search = await screen.findByRole("searchbox");
-    const team = await screen.findByRole("combobox", { name: "팀" });
+    await screen.findByRole("option", { name: TEAM.name });
+    const team = screen.getByRole("combobox", { name: "팀" });
     expect(
       search.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -607,6 +608,28 @@ describe("에이전트 목록", () => {
     expect(
       parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
     ).toBe(true);
+  });
+
+  test("the team filter holds its place until the teams are read", async () => {
+    const { agents, costs } = costedAgents();
+    const teams = Promise.withResolvers<void>();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/teams": async () => {
+        await teams.promise;
+        return json(200, { items: [TEAM], next_cursor: null });
+      },
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    const filter = () =>
+      screen.getByRole("combobox", { name: "팀" }) as HTMLSelectElement;
+    await screen.findByRole("searchbox");
+    expect(filter().disabled).toBe(true);
+    expect(filter().textContent).toBe("모든 팀");
+    teams.resolve();
+    await waitFor(() => expect(filter().disabled).toBe(false));
+    expect(filter().textContent).toBe(`모든 팀${TEAM.name}`);
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
@@ -1313,6 +1336,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const picker = (await screen.findByRole("combobox", {
       name: "팀",
     })) as HTMLSelectElement;
+    await waitFor(() => expect(picker.disabled).toBe(false));
     expect([...picker.options].map((option) => option.textContent)).toEqual([
       "모든 팀",
       "재무",

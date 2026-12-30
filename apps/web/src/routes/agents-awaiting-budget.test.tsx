@@ -135,7 +135,8 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
     });
     const user = await setupUser();
     const picker = await budgetPicker();
-    const team = await screen.findByRole("combobox", { name: "팀" });
+    await screen.findByRole("option", { name: TEAM.name });
+    const team = screen.getByRole("combobox", { name: "팀" });
     const said = () => document.querySelector("output")?.textContent;
     await user.selectOptions(picker, "0");
     await waitFor(() => expect(said()).toBe("10개 표시"));

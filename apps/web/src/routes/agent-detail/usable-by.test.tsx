@@ -100,6 +100,35 @@ describe("사람과 권한 쪽의 에이전트 멤버", () => {
       expect(screen.getByText(said).closest("details")).toBeNull();
   });
 
+  test("답이 늦으면 읽는 중이라고 하고, 고를 팀도 읽는 동안 그렇게 한다", async () => {
+    const read = Promise.withResolvers<void>();
+    const teams = Promise.withResolvers<void>();
+    renderAt(TAB, {
+      ...routes(),
+      [`GET ${USAGE}`]: async () => {
+        await read.promise;
+        return json(200, savedTeamOnly);
+      },
+      "GET /v1/teams": async () => {
+        await teams.promise;
+        return json(200, { items: [TEAM, SECOND], next_cursor: null });
+      },
+    });
+    const row = (await screen.findByText("에이전트 멤버")).closest(
+      '[data-slot="setting-row"]',
+    ) as HTMLElement;
+    const waiting = () => screen.queryAllByText("불러오는 중입니다").length;
+    within(row).getByText("불러오는 중입니다");
+    read.resolve();
+    const picked = await screen.findByRole("checkbox", { name: TEAM.name });
+    const group = picked.closest("fieldset") as HTMLElement;
+    within(group).getByText("불러오는 중입니다");
+    teams.resolve();
+    await within(group).findByRole("checkbox", { name: SECOND.name });
+    expect(within(group).queryAllByText("불러오는 중입니다")).toHaveLength(0);
+    expect(waiting()).toBe(0);
+  });
+
   test("관리 권한이 없으면 칸이 없고 읽지도 않는다", async () => {
     const { api } = renderAt(TAB, {
       ...routes(),

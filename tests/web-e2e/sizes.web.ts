@@ -101,11 +101,6 @@ afterAll(async () => {
  * nothing else on the page says it is still to come.
  */
 const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
-  // The teams to filter by.
-  [/^\/agents$/, ['main [data-slot="native-select"] >> nth=1']],
-  // Who may use it, with the teams to choose from.
-  [/\?tab=permissions$/, ['main [data-slot="checkbox"] >> nth=2']],
-  [/^\/my-sessions/, ['main button[aria-label*="끄기 ("] >> nth=1']],
   [
     /^\/my-sessions\?session=/,
     [
@@ -282,6 +277,30 @@ describe("one set of sizes on every screen", () => {
       ),
     ).toEqual(sizes);
   });
+});
+
+test("on a phone the two buttons under a move are one height, two lines or not", async () => {
+  const page = await open(`/agents/${AGENT}?tab=memory`, 390);
+  const main = page.getByRole("main");
+  await main.getByRole("checkbox").nth(1).click();
+  await main.getByRole("button", { name: "옮기기", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio").last().click();
+  const foot = dialog.locator("[data-window-foot] button");
+  const heights = () =>
+    foot.evaluateAll((all) =>
+      all.map((button) => Math.round(button.getBoundingClientRect().height)),
+    );
+  const [go, cancel] = await heights();
+  expect(cancel).toBe(go);
+  await foot.first().evaluate((button) => {
+    button.textContent =
+      "“아주 긴 이름을 쓰는 고객지원 담당자” 폴더로 옮기기".repeat(2);
+  });
+  const [tall = 0, beside] = await heights();
+  expect(tall).toBeGreaterThan(go ?? 0);
+  expect(beside).toBe(tall);
+  await page.context().close();
 });
 
 describe("under a finger", () => {
