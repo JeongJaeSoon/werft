@@ -9,6 +9,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
 import type { MemberNoticeClaim } from "./member-notice-store.ts";
 import type {
@@ -239,16 +240,23 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     agentId: string,
   ): Promise<AgentBotAllowList | null>;
   /**
-   * The console's save of the whole list, replaced under the row's lock. When
-   * the list changed, a `set_slack_allowed_bots` receipt for the acting user
-   * is written in the same transaction; the same list writes none.
+   * The console's change of the list, made under the row's lock to the list as
+   * it is then, and the list after it. When the list changed, a
+   * `set_slack_allowed_bots` receipt for the acting user is written in the
+   * same transaction; the same list writes none.
    */
   putAllowedBots(input: {
     workspaceId: string;
     agentId: string;
     actor: SurfaceAppActor;
-    allowedBotUserIds: readonly string[];
-  }): Promise<"saved" | "not_found" | "actor_inactive" | "outranked">;
+    change: ListChange;
+  }): Promise<
+    | { allowedBotUserIds: string[] }
+    | "list_changed"
+    | "not_found"
+    | "actor_inactive"
+    | "outranked"
+  >;
   beginAgentApp(input: {
     workspaceId: string;
     agentId: string;

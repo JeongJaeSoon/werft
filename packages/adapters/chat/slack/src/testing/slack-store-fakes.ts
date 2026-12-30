@@ -19,6 +19,7 @@ import {
   type AgentIdentityStore,
   type ConfigTokenSummary,
   type CreatedSurfaceApp,
+  changedList,
   lastFour,
   type RotatedConfigToken,
   type SecretAudit,
@@ -203,7 +204,9 @@ export function createMemoryConfigTokenStore(secrets: MemorySecrets) {
       };
       meta.set(workspaceId, row);
       if (row.lease !== null && row.lease.until > clock.now) {
-        return { outcome: "busy", until: row.lease.until };
+        return row.issuerUserId === null
+          ? { outcome: "first_being_set" }
+          : { outcome: "busy", until: row.lease.until };
       }
       row.lease = { id: crypto.randomUUID(), until: clock.leaseUntil };
       return { outcome: "claimed", leaseId: row.lease.id };
@@ -445,8 +448,13 @@ export function createMemorySlackAppStore(input: {
     async putAllowedBots(change) {
       const agent = input.agents.get(change.agentId);
       if (agent?.workspaceId !== change.workspaceId) return "not_found";
-      allowedBots.set(change.agentId, [...change.allowedBotUserIds]);
-      return "saved";
+      const after = changedList(
+        allowedBots.get(change.agentId) ?? [],
+        change.change,
+      );
+      if (after === null) return "list_changed";
+      allowedBots.set(change.agentId, after);
+      return { allowedBotUserIds: after };
     },
     async beginAgentApp(begin) {
       const agent = input.agents.get(begin.agentId);

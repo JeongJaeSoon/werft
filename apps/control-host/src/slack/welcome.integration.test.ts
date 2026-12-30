@@ -60,6 +60,7 @@ import {
   SecretKey,
   type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
+import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -232,13 +233,15 @@ async function installedAgent(
     guests,
     logger,
   });
-  const agents = createAgentService({
-    authorization,
-    store: agentStore,
-    catalog: await settingsCatalog(db),
-    runtimes: TEST_RUNTIMES,
-    welcome,
-  });
+  const agents = savesWhatItSees(
+    createAgentService({
+      authorization,
+      store: agentStore,
+      catalog: await settingsCatalog(db),
+      runtimes: TEST_RUNTIMES,
+      welcome,
+    }),
+  );
   const bindings = createSurfaceBindingService({
     authorization,
     store: bindingStore,

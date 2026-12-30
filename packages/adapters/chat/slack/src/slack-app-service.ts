@@ -27,6 +27,8 @@ import {
   type Caller,
   type CreatedSurfaceApp,
   delay,
+  LIST_CHANGED,
+  listChangeOf,
   type MadeSurfaceApp,
   NOT_FOUND,
   OUTRANKED,
@@ -693,19 +695,22 @@ export function createSlackAppService(deps: {
     ): Promise<GetSlackAppBotsResponse> {
       await permitAgent(caller, agentId);
       const source = await botSource(caller.ownerId, agentId);
-      const adds = request.allowed_user_ids.some(
-        (id) => !source.allowed.includes(id),
-      );
-      const checked = adds
-        ? await workspaceBots(source, request.allowed_user_ids)
-        : null;
-      if (checked !== null) assertAddable(request.allowed_user_ids, checked);
+      // A whole list is saved only when it is the saved one: it adds nothing.
+      const added = request.add_user_ids ?? [];
+      const adds = added.some((id) => !source.allowed.includes(id));
+      const checked = adds ? await workspaceBots(source, added) : null;
+      if (checked !== null) assertAddable(added, checked);
       const result = await ready().apps.putAllowedBots({
         workspaceId: caller.ownerId,
         agentId,
         actor: actorOf(caller, SLACK_INSTALL_ACTION),
-        allowedBotUserIds: request.allowed_user_ids,
+        change: listChangeOf(
+          request.allowed_user_ids,
+          added,
+          request.remove_user_ids,
+        ),
       });
+      if (result === "list_changed") throw LIST_CHANGED();
       if (result === "not_found") throw NOT_FOUND();
       if (result === "actor_inactive") throw ACTOR_INACTIVE();
       if (result === "outranked") throw OUTRANKED();
@@ -716,16 +721,11 @@ export function createSlackAppService(deps: {
           if (error instanceof SessionServiceError) return null;
           throw error;
         }));
-      if (state === null) {
-        return {
-          items: botItems(request.allowed_user_ids, [], true),
-          truncated: true,
-        };
-      }
-      return {
-        items: botItems(request.allowed_user_ids, state.bots, state.truncated),
-        truncated: state.truncated,
-      };
+      const { bots, truncated } = state ?? { bots: [], truncated: true };
+      const allowed = result.allowedBotUserIds.filter(
+        (id) => !source.werft.has(id),
+      );
+      return { items: botItems(allowed, bots, truncated), truncated };
     },
 
     async listMadeApps(

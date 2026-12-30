@@ -173,7 +173,9 @@ export function createPostgresSlackConfigTokenStore(
           row.leaseId !== null &&
           row.leaseUntil > clock.now
         ) {
-          return { outcome: "busy" as const, until: row.leaseUntil };
+          return row.issuerUserId === null
+            ? { outcome: "first_being_set" as const }
+            : { outcome: "busy" as const, until: row.leaseUntil };
         }
         const leaseId = randomUUID();
         if (row) {
@@ -182,12 +184,17 @@ export function createPostgresSlackConfigTokenStore(
             .set({ leaseId, leaseUntil: clock.leaseUntil })
             .where(live(workspaceId));
         } else {
-          await tx.insert(slackConfigTokens).values({
-            workspaceId,
-            state: "needs_reentry",
-            leaseId,
-            leaseUntil: clock.leaseUntil,
-          });
+          const made = await tx
+            .insert(slackConfigTokens)
+            .values({
+              workspaceId,
+              state: "needs_reentry",
+              leaseId,
+              leaseUntil: clock.leaseUntil,
+            })
+            .onConflictDoNothing()
+            .returning({ id: slackConfigTokens.id });
+          if (made.length === 0) return { outcome: "first_being_set" as const };
         }
         return { outcome: "claimed" as const, leaseId };
       });
