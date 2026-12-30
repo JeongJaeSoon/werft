@@ -5,7 +5,7 @@
 ## 모양
 
 ```json
-{"error":{"code":"address_not_allowed","message":"Werft did not let this session connect to api.rates.example: the address is not on this agent's allowed list. The site was not reached.","who":"a workspace owner allows it; the person who asked for this work, or a manager of this agent, can send them the request","where":"Werft console (in English: Workspace settings > System > Website access; in Korean: 워크스페이스 설정 > 시스템 설정 > 외부 사이트 접속; in Japanese: ワークスペース設定 > システム設定 > 外部サイトへのアクセス)","next":"ask_person","id":"e_d8ea0ce9"}}
+{"error":{"code":"address_not_allowed","message":"Werft did not let this session connect to api.rates.example: the address is not on this agent's allowed list. The site was not reached.","who":"Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else. Can send the owner a request: the person who asked for this work, most often the one you are answering, and also a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Tell the person all of this","where":"Werft console (in English: Workspace settings > System > Website access; in Korean: 워크스페이스 설정 > 시스템 설정 > 외부 사이트 접속; in Japanese: ワークスペース設定 > システム設定 > 外部サイトへのアクセス)","next":"ask_person","id":"e_d8ea0ce9"}}
 ```
 
 | 칸 | 담는 것 |
