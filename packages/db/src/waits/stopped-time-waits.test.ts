@@ -127,6 +127,15 @@ async function setsTime(worker: Running, world: FollowUpWorld) {
   });
 }
 
+/** The turn at work waits for the checks of a pull request. */
+const setsChecks = (worker: Running, world: FollowUpWorld) =>
+  armedWait(db, waitWorldOf(worker, world), {
+    place: {
+      sessionId: worker.sessionId as SessionId,
+      armedTurnSequence: Number(worker.turnId),
+    },
+  });
+
 const timeCame = (id: WaitId) =>
   db.execute(sql`
     UPDATE agent_waits SET created_at = now() - interval '2 hours',
@@ -416,6 +425,7 @@ describe("over while the next words are in line, it is told no more", () => {
 });
 
 describe("an emergency stop over the rest", () => {
+  type At = { id: WaitId; stopped: Running };
   /** Stopped, turned on again and resumed; the worker that then runs. */
   async function stopsOver(
     worker: Running,
@@ -515,6 +525,47 @@ describe("an emergency stop over the rest", () => {
     expect((await stateOf(id)).endReason).toBe("done");
     await sendInput(db, owner, worker.sessionId, "and then");
     expect(told((await work.takesTurn(next)).message)).toBe(0);
+  });
+
+  test.each<[string, (at: Awaited<ReturnType<typeof atWork>>) => Promise<At>]>([
+    [
+      "checks the stopped words were told of",
+      async ({ worker, world }) => {
+        const id = await setsChecks(worker, world);
+        await rests(worker, "stopped on the web");
+        await passes();
+        const word = await says(worker);
+        expect(word.message).toContain("fix what the checks say");
+        return { id, stopped: word };
+      },
+    ],
+    [
+      "a time whose own turn was stopped",
+      async ({ worker, world }) => {
+        const id = await setsTime(worker, world);
+        await work.ends(worker);
+        await done(worker);
+        await timeCame(id);
+        await passes();
+        const own = await work.takesTurn(worker);
+        expect(told(own.message)).toBe(1);
+        return { id, stopped: own };
+      },
+    ],
+  ])("holds the wait for %s: it is not over", async (_, comes) => {
+    const placed = await atWork();
+    const { id, stopped } = await comes(placed);
+    await rests(stopped, "stopped on the web");
+    await work.ends(stopped);
+    const asker = { ...placed.world, asker: owner };
+    const { stop } = await emergencyStopOf(db, asker, "agent");
+    expect((await stop()).outcome).toBe("stopped");
+    for (let i = 0; i < 3; i += 1) await passes();
+    expect(await stateOf(id)).toEqual({
+      state: "held",
+      heldReason: "emergency_stopped",
+      endReason: null,
+    });
   });
 });
 
@@ -626,12 +677,7 @@ describe("a turn alone stopped", () => {
 
 test("a wait for checks goes as the session rests, whatever was stopped", async () => {
   const { worker, world } = await atWork();
-  const id = await armedWait(db, waitWorldOf(worker, world), {
-    place: {
-      sessionId: worker.sessionId as SessionId,
-      armedTurnSequence: Number(worker.turnId),
-    },
-  });
+  const id = await setsChecks(worker, world);
   await rests(worker, "stopped in Slack");
   expect(await stateOf(id)).toMatchObject({ state: "waiting" });
   await passes();
