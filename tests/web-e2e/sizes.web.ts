@@ -505,6 +505,231 @@ describe("room", () => {
     },
   );
 
+  /** What reaches past the page, and past the place a table scrolls in. */
+  const sideways = (page: Page) =>
+    page.evaluate(() => {
+      const wide = (element: Element) =>
+        element.scrollWidth > element.clientWidth + 1;
+      return [document.documentElement, ...document.querySelectorAll("*")]
+        .filter(
+          (element) =>
+            wide(element) &&
+            /auto|scroll/.test(getComputedStyle(element).overflowX) &&
+            !element.matches(
+              '[data-slot="table-container"], [data-slot="link-tabs"]',
+            ),
+        )
+        .map((element) => `${element.tagName} ${element.className}`);
+    });
+
+  test("a wide table in an answer scrolls in its own place, its dates and numbers whole", async () => {
+    const fixtures = withThreadsAndChanges();
+    const answer = [
+      "| 날짜 | 모델 | 입력 토큰 | 출력 토큰 | 캐시 읽기 | 메모 |",
+      "|---|---|---:|---:|---:|---|",
+      "| 2026-12-30 | sample-model | 192,400,000 | 8,120,400 | 1,204,000,000 | 환불 문의가 몰린 날입니다 |",
+    ].join("\n");
+    const session = "3bb67940-0000-4000-8000-000000000000";
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    const events = responses[`/v1/sessions/${session}/events`];
+    events.sse = events.sse.replace(
+      /("type":"assistant","text":)"[^"]*"/,
+      (_: string, start: string) => start + JSON.stringify(answer),
+    );
+    const talk = responses[`/v1/agents/${AGENT}/dm/talk`].json.items;
+    talk[0].turns[0].answer = answer;
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const path of [`/dm/${AGENT}`, `/sessions/${session}`]) {
+        const page = await open(path, 390, { on });
+        const cells = page.locator('[data-slot="markdown"] td');
+        await cells.first().waitFor();
+        expect([path, await sideways(page)]).toEqual([path, []]);
+        const lines = await cells.evaluateAll((all) =>
+          all.map((cell) => {
+            const words = document.createRange();
+            words.selectNodeContents(cell);
+            return new Set(
+              [...words.getClientRects()].map((rect) => Math.round(rect.top)),
+            ).size;
+          }),
+        );
+        // All but the model's name and the note, which are words.
+        expect([path, [0, 2, 3, 4].map((at) => lines[at])]).toEqual([
+          path,
+          [1, 1, 1, 1],
+        ]);
+        const place = page
+          .locator('[data-slot="markdown"] [data-slot="table-container"]')
+          .first();
+        expect(
+          await place.evaluate((at) => at.scrollWidth > at.clientWidth),
+        ).toBe(true);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("the longest tool name ends in … in its card, and the page stays as wide", async () => {
+    const tool = `mcp__customer_support__${"list_every_ticket_with_its_".repeat(4)}notes`;
+    const on = await startConsole({
+      fixtures: JSON.parse(
+        JSON.stringify(DEMO_FIXTURES).replaceAll("WebFetch", tool),
+      ),
+      now: () => NOW,
+    });
+    try {
+      for (const width of [1440, 1280, 1024, 390]) {
+        const page = await open("/operations/tools", width, { on });
+        const named = page.locator(`main span[title="${tool}"]`);
+        await named.first().waitFor();
+        const cut = await named.evaluateAll((all) =>
+          all.map(
+            (name) =>
+              name.scrollWidth > name.clientWidth &&
+              getComputedStyle(name).textOverflow,
+          ),
+        );
+        expect([width, cut, await sideways(page)]).toEqual([
+          width,
+          ["ellipsis", "ellipsis"],
+          [],
+        ]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("a carried conversation is one line, and its first message is in view once opened", async () => {
+    const session = "/v1/sessions/3bb67940-0000-4000-8000-000000000000";
+    const source = "3cf2e832-0000-4000-8000-000000000000";
+    const asked = `환불 사유 칸을 더해 주세요. ${"되돌리는 방법도 적어 주세요. ".repeat(6)}`;
+    const fixtures = structuredClone(DEMO_FIXTURES);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    responses[session].json.carried_from = {
+      session_id: source,
+      title: "환불 사유 칸을 더하고 지난 분기 자료를 옮기는 차례 정하기",
+      readable: true,
+    };
+    responses[`/v1/sessions/${source}/restarts`] = {
+      status: 200,
+      json: { can_rearm: false, items: [] },
+    };
+    responses[`${session}/carried-turns`] = {
+      status: 200,
+      json: {
+        items: [
+          {
+            asked,
+            asked_by: "정서윤",
+            answered: "칸을 비운 채로 먼저 더합니다.\n\n".repeat(12),
+            said_at: "2026-12-16T03:02:00.000Z",
+            withheld: false,
+          },
+        ],
+      },
+    };
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const width of [390, 1440]) {
+        const page = await open(session.slice(3), width, { on });
+        const line = page.locator('[data-slot="session-carried"] summary');
+        await line.waitFor();
+        expect([width, (await box(line)).height]).toEqual([
+          width,
+          width < 1024 ? 44 : 32,
+        ]);
+        await line.click();
+        const first = page.getByText(asked.trim());
+        await first.waitFor();
+        await page.waitForTimeout(200);
+        expect([
+          width,
+          await first.evaluate((words) => {
+            const { top, bottom } = words.getBoundingClientRect();
+            const seen = (y: number) =>
+              document.elementFromPoint(
+                words.getBoundingClientRect().left + 4,
+                y,
+              ) === words;
+            return seen(top + 4) && seen(bottom - 4);
+          }),
+        ]).toEqual([width, true]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("on a phone a tool's name goes on after a _, and its description opens to all that was kept", async () => {
+    const tool = "mcp__customer_support__list_open_tickets_by_teams";
+    const kept = `Lists tickets. Give \`team\` and \`state\`. ${"Closed ones are left out. ".repeat(5)}Pass \`with_not…`;
+    const on = await startConsole({
+      fixtures: JSON.parse(
+        JSON.stringify(DEMO_FIXTURES)
+          .replaceAll("mcp__helpdesk__get_ticket", tool)
+          .replaceAll("문의 하나를 읽습니다", kept),
+      ),
+      now: () => NOW,
+    });
+    try {
+      const page = await open("/operations/tools", 390, { on });
+      await page.getByRole("button", { name: tool, exact: true }).click();
+      const title = page.getByRole("dialog").getByRole("heading", {
+        name: tool,
+      });
+      await title.waitFor();
+      const lines = await title.evaluate((heading) => {
+        const found: string[] = [];
+        let top: number | undefined;
+        const walk = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          for (let at = 0; at < (node.nodeValue?.length ?? 0); at += 1) {
+            const letter = document.createRange();
+            letter.setStart(node, at);
+            letter.setEnd(node, at + 1);
+            const line = Math.round(letter.getBoundingClientRect().top);
+            if (line !== top) found.push("");
+            top = line;
+            found[found.length - 1] += letter.toString();
+          }
+        }
+        return found;
+      });
+      expect(lines.join("")).toBe(tool);
+      expect(lines.length).toBe(2);
+      expect(lines[0]?.endsWith("_")).toBe(true);
+
+      const words = page.locator('[data-slot="tool-detail"] > div').first();
+      const whole = () =>
+        words
+          .locator("[id]")
+          .first()
+          .evaluate((at) => at.scrollHeight <= at.clientHeight + 2);
+      expect(await whole()).toBe(false);
+      await words.getByRole("button", { name: "더 보기" }).click();
+      expect(await whole()).toBe(true);
+      expect(await words.locator("[id]").first().textContent()).toBe(
+        kept.replaceAll("`", ""),
+      );
+      expect(await words.locator("code").allTextContents()).toEqual([
+        "team",
+        "state",
+        "with_not…",
+      ]);
+      await page.context().close();
+    } finally {
+      await on.close();
+    }
+  });
+
   test("a requester's name gives way before the agent's", async () => {
     const page = await open("/sessions", 390, { on: longNames });
     const cut = (slot: string) =>

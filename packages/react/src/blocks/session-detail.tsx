@@ -817,8 +817,9 @@ export function SessionDetail({
               }
             : { tabIndex: -1 })}
           // Scroll anchoring would move a list resized at its end away from
-          // it, and the scroll that causes reads as the reader's.
-          className="relative min-h-0 flex-1 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
+          // it, and the scroll that causes reads as the reader's. What is wide
+          // scrolls in a place of its own, never the conversation sideways.
+          className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2[overflow-anchor:none] md:pt-6"
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
           {thread ? thread.lead : phone ? head : null}
@@ -843,6 +844,7 @@ export function SessionDetail({
             key={`carried:${detail.id}`}
             session={detail}
             renderError={renderError}
+            leaveEnd={follow.leaveEnd}
           />
           <SessionChat
             sessionId={id}

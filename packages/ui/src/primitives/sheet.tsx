@@ -1,7 +1,7 @@
 import { Content } from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ComponentProps, JSX } from "react";
-import { useContext, useRef } from "react";
+import { Fragment, useContext, useRef } from "react";
 
 import { cn } from "../foundations/cn.ts";
 import {
@@ -101,6 +101,14 @@ export function SheetContent({
   const right = side === "right" && !onPhone.phone;
   const drawer = right && !over;
   const page = phone === "page" && onPhone.phone;
+  // A tool's name goes on after a "_", not one letter from its end.
+  const name = title.split(/(?<=_)(?=[^_])/).map((part, at) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one title, never reordered
+    <Fragment key={at}>
+      {at > 0 ? <wbr /> : null}
+      {part}
+    </Fragment>
+  ));
   return (
     <DialogPortal>
       {/* Radix draws no overlay for a non-modal dialog, so only the phone sheet dims the page. */}
@@ -171,21 +179,21 @@ export function SheetContent({
       >
         {page ? (
           <WindowBack label={closeLabel}>
-            <DialogTitle className={PAGE_TITLE_CLASS}>{title}</DialogTitle>
+            <DialogTitle className={PAGE_TITLE_CLASS}>{name}</DialogTitle>
           </WindowBack>
         ) : (
           <div
             className={cn(
               "flex items-center gap-2",
-              showTitle ? "h-11 justify-between" : "h-10 justify-end",
+              showTitle ? "min-h-11 justify-between" : "h-10 justify-end",
             )}
           >
             <DialogTitle
               className={
-                showTitle ? "min-w-0 truncate text-control" : "sr-only"
+                showTitle ? "min-w-0 wrap-anywhere text-control" : "sr-only"
               }
             >
-              {title}
+              {name}
             </DialogTitle>
             {closeButton ? (
               <DialogClose asChild>

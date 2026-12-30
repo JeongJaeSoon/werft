@@ -23,6 +23,7 @@ import {
 import type { ReactNode } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
+import { AddressCode } from "../../components/address-code.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -273,7 +274,7 @@ function AddressRow({
       >
         <RowLines>
           <span className="flex flex-wrap items-center gap-2">
-            <Code className="wrap-anywhere">{address}</Code>
+            <AddressCode address={address} />
             {badges}
           </span>
           {children}

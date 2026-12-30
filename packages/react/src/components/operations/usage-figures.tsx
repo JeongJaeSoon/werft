@@ -91,7 +91,7 @@ export function UsageFigure({
         ) : null}
       </span>
       <span className="flex min-w-0 items-center justify-between gap-3">
-        <StatValue className="whitespace-nowrap">{value}</StatValue>
+        <StatValue className="min-w-0 whitespace-nowrap">{value}</StatValue>
         {chart ? (
           <span className="block w-22 min-w-0 max-md:hidden">{chart}</span>
         ) : null}

@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
+import { withCode } from "../session/cut-words.tsx";
 import type { ToolSort, ToolTableMessages } from "./messages.ts";
 import { Rows } from "./placeholders.tsx";
 import type { UsageTool } from "./tools.ts";
@@ -133,7 +134,7 @@ export function ToolTable({
                         </TableCell>
                       ))}
                       <TableCell className="text-muted-foreground">
-                        {describe(tool.name)}
+                        {withCode(describe(tool.name) ?? "")}
                       </TableCell>
                     </TableRow>
                   );
