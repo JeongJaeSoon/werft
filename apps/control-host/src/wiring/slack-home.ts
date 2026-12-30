@@ -151,7 +151,7 @@ export function slackHome(
           account === null || deps.consoleOrigin === null
             ? null
             : new URL(
-                connectPathOf(account, at.agentId),
+                connectPathOf(account, at.agentId, one.serverName),
                 deps.consoleOrigin,
               ).toString(),
       }),

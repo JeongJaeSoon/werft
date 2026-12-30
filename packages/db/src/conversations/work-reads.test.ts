@@ -15,6 +15,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
+import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { worksReadBy } from "./work-reads.ts";
 
 const TEAM = "T0READS";
@@ -57,13 +58,16 @@ describe("what an agent was told of its other work", () => {
 
   afterAll(() => client.close());
 
-  async function conversationTurn(state: "running" | "no_decision") {
+  async function conversationTurn(
+    state: "running" | "no_decision",
+    talk = conversationId,
+  ) {
     const id = randomUUID() as ConversationTurnId;
     await db.insert(schema.conversationTurns).values({
       id,
       workspaceId: ws,
       agentId,
-      conversationId,
+      conversationId: talk,
       topicId: randomUUID(),
       origin: "m2",
       state,
@@ -140,6 +144,50 @@ describe("what an agent was told of its other work", () => {
     expect(rows).toHaveLength(3);
   });
 
+  test("[보안] a turn whose list of sources was cut is held to the deletes of every channel once it was told of a work, and else to those it read", async () => {
+    // A talk on the web alone, of someone with no Slack account linked.
+    const webTalk = randomUUID();
+    await db.insert(schema.conversations).values({
+      id: webTalk,
+      workspaceId: ws,
+      agentId,
+      kind: "dm",
+      personUserId: asker,
+    } as never);
+    const heldTo = async (
+      works: StoredWork[],
+      deletedIn: string,
+      talk = conversationId,
+    ) => {
+      const turnId = await conversationTurn("running", talk);
+      await db
+        .update(schema.conversationTurns)
+        .set({ sources: { direct: [], inherited: [], overflow: true } })
+        .where(eq(schema.conversationTurns.id, turnId));
+      await store().keepForTurn(turnId, works);
+      await db.insert(schema.deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: deletedIn,
+        ts: "1700000000.000400",
+        deletedAt: new Date(),
+      } as never);
+      const read = await db.transaction((tx) =>
+        lockedTurnReadDeleted(tx, turnId),
+      );
+      await db.delete(schema.deletedSources);
+      return read?.deleted;
+    };
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([told(null) as StoredWork], "C2")).toBe(true);
+    expect(await heldTo([], "C2")).toBe(false);
+    expect(await heldTo([], OWN)).toBe(true);
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2", webTalk)).toBe(
+      true,
+    );
+    expect(await heldTo([], "C2", webTalk)).toBe(false);
+  });
+
   test("[보안] a turn that ended keeps none, and says so", async () => {
     const turnId = await conversationTurn("no_decision");
     expect(await store().keepForTurn(turnId, [told(["C1"])])).toBe(false);
@@ -207,6 +255,24 @@ describe("what an agent was told of its other work", () => {
     expect(sourceSetOf(turn?.sources).direct).toMatchObject([
       { place: { ts: post.ts }, read: true },
     ]);
+  });
+
+  test("[보안] the asking turn's list is cut once a work it is told of has a cut one, though it names nothing", async () => {
+    const call = await running();
+    const overflow = async () => {
+      const [turn] = await db
+        .select({ sources: schema.turns.sources })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, call.sessionId));
+      return sourceSetOf(turn?.sources).overflow;
+    };
+    const uncut = { direct: [], inherited: [] };
+    await store().keepForSession(call, [told(["C1"], { sources: [uncut] })]);
+    expect(await overflow()).toBe(false);
+    await store().keepForSession(call, [
+      told(["C1"], { sources: [{ ...uncut, overflow: true }] }),
+    ]);
+    expect(await overflow()).toBe(true);
   });
 
   test("the calling turn is known by who asked it and who reads its session", async () => {

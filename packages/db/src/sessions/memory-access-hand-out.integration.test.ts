@@ -166,6 +166,7 @@ function gatewayAt(
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
             stoppedHandoffs: async () => null,
+            absentConnections: async () => null,
             askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",

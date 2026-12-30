@@ -1,5 +1,6 @@
 import {
   type SessionViewer,
+  SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
   sourceSetOf,
@@ -31,7 +32,7 @@ const placeOrder = (place: SourcePlace) =>
  * it, direct and inherited alike; null when none was. A key naming only a
  * web input is judged at that input's Slack alias, once it has one. A set that overflowed
  * is judged by the direct sources of its turn and its session's turns before
- * it as well.
+ * it as well, and by what the cut works its session was told of came from.
  *
  * Each source's mark lock is taken first, in one order (as a summary write
  * takes them), and held to the end of the caller's transaction: a delete
@@ -51,7 +52,9 @@ export async function lockedDeletedSource(
 ): Promise<SourcePlace | null> {
   const set = sourceSetOf(input.sources);
   const keys: SourceKey[] = [...set.direct, ...set.inherited];
+  let pastCut: SourcePlace | null = null;
   if (set.overflow && input.sessionId !== null) {
+    pastCut = await deletedPastToldWork(tx, input.workspaceId, input.sessionId);
     const earlier = await sourcesThroughTurn(
       tx,
       input.sessionId,
@@ -105,7 +108,7 @@ export async function lockedDeletedSource(
       }
     }
   }
-  if (places.size === 0) return null;
+  if (places.size === 0) return pastCut;
   const ordered = [...places.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, place]) => place);
@@ -127,13 +130,39 @@ export async function lockedDeletedSource(
         )})
       LIMIT 1`),
   );
-  return deleted === undefined
-    ? null
-    : {
-        teamId: deleted.team_id,
-        channelId: deleted.channel_id,
-        ts: deleted.ts,
-      };
+  return deleted === undefined ? pastCut : placeOf(deleted);
+}
+
+const placeOf = (row: { team_id: string; channel_id: string; ts: string }) => ({
+  teamId: row.team_id,
+  channelId: row.channel_id,
+  ts: row.ts,
+});
+
+/**
+ * A message deleted since the session, or one it carries on, was told of a
+ * work whose list of sources was cut, that the work can have come from: as
+ * `deletedPastCut` of that work.
+ */
+async function deletedPastToldWork(
+  tx: Database,
+  workspaceId: string,
+  sessionId: string,
+): Promise<SourcePlace | null> {
+  const [deleted] = rowsOf<{ team_id: string; channel_id: string; ts: string }>(
+    await tx.execute(sql`
+      ${carriedOnFrom(sql`${sessionId}::uuid`)}
+      SELECT pd.team_id, pd.channel_id, pd.ts
+      FROM went JOIN agent_work_reads w ON w.session_id = went.id
+      CROSS JOIN LATERAL (SELECT bool_or(wt.sources ? 'overflow') AS cut,
+          max(coalesce(wt.ended_at, 'infinity')) AS ended_at
+        FROM turns wt WHERE wt.session_id = w.work_id) work
+      JOIN deleted_sources pd ON pd.workspace_id = ${workspaceId}::uuid
+        AND pd.marked_at >= w.read_at
+      WHERE work.cut AND NOT ${postedAfter(sql`work.ended_at`)}
+      LIMIT 1`),
+  );
+  return deleted === undefined ? null : placeOf(deleted);
 }
 
 /**
@@ -527,25 +556,82 @@ export const sourcesStand = (sources: SQL, workspaceId: SQL): SQL =>
   sql`(NOT coalesce(${sources} ? 'overflow', false)
     AND ${sourceDeletedAt(sources, workspaceId)} IS NULL)`;
 
+/** The session and, back from it, each one it carries the words of, as `went`. */
+const carriedOnFrom = (sessionId: SQL): SQL =>
+  sql`WITH RECURSIVE went(id) AS (SELECT ${sessionId}
+    UNION SELECT wc.from_session_id FROM went
+    JOIN session_carried_turns wc ON wc.session_id = went.id)`;
+
+/**
+ * Whether what the deleted message `pd` says was only there after `at`, null
+ * for never. Words typed on the web are read before Slack has their post, so
+ * the time of that post tells nothing; nor does one's whose record went with
+ * its conversation, which may have been such.
+ */
+const postedAfter = (at: SQL): SQL =>
+  sql`(coalesce(CASE WHEN pd.ts ~ '^[0-9]{1,12}[.]'
+      THEN to_timestamp(split_part(pd.ts, '.', 1)::bigint) > ${at} END, false)
+    AND pd.reason <> 'admin_deleted'
+    AND NOT EXISTS (SELECT 1 FROM conversation_inputs typed
+      WHERE typed.workspace_id = pd.workspace_id
+        AND typed.slack_team_id = pd.team_id
+        AND typed.slack_channel_id = pd.channel_id
+        AND typed.slack_ts = pd.ts AND typed.client_message_id IS NOT NULL))`;
+
+/**
+ * Whether a message that the turn can have come from may be gone, though no
+ * list names it: any that was there before the turn ended and was deleted
+ * since its session first read, in whatever channel. What was handed on with
+ * an agent's message was read at a time not known.
+ */
+const deletedPastCut = (turn: SQL, workspaceId: SQL): SQL =>
+  sql`(${carriedOnFrom(sql`${turn}.session_id`)}
+    SELECT EXISTS (SELECT 1 FROM went JOIN agent_handoffs ph
+        ON ph.receiver_session_id = went.id OR ph.giver_session_id = went.id)
+      OR EXISTS (SELECT 1 FROM deleted_sources pd
+        WHERE pd.workspace_id = ${workspaceId}
+          AND pd.marked_at >= (SELECT least(min(ps.created_at), min(pc.said_at))
+            FROM went LEFT JOIN sessions ps ON ps.id = went.id
+            LEFT JOIN session_carried_turns pc ON pc.session_id = went.id)
+          AND NOT ${postedAfter(sql`${turn}.ended_at`)}))`;
+
+/** Fewer than a cut set holds: what it came from is no longer listed. */
+const listsTooFew = (sources: SQL): SQL =>
+  sql`((SELECT count(DISTINCT listed.source)
+      FROM jsonb_array_elements((${sources} -> 'direct')
+        || (${sources} -> 'inherited')) listed(source))
+    < ${SOURCE_SET_LIMIT}::int)`;
+
+/**
+ * `sourcesStand` of the set of a session's `turn`, one that was cut too: what
+ * that left out is not known, so any message it can be of counts.
+ */
+export const turnSourcesStand = (turn: SQL, workspaceId: SQL): SQL =>
+  sql`(${sourceDeletedAt(sql`${turn}.sources`, workspaceId)} IS NULL
+    AND CASE WHEN coalesce(${turn}.sources ? 'overflow', false)
+      THEN NOT ${listsTooFew(sql`${turn}.sources`)}
+        AND NOT ${deletedPastCut(turn, workspaceId)}
+      ELSE true END)`;
+
 /** Whether the title was made from the session's first turn, not given. */
 export const titleMade = (session: SessionRowName): SQL =>
   sql`coalesce(${sql.raw(session)}.title_source IN ('derived', 'generated'), false)`;
 
 /**
- * The session's title as a turn is told it (`sourcesStand`), by the sources of
- * the session's first turn; none that one of `viewers`, whom the turn answers,
- * is not told. With none of them known, it is told as to nobody.
+ * The session's title as a turn is told it: one made from the session's first
+ * turn only while the sources of that turn `stand`; none that one of
+ * `viewers`, whom the turn answers, is not told. With none of them known, it
+ * is told as to nobody.
  */
 export const toldTitle = (
   session: SessionRowName,
-  firstSources: SQL,
+  stand: SQL,
   db: Database,
   viewers: readonly SessionViewer[],
 ): SQL => {
   const s = sql.raw(session);
   const to = viewers.length > 0 ? viewers : [{ userId: null, apiKeyId: null }];
-  return sql`(CASE WHEN (NOT ${titleMade(session)}
-      OR ${sourcesStand(firstSources, sql`${s}.workspace_id`)})
+  return sql`(CASE WHEN (NOT ${titleMade(session)} OR ${stand})
       AND NOT (${sql.join(
         to.map((viewer) => routineTitleWithheld(db, viewer, session)),
         sql` OR `,

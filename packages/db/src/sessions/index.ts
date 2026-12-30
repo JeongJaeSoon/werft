@@ -50,8 +50,10 @@ export {
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  type TurnRef,
   turnAskersOf,
   turnRequesterKindOf,
+  turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
@@ -215,13 +217,13 @@ export {
   actionableOfSession,
   actionableOfTurn,
   answerableInParkedTurn,
-  answerableParked,
   answerableRequest,
   awaitingInputAt,
   awaitingOfSession,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
+  waitsForPerson,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -487,6 +489,7 @@ export {
 } from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
+export { openApprovals } from "./status-reads.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,

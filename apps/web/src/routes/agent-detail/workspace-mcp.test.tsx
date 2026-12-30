@@ -366,7 +366,12 @@ describe("에이전트 계정 연결", () => {
         },
       });
       const mcp = await section();
-      await within(mcp).findByText("새 도구 1개");
+      const full = await within(mcp).findByText("새 도구 1개");
+      // A phone's row says the sum in its place, first on its line of facts.
+      expect(full.className).toContain("max-md:hidden");
+      expect(
+        mcp.querySelector('[data-slot="table-summary"]')?.textContent,
+      ).toStartWith("도구 1개 바뀜 · ");
       const user = await setupUser();
       await user.click(
         within(mcp).getByRole("button", {
@@ -408,6 +413,32 @@ describe("에이전트 계정 연결", () => {
     expect(await expanded("srv-1")).toBe("false");
     expect(await expanded("srv-2")).toBe("true");
   });
+
+  test.each([
+    [{}, 1],
+    // One who does not manage the agent sees the row, with nothing to press.
+    [{ actions: [] }, 0],
+  ])(
+    "a link to one server opens its row, where a manager connects it: %#",
+    async (viewer, ways) => {
+      renderAt(`${ACCESS}&server=srv-2`, {
+        ...agentServer(viewer).routes,
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        [`GET ${SERVERS}`]: () =>
+          json(200, {
+            items: [1, 2].map((n) => server(n, { agent_connection: own() })),
+          }),
+      });
+      const mcp = await closedSection();
+      const open = await within(mcp).findByRole("button", { expanded: true });
+      expect(open.textContent).toEndWith("srv-2");
+      expect(
+        within(mcp).queryAllByRole("button", {
+          name: "srv-2에 에이전트 token 넣기",
+        }),
+      ).toHaveLength(ways);
+    },
+  );
 
   test("a server that takes both offers the token before the sign-in; one that takes a token alone offers no sign-in", async () => {
     renderAt(ACCESS, {
