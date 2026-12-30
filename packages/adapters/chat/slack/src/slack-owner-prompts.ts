@@ -1,9 +1,9 @@
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
-import type {
-  SurfaceOutboxDue,
-  SurfaceOutboxEntry,
-  SurfaceOutboxWriter,
-  SurfaceOwnerPrompt,
+import {
+  type SurfaceOutboxDue,
+  type SurfaceOutboxWriter,
+  type SurfaceOwnerPrompt,
+  surfaceDmRow,
 } from "@werft-ai/platform";
 import {
   endedRow,
@@ -67,7 +67,8 @@ export function enqueueSlackOwnerPrompts(deps: {
         ...linkUrl,
         guard,
       });
-    const entry: SurfaceOutboxEntry = {
+    const card = { text: message.text, locale, blocks: message.blocks };
+    const alone = {
       workspaceId: due.workspaceId,
       agentId: due.agentId,
       appId: due.slackAppId,
@@ -77,16 +78,23 @@ export function enqueueSlackOwnerPrompts(deps: {
       sessionId: due.sessionId,
       sessionLinkId: null,
       ...row(due),
-      body: {
-        text: message.text,
-        locale,
-        blocks: message.blocks,
-        ...slackPromptSays(prompt, post === null ? undefined : "account.hold"),
-      },
       sources: due.sources,
       sourcesTurn: due.sourcesTurn,
     };
-    await deps.outbox.enqueue(entry);
+    if (post === null) {
+      await deps.outbox.enqueue({
+        ...alone,
+        body: { ...card, ...slackPromptSays(prompt) },
+      });
+      return true;
+    }
+    const held = {
+      ...alone,
+      body: { ...card, tells: "account.hold" },
+    } as const;
+    // First: once the card itself is queued, the request is not read again.
+    await deps.outbox.enqueue(surfaceDmRow(held, true));
+    await deps.outbox.enqueue(held);
     return true;
   };
   return (deps.each ?? enqueueEachOrThrow)({

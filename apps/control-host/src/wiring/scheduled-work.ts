@@ -78,10 +78,12 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     // done here.
     threads: { find: async () => "unavailable" },
     sharingOf: async () => null,
+    guestsIn: async () => "unknown",
     watchChannel: async () => "not_in_channel",
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
       watched: async () => ({ unreadable: [] }),
+      packageUpdates: async () => ({ block: "unchanged" }),
     },
   });
   const personRoutineStore = createPostgresPersonRoutineStore(db);

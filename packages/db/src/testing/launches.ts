@@ -161,6 +161,19 @@ export function confirmExecutionGone(
   });
 }
 
+/** The session's worker is seen gone, its work done; the next one is new. */
+export async function workerLeaves(
+  db: Database,
+  sessionId: string,
+): Promise<void> {
+  const [bound] = await db
+    .select({ executionId: sessions.executionId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!bound?.executionId) throw new Error(`no worker of ${sessionId}`);
+  await confirmExecutionGone(db, bound.executionId);
+}
+
 /**
  * Leaves a session `stopped` and open to a resume: its execution is revoked,
  * seen gone, and the revocation lifted.

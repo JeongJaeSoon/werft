@@ -7,7 +7,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionPushes, sessions } from "../schema.ts";
-import { requestedPush } from "../testing/waits.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 // What a session's pushes keep in its checkpoints.
@@ -80,21 +79,4 @@ test("listPinnedCommits names the last commit pushed to each branch, the newest 
   );
   expect(await store.listPinnedCommits(sessionId, 0)).toEqual([]);
   expect(await store.listPinnedCommits(randomUUID(), 10)).toEqual([]);
-});
-
-test("readPushPinnedRevisions names the revisions that open requests of an earlier version pinned", async () => {
-  const sessionId = await session();
-  for (const [checkpointRevision, state] of [
-    [2, "rejected"],
-    [3, "approved"],
-  ] as const) {
-    await requestedPush(
-      db,
-      { sessionId, intentId: randomUUID(), branch: `agent/${sessionId}` },
-      { state, checkpointRevision },
-    );
-  }
-  const store = createPostgresCheckpointStore(db);
-  expect(await store.readPushPinnedRevisions(sessionId)).toEqual([3]);
-  expect(await store.readPushPinnedRevisions(randomUUID())).toEqual([]);
 });

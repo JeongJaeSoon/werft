@@ -6,8 +6,8 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// The card a press of a permission, question, push or turn button
-// is checked against, and the link whose channel judges it.
+// The card a press of a permission, question or turn button is checked
+// against, and the link whose channel judges it.
 
 let client: PGlite;
 let db: Database;
@@ -144,19 +144,11 @@ describe("the card a pressed message is", () => {
     const sessionId = crypto.randomUUID();
     const other = crypto.randomUUID();
     const l = await link(sessionId);
-    const push = crypto.randomUUID();
     await card({
       sessionId,
       linkId: l,
       channelId: "C0ROOM",
       dedupeKey: `prompt:${l}:toolu_1`,
-    });
-    await card({
-      sessionId,
-      linkId: l,
-      channelId: "C0ROOM",
-      dedupeKey: `push:${l}:${push}`,
-      slackTs: "1761300000.000300",
     });
     await card({
       sessionId,
@@ -191,22 +183,6 @@ describe("the card a pressed message is", () => {
         ...prompt,
         card: { kind: "prompt", requestId: "toolu_2" },
       }),
-    ).toBeNull();
-    // A permission card is no push card of the same id, nor the reverse.
-    expect(
-      await found({
-        ...prompt,
-        card: { kind: "push", pushRequestId: "toolu_1" },
-      }),
-    ).toBeNull();
-    const pushed = {
-      ...prompt,
-      messageTs: "1761300000.000300",
-      card: { kind: "push", pushRequestId: push },
-    } as const;
-    expect(await found(pushed)).toBe(l);
-    expect(
-      await found({ ...pushed, card: { kind: "prompt", requestId: push } }),
     ).toBeNull();
     const turn = {
       ...prompt,
@@ -276,7 +252,6 @@ describe("the card a pressed message is", () => {
   test("is earlier for a card of its key in that channel posted without its link, or whose ts never came back", async () => {
     const sessionId = crypto.randomUUID();
     const l = await link(sessionId);
-    const push = crypto.randomUUID();
     // What a version before the link column wrote: the key, no link.
     await card({
       sessionId,
@@ -288,7 +263,7 @@ describe("the card a pressed message is", () => {
       sessionId,
       linkId: l,
       channelId: "C0ROOM",
-      dedupeKey: `push:${l}:${push}`,
+      dedupeKey: `prompt:${l}:toolu_2`,
       slackTs: null,
     });
     await card({
@@ -332,10 +307,9 @@ describe("the card a pressed message is", () => {
       dedupeKey: "prompt:x:toolu_9",
     });
     expect(await at({ kind: "prompt", requestId: "toolu_9" })).toBeNull();
-    expect(await at({ kind: "push", pushRequestId: "toolu_1" })).toBeNull();
     // No ts came back: any message of that channel may be it.
-    expect(await at({ kind: "push", pushRequestId: push })).toBe("earlier");
-    expect(await at({ kind: "prompt", requestId: push })).toBeNull();
+    const untimed = { kind: "prompt", requestId: "toolu_2" } as const;
+    expect(await at(untimed)).toBe("earlier");
     expect(await at({ kind: "turn", turnId: 3 })).toBe("earlier");
     expect(await at({ kind: "turn", turnId: 33 })).toBeNull();
     expect(
@@ -343,12 +317,7 @@ describe("the card a pressed message is", () => {
     ).toBeNull();
     // Only the pressing agent's rows, and none under a revoked link.
     expect(await at(prompt, { agentId: crypto.randomUUID() })).toBeNull();
-    expect(
-      await at(
-        { kind: "push", pushRequestId: push },
-        { agentId: "not-a-uuid" },
-      ),
-    ).toBeNull();
+    expect(await at(untimed, { agentId: "not-a-uuid" })).toBeNull();
     const revoked = await link(sessionId, { revoked: true });
     await card({
       sessionId,

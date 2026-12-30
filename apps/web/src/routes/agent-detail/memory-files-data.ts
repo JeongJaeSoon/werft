@@ -59,6 +59,26 @@ export const filesInNone = (
 export const nameOf = (file: Pick<MemoryFile, "name" | "path">) =>
   shownPath(file.name ?? file.path.replace(/\.md$/, ""));
 
+type Named = Pick<MemoryFile, "document_id" | "path" | "name" | "description">;
+
+/**
+ * What tells a file from the others of its name among `files`: what it says
+ * it is about, or its path when that is no different. Null when none has it.
+ */
+export function apartBy(file: Named, files: readonly Named[]): string | null {
+  const alike = files.filter(
+    (one) =>
+      one.document_id !== file.document_id && nameOf(one) === nameOf(file),
+  );
+  if (alike.length === 0) return null;
+  const { description } = file;
+  return shownPath(
+    description === null || alike.some((one) => one.description === description)
+      ? file.path
+      : description,
+  );
+}
+
 /** The revision shown is the one a move or a deletion is of. */
 export const asShown = ({ document_id, revision }: MemoryFile) => ({
   document_id,

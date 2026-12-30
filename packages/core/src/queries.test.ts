@@ -35,6 +35,7 @@ test("query keys", () => {
     ...keys,
     memberPages: keys.memberPages("kim"),
     memberSummaries: keys.memberSummaries(["id-2", "id-1"]),
+    memberDeparture: keys.memberDeparture("id-1"),
     teamPages: keys.teamPages("ops"),
     agentPages: keys.agentPages("notes"),
     agentSummaries: keys.agentSummaries(["id-2", "id-1"]),

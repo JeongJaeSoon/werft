@@ -35,10 +35,11 @@ import {
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { saveBlockOfRow } from "./save-block-row.ts";
-import { carriedInput } from "./session-carries.ts";
+import { carriedInput, hearsFromTheStart } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
+import { talkToldFirst } from "./talk-told.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -57,6 +58,11 @@ export type HandoffSources = InputSources &
       tx: Database,
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
+    ) => Promise<string | null>;
+    /** What the session handed on that was stopped since its last turn. */
+    stoppedHandoffs: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
     ) => Promise<string | null>;
     /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
@@ -203,9 +209,13 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
-  const carried = await carriedInput(tx, sources, session, turn, attempt.id);
-  if (carried !== null) {
-    delivered.message = `${carried}\n\n${delivered.message}`;
+  if (await hearsFromTheStart(tx, session, turn, attempt.id)) {
+    const carried = await carriedInput(tx, sources, session);
+    if (carried !== null) {
+      delivered.message = `${carried}\n\n${delivered.message}`;
+    }
+    const talk = await talkToldFirst(tx, sources, session);
+    if (talk !== null) delivered.message += `\n\n${talk}`;
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
@@ -225,6 +235,7 @@ export async function prepareTurnHandoff(
       ? saveBlockLine(block)
       : null,
     await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
@@ -239,10 +250,8 @@ export async function prepareTurnHandoff(
     {
       session,
       turn,
-      prepended:
-        !redelivery && delivered.record?.prependSkipReason === null
-          ? delivered.record.prependedTurn
-          : null,
+      prepended: delivered.putFirst,
+      quoted: delivered.quoted,
     },
     sources,
   );

@@ -48,7 +48,7 @@ const ISSUED = /fm[ocrs]_[A-Za-z0-9_-]{16,}/g;
 const MCP = "http://fake-mcp:4020";
 // tests/e2e/compose.yml sets the API's CONSOLE_ORIGIN to this.
 const CONSOLE = "http://127.0.0.1:3000";
-const REFUSED = /credential_unbound \(receipt ([0-9a-f-]{36})\)/;
+const REFUSED = /mcp_account_unavailable.*"id\\*":\\*"e_([0-9a-f]{8})/;
 // Names are the workspace's own: a suite run again on a kept stack
 // (E2E_UP_ONLY) registers its servers and agent beside the last run's.
 const tag = randomBytes(3).toString("hex");
@@ -666,8 +666,11 @@ describe("workspace MCP servers an owner connects", () => {
       expect(disconnected.revoked).toBe(true);
       const [first, , second] = await toolResults(sessionId);
       expect(textOf(first)).toContain("ok:oauth:fake-account");
-      const receiptId = REFUSED.exec(textOf(second))?.[1];
-      expect(receiptId).toBeDefined();
+      const told = REFUSED.exec(textOf(second))?.[1];
+      expect(told).toBeDefined();
+      const [receiptId] = await sql(
+        `select id from receipts where id::text like '${told}%'`,
+      );
       expect(second?.data.data.is_error).toBe(true);
       // Only the person who asked reads why, and never through a key;
       // the reason itself is in the row (REFUSED_AFTER_CUT below).
@@ -970,7 +973,7 @@ describe("tool rules on a workspace MCP server", () => {
       expect(called?.data.data.is_error).not.toBe(true);
       expect(refused?.data.data.is_error).toBe(true);
       expect(await refusals(second)).toEqual([
-        "failed other tool_not_allowed owner",
+        "failed other tool_not_allowed admin",
       ]);
       expect((await workspaceCalls()).static.calls).toBe(
         before.static.calls + 2,

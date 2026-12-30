@@ -35,6 +35,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -70,6 +71,7 @@ import {
 } from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
+import { GOOGLE_ISSUER } from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -472,10 +474,6 @@ type Editing =
   | "delete"
   | null;
 
-// The server refuses a Google provider that does not require a verified
-// email; the screen does not offer what it would refuse.
-const GOOGLE_ISSUER = "https://accounts.google.com";
-
 export function LoginProviderScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -843,11 +841,8 @@ function ProviderSettings({
               }
               actions={
                 <Action
-                  label={t(
-                    refresh.isPending
-                      ? "loginProviders.refreshing"
-                      : "loginProviders.refresh",
-                  )}
+                  label={t("loginProviders.refresh")}
+                  working={refresh.isPending && t("loginProviders.refreshing")}
                   reason={withheld ?? locked}
                   busy={busy}
                   onClick={() => {
@@ -1045,11 +1040,8 @@ function ProviderSettings({
               description={t("loginProviders.testHint")}
               actions={
                 <Action
-                  label={t(
-                    test.isPending
-                      ? "loginProviders.testStarting"
-                      : "loginProviders.test",
-                  )}
+                  label={t("loginProviders.test")}
+                  working={test.isPending && t("loginProviders.testStarting")}
                   reason={
                     withheld ??
                     (provider.state === "draft"
@@ -1069,11 +1061,8 @@ function ProviderSettings({
                 title={t("loginProviders.enable")}
                 actions={
                   <Action
-                    label={t(
-                      enable.isPending
-                        ? "loginProviders.enabling"
-                        : "loginProviders.enable",
-                    )}
+                    label={t("loginProviders.enable")}
+                    working={enable.isPending && t("loginProviders.enabling")}
                     reason={
                       withheld ??
                       (provider.state === "ready"
@@ -1241,6 +1230,12 @@ function ProviderSettings({
             <FieldLabel>{t("loginProviders.domains")}</FieldLabel>
             <Input
               name="allowed_domains"
+              // Joining without an invite takes a domain list to go by; one
+              // saved with none keeps its other settings editable.
+              required={
+                provider.jit_role !== null &&
+                provider.allowed_domains.length > 0
+              }
               autoComplete="off"
               spellCheck={false}
               placeholder="example.com"
@@ -1252,6 +1247,8 @@ function ProviderSettings({
           </Field>
           <Field>
             <FieldLabel>{t("loginProviders.verified")}</FieldLabel>
+            {/* The server refuses a Google provider that does not require a
+                verified email; the screen does not offer it. */}
             {provider.issuer === GOOGLE_ISSUER ? (
               <FieldDescription>
                 {t("loginProviders.verifiedGoogle")}
@@ -1312,11 +1309,7 @@ function ProviderSettings({
         busy={disable.isPending}
         onConfirm={() => disable.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "delete"}
@@ -1329,11 +1322,7 @@ function ProviderSettings({
         busy={remove.isPending}
         onConfirm={() => remove.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
     </div>
   );

@@ -335,6 +335,11 @@ export type AppendMessageInput = {
   // session its person alone sees.
   staysPrivate?: true;
   /**
+   * Asks to undo a message taken out, which was this turn: work that rests
+   * goes on resting.
+   */
+  undoes?: number;
+  /**
    * The conversation turn that hands this message to the session:
    * the turn is the request's key, in a scope of its own that no key a
    * caller sends for a message can name, so `idempotencyKey` is not used.

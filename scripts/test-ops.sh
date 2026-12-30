@@ -30,14 +30,21 @@
 #                                              write a one-time link that creates the first owner (that
 #                                              address only) to <file>, new and 0600; only while no owner
 #                                              exists; prints the file and the expiry; again replaces it
-#   scripts/test-ops.sh backup [--stop]         stop admissions and writers, scripts/backup.sh, start
+#   scripts/test-ops.sh backup [--stop [--before-rollback]]
+#                                              stop admissions and writers, scripts/backup.sh, start
 #                                              again those of them that ran
-#                                              (--stop: leave them stopped, before a planned restart)
+#                                              (--stop: leave them stopped, before a planned restart;
+#                                              --before-rollback: first refuse, with nothing stopped, on
+#                                              a LocalStack installation with moved model calls, which an
+#                                              earlier release would make unreadable)
 #   scripts/test-ops.sh restore-drill <backup-dir> [--bucket <new-empty-bucket>] [--port-base 25432] [--keep]
 #       [--allow-missing-deletions]            restore into a new project (and on s3 the new bucket), verify,
 #                                              tear the project down; the flag is restore.sh's
 #   scripts/test-ops.sh reseed <backup-dir>     localstack: put a backup's objects back into an emptied
 #                                              LocalStack (after a restart), then start
+#   scripts/test-ops.sh repin-moved-calls       localstack, with everything up: after a rollback, name in the
+#                                              database the versions the files of moved model calls have now;
+#                                              changes nothing when one of them is missing or altered
 #   scripts/test-ops.sh reset --yes             delete its containers, networks and volumes (the database included); an S3
 #                                              bucket's objects, the env file and backups stay
 #   scripts/test-ops.sh manifest <release-manifest.json> <settings-document>
@@ -53,7 +60,8 @@
 # From the release bundle (werft-test-ops-<tag>.tar.gz, no checkout, no host
 # bun) init-config, preflight, deploy, start, stop, status, setup-link, reset and manifest run; the
 # helper runs in the release's own control-host image. upgrade, backup,
-# reseed and restore-drill need the checkout at the release's source_commit.
+# reseed and restore-drill need the checkout at the release's source_commit;
+# repin-moved-calls needs the checkout of the release rolled back from.
 #
 # The object store is $TEST_OPS_OBJECT_STORE at deploy: localstack (the
 # default; in memory, lost on any restart) or s3 (AWS S3). Deploy records it
@@ -137,7 +145,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,65p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,73p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -153,6 +161,7 @@ PORT_BASE=25432
 KEEP=0
 ALLOW_MISSING_DELETIONS=""
 STOP=0
+BEFORE_ROLLBACK=0
 SETUP_EMAIL=""
 SETUP_OUT=""
 CONVERSATION_RUNTIME=""
@@ -192,7 +201,7 @@ case "$VERB" in
       esac
     done
     ;;
-  status|stop)
+  status|stop|repin-moved-calls)
     [ $# -eq 0 ] || usage
     ;;
   start)
@@ -224,7 +233,12 @@ case "$VERB" in
     fi
     ;;
   backup)
-    case "$*" in "") ;; --stop) STOP=1 ;; *) usage ;; esac
+    case "$*" in
+      "") ;;
+      --stop) STOP=1 ;;
+      "--stop --before-rollback") STOP=1; BEFORE_ROLLBACK=1 ;;
+      *) usage ;;
+    esac
     ;;
   reseed)
     [ $# -eq 1 ] || usage
@@ -274,7 +288,7 @@ case "$VERB" in
 esac
 if [ "$MODE" = bundle ]; then
   case "$VERB" in
-    upgrade|backup|reseed|restore-drill)
+    upgrade|backup|reseed|repin-moved-calls|restore-drill)
       die "$VERB is not in the release bundle: its gate and restore tools need the checkout. git clone the repository, git checkout the release's source_commit, bun install --frozen-lockfile, and run scripts/test-ops.sh from there with the same env file and state directory (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/)" ;;
   esac
 fi
@@ -951,11 +965,15 @@ settings_applied() {
   rm -f "${said:?}"
 }
 
-# Sessions with a checkpoint no collection has ended, one id per line.
-uncollected_sessions() {
+database_answer() {
   ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
     -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
-    -c "SELECT DISTINCT session_id FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null
+    -c "$1" </dev/null
+}
+
+# Sessions with a checkpoint no collection has ended, one id per line.
+uncollected_sessions() {
+  database_answer "SELECT DISTINCT session_id FROM checkpoints WHERE collected_at IS NULL ORDER BY 1"
 }
 
 # verify-restore of the bucket against <image>, its lines into <output>.
@@ -976,21 +994,21 @@ upgrade_verify() {
   return "$status"
 }
 
-# Sessions whose current checkpoint the target worker image cannot restore.
+# Sessions whose current checkpoint the target worker image cannot restore, into
+# <affected>, and what verify-restore said of that image into <output>.
 # verify-restore's complete summary distinguishes an expected incompatible
 # verdict from a broken/incomplete check; the helper falls back to every
 # uncollected session for the latter.
 upgrade_affected_sessions() {
-  local previous_worker="$1" affected="$2" all output bucket status=0
+  local previous_worker="$1" output="$2" affected="$3" all bucket status=0
   all="$(mktemp)"
-  output="$(mktemp)"
   if ! uncollected_sessions > "$all"; then
-    rm -f "$all" "$output"
+    rm -f "$all"
     return 1
   fi
   if [ "$WORKER_IMAGE" = "$previous_worker" ]; then
     cp "$all" "$affected"
-    rm -f "$all" "$output"
+    rm -f "$all"
     return 0
   fi
   bucket="$(rendered api S3_BUCKET)"
@@ -1009,7 +1027,7 @@ upgrade_affected_sessions() {
     && [ -n "$(worker_runtime "$WORKER_IMAGE")" ] && [ -n "$(worker_runtime "$previous_worker")" ]; then
     upgrade_previous_filter "$previous_worker" "$affected" "$all" "$bucket" "$status" "$output"
   fi
-  rm -f "$all" "$output"
+  rm -f "$all"
 }
 
 # Narrows $affected to the sessions the previous image cannot restore either.
@@ -1059,10 +1077,26 @@ deploy() {
 # the bucket out before such a recreate and puts it back before any writer
 # starts; where there is nothing to put back it stops instead.
 
-has_uncollected() {
-  local sessions
+# How many files the archive job moved out of the database. A release from
+# before a table has none of its kind.
+moved_files() {
+  local table total=0 found
+  for table in session_event_archives model_call_archives; do
+    found="$(database_answer "SELECT to_regclass('$table') IS NOT NULL")" || return 1
+    [ "$found" = t ] || continue
+    found="$(database_answer "SELECT count(*) FROM $table")" || return 1
+    total=$((total + found))
+  done
+  echo "$total"
+}
+
+# Whether the database names an object: a checkpoint's, or a moved file.
+names_objects() {
+  local sessions moved
   sessions="$(uncollected_sessions)" || die "could not list the sessions with uncollected checkpoints"
-  [ -n "$sessions" ]
+  [ -z "$sessions" ] || return 0
+  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
+  [ "$moved" != 0 ]
 }
 
 # Whether `up` leaves the running LocalStack container as it is.
@@ -1076,26 +1110,34 @@ localstack_stays() {
   [ "$want" = "localstack $have" ]
 }
 
-# The database names checkpoints and the bucket holds no object version: what
-# the API gives up at its next start. No LocalStack container counts too,
-# since a new one starts empty.
+# The database names objects and the bucket holds no object version. The API
+# gives the checkpoints up at its next start; nothing gives a moved file up.
+# No LocalStack container counts too, since a new one starts empty.
 bucket_lost() {
   local bucket="$1" usage
-  has_uncollected || return 1
+  names_objects || return 1
   [ -n "$(ops_compose ps -q localstack)" ] || return 0
   usage="$(object_store "$PROJECT" "$bucket" versions)" || die "could not read bucket $bucket in LocalStack"
   [ "${usage%% *}" = 0 ]
 }
 
 lost_bucket_refusal() {
-  die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
+  local moved named without
+  moved="$(moved_files)" || die "could not count the files of moved session records and model calls"
+  named="checkpoints of $(uncollected_sessions | grep -c . || true) session(s)"
+  without="gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead"
+  if [ "$moved" != 0 ]; then
+    named="$named and $moved file(s) of moved session records and model calls"
+    without="gives the checkpoints up (their sessions wait in recovery_required) but not the moved files, and this upgrade stays refused while the bucket is empty"
+  fi
+  die "upgrade: LocalStack's bucket $1 holds no object while the database names $named; no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout $without (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
 }
 
 # `refuse_localstack_recreate <command> [<how to go on all the same>]`: start and
 # reseed carry no object over, so neither recreates a LocalStack that runs.
 refuse_localstack_recreate() {
   local command="$1" anyway="${2:-}" from lost region
-  lost="LocalStack keeps objects in memory only, so recreating it would lose what every session saved; nothing was changed"
+  lost="LocalStack keeps objects in memory only, so recreating it would lose what every session saved and every moved session record and model call; nothing was changed"
   ! localstack_stays || return 0
   from="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
     "$(ops_compose ps -q localstack)")" || die "cannot tell which folder the running LocalStack was started from"
@@ -1236,18 +1278,16 @@ upgrade() {
   fi
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
-    bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$affected" ${APPROVED:+"$APPROVED"}
+    bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$VERIFY_OUTPUT" "$affected" ${APPROVED:+"$APPROVED"}
   }
   READ_OBJECTS="$(mktemp)"
-  CLEANUPS+=('rm -f "$READ_OBJECTS"')
+  VERIFY_OUTPUT="$(mktemp)"
+  CLEANUPS+=('rm -f "$READ_OBJECTS" "$VERIFY_OUTPUT"')
   # First with the writers up, so neither a refusal nor reading every object
   # costs downtime.
-  upgrade_affected_sessions "$from_worker" "$affected" || die "could not list the sessions with uncollected checkpoints"
+  upgrade_affected_sessions "$from_worker" "$VERIFY_OUTPUT" "$affected" || die "could not list the sessions with uncollected checkpoints"
   gate >/dev/null || status=$?
-  if [ "$status" = "$EXIT_REFUSED" ]; then
-    log "upgrade: affected sessions are in $affected; after review, rerun with --approve-sessions <a file of exactly those ids>"
-    exit "$EXIT_REFUSED"
-  fi
+  [ "$status" != "$EXIT_REFUSED" ] || exit "$EXIT_REFUSED"
   [ "$status" = 0 ] || die "upgrade gate failed"
   # From here until the new release is up and recorded, every command but
   # status and this same upgrade refuses: what runs may be neither release.
@@ -1258,11 +1298,11 @@ upgrade() {
     # worker of the old image still running, is either on the approved list
     # or stops the upgrade.
     stop_writers
-    upgrade_affected_sessions "$from_worker" "$affected" || { reopen_current; die "could not list the sessions with uncollected checkpoints"; }
+    upgrade_affected_sessions "$from_worker" "$VERIFY_OUTPUT" "$affected" || { reopen_current; die "could not list the sessions with uncollected checkpoints"; }
     status=0
     approved_list="$(gate)" || status=$?
     if [ "$status" != 0 ]; then
-      log "upgrade: the affected sessions changed while writers stopped; reopening the current release"
+      log "upgrade: what the check found changed while the writers stopped; reopening the current release"
       reopen_current
       exit "$EXIT_REFUSED"
     fi
@@ -1282,7 +1322,7 @@ upgrade() {
       || die "upgrade: could not record the previous worker in $PREVIOUS_WORKER; nothing was started"
   fi
   # LocalStack as this release defines it, before any writer starts.
-  if [ "$STORE" = localstack ] && has_uncollected; then
+  if [ "$STORE" = localstack ] && names_objects; then
     if localstack_stays; then
       ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres localstack \
         || die "upgrade: postgres and LocalStack did not come up; run the same upgrade again"
@@ -1403,19 +1443,53 @@ setup_link() {
   log "setup-link: expires_at: $expires"
 }
 
-backup() {
-  local bucket port running service was_running=()
-  take_lock
-  load_current
-  render
-  check_identity
-  bucket="$(rendered api S3_BUCKET)"
-  # Where the database does not take the settings' password, the one the
-  # container was made with is what is left to try.
+# The upgrade to an earlier release may recreate LocalStack, and gives the moved
+# files new versions there without writing them into model_call_archives. An S3
+# bucket keeps its versions.
+refuse_rollback_of_moved_calls() {
+  local moved
+  [ "$STORE" = localstack ] || return 0
+  moved="$(database_answer "SELECT count(*) FROM model_call_archives")" \
+    || die "backup: could not tell whether model calls were moved to LocalStack; nothing was stopped"
+  [ "$moved" = 0 ] \
+    || die "backup: model calls were moved to LocalStack ($moved file(s)). After a rollback the days they are of may be unreadable and the next upgrade refused, so stay on this release; nothing was stopped (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-no-rollback)"
+}
+
+# Where the database does not take the settings' password, the one the
+# container was made with is what is left to try.
+try_settings_password() {
+  local port
   if port="$(published_port "$PROJECT" postgres 5432)" \
     && printf '%s' "$RENDER" | bun run "${REPO_ROOT}/scripts/lib/database-login.ts" "$port" >/dev/null 2>&1; then
     use_settings_password
   fi
+}
+
+# The way out of a rollback refuse_rollback_of_moved_calls would have stopped.
+repin_moved_calls() {
+  take_lock
+  load_current
+  render
+  check_identity
+  if [ "$STORE" = s3 ]; then
+    log "repin-moved-calls: nothing to put right; an S3 bucket keeps its versions over a rollback"
+    return 0
+  fi
+  try_settings_password
+  checkpoint_pins "$PROJECT" "$(rendered api S3_BUCKET)" repin-moved-calls \
+    || die "repin-moved-calls: the database was not changed, for the problems listed above (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/#moved-calls-unreadable)"
+  log "repin-moved-calls: done; nothing was stopped"
+}
+
+backup() {
+  local bucket running service was_running=()
+  take_lock
+  load_current
+  render
+  check_identity
+  [ "$BEFORE_ROLLBACK" = 0 ] || refuse_rollback_of_moved_calls
+  bucket="$(rendered api S3_BUCKET)"
+  try_settings_password
   if [ "$STOP" = 1 ]; then
     log "backup: writers stay stopped (--stop); after the restart, run reseed with this backup"
   else
@@ -1771,5 +1845,6 @@ case "$VERB" in
   backup) backup ;;
   restore-drill) restore_drill ;;
   reseed) reseed ;;
+  repin-moved-calls) repin_moved_calls ;;
   reset) reset ;;
 esac

@@ -20,6 +20,7 @@ import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
+  agentWorkReads,
   approvalSpends,
   createPostgresPendingRequests,
   createPostgresWorkerPendingStore,
@@ -335,7 +336,7 @@ describe("whether the person is asked", () => {
     await called({ connection_owner: "user" });
     const { isError, text } = await call(HAND_OFF_TOOL, work());
     expect(isError).toBe(true);
-    expect(text).toContain("this turn is not theirs");
+    expect(text).toContain('"code":"handoff_not_theirs"');
   });
 
   test("a use that cannot be read is asked about", async () => {
@@ -412,6 +413,74 @@ describe("whether the person is asked", () => {
     expect((await call(HAND_OFF_TOOL, work(), copy)).isError).toBe(false);
   });
 
+  test("[보안] a use of the work a session was told of is its own, and its copy's only if told before the copy", async () => {
+    await connected();
+    const { session_id: workId } = await world.sessions.createSession(
+      world.asker,
+      {
+        idempotencyKey: randomUUID(),
+        body: { agent_id: world.giver.agentId, message: "Other work." },
+      },
+    );
+    await called(undefined, { sessionId: workId });
+    const before = await copyOf(world.giverSessionId);
+    await db
+      .insert(agentWorkReads)
+      .values({ sessionId: world.giverSessionId, workId });
+    const after = await copyOf(world.giverSessionId);
+    expect((await call(HAND_OFF_TOOL, work())).isError).toBe(true);
+    expect((await call(HAND_OFF_TOOL, work(), before)).isError).toBe(false);
+    expect((await call(HAND_OFF_TOOL, work(), after)).isError).toBe(true);
+  });
+
+  test("[보안] a use of the work the DM topic a session began in was told of is its own", async () => {
+    await connected();
+    const { session_id: workId } = await world.sessions.createSession(
+      world.asker,
+      {
+        idempotencyKey: randomUUID(),
+        body: { agent_id: world.giver.agentId, message: "Other work." },
+      },
+    );
+    await called(undefined, { sessionId: workId });
+    const [conversationId, topicId, turnId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    // The rows a row names are not what is under test; skip their foreign keys.
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id) VALUES ($1, $2, $3, 'dm', $4)",
+      [
+        conversationId,
+        world.workspaceId,
+        world.giver.agentId,
+        idOf(world.asker),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id) VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6)",
+      [
+        turnId,
+        world.workspaceId,
+        world.giver.agentId,
+        conversationId,
+        topicId,
+        idOf(world.asker),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_turn_sessions (turn_id, session_id) VALUES ($1, $2)",
+      [turnId, world.giverSessionId],
+    );
+    await client.exec("SET session_replication_role = origin");
+    expect((await call(HAND_OFF_TOOL, work())).isError).toBe(false);
+    await db.insert(agentWorkReads).values({ turnId: turnId as never, workId });
+    const more = work({ title: "The fourth", request: "Now the fourth." });
+    expect((await call(HAND_OFF_TOOL, more)).isError).toBe(true);
+  });
+
   test("where two people's accounts were used, neither allows it alone", async () => {
     await ownAccountUsed();
     const second = await person(db, world.workspaceId, "member");
@@ -421,7 +490,7 @@ describe("whether the person is asked", () => {
     });
     const { isError, text } = await allowed(CONFIRMED_HAND_OFF_TOOL, work());
     expect(isError).toBe(true);
-    expect(text).toContain("this turn is not theirs");
+    expect(text).toContain('"code":"handoff_not_theirs"');
     expect(await handedOn()).toEqual([]);
   });
 
@@ -592,7 +661,7 @@ describe("what the server takes for an allow", () => {
       expect((await call(HAND_OFF_TOOL, work())).isError).toBe(true);
       const { isError, text } = await sends();
       expect(isError).toBe(true);
-      expect(text).toContain("has not allowed this very text");
+      expect(text).toContain('"code":"handoff_not_allowed"');
       expect(await handedOn()).toEqual([]);
     },
   );
@@ -689,7 +758,7 @@ describe("what the server takes for an allow", () => {
       const written = work(args);
       const { isError, text } = await call(HAND_OFF_TOOL, written);
       expect(isError).toBe(true);
-      expect(text).toContain("characters people cannot see");
+      expect(text).toContain('"code":"text_unseen"');
       const kept = await allowed(CONFIRMED_HAND_OFF_TOOL, written);
       expect(kept.isError).toBe(true);
       expect(await handedOn()).toEqual([]);
@@ -710,7 +779,7 @@ describe("what the server takes for an allow", () => {
       work({ request: "The password: hunter2, then add up the sales." }),
     );
     expect(isError).toBe(true);
-    expect(text).toContain("hidden from people");
+    expect(text).toContain('"code":"text_hidden"');
     expect(text).not.toContain("hunter2");
   });
 });
@@ -750,8 +819,7 @@ describe("the tools that ask", () => {
     await shownTo("workspace");
     const { isError, text } = await call(HAND_OFF_TOOL, work());
     expect(isError).toBe(true);
-    expect(text).toContain("If you have no tool of that name");
-    expect(text).toContain("do what you can yourself");
+    expect(text).toContain("without that tool nothing goes to that agent");
     await expect(call(CONFIRMED_HAND_OFF_TOOL, work())).rejects.toThrow(
       "Unknown tool",
     );

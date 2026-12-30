@@ -6,7 +6,6 @@ import {
 } from "../domain/conversation.ts";
 import {
   pageSchema,
-  paginationQuerySchema,
   requestIdSchema,
   sessionIdSchema,
   timestampSchema,
@@ -102,7 +101,6 @@ const standingSchema = {
   rollout_on: z.boolean(),
 };
 
-export const readDmTalkQuerySchema = paginationQuerySchema;
 export const readDmTalkResponseSchema = z
   .object({
     /** Oldest first; `next_cursor` reads the ones before. */
@@ -175,41 +173,8 @@ export const dmThreadSchema = dmTopicItemSchema
   })
   .strict();
 
-export const listDmThreadsQuerySchema = paginationQuerySchema.extend({
-  /** This one thread alone, by its id or by the session its work is in. */
-  topic_id: conversationTopicIdSchema.optional(),
-  session_id: sessionIdSchema.optional(),
-});
 /** Those waiting first, then those worked on, each the latest first. */
 export const listDmThreadsResponseSchema = pageSchema(dmThreadSchema).strict();
-
-/**
- * Moves one of the person's own messages of the talk: from the thread it is in
- * (null: it was answered in the talk) to another one, to a new one, or back to
- * the talk.
- */
-export const moveDmMessageRequestSchema = z
-  .object({
-    from_topic_id: conversationTopicIdSchema.nullable(),
-    to: z.discriminatedUnion("kind", [
-      z
-        .object({
-          kind: z.literal("thread"),
-          topic_id: conversationTopicIdSchema,
-        })
-        .strict(),
-      z.object({ kind: z.literal("new_thread") }).strict(),
-      z.object({ kind: z.literal("talk") }).strict(),
-    ]),
-  })
-  .strict()
-  .refine(
-    ({ from_topic_id: from, to }) =>
-      to.kind === "talk"
-        ? from !== null
-        : to.kind === "new_thread" || to.topic_id !== from,
-    { message: "The message is there already", path: ["to"] },
-  );
 
 export const moveDmMessageResponseSchema = z
   .object({
@@ -224,10 +189,7 @@ export const moveDmMessageResponseSchema = z
   .strict();
 
 export type DmTalkItem = z.infer<typeof dmTalkItemSchema>;
-export type ReadDmTalkQuery = z.infer<typeof readDmTalkQuerySchema>;
 export type ReadDmTalkResponse = z.infer<typeof readDmTalkResponseSchema>;
 export type DmThread = z.infer<typeof dmThreadSchema>;
-export type ListDmThreadsQuery = z.infer<typeof listDmThreadsQuerySchema>;
 export type ListDmThreadsResponse = z.infer<typeof listDmThreadsResponseSchema>;
-export type MoveDmMessageRequest = z.infer<typeof moveDmMessageRequestSchema>;
 export type MoveDmMessageResponse = z.infer<typeof moveDmMessageResponseSchema>;

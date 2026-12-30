@@ -1,5 +1,12 @@
 import { RequestPages, RequestStack } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useState } from "react";
+import {
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 
 import { useBlockText } from "./text.ts";
 
@@ -8,33 +15,61 @@ export interface RequestView {
   /** Undefined while none waits. */
   readonly id: string | undefined;
   readonly at: number;
+  /** Those that wait, and those held. */
   readonly ids: readonly string[];
   readonly see: (id: string) => void;
+  /** Keeps one where it is though the list drops it, until it is let go. */
+  readonly hold: (id: string) => void;
+  /** `later`: it stays for this drawing, as the list may yet bring it back. */
+  readonly letGo: (id: string, later?: "later") => void;
 }
 
 /**
- * One request in view at a time. It stays in view while others come and go;
- * once it goes itself, the one that takes its place is.
+ * One request in view at a time, `first` to begin with. It stays in view while
+ * others come and go; once it goes itself, the one that takes its place is.
  */
-export function useRequestView(ids: readonly string[]): RequestView {
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
+export function useRequestView(
+  listed: readonly string[],
+  first?: string,
+): RequestView {
+  const held = useRef(new Map<string, number>());
+  const [, redraw] = useReducer((drawn: number) => drawn + 1, 0);
+  const ids = [...listed];
+  for (const [id, at] of held.current)
+    if (!ids.includes(id)) ids.splice(at, 0, id);
+  const [viewed, setViewed] = useState<{
+    id: string;
+    at: number;
+    asked?: true;
+  } | null>(first === undefined ? null : { id: first, at: 0, asked: true });
   const found = viewed === null ? -1 : ids.indexOf(viewed.id);
   const at =
     found >= 0 ? found : Math.max(0, Math.min(viewed?.at ?? 0, ids.length - 1));
   const id = ids[at];
-  // One asked for that is not listed yet stays asked for: only what comes into
-  // view anew takes its place. While drawing, not in an effect, so that a list
-  // just shown is not drawn again.
-  const [shown, setShown] = useState<typeof viewed>(null);
-  if (id !== undefined && (shown?.id !== id || shown.at !== at)) {
-    setShown({ id, at });
+  // One asked for stays asked for until it is listed. While drawing, not in an
+  // effect, so that a list just shown is not drawn again.
+  const waitedFor = viewed?.asked === true && !listed.includes(viewed.id);
+  if (
+    id !== undefined &&
+    !waitedFor &&
+    (viewed?.id !== id || viewed.at !== at || viewed.asked)
+  )
     setViewed({ id, at });
-  }
+  const letGo = useCallback((one: string, later?: "later") => {
+    if (held.current.delete(one) && later === undefined) redraw();
+  }, []);
   return {
     id,
     at,
     ids,
-    see: (one) => setViewed({ id: one, at: Math.max(0, ids.indexOf(one)) }),
+    see: (one) => {
+      const seen = ids.indexOf(one);
+      setViewed({ id: one, at: seen < 0 ? at : seen, asked: true });
+    },
+    hold: (one) => {
+      held.current.set(one, Math.max(0, ids.indexOf(one)));
+    },
+    letGo,
   };
 }
 

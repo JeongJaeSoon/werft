@@ -1,5 +1,5 @@
 ---
-title: "Local trial installation (kind & LocalStack)"
+title: "Trial installation on your computer"
 description: "Test-install Werft locally with kind, chart test dependencies, or LocalStack and clean up afterward"
 pageId: "P04"
 docType: "Install"
@@ -204,7 +204,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack verification [#compose--localstack-확인]
 
-Check `scripts/test-ops.sh status`, `/readyz` 200, and `/docs` 200, then test authentication with [First owner and keys](/run-server/self-hosting/users-and-keys). Neither trial path confirms production S3 permissions or a restore that holds data.
+Check `scripts/test-ops.sh status`, `/readyz` 200, and `/docs` 200, then test authentication with [Create the first owner](/run-server/self-hosting/users-and-keys). Neither trial path confirms production S3 permissions or a restore that holds data.
 
 ## Troubleshooting [#자주-막히는-곳]
 

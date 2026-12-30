@@ -392,7 +392,9 @@ describe("나와 에이전트의 대화", () => {
       to: { kind: "thread", topic_id: right.id },
     });
     await moveTo("릴리스 노트");
-    await screen.findByText(dmTalkKo["dm.talk.move.moved"]);
+    // Beside the button, which is still there.
+    const why = await screen.findByText(dmTalkKo["dm.talk.move.moved"]);
+    expect(why.closest("[data-refusal-note]")).not.toBeNull();
   });
 
   test("말을 옮기면 초점이 그 말에 남고, 되돌려 달라고 전하지 못했으면 그렇다고 알린다", async () => {

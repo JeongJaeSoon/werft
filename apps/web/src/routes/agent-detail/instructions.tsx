@@ -254,8 +254,9 @@ export function AgentInstructions({
               <Button
                 type="submit"
                 disabled={instructionsTooBig(text, max) || save.isPending}
+                busy={save.isPending && t("agent.card.saving")}
               >
-                {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
+                {t("agent.card.save")}
               </Button>
               <Button
                 type="button"

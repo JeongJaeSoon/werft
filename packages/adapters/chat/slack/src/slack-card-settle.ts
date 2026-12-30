@@ -32,11 +32,8 @@ import {
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
-import {
-  sessionUrl,
-  slackOutboxFoot,
-  slackOutboxGuard,
-} from "./slack-outbox-render.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
+import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
@@ -285,7 +282,7 @@ async function drawChoice(
     const standing = await store.standing(claim);
     return slackNoticeNow(row, claim.body.tells, standing);
   }
-  if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
+  if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;
     return {
       rendered: "done",
@@ -302,9 +299,6 @@ async function drawChoice(
     const settled = await checkedAside(() => slackSettledCard(card, guard));
     return settled === null ? null : { rendered: result, ...settled };
   }
-  // A push card left from an earlier version: its request
-  // closes without a push, which redraws it then.
-  if (card.display.kind === "push") return open;
   return {
     ...open,
     // A park moves the expiry the card was posted with.
@@ -347,11 +341,11 @@ export type SlackCardSettlePass = {
 };
 
 /**
- * Redraws posted cards whose request moved on: answered on the web, expired,
- * closed with its session or a push closed. One writer
- * per card at a time, under a lease; an edit whose outcome is unknown is sent
- * again a window later, so the card converges on its request even when an old
- * edit lands late. The press path calls it for its own card with `only`.
+ * Redraws posted cards whose request moved on: answered on the web, expired or
+ * closed with its session. One writer per card at a time, under a lease; an
+ * edit whose outcome is unknown is sent again a window later, so the card
+ * converges on its request even when an old edit lands late. The press path
+ * calls it for its own card with `only`.
  */
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;

@@ -1,6 +1,10 @@
 import {
+  type AgentError,
+  agentError,
+  readAgentError,
+} from "@werft-ai/contracts/agent-error";
+import {
   BUDGET_EXCEEDED,
-  CREDENTIAL_REFUSAL_REASONS,
   NOT_DECIDED,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
@@ -8,6 +12,7 @@ import {
   TOOL_INPUT_REQUIRED,
   TURN_STOPPED,
 } from "./credential-constants.ts";
+import { type Said, saidOf } from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { MCP_SESSION_MOVED } from "./mcp-session-account.ts";
 import {
@@ -20,18 +25,18 @@ import {
   type Unreachable,
   unanswerableOf,
 } from "./provider-line-hold.ts";
+import type { EgressPurpose } from "./purposes.ts";
 
-/** What a worker is told of a refused credential: its receipt, and why when there are words for it. */
-export function credentialRefused(body: unknown): string {
-  const receiptId = receiptOf(body);
-  const said =
-    receiptId === null
-      ? "egress token refused"
-      : `egress denied: credential_unbound (receipt ${receiptId})`;
-  for (const [code, why] of CREDENTIAL_REFUSAL_REASONS) {
-    if (hasReasonCode(body, code)) return `${said}: ${why}`;
-  }
-  return said;
+/**
+ * What the agent is told of a refused credential: the authorizer's own words
+ * for it, else, as from an API before them, only that it was refused.
+ */
+export function credentialRefused(body: unknown): AgentError {
+  const { details } = (body ?? {}) as { details?: unknown };
+  const { agent_error: told } = (details ?? {}) as { agent_error?: unknown };
+  return (
+    readAgentError(told) ?? agentError("FORBIDDEN", { id: receiptOf(body) })
+  );
 }
 
 export type PackagesOff = { agentId: string | null; cause: string | null };
@@ -65,7 +70,7 @@ export type Refused = {
   inputRequired?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
-  said?: string;
+  said?: AgentError;
   // Larger than all its provider gives in a minute: no wait lets it go.
   tooLarge?: true;
   unreachable?: Unreachable;
@@ -73,8 +78,13 @@ export type Refused = {
 };
 
 /** The words of an answer nothing else names: a 503 refuses no one's token. */
-export const refusedWords = ({ status, said }: Refused): string =>
-  status === 503 ? NOT_DECIDED : (said ?? credentialRefused(null));
+export const refusedWords = (
+  { status, said }: Refused,
+  purpose: EgressPurpose,
+): Said =>
+  status === 503
+    ? saidOf("unchecked", purpose, NOT_DECIDED)
+    : (said ?? credentialRefused(null));
 
 /** What a 403 of the authorizer's says by its reason_code, else its words. */
 function refusedFor(

@@ -532,10 +532,12 @@ describe("PendingRequestRegistry", () => {
           workspace_restore: true,
           workspace_stale: true,
           remote_base_restore: true,
+          attached_base_restore: true,
           workspace_reuse: true,
           file_check: true,
           grant_folder: true,
           classifier_blocked: true,
+          contents_on_demand: true,
         });
       }
     });

@@ -15,11 +15,7 @@ import {
   createDecided,
   createOutages,
 } from "./authorizer-outage.ts";
-import {
-  type Refused,
-  refusalKindOf,
-  refusedWords,
-} from "./authorizer-refusals.ts";
+import { type Refused, refusedWords } from "./authorizer-refusals.ts";
 import {
   budgetHeld,
   budgetWaitHeader,
@@ -33,8 +29,6 @@ import {
   objectBody,
   pulledBody,
   pushBody,
-  readAtMost,
-  s3Error,
   untilEnded,
 } from "./credential-bodies.ts";
 import {
@@ -51,7 +45,6 @@ import {
   DRAIN_LOOK_MS,
   EGRESS_EXCHANGES_AT_ONCE,
   HELD_PURPOSES,
-  MAX_ERROR_BODY_BYTES,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -61,6 +54,7 @@ import {
   RefusedAtConnection,
   UnrenewedAtConnection,
 } from "./credential-dial.ts";
+import { withheldIfLeaking } from "./credential-error-body.ts";
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   type Authorized,
@@ -101,6 +95,13 @@ import {
   repositoryQuestion,
   routeOf,
 } from "./credential-route.ts";
+import {
+  saidOf,
+  tells,
+  toldIn,
+  unservedSaid,
+  unusableSaid,
+} from "./credential-told.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLedger } from "./exchange-ledger.ts";
 import { createExchangeLine } from "./exchange-line.ts";
@@ -125,7 +126,8 @@ import {
   createOwnAddressesHandler,
   OWN_ADDRESSES_PATH,
 } from "./own-addresses.ts";
-import type { DefaultBranchVersions } from "./package-security/default-branch.ts";
+import type { PackageAllowanceReader } from "./package-security/allowances.ts";
+import type { DefaultBranchReader } from "./package-security/default-branch.ts";
 import { ReleaseTimes } from "./package-security/package-age.ts";
 import type { PackageHold } from "./package-security/package-hold-report.ts";
 import type { PackageInstall } from "./package-security/package-install-report.ts";
@@ -169,6 +171,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
+import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
@@ -330,16 +333,17 @@ export type CredentialProxyOptions = {
   /** The packages known to be malicious, as they are now; none when absent. */
   packageAdvisories?: () => AdvisoryList | null;
   /** What the lockfiles on a session's default branches hold. */
-  defaultBranchVersions?: (
-    token: string,
-    attemptId: string | null,
-  ) => Promise<DefaultBranchVersions | null>;
+  defaultBranchVersions?: DefaultBranchReader;
+  /** The refused versions an owner of the token's workspace let in. */
+  packageAllowances?: PackageAllowanceReader;
   /** Counts what the repository and packages routes carry; nothing when absent. */
   access?: AccessCounts;
   /** Where the end of each model call that went out is reported; nowhere when absent. */
   reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  /** Where what a route told an agent is kept; nowhere when absent. */
+  tellAgent?: TellAgent;
   /** Where a model call refused for its web search tool is reported; nowhere when absent. */
   reportDenial?: (denial: EgressDenial) => void;
   port?: number;
@@ -543,8 +547,11 @@ export function startCredentialProxy(
         options.reportPackageHold?.({ ...hold, token, attemptId }),
       onInstalled: (install) =>
         options.reportPackageInstall?.({ ...install, token, attemptId }),
-      defaultBranch: async () =>
-        (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
+      onWithheld: async (told) => {
+        await options.tellAgent?.(token, told);
+      },
+      defaultBranch: () => options.defaultBranchVersions?.(token, attemptId),
+      allowances: (read) => options.packageAllowances?.(token, read),
       async registryAt(registry, path) {
         const question = { registry, path, regrant: true };
         const asked = await authorize(token, "packages", question, exchangeId);
@@ -648,7 +655,7 @@ export function startCredentialProxy(
     const packages =
       route.registry === undefined || packageOf === undefined
         ? null
-        : packageReads.begin({
+        : await packageReads.begin({
             registry: route.registry,
             path: route.path,
             request,
@@ -908,7 +915,11 @@ export function startCredentialProxy(
       // A followed redirect would carry the credential somewhere the catalog
       // never named, and a relayed one invites the client to.
       await response.body?.cancel();
-      return reply(502, "upstream redirected", route.purpose);
+      return reply(
+        502,
+        unusableSaid(route.purpose, "upstream redirected"),
+        route.purpose,
+      );
     }
     // Every spelling the upstream could echo back to the worker: headers,
     // a success body and an error body are all checked for them.
@@ -934,6 +945,7 @@ export function startCredentialProxy(
     }
     if (!response.ok) {
       const relayed = await withheldIfLeaking(
+        { logger, reply },
         response,
         headers,
         secrets,
@@ -949,7 +961,7 @@ export function startCredentialProxy(
       await response.body?.cancel();
       return reply(
         502,
-        "upstream answered with an encoded body",
+        unusableSaid(route.purpose, "upstream answered with an encoded body"),
         route.purpose,
       );
     }
@@ -997,78 +1009,13 @@ export function startCredentialProxy(
     );
   }
 
-  /**
-   * An error body is small and read whole, so it can be checked before the
-   * worker sees it: an upstream that echoes the credential it was sent
-   * (in a 401 explaining which key failed, say) would otherwise hand it to
-   * the very process it was kept from.
-   */
-  async function withheldIfLeaking(
-    response: Response,
-    headers: Headers,
-    secrets: readonly string[],
-    purpose: EgressPurpose,
-    fields: Readonly<Record<string, unknown>>,
-  ): Promise<Response> {
-    const encoding = response.headers.get("content-encoding");
-    const encoded = encoding !== null && encoding.toLowerCase() !== "identity";
-    // Null for a body over the cap and for one that failed mid-read alike.
-    const body = await readAtMost(response, MAX_ERROR_BODY_BYTES);
-    const text = body === null ? null : new TextDecoder().decode(body);
-    const unsafe =
-      encoded ||
-      text === null ||
-      secrets.some((secret) => text.includes(secret));
-    // The worker's engine reports any 401/403 as a failed login; the kind
-    // is what tells a bad key from, say, a local server refusing the Host
-    // header.
-    if (
-      purpose === "provider" &&
-      (response.status === 401 || response.status === 403)
-    ) {
-      logger.warn("Provider upstream refused the credential route", {
-        ...fields,
-        status: response.status,
-        upstream_error_kind: refusalKindOf(
-          encoded ? null : text,
-          response.status,
-        ),
-      });
-    }
-    if (unsafe) {
-      if (purpose === "object_store") {
-        const withheld = s3Error(
-          response.status,
-          "the upstream error was withheld by the egress proxy",
-        );
-        return new Response(withheld.body, {
-          status: response.status,
-          headers: withheld.headers,
-        });
-      }
-      headers.delete("content-encoding");
-      headers.set("content-type", "application/json");
-      return new Response(
-        JSON.stringify({
-          type: "error",
-          error: {
-            type: "api_error",
-            message: "The upstream error was withheld by the egress proxy",
-          },
-        }),
-        { status: response.status, headers },
-      );
-    }
-    return new Response(body, { status: response.status, headers });
-  }
-
   const server: Server<undefined> = Bun.serve({
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_CREDENTIAL_PORT,
     idleTimeout: idleSeconds,
     // A push may be of any size; the other routes hold to their own below.
     maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-    async fetch(request, server) {
+    fetch: telling(options.tellAgent, tokenOf, async (request, server) => {
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/healthz") {
         return reply(200, "ok");
@@ -1115,7 +1062,7 @@ export function startCredentialProxy(
         return reply(
           reservation.refused,
           reservation.refused === 413
-            ? "request body too large"
+            ? saidOf("too_large", route.purpose, "request body too large")
             : "a request body needs a content-length",
           route.purpose,
         );
@@ -1138,7 +1085,10 @@ export function startCredentialProxy(
       if (turn === "wait_room") {
         logger.warn("Credential exchange past the wait room", { client });
         return unread(
-          retryLater(route.purpose, "proxy is at its connection limit"),
+          retryLater(
+            route.purpose,
+            saidOf("busy", route.purpose, "proxy is at its connection limit"),
+          ),
         );
       }
       if (typeof turn === "string") {
@@ -1153,7 +1103,11 @@ export function startCredentialProxy(
         }
         const answer = retryLater(
           route.purpose,
-          "no slot came free while the exchange waited its turn; retry in a few seconds",
+          saidOf(
+            "busy",
+            route.purpose,
+            "no slot came free while the exchange waited its turn; retry in a few seconds",
+          ),
         );
         server.timeout(request, idleSeconds);
         return turn === "body_room" ? unread(answer) : answer;
@@ -1429,7 +1383,10 @@ export function startCredentialProxy(
           }
           const { unreachable, unanswerable } = answer;
           if (unreachable) return undecidedReply(route.purpose, unreachable);
-          if (unanswerable) return reply(503, unanswerable, route.purpose);
+          if (unanswerable) {
+            const said = unservedSaid(route.purpose, unanswerable);
+            return reply(503, said, route.purpose);
+          }
           if (answer.budgetExceeded && route.purpose === "provider") {
             return budgetExceededReply();
           }
@@ -1439,7 +1396,11 @@ export function startCredentialProxy(
           if (answer.packagesOff !== undefined) {
             return packagesOffReply(answer.packagesOff, route.registry);
           }
-          return reply(answer.status, refusedWords(answer), route.purpose);
+          return reply(
+            answer.status,
+            refusedWords(answer, route.purpose),
+            route.purpose,
+          );
         };
         let authorized = await Promise.race([decided(ask), bodyStalled]);
         if (sessionMovedUnder(request, authorized)) {
@@ -1666,12 +1627,18 @@ export function startCredentialProxy(
             status: response.status,
             error,
           });
-          return reply(502, "upstream connection failed", route.purpose);
+          return reply(
+            502,
+            saidOf("unanswered", route.purpose, "upstream connection failed"),
+            route.purpose,
+          );
         }
-        return new Response(body, {
+        const passed = new Response(body, {
           status: response.status,
           headers: toldSession(response.headers, going, request),
         });
+        const told = toldIn(response);
+        return told === undefined ? passed : tells(passed, told);
       } catch (error) {
         release();
         const refused = bodyRefused(error, route);
@@ -1683,7 +1650,11 @@ export function startCredentialProxy(
           exchange_id: exchangeId,
           error: error instanceof Error ? error.name : "error",
         });
-        return reply(502, "credential exchange failed", route.purpose);
+        return reply(
+          502,
+          saidOf("unanswered", route.purpose, "credential exchange failed"),
+          route.purpose,
+        );
       } finally {
         // Reported before the caller hears, as a provider's error answer is.
         const unsent = reserved as EgressGrant | null;
@@ -1699,7 +1670,7 @@ export function startCredentialProxy(
           );
         }
       }
-    },
+    }),
   });
 
   logger.info("Credential routes listening", {

@@ -25,6 +25,7 @@ import {
   EmptyState,
   formatClockTime,
   formatDay,
+  RefusalNote,
   Skeleton,
   type SpokenLine,
   StatusDot,
@@ -42,6 +43,7 @@ import {
   MissingTopic,
   TopicHideRequest,
 } from "../components/own-conversation-hiding.tsx";
+import { useSentPress } from "../components/sent-press.ts";
 import {
   errorKey,
   type MessageKey,
@@ -562,7 +564,9 @@ function MirrorResend({
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
+  const sent = useSentPress();
   const resend = async () => {
+    const refused = sent();
     setBusy(true);
     setFailed(null);
     try {
@@ -574,7 +578,8 @@ function MirrorResend({
     } catch (error) {
       // Not unconfirmed any more: Slack has it, or a send is on its way.
       if (!isApiError(error, "REVISION_CONFLICT")) {
-        setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+        const why = isApiError(error) ? errorKey(error.code) : "error.UNKNOWN";
+        if (refused(t(why))) setFailed(why);
       }
     } finally {
       setBusy(false);
@@ -601,11 +606,7 @@ function MirrorResend({
       >
         {t("dm.mirror.resend")}
       </Button>
-      {failed ? (
-        <span role="alert" className="block">
-          {t(failed)}
-        </span>
-      ) : null}
+      <RefusalNote>{failed ? t(failed) : null}</RefusalNote>
     </>
   );
 }

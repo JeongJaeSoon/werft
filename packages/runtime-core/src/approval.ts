@@ -5,6 +5,7 @@ import type {
   PermissionClassifier,
   QuestionAnswer,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 
 export { approvalInputHash } from "@werft-ai/system/approval-input-hash";
 
@@ -158,6 +159,8 @@ export type ApprovalAnswer =
       kind: "cancelled";
       reason: CancelReason;
       message?: string;
+      /** What the engine is told in place of `message`, where a code says it. */
+      error?: AgentError;
     };
 
 type WithoutIds<T> = T extends unknown

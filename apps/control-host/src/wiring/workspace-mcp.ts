@@ -9,6 +9,7 @@ import {
   type AuthorizationPolicy,
   createAgentWorkspaceMcpService,
   type SecretBox,
+  type WorkspaceMcpService,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
 import { workerAnswerLogs } from "../api/gateway-wiring.ts";
@@ -35,9 +36,11 @@ export function wireMcpEgress(
     "channelGuests" | "guestPauses"
   >,
   authorization: AuthorizationPolicy,
+  { credentialFor }: Pick<WorkspaceMcpService, "credentialFor">,
   box: SecretBox,
 ) {
   return {
+    credentialFor,
     store: createPostgresWorkspaceMcpEgressStore(db, box),
     confirms: {
       store: createPostgresMcpConfirmStore(db),

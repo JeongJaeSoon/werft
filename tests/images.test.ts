@@ -143,8 +143,8 @@ describe("app Dockerfiles", () => {
     "%s prunes test and demo sources before the shipped stage",
     (app) => {
       const source = basePins[app].source;
-      expect(source).toMatch(
-        /^FROM deps AS pruned\nRUN --mount=type=bind,source=scripts\/image-prune\.sh,target=\/tmp\/image-prune\.sh \\\n {2}sh \/tmp\/image-prune\.sh --delete \/app$/m,
+      expect(source).toContain(
+        `\nFROM deps AS pruned\nRUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \\\n  sh /tmp/image-prune.sh --delete /app ${app}\n`,
       );
       expect(source).toMatch(
         /^COPY --from=pruned (--chown=1000:1000 )?\/app \/app$/m,
@@ -181,7 +181,7 @@ describe("app Dockerfiles", () => {
   test("the image smoke counts test and demo files in every published image", () => {
     const smoke = read(".github/scripts/image-smoke.sh");
     expect(smoke).toContain('assert_published_tree "$image"');
-    expect(smoke).toContain("image-prune.sh --list /app");
+    expect(smoke).toContain('image-prune.sh --list /app "$app"');
     expect(smoke).toContain("Module not found");
   });
 
@@ -255,33 +255,45 @@ describe("app Dockerfiles", () => {
     // to either must be copied with it.
     const manifest = JSON.parse(read("apps/egress-proxy/package.json"));
     expect(manifest.dependencies).toEqual({
+      "@werft-ai/contracts": "workspace:*",
       "@werft-ai/system": "workspace:*",
     });
     expect(
       JSON.parse(read("packages/system/package.json")).dependencies,
     ).toEqual({ "@94soon/secret-filter": "0.4.0" });
     const proxy = "apps/egress-proxy/src";
-    const imported = [...new Bun.Glob("**/*.ts").scanSync(proxy)]
-      .filter((file) => !/\.test\.ts$|^testing\//.test(file))
-      .flatMap((file) => [
-        ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
-      ])
-      .map((match) => `packages/system/src${match[1]}.ts`);
-    // What a copied file imports beside it is copied too. A Set visits what is
-    // added to it on the way.
-    const files = new Set(imported);
-    for (const file of files) {
-      for (const [, from = ""] of read(file).matchAll(/from "([^"]+)"/g)) {
-        if (from.startsWith("./"))
-          files.add(`packages/system/src/${from.slice(2)}`);
-        else if (from !== "@94soon/secret-filter")
-          expect(from).toStartWith("node:");
+    // The files of one workspace package the proxy runs, those that the ones
+    // it imports import beside them included.
+    const shippedOf = (name: "contracts" | "system") => {
+      const { exports } = JSON.parse(read(`packages/${name}/package.json`));
+      const files = new Set(
+        [...new Bun.Glob("**/*.ts").scanSync(proxy)]
+          .filter((file) => !/\.test\.ts$|^testing\//.test(file))
+          .flatMap((file) => [
+            ...read(`${proxy}/${file}`).matchAll(
+              new RegExp(`"@werft-ai/${name}([^"]*)"`, "g"),
+            ),
+          ])
+          .map(([, path]) => join(`packages/${name}`, exports[`.${path}`])),
+      );
+      // A Set visits what is added to it on the way.
+      for (const file of files) {
+        for (const [, type, from = ""] of read(file).matchAll(
+          /^(?:import|export|\}) ?(type )?[^;"]*from "([^"]+)"/gm,
+        )) {
+          if (type !== undefined) continue;
+          if (from.startsWith("./")) files.add(join(dirname(file), from));
+          else if (from !== "@94soon/secret-filter")
+            expect(from).toStartWith("node:");
+        }
       }
-    }
-    const system = [...files].sort();
+      return [...files].sort();
+    };
+    const system = shippedOf("system");
+    const contracts = shippedOf("contracts");
     const { source } = basePins["egress-proxy"];
     expect(source).toContain(
-      "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app\n",
+      "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app egress-proxy\n",
     );
     const shipped = shippedStage(source);
     expect(shipped.match(/^RUN .*$/gm)).toEqual([
@@ -293,6 +305,8 @@ describe("app Dockerfiles", () => {
       "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./",
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
+      "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
+      `COPY ${contracts.join(" ")} ./node_modules/@werft-ai/contracts/src/shared/`,
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);
@@ -624,7 +638,13 @@ describe("app Dockerfiles", () => {
       mkdirSync(join(tree, dist), { recursive: true });
       cpSync(join(root, dist), join(tree, dist), { recursive: true });
       const prune = (mode: string) =>
-        Bun.spawnSync(["sh", join(root, "scripts/image-prune.sh"), mode, tree])
+        Bun.spawnSync([
+          "sh",
+          join(root, "scripts/image-prune.sh"),
+          mode,
+          tree,
+          "egress-proxy",
+        ])
           .stdout.toString()
           .split("\n")
           .filter((line) => line !== "")
@@ -637,6 +657,65 @@ describe("app Dockerfiles", () => {
         readdirSync(join(root, dist))
           .filter((name) => !fakes.includes(name))
           .sort(),
+      );
+    } finally {
+      rmSync(tree, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    [
+      "control-host",
+      [
+        "apps/control-host/src/main.ts",
+        "apps/docs/content/index.mdx",
+        "apps/web/dist/index.html",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/pg/index.js",
+      ],
+    ],
+    [
+      "worker",
+      [
+        "apps/worker/src/main.ts",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/@electric-sql/pglite/index.js",
+        "node_modules/@types/pg/index.d.ts",
+        "node_modules/bun-types/index.d.ts",
+        "node_modules/pg/index.js",
+      ],
+    ],
+  ])("the prune leaves the %s image what its app runs", (app, kept) => {
+    const tree = mkdtempSync(join(tmpdir(), "image-prune-"));
+    try {
+      for (const file of [
+        "apps/control-host/src/main.ts",
+        "apps/docs/content/index.mdx",
+        "apps/docs/src/page.tsx",
+        "apps/egress-proxy/src/main.ts",
+        "apps/web/dist/index.html",
+        "apps/web/src/page.tsx",
+        "apps/worker/src/main.ts",
+        "node_modules/@electric-sql/other/index.js",
+        "node_modules/@electric-sql/pglite/index.js",
+        "node_modules/@types/pg/index.d.ts",
+        "node_modules/bun-types/index.d.ts",
+        "node_modules/pg/index.js",
+      ]) {
+        mkdirSync(dirname(join(tree, file)), { recursive: true });
+        writeFileSync(join(tree, file), "");
+      }
+      // The runner's find has -xtype, macOS's has not: a tree with no
+      // workspace link is the same with either.
+      Bun.spawnSync([
+        "sh",
+        join(root, "scripts/image-prune.sh"),
+        "--delete",
+        tree,
+        app,
+      ]);
+      expect([...new Bun.Glob("**/*").scanSync({ cwd: tree })].sort()).toEqual(
+        kept,
       );
     } finally {
       rmSync(tree, { recursive: true, force: true });
@@ -656,14 +735,16 @@ describe("app Dockerfiles", () => {
 
   // The notices list what the image holds, so a package the image build
   // deletes after install (the Claude runtime's image:verify) is left out of them.
-  test("the worker deletes exactly what the notices leave out", () => {
+  test("the image builds delete exactly what the notices leave out", () => {
     const [pattern] = REMOVED_AFTER_INSTALL.worker;
     const verify = read(CLAUDE_IMAGE_VERIFY);
     expect(verify).toContain(`new Bun.Glob("${pattern}")`);
     expect(verify).toContain(
       "rmSync(join(nodeModules, name), { force: true, recursive: true });",
     );
-    expect(REMOVED_AFTER_INSTALL["control-host"]).toEqual([]);
+    const prune = read("scripts/image-prune.sh");
+    for (const name of REMOVED_AFTER_INSTALL["control-host"])
+      expect(prune).toContain(`-path node_modules/${name.replace("/*", "")} `);
     expect(REMOVED_AFTER_INSTALL["egress-proxy"]).toEqual([]);
   });
 
@@ -1294,6 +1375,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       needs?: string | string[];
       environment?: string;
       env?: Record<string, string>;
+      outputs?: Record<string, string>;
       concurrency?: { group: string; "cancel-in-progress": boolean };
       permissions?: Record<string, string>;
       "runs-on"?: string;
@@ -2105,6 +2187,7 @@ esac
         "release-asserts",
         "release-stage",
         "chart-release",
+        "release-candidate",
       ]) {
         expect([check, reaches("release-approve", check)]).toEqual([
           check,
@@ -2146,9 +2229,54 @@ esac
         .map((step) => step.with?.name);
       expect(downloads).toEqual(uploads);
       expect((promote?.steps ?? []).flatMap((step) => step.run ?? [])).toEqual([
+        expect.stringContaining('<<<"$CANDIDATE"'),
         ".github/scripts/image-promote.sh staged digests",
         "diff -r tested digests",
       ]);
+    });
+
+    test("the images and the chart are held to what the approval confirmed", () => {
+      const confirmed = expression("needs.release-approve.outputs.candidate");
+      expect(jobs["release-approve"]?.outputs).toEqual({
+        candidate: expression("steps.confirmed.outputs.candidate"),
+      });
+      expect(jobs["chart-publish-release"]?.env?.CHART_CONFIRMED).toBe(
+        confirmed,
+      );
+      const compare = jobs["promote-release"]?.steps?.find(
+        (step) => step.env?.CANDIDATE !== undefined,
+      );
+      expect(compare?.env?.CANDIDATE).toBe(confirmed);
+
+      const digest = () => `sha256:${randomBytes(32).toString("hex")}`;
+      const images = ["control-host", "egress-proxy", "worker"].map((app) => ({
+        image: `ghcr.io/o/werft-${app}`,
+        digest: digest(),
+      }));
+      const lines = images.map((one) => `${one.image}@${one.digest}`);
+      const chart = `werft-1.2.3.tgz@${digest()}`;
+      const directory = mkdtempSync(join(tmpdir(), "confirmed-"));
+      try {
+        mkdirSync(join(directory, "staged"));
+        for (const [at, one] of images.entries()) {
+          writeFileSync(
+            join(directory, `staged/${at}.json`),
+            JSON.stringify(one),
+          );
+        }
+        const run = (candidate: string[]) =>
+          Bun.spawnSync(["bash", "-e", "-c", compare?.run ?? "exit 64"], {
+            cwd: directory,
+            env: { ...process.env, CANDIDATE: candidate.join("\n") },
+          }).exitCode;
+        expect(run([...lines, chart])).toBe(0);
+        expect(run([])).toBe(1);
+        expect(run([...lines.slice(1), chart])).toBe(1);
+        const other = `ghcr.io/o/werft-control-host@${digest()}`;
+        expect(run([other, ...lines.slice(1), chart])).toBe(1);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
     });
 
     test("the sources job holds no write, so it needs no approval", () => {
@@ -2827,6 +2955,42 @@ esac
       expect(run.code).toBe(1);
       expect(run.out).toContain("could not look up");
       expect(repo.pushed()).toBe(false);
+    });
+
+    const named = (file: string) =>
+      `werft-${version}.tgz@sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
+
+    test("the confirmed chart is pushed", () => {
+      const repo = fixture();
+      const lines = `ghcr.io/o/werft-worker@sha256:0\n${named(repo.candidate)}`;
+      expect(repo.push({ CHART_CONFIRMED: lines }).code).toBe(0);
+      expect(repo.pushed()).toBe(true);
+    });
+
+    test("a chart that is not the confirmed one is not pushed, nor one nobody confirmed", () => {
+      const repo = fixture();
+      repo.pack(join(repo.stored, "../other"), "digest: b\n", "other");
+      const other = named(join(repo.stored, "../other"));
+      for (const lines of [other, ""]) {
+        const run = repo.push({ CHART_CONFIRMED: lines });
+        expect(run.code).toBe(1);
+        expect(run.out).toContain("is not the confirmed chart");
+        expect(repo.pushed()).toBe(false);
+      }
+    });
+
+    test("a published chart of the same files that is not the confirmed one fails the run", () => {
+      const repo = fixture();
+      // Another compression, so the bytes differ whatever the clock says.
+      repo.pack(repo.stored, "digest: a\n", "stored");
+      writeFileSync(
+        repo.stored,
+        Bun.gzipSync(Bun.gunzipSync(readFileSync(repo.stored)), { level: 1 }),
+      );
+      expect(named(repo.stored)).not.toBe(named(repo.candidate));
+      const run = repo.push({ CHART_CONFIRMED: named(repo.candidate) });
+      expect(run.code).toBe(1);
+      expect(run.out).toContain("is not the confirmed chart");
     });
 
     test("a chart nobody can read without a login fails the run", () => {

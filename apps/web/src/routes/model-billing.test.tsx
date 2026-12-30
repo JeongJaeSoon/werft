@@ -97,15 +97,24 @@ describe("모델별 비용", () => {
   test("단가 표에 없는 모델은 칸이 잠기고 토큰당 선택이 없다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([...BEFORE, charge("deepseek-v9", "none", "unpriced")]),
+          models: ["claude-sonnet-5", "qwen3-coder", "deepseek-v9"],
+        }),
     });
     const { dialog } = await openCharges();
     const unlisted = select(dialog, "qwen3-coder");
     expect(unlisted.disabled).toBe(true);
     expect(optionsOf(unlisted)).toEqual(["none"]);
     const field = unlisted.closest('[data-slot="field"]');
-    expect(field?.textContent).toContain("단가 표에 없는 모델");
-    expect(field?.textContent).toContain("사설망 연결이라 0원으로 셉니다.");
+    expect(field?.textContent).toContain(
+      "단가 미확인 · 오너 입력값을 넣기 전에는 0원으로 세고 1천만 토큰에서 멈춥니다.",
+    );
+    // A public address refuses the call instead, under the same label.
+    expect(
+      select(dialog, "deepseek-v9").closest('[data-slot="field"]')?.textContent,
+    ).toContain("단가 미확인 · 오너 입력값을 넣기 전에는 호출하지 않습니다.");
 
     const priced = select(dialog, "claude-sonnet-5");
     expect(priced.disabled).toBe(false);
@@ -114,7 +123,7 @@ describe("모델별 비용", () => {
     expect(
       priced
         .closest('[data-slot="field"]')
-        ?.textContent?.includes("단가 표에 없는 모델"),
+        ?.textContent?.includes("단가 미확인"),
     ).toBe(false);
     // When a change reaches a call is on the dialog itself.
     expect(dialog.textContent).toContain(
@@ -142,7 +151,7 @@ describe("모델별 비용", () => {
       "claude-sonnet-5",
       "정가",
       "qwen3-coder",
-      "단가 없음",
+      "단가 미확인 · 오너 입력",
     ]);
     expect(within(dialog).queryByRole("status")).toBeNull();
 
@@ -231,7 +240,7 @@ describe("모델별 비용", () => {
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "입력이 올바르지 않습니다: none needs a private network",
       ),
     ).toBeTruthy();
@@ -247,7 +256,7 @@ describe("모델별 비용", () => {
     const { user, dialog } = await openCharges();
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
-    expect(await within(dialog).findByText(KEY_SERVICE_SAID)).toBeTruthy();
+    expect(await screen.findByText(KEY_SERVICE_SAID)).toBeTruthy();
   });
 
   test("둘째 모델 저장이 거절되면 설정을 다시 읽어 첫째는 저장된 값으로 보이고 둘째만 바뀐 것으로 남는다", async () => {
@@ -464,8 +473,6 @@ const CACHE_FILL =
   "캐시 칸을 비우면 입력 단가에서 채웁니다: 캐시 읽기는 입력과 같게, 캐시 쓰기는 입력의 1.25배, 긴 캐시 쓰기는 입력의 2.5배입니다. 캐시 쓰기를 입력보다, 긴 캐시 쓰기를 캐시 쓰기나 캐시 읽기보다 낮게 넣어도 그 값까지 올려 셉니다.";
 const BLOCK =
   "이 모델을 막으려면 연결의 모델 목록에서 빼세요. 돌고 있는 turn은 끝까지 가고, 그 뒤로 이 모델의 새 turn과 대화 호출은 나가지 않습니다.";
-const NOT_CARRIED =
-  "프롬프트 길이에 따라 단가가 바뀌는 모델이라 LiteLLM 단가표의 단가를 옮기지 않았습니다. 다음 릴리스로 올리기 전에 아래 칸에 단가를 넣습니다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 이 모델을 부르지 않고, 사설망 연결에서는 0원으로 셉니다.";
 const INVALID = "0부터 10000까지, 소수 6자리까지의 숫자로 넣으세요.";
 const REQUIRED = "이 칸은 꼭 넣어야 합니다.";
 
@@ -862,7 +869,7 @@ describe("운영자 단가", () => {
     expect(dialog.isConnected).toBe(true);
   });
 
-  test("단가 표에 없는 모델에 단가를 넣어도 '단가 표에 없는 모델' 배지는 남는다", async () => {
+  test("단가 표에 없는 모델에 단가를 넣어도 '단가 미확인' 배지는 남는다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
@@ -874,51 +881,8 @@ describe("운영자 단가", () => {
     const field = select(dialog, "qwen3-coder");
     expect(field.disabled).toBe(false);
     expect(field.closest('[data-slot="field"]')?.textContent).toContain(
-      "단가 표에 없는 모델",
+      "단가 미확인 · 오너 입력",
     );
-  });
-
-  test("길이 구간 때문에 옮기지 않은 모델은 줄에 점과 글이, 단가 칸 설명 첫 줄에 넣으라는 안내가 보이고, 다른 LiteLLM 모델에는 둘 다 없다", async () => {
-    const tiered: SettingsModelBilling = {
-      ...charge("apac.anthropic.claude-haiku-5-5", "per_token", "litellm"),
-      not_carried: "prompt_tiers",
-    };
-    const models = [tiered, charge("gpt-oss-120b", "per_token", "litellm")];
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${CONNECTIONS}`]: () =>
-        listed({
-          ...internal(models),
-          models: models.map((entry) => entry.model),
-        }),
-    });
-    const { dialog } = await openCharges();
-    const hintLines = (model: string) => {
-      const group = ratesGroup(dialog, model);
-      const hint = document.getElementById(
-        group?.getAttribute("aria-describedby") ?? "",
-      );
-      return [...(hint?.querySelectorAll("p") ?? [])].map(
-        (line) => line.textContent,
-      );
-    };
-    const rowOf = (model: string) =>
-      select(dialog, model).closest('[data-slot="field"]')?.textContent ?? "";
-    expect(rowOf(tiered.model)).toContain("옮기지 않음(길이 구간)");
-    // A status that goes when rates are set: a dot and its words, no pill.
-    const field = select(dialog, tiered.model).closest('[data-slot="field"]');
-    expect(field?.querySelector('[data-slot="status-text"]')?.textContent).toBe(
-      "옮기지 않음(길이 구간)",
-    );
-    expect(field?.querySelector('[data-slot="badge"]')).toBeNull();
-    expect(hintLines(tiered.model)).toEqual([
-      NOT_CARRIED,
-      EXACT_NAME,
-      CACHE_FILL,
-      BLOCK,
-    ]);
-    expect(rowOf("gpt-oss-120b")).not.toContain("옮기지 않음");
-    expect(hintLines("gpt-oss-120b")).toEqual([EXACT_NAME, CACHE_FILL, BLOCK]);
   });
 
   test("member에게는 단가 칸도 저장 단추도 없고, 단가를 담은 설정을 읽지 않는다", async () => {

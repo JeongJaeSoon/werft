@@ -116,6 +116,19 @@ describe("an attached session's card", () => {
       input: { text: "The summary." },
     } as SurfaceOwnerPrompt["prompt"];
     const { rows } = await ownerRows({ ...owned, prompt });
+    // Its copy for their direct messages is queued first: once the card is,
+    // the request is not read again.
+    expect(
+      rows.map(({ dedupeKey, channelId, body }) => [
+        dedupeKey,
+        channelId,
+        body.by_dm === true,
+        body.tells,
+      ]),
+    ).toEqual([
+      [`dm:owner_prompt:${SESSION}:toolu_1`, "C0ROOM", true, "account.hold"],
+      [`owner_prompt:${SESSION}:toolu_1`, "C0ROOM", false, "account.hold"],
+    ]);
     expect(rows[0]?.body.text).toStartWith("Post this answer to the thread?");
     // Over the line the post itself will carry.
     expect(JSON.stringify(rows[0]?.body.blocks)).toContain(

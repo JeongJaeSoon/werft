@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -15,14 +15,15 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
   focusBack,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   RowMenu,
   RowMenuItem,
   SettingsSection,
@@ -32,26 +33,12 @@ import {
 import { type FormEvent, useId, useState } from "react";
 import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
-import { FormError } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { namedConnections } from "./github-permission-table.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";
-
-export function githubSettingsQuery(client: ApiClient, workspaceId: string) {
-  return {
-    queryKey: githubSettingsKey(client, workspaceId),
-    queryFn: (): Promise<GitHubSettingsResponse> =>
-      unwrap(
-        client.GET("/v1/workspaces/{id}/github-settings", {
-          params: { path: { id: workspaceId } },
-        }),
-      ),
-    enabled: workspaceId !== "",
-  };
-}
 
 /** Whether people can link their GitHub account in this workspace. */
 export function userLinkReady(settings: GitHubSettingsResponse | undefined) {
@@ -292,10 +279,11 @@ function SecretDialog({
   const role = useRole();
   const workspaceId = useMe()?.workspace?.id ?? "";
   // "format": typed, but not a value the server takes.
-  const [missing, setMissing] = useState<boolean | "format">(false);
+  const [missing, setMissing] = useState<boolean | "format">(true);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
   const hintId = useId();
+  const refusedId = useId();
   const save = useMutation<
     unknown,
     ApiError,
@@ -327,7 +315,7 @@ function SecretDialog({
     },
   });
   function close() {
-    setMissing(false);
+    setMissing(true);
     setError(null);
     onClose();
   }
@@ -351,8 +339,9 @@ function SecretDialog({
       if (input instanceof HTMLInputElement) input.focus();
       return;
     }
-    setMissing(false);
     if (save.isPending || clientId === null) return;
+    // Emptied below: another try needs it typed again.
+    setMissing(true);
     // Out of the DOM before the request goes, so nothing keeps it after.
     form.reset();
     save.mutate({ clientId, secret }, { onSettled: () => save.reset() });
@@ -372,7 +361,14 @@ function SecretDialog({
             {t("githubUserLink.secretHint")}
           </DialogDescription>
         </DialogHeader>
-        {error === null ? null : <FormError>{error}</FormError>}
+        <RefusalNote id={refusedId}>
+          {missing === "format"
+            ? t("githubUserLink.secretFormat", {
+                min: SECRET_VALUE_LENGTH.min,
+                max: SECRET_VALUE_LENGTH.max,
+              })
+            : error}
+        </RefusalNote>
         <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
           <Field>
             <FieldLabel htmlFor={inputId}>
@@ -384,33 +380,35 @@ function SecretDialog({
               type="password"
               autoComplete="off"
               spellCheck={false}
-              aria-describedby={hintId}
-              aria-invalid={missing !== false || undefined}
-              onChange={() => {
-                if (missing) setMissing(false);
-              }}
+              aria-describedby={
+                missing === "format" ? `${hintId} ${refusedId}` : hintId
+              }
+              aria-invalid={missing === "format" || undefined}
+              onChange={(event) => setMissing(event.target.value.trim() === "")}
             />
             <FieldDescription id={hintId}>
               {t("githubUserLink.secretInputHint")}
             </FieldDescription>
-            {missing ? (
-              <FieldError>
-                {missing === "format"
-                  ? t("githubUserLink.secretFormat", {
-                      min: SECRET_VALUE_LENGTH.min,
-                      max: SECRET_VALUE_LENGTH.max,
-                    })
-                  : t("githubUserLink.secretMissing")}
-              </FieldError>
-            ) : null}
           </Field>
           <div data-window-foot className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="ghost" onClick={close}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" aria-disabled={save.isPending || undefined}>
-              {t("githubUserLink.save")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={
+                missing === true && !save.isPending
+                  ? t("githubUserLink.secretMissing")
+                  : undefined
+              }
+            >
+              <Button
+                type="submit"
+                busy={save.isPending && t("settings.saving")}
+              >
+                {t("githubUserLink.save")}
+              </Button>
+            </DisabledReason>
           </div>
         </form>
       </DialogContent>

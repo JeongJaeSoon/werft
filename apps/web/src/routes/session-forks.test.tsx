@@ -417,7 +417,7 @@ describe("세션 화면: 이름 바꾸기", () => {
     const failure = await screen.findByText(
       "이름을 바꾸지 못해 원래 이름으로 돌렸습니다. 다시 시도해 주세요.",
     );
-    expect(failure.getAttribute("role")).toBe("alert");
+    expect(failure.closest("[role=alert]") === null).toBe(false);
     expect(h1.textContent).toContain("웹훅 재시도 고치기");
     expect(h1.textContent).not.toContain("새 이름");
     expect(

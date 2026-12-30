@@ -7,6 +7,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { askedByPerson } from "./follow-up-asker.ts";
 import type { conversationTurns } from "./schema.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -112,6 +113,22 @@ export async function stopTopicConversationTurns(
     tx,
     workspaceId,
     sql`AND ct.topic_id IN (${topicIds})`,
+    "interrupted",
+  );
+}
+
+/**
+ * The same for every turn a person asked for in the workspace, as they are
+ * disabled: cut off, and never tried again.
+ */
+export async function stopConversationTurnsOfPerson(
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    workspaceId,
+    sql`AND ${askedByPerson(sql`ct.requester_kind`, sql`ct.requester_id`, { workspaceId, userId })}`,
     "interrupted",
   );
 }

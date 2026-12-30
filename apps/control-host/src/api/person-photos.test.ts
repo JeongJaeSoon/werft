@@ -76,6 +76,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "agents.label",
     "agents.name",
     "agents_left_without_manager.name",
+    "agents_without_manager.name",
     "assistant.name",
     "by_agent.name",
     "giver.name",
@@ -122,6 +123,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an MCP server, a connection or a tool": [
     "account.owner",
+    "account_notices.server_name",
     "calls.name",
     "completeAgentMcpOAuth.name",
     "completePersonalMcpOAuth.name",
@@ -152,6 +154,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "refreshWorkspaceMcpTools.name",
     "server.name",
     "session_allow.tool_name",
+    "token_revocations.server_name",
     "tools.name",
   ],
   "a skill or what holds one": [
@@ -183,6 +186,17 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "github_apps.name",
     "repositories.name",
     "webhook_update.name",
+  ],
+  "a package of a public registry": [
+    "getPackageBlock.name",
+    "getPackageInstall.name",
+    "getRepositoryUpdate.name",
+    "listPackageAlerts.name",
+    "listPackageBlocks.name",
+    "listPackageInstalls.name",
+    "listRepositoryUpdates.name",
+    "package.name",
+    "packages.name",
   ],
   "an API key or a secret": [
     "api_keys.name",

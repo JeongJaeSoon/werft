@@ -136,10 +136,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       workspace_restore: true,
       workspace_stale: true,
       remote_base_restore: true,
+      attached_base_restore: true,
       workspace_reuse: true,
       file_check: true,
       grant_folder: true,
       classifier_blocked: true,
+      contents_on_demand: true,
     });
   });
 
@@ -188,10 +190,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -228,10 +232,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -292,10 +298,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -332,10 +340,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -372,10 +382,12 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -414,11 +426,13 @@ describe("claim against a control-host older than platform_tool_trust", () => {
   });
 });
 
-describe("claim against a control-host older than user_env", () => {
-  const withUserEnv = {
-    ...claimRequest,
-    capabilities: { ...WORKER_CAPABILITIES, user_env: true as const },
-  };
+describe("claim against a control-host older than a key the worker announces", () => {
+  const without = (...keys: string[]) =>
+    Object.fromEntries(
+      Object.entries(WORKER_CAPABILITIES).filter(
+        ([key]) => !keys.includes(key),
+      ),
+    );
   const refusing = (...keys: string[]) => [
     {
       path: "capabilities",
@@ -430,203 +444,30 @@ describe("claim against a control-host older than user_env", () => {
   const lacks = (sent: Sent, key: string) =>
     sent.body.capabilities?.[key] === undefined;
 
-  test("an old server's refusal is answered by claiming again without user_env only", async () => {
+  test("a server that knows neither of two keys is answered once with both dropped", async () => {
     const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "user_env")
+      lacks(request, "permission_rules") &&
+      lacks(request, "platform_tool_trust")
         ? json(200, claimAnswer)
-        : badRequest(refusing("user_env")),
+        : badRequest(refusing("platform_tool_trust", "permission_rules")),
     );
-    await gateway.bootstrapClaim(withUserEnv);
+    await gateway.bootstrapClaim(claimRequest);
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        user_env: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-    ]);
-  });
-
-  test("a server that knows neither key is answered once with both dropped", async () => {
-    const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "user_env") && lacks(request, "platform_tool_trust")
-        ? json(200, claimAnswer)
-        : badRequest(refusing("platform_tool_trust", "user_env")),
-    );
-    await gateway.bootstrapClaim(withUserEnv);
-    expect(sent.map((entry) => entry.body.capabilities)).toEqual([
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        user_env: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        permission_rules: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
+      WORKER_CAPABILITIES,
+      without("platform_tool_trust", "permission_rules"),
     ]);
   });
 
   test("a refused key stays off for the next request, without asking again", async () => {
     const { gateway, sent } = gatewayAgainst((request) =>
-      lacks(request, "user_env")
+      lacks(request, "permission_rules")
         ? json(200, claimAnswer)
-        : badRequest(refusing("user_env")),
+        : badRequest(refusing("permission_rules")),
     );
-    await gateway.bootstrapClaim(withUserEnv);
-    await gateway.bootstrapClaim(withUserEnv);
+    await gateway.bootstrapClaim(claimRequest);
+    await gateway.bootstrapClaim(claimRequest);
     expect(sent).toHaveLength(3);
-    expect(lacks(sent[2] as Sent, "user_env")).toBe(true);
+    expect(lacks(sent[2] as Sent, "permission_rules")).toBe(true);
   });
 
   test("a key refused after another was refused earlier is still dropped once", async () => {
@@ -634,179 +475,19 @@ describe("claim against a control-host older than user_env", () => {
     let calls = 0;
     const { gateway, sent } = gatewayAgainst((request) => {
       calls += 1;
-      if (calls === 1) return badRequest(refusing("user_env"));
+      if (calls === 1) return badRequest(refusing("permission_rules"));
       if (calls === 2) return json(200, claimAnswer);
       return lacks(request, "platform_tool_trust")
         ? json(200, claimAnswer)
         : badRequest(refusing("platform_tool_trust"));
     });
-    await gateway.bootstrapClaim(withUserEnv);
-    await gateway.bootstrapClaim(withUserEnv);
+    await gateway.bootstrapClaim(claimRequest);
+    await gateway.bootstrapClaim(claimRequest);
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        user_env: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        platform_tool_trust: true,
-        permission_rules: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
-      {
-        approval_remember: true,
-        classifier_approval: true,
-        grant_policy: true,
-        classifier_park: true,
-        permission_rules: true,
-        response_language: true,
-        follow_user_language: true,
-        web_fetch_preflight: true,
-        answer_surface: true,
-        repository_pins: true,
-        workspace_mcp: true,
-        workspace_mcp_wide: true,
-        workspace_mcp_ordered: true,
-        workspace_mcp_sign_in_again: true,
-        workspace_mcp_asks: true,
-        workspace_mcp_agent_account_off: true,
-        qualified_extension_names: true,
-        renamed_extension_plugins: true,
-        repository_instructions: true,
-        agent_memory: true,
-        agent_memory_folders: true,
-        boundary_stop: true,
-        egress_start_bind: true,
-        egress_trust: true,
-        agents_md: true,
-        session_environment: true,
-        session_shell_environment: true,
-        attached_environment: true,
-        werft_mcp: true,
-        session_allow_check: true,
-        session_allow_rules: true,
-        workspace_restore: true,
-        workspace_stale: true,
-        remote_base_restore: true,
-        workspace_reuse: true,
-        file_check: true,
-        grant_folder: true,
-        classifier_blocked: true,
-      },
+      WORKER_CAPABILITIES,
+      without("permission_rules"),
+      without("permission_rules"),
+      without("permission_rules", "platform_tool_trust"),
     ]);
   });
 
@@ -816,7 +497,7 @@ describe("claim against a control-host older than user_env", () => {
         ? json(200, claimAnswer)
         : badRequest(refusing("response_language")),
     );
-    await gateway.bootstrapClaim(withUserEnv);
+    await gateway.bootstrapClaim(claimRequest);
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
@@ -825,7 +506,6 @@ describe("claim against a control-host older than user_env", () => {
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
-        user_env: true,
         response_language: true,
         follow_user_language: true,
         web_fetch_preflight: true,
@@ -855,10 +535,12 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
       {
         approval_remember: true,
@@ -867,7 +549,6 @@ describe("claim against a control-host older than user_env", () => {
         classifier_park: true,
         platform_tool_trust: true,
         permission_rules: true,
-        user_env: true,
         follow_user_language: true,
         web_fetch_preflight: true,
         answer_surface: true,
@@ -896,10 +577,12 @@ describe("claim against a control-host older than user_env", () => {
         workspace_restore: true,
         workspace_stale: true,
         remote_base_restore: true,
+        attached_base_restore: true,
         workspace_reuse: true,
         file_check: true,
         grant_folder: true,
         classifier_blocked: true,
+        contents_on_demand: true,
       },
     ]);
   });
@@ -930,6 +613,7 @@ describe("claim against a control-host older than user_env", () => {
     "agent_memory_folders",
     "grant_folder",
     "classifier_blocked",
+    "contents_on_demand",
   ] as const;
 
   test("the table of keys refused alone has twenty-five rows", () => {
@@ -942,7 +626,7 @@ describe("claim against a control-host older than user_env", () => {
         ? json(200, claimAnswer)
         : badRequest(refusing("agent_memory_folders", "grant_folder")),
     );
-    await gateway.bootstrapClaim(withUserEnv);
+    await gateway.bootstrapClaim(claimRequest);
     expect(sent).toHaveLength(2);
     const [first, second] = sent.map(
       (entry) => entry.body.capabilities as Record<string, unknown>,
@@ -960,7 +644,7 @@ describe("claim against a control-host older than user_env", () => {
           ? json(200, claimAnswer)
           : badRequest(refusing(key)),
       );
-      await gateway.bootstrapClaim(withUserEnv);
+      await gateway.bootstrapClaim(claimRequest);
       expect(sent).toHaveLength(2);
       const [first, second] = sent.map(
         (entry) => entry.body.capabilities as Record<string, unknown>,
@@ -977,7 +661,7 @@ describe("claim against a control-host older than user_env", () => {
         ? json(200, claimAnswer)
         : badRequest(refusing("agent_memory")),
     );
-    const claimed = await gateway.bootstrapClaim(withUserEnv);
+    const claimed = await gateway.bootstrapClaim(claimRequest);
     expect(sent).toHaveLength(2);
     const [first, second] = sent.map(
       (entry) => entry.body.capabilities as Record<string, unknown>,
@@ -989,18 +673,18 @@ describe("claim against a control-host older than user_env", () => {
     expect(claimed).not.toHaveProperty("agent_memory");
   });
 
-  test("a worker that did not announce user_env never loses it to a refusal", async () => {
+  test("a refusal of a key the worker did not announce is not claimed again", async () => {
     const { gateway, sent } = gatewayAgainst(() =>
-      badRequest(refusing("user_env")),
+      badRequest(refusing("permission_rules")),
     );
-    const withoutUserEnv = {
+    const announcingTwo = {
       ...claimRequest,
       capabilities: {
         approval_remember: true as const,
         platform_tool_trust: true as const,
       },
     };
-    const error = await gateway.bootstrapClaim(withoutUserEnv).catch((e) => e);
+    const error = await gateway.bootstrapClaim(announcingTwo).catch((e) => e);
     expect(error).toBeInstanceOf(WorkerGatewayRequestError);
     expect(sent).toHaveLength(1);
   });

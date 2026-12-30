@@ -1,9 +1,7 @@
 import {
-  ENDED_ADMISSION_STATES,
   type RequesterAuth,
   requesterAuthSchema,
   type SessionId,
-  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
   type HandingTurn,
@@ -30,11 +28,10 @@ import {
   turns,
 } from "../schema.ts";
 import {
-  givenUpContext,
   requesterRootOf,
   type SessionPlaceParticipation,
   threadAttachedOf,
-  turnInterruptPending,
+  turnStopped,
 } from "../sessions/index.ts";
 import {
   cutOffOfEach,
@@ -42,31 +39,14 @@ import {
   lastWordOfEach,
   receiverName,
 } from "./handoff-returns.ts";
+import { endReasonOf } from "./handoff-rows.ts";
 
 // What the tools of a session read of the turn that calls them.
 
-type SessionRow = typeof sessions.$inferSelect;
 type TurnRow = typeof turns.$inferSelect;
 
 /** Where a session's answers land, read by the layer above. */
 export type HandingPlace = SessionPlaceParticipation["place"];
-
-/** Whether the turn is over, or a person stops it or started it over. */
-export async function turnStopped(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    "admissionState" | "contextRestartRequestedAt" | "contextResetTurnSequence"
-  >,
-  turn: Pick<TurnRow, "id" | "sequence" | "status">,
-): Promise<boolean> {
-  return (
-    ENDED_ADMISSION_STATES.includes(session.admissionState) ||
-    !(UNFINISHED_TURN_STATUSES as readonly string[]).includes(turn.status) ||
-    givenUpContext(session, turn.sequence) ||
-    (await turnInterruptPending(tx, turn.id))
-  );
-}
 
 const READERS: Readonly<
   Record<Awaited<ReturnType<HandingPlace>>, HandingTurn["readers"]>
@@ -221,6 +201,7 @@ export const createHandoffCallStore = (
         receiverAgentName: receiverName,
         state: agentHandoffs.state,
         endReason: agentHandoffs.endReason,
+        endDetail: agentHandoffs.endDetail,
         endToldAt: agentHandoffs.endToldAt,
         endedAt: agentHandoffs.endedAt,
         receiverSessionId: agentHandoffs.receiverSessionId,
@@ -241,24 +222,27 @@ export const createHandoffCallStore = (
     );
     const cutOffOf = await cutOffOfEach(db, rows);
     const deniedOf = await deniedOfEach(db, rows);
-    return rows.map(({ endToldAt, endedAt: _, receiverSessionId, ...row }) => {
-      const word = words.get(row.id);
-      // What a stop left untold wakes no turn: it is there to be read.
-      const settled = endToldAt !== null || row.endReason === "giver_stopped";
-      return {
-        ...row,
-        cutOff: cutOffOf({ receiverSessionId }),
-        denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
-        word:
-          word === undefined
-            ? null
-            : {
-                kind: word.kind,
-                told: word.deliveredAt !== null || settled,
-                text: word.body,
-                sources: word.sources,
-              },
-      };
-    });
+    return rows.map(
+      ({ endToldAt, endedAt: _, endDetail, receiverSessionId, ...row }) => {
+        const word = words.get(row.id);
+        // What a stop left untold wakes no turn: it is there to be read.
+        const settled = endToldAt !== null || row.endReason === "giver_stopped";
+        return {
+          ...row,
+          endReason: endReasonOf({ endReason: row.endReason, endDetail }),
+          cutOff: cutOffOf({ receiverSessionId }),
+          denied: deniedOf({ receiverSessionId, endReason: row.endReason }),
+          word:
+            word === undefined
+              ? null
+              : {
+                  kind: word.kind,
+                  told: word.deliveredAt !== null || settled,
+                  text: word.body,
+                  sources: word.sources,
+                },
+        };
+      },
+    );
   },
 });

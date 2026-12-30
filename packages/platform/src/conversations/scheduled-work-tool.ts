@@ -3,12 +3,19 @@ import {
   type ConversationScheduledWorkToolResponse,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  type RoutineRunOutcome,
+  type RoutineRunReason,
   SCHEDULED_WORK_TOOL,
   type ScheduledWorkRefusal,
   type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
-import { localDateTimeAt, resolvedTimeZone } from "../routines/index.ts";
+import {
+  localDateTimeAt,
+  RUN_REASON_WORDS,
+  resolvedTimeZone,
+} from "../routines/index.ts";
 import {
   type PlaceMembers,
   personInPlace,
@@ -21,6 +28,15 @@ import type {
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
 import type { FollowUpAskedBy } from "./ports/follow-up-store.ts";
+
+export type RoutineLastRun = {
+  at: Date;
+  outcome: RoutineRunOutcome;
+  /** Why it did not run through; null when it did, or nothing says. */
+  reason: RoutineRunReason | null;
+  /** How its last turn failed, for a run that failed in its work. */
+  error: AgentError | null;
+};
 
 /** What an agent does at a set time: a routine, or one look back at a thread. */
 export type ScheduledWork = {
@@ -39,6 +55,10 @@ export type ScheduledWork = {
       /** Null when it is paused. */
       nextRunAt: Date | null;
       paused: boolean;
+      /** One of its runs is under way. */
+      running: boolean;
+      /** How its last time came out; null before the first. */
+      last: RoutineLastRun | null;
     }
   | {
       kind: "follow_up";
@@ -98,6 +118,13 @@ function localTime(at: Date, zone: string): string {
   );
   const two = (part: number) => String(part).padStart(2, "0");
   return `${year}-${two(month)}-${two(day)} ${two(hour)}:${two(minute)}`;
+}
+
+function whyOf({ outcome, reason, error }: RoutineLastRun) {
+  if (outcome === "ended") return {};
+  if (reason !== null) return { why: RUN_REASON_WORDS[reason] };
+  if (outcome === "stopped") return { why: "a person stopped it" };
+  return { why: error?.message ?? "the cause is not known" };
 }
 
 const refused = (reason: ScheduledWorkRefusal) =>
@@ -249,6 +276,12 @@ export function createScheduledWorkTool(deps: {
       ...(sameClock(timeZone, zone) ? {} : { time_zone: timeZone }),
       next_run_at: nextRunAt && localTime(nextRunAt, timeZone),
       stopped: work.paused,
+      ...(work.running ? { running_now: true } : {}),
+      last_run: work.last && {
+        at: localTime(work.last.at, timeZone),
+        result: work.last.outcome === "ended" ? "finished" : work.last.outcome,
+        ...whyOf(work.last),
+      },
     };
   };
 

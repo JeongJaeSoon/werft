@@ -5,6 +5,7 @@ import type {
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
 import { checkedAside } from "@werft-ai/system";
+import type { EveryTurnToolName, WerftMcpTool } from "../extensions/index.ts";
 import {
   ASKED_IN_TASK,
   type GivingDeps,
@@ -30,7 +31,7 @@ import type {
   ConversationReadToolStore,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
-import { sourceSetOf } from "./source-sets.ts";
+import { sourceSetOf, TURN_READ_TOO_MUCH } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 
 export type ConversationHandoffToolOutcome =
@@ -40,12 +41,16 @@ export type ConversationHandoffToolOutcome =
 type Call = { turn: ConversationToolTurn; requestId: string };
 
 /**
- * The tools a conversation's turn hands work to other agents with, as the
- * control host answers them: the turn is the one its lease names, and all it
- * is judged by is the server's. The tools themselves are a session's too.
+ * The tools a conversation's turn hands work to other agents with, and the
+ * `others` a session has too, as the control host answers them: the turn is
+ * the one its lease names, and all it is judged by is the server's.
  */
 export function createConversationHandoffTools(deps: {
-  turns: Pick<ConversationReadToolStore, "admit" | "addDirectSources">;
+  turns: Pick<
+    ConversationReadToolStore,
+    "admit" | "addDirectSources" | "readTooMuch"
+  >;
+  others?: readonly WerftMcpTool<Call>[];
   handing: ConversationHandingStore;
   handoffs: GivingDeps["store"] &
     Pick<HandoffCallStore, "givenBy"> &
@@ -172,7 +177,9 @@ export function createConversationHandoffTools(deps: {
     },
   );
   const byName = new Map(
-    Object.values(tools).map((tool) => [tool.name, tool] as const),
+    [...Object.values(tools), ...(deps.others ?? [])].map(
+      (tool): [string, WerftMcpTool<Call>] => [tool.name, tool],
+    ),
   );
 
   return {
@@ -193,7 +200,7 @@ export function createConversationHandoffTools(deps: {
       }
       const admitted = await deps.turns.admit({
         ...lease,
-        tool: tool.name as GivingToolName,
+        tool: tool.name as GivingToolName | EveryTurnToolName,
         now: now(),
       });
       switch (admitted.outcome) {
@@ -206,16 +213,19 @@ export function createConversationHandoffTools(deps: {
         default:
           return admitted;
       }
-      const answered = await tool.call(args, {
-        turn: admitted.turn,
-        requestId,
-      });
+      const { turn } = admitted;
+      if (turn.introduction || turn.channelReport) {
+        return { outcome: "refused", reason: "tool_not_allowed" };
+      }
+      const answered = await tool.call(args, { turn, requestId });
+      const said = answered.content.map(({ text }) => text);
+      if (await deps.turns.readTooMuch(turn.turnId)) {
+        said.push(TURN_READ_TOO_MUCH);
+      }
       return {
         outcome: "answered",
         // The net a session's call passes under in the built-in server.
-        text: await checkedAside(() =>
-          maskSecrets(answered.content.map(({ text }) => text).join("\n")),
-        ),
+        text: await checkedAside(() => maskSecrets(said.join("\n"))),
         is_error: answered.isError === true,
       };
     },

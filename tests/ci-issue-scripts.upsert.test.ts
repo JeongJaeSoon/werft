@@ -233,14 +233,13 @@ describe("upsert-ci-issue.sh", () => {
     ) as { jobs: Record<string, { steps: { run?: string }[] }> };
     const step = jobs["vulnerability-report"]?.steps.at(-1)?.run ?? "exit 1";
     symlinkSync(join(root, ".github"), join(directory, ".github"));
-    const daily = (runId: number, dockerSlot: string) => {
+    const daily = (runId: number, result: string) => {
       const { code, err } = script(
         ["bash", "-ec", `cd "${directory}"\n${step}`],
         {
-          DOCKER_SLOT_SCAN: dockerSlot,
           GITHUB_RUN_ATTEMPT: "1",
           GITHUB_RUN_ID: String(runId),
-          SUPPLY_CHAIN: "success",
+          RESULT: result,
         },
       );
       expect({ code, err }).toEqual({ code: 0, err: "" });
@@ -254,7 +253,7 @@ describe("upsert-ci-issue.sh", () => {
       comments: ["an old one"],
     });
     expect(table(issues()[0])).toEqual([
-      ["docker-slot-scan", "**failing**", "2", "1", "2"],
+      ["supply-chain", "**failing**", "2", "1", "2"],
     ]);
     daily(3, "success");
     expect(issues()[0]?.state).toBe("CLOSED");

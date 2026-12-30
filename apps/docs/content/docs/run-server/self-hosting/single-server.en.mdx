@@ -1,5 +1,5 @@
 ---
-title: "Install a production single server"
+title: "Single-server installation"
 description: "Check readiness on a server using persistent S3"
 pageId: "P02"
 docType: "Installation"
@@ -227,7 +227,7 @@ During `deploy` the scheduler checks the quota once more, and it finishes when e
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-Open `accept_url` from the file (if absent, the console address followed by `accept_path`) and create the owner with the given email. For hosts without a browser and the file format, see [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys). A link works once and expires after 24 hours. If it is lost or expired, issue a new one under a new file name, which invalidates the old link. Once an owner exists, the command makes no link and exits with code 1.
+Open `accept_url` from the file (if absent, the console address followed by `accept_path`) and create the owner with the given email. For hosts without a browser and the file format, see [Create the first owner](/run-server/self-hosting/users-and-keys). A link works once and expires after 24 hours. If it is lost or expired, issue a new one under a new file name, which invalidates the old link. Once an owner exists, the command makes no link and exits with code 1.
 
 3. The response server starts along with the rest. It is the process that answers Slack mentions and direct messages right away, and settings and commands call it the conversation runtime. To leave it out, add `--no-conversation-runtime` to `deploy`, `upgrade` or `start`; to turn it back on, add `--conversation-runtime` to `upgrade` or `start`. The choice also applies to later `start` and `upgrade` runs. If an `upgrade` stopped because of the runtime, run the `upgrade` with the same manifest again with `--no-conversation-runtime` to finish it.
 
@@ -274,106 +274,4 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [First owner and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). Configure [backup and restore](/run-server/self-hosting/backup-and-restore) before starting operations.
-
-## Previous URLs [#이전-주소-안내]
-
-<details>
-<summary>Find the current guide for an older section</summary>
-
-<a id="decisions" />
-<a id="requirements" />
-<a id="1-read-the-image-digests" />
-<a id="2-get-the-checkout" />
-<a id="3-write-the-configuration" />
-<a id="4-write-the-release-file" />
-<a id="5-install" />
-<a id="6-check" />
-<a id="配備の判断" />
-<a id="必要なもの" />
-<a id="1-イメージの-digest-を読む" />
-<a id="2-checkout-を取得する" />
-<a id="3-設定ファイルを作る" />
-<a id="4-release-ファイルを作る" />
-<a id="5-設置する" />
-<a id="6-確認する" />
-<a id="배포-결정" />
-<a id="1-이미지-digest-읽기" />
-<a id="2-checkout-받기" />
-<a id="3-설정-파일-만들기" />
-<a id="4-release-파일-만들기" />
-<a id="5-설치하기" />
-<a id="6-확인하기" />
-
-[Production single-server installation](/run-server/self-hosting/single-server#무엇을-하게-되나)
-
-<a id="disk-setup-xfs-prjquota" />
-<a id="ディスクの準備-xfs-prjquota" />
-<a id="디스크-준비-xfs-prjquota" />
-
-[Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)
-
-<a id="install-without-a-checkout-the-release-bundle" />
-<a id="checkout-なしでインストールする-リリースバンドル" />
-<a id="checkout-없이-설치하기-릴리스-번들" />
-
-[Get the release bundle](/run-server/self-hosting/single-server#릴리스-번들로-받기)
-
-<a id="when-you-build-the-images-yourself" />
-<a id="イメージを自分でビルドするとき" />
-<a id="이미지를-직접-빌드할-때" />
-
-[Build images for your registry](/run-server/self-hosting/build-images#무엇을-하게-되나)
-
-<a id="7-first-owner-and-api-key" />
-<a id="7-最初の-owner-と-api-key" />
-<a id="7-첫-owner와-api-key" />
-
-[Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys#무엇을-하게-되나)
-
-<a id="8-enter-the-model-key" />
-<a id="alternative-put-the-model-key-in-an-environment-variable" />
-<a id="8-モデルキーを入れる" />
-<a id="代替手段モデルキーを環境変数で渡す" />
-<a id="8-모델-키-넣기" />
-<a id="대안-모델-키를-환경-변수로-넣기" />
-
-[Configure model connections](/run-server/self-hosting/model-connections#무엇을-하게-되나)
-
-<a id="take-it-down" />
-<a id="operations" />
-<a id="reboot" />
-<a id="day-1" />
-<a id="next" />
-<a id="片付ける" />
-<a id="運用する" />
-<a id="再起動" />
-<a id="初日の運用" />
-<a id="次のステップ" />
-<a id="내리기" />
-<a id="운영하기" />
-<a id="재부팅" />
-<a id="첫날-운영" />
-<a id="다음-단계" />
-
-[Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)
-
-<a id="access-path" />
-<a id="アクセス経路" />
-<a id="접근-경로" />
-
-[Configure user access](/run-server/self-hosting/access#무엇을-하게-되나)
-
-<a id="dedicated-s3-bucket" />
-<a id="専用の-s3-bucket" />
-<a id="전용-s3-bucket" />
-
-[Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)
-
-<a id="backup-and-restore" />
-<a id="バックアップと復元" />
-<a id="백업과-복원" />
-
-[Back up and rehearse restoration](/run-server/self-hosting/backup-and-restore#무엇을-하게-되나)
-
-</details>
+[Access](/run-server/self-hosting/access) → [Create the first owner](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). Configure [backup and restore](/run-server/self-hosting/backup-and-restore) before starting operations.

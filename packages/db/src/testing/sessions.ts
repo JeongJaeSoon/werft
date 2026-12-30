@@ -104,9 +104,11 @@ export async function sendInput(
   principal: AcceptSessionInput["principal"],
   sessionId: string,
   message: string,
+  of: { undoes?: number } = {},
 ): Promise<void> {
   const appended = await createProductUnitOfWork(db, testBox).appendInputAtomic(
     {
+      ...of,
       principal,
       sessionId,
       idempotencyKey: crypto.randomUUID(),

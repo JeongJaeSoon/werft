@@ -179,7 +179,7 @@ describe("로그인 수단 접근성", () => {
       "이미 없는 로그인 수단입니다.",
     ],
   ] as const)(
-    "해제 %s은 알리고 초점을 그 알림으로 옮긴다",
+    "해제 %s은 알리고 초점을 그 구역에 둔다",
     async (_, remove, role, text) => {
       const user = await setupUser();
       renderAt(PAGE, methods(remove));
@@ -189,20 +189,19 @@ describe("로그인 수단 접근성", () => {
           name: "연결 해제",
         }),
       );
-      const said = await waitFor(() => {
-        const found = screen
-          .queryAllByRole(role)
-          .find((region) => region.textContent?.includes(text));
-        expect(found === undefined).toBe(false);
-        return found as HTMLElement;
-      });
+      await waitFor(() =>
+        expect(
+          screen
+            .queryAllByRole(role)
+            .some((region) => region.textContent?.includes(text)),
+        ).toBe(true),
+      );
       await waitFor(() =>
         expect(screen.queryByRole("dialog") === null).toBe(true),
       );
       await waitFor(() =>
-        expect(document.activeElement?.contains(said)).toBe(true),
+        expect(document.activeElement?.id).toBe("login-methods"),
       );
-      expect(document.activeElement === document.body).toBe(false);
     },
   );
 });

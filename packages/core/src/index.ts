@@ -4,6 +4,7 @@ export {
   LISTED_OPEN_ADMISSION_STATES,
   QUIET_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
+export { DEPARTED_MEMORY_KEPT_DAYS } from "@werft-ai/contracts/departed-memory";
 export { EGRESS_PRESETS } from "@werft-ai/contracts/egress-presets";
 export { FOLLOW_UP_WAKING } from "@werft-ai/contracts/follow-up-states";
 export {
@@ -18,6 +19,10 @@ export {
   isGoogleDriveMcp,
   SERVICE_ACCOUNT_KEY_FILE_MAX,
 } from "@werft-ai/contracts/google-drive-mcp";
+export {
+  API_CONNECTION_HOST,
+  TEAM_SLACK_CHANNEL_ID,
+} from "@werft-ai/contracts/input-rules";
 export {
   agentAdditionalTeamsQuery,
   agentCountsQuery,
@@ -45,6 +50,7 @@ export {
   linkedAccountsQuery,
   loginMethodsQuery,
   memberCandidatesQuery,
+  memberDepartureQuery,
   memberPagesQuery,
   memberPermissionsQuery,
   memberSummariesQuery,

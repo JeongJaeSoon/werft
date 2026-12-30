@@ -70,8 +70,6 @@ import {
   linkedAccounts,
   memberships,
   pendingRequests,
-  pushIntents,
-  pushRequests,
   receipts,
   registerSlackInstallation,
   SlackOutboxDmThreadError,
@@ -4043,56 +4041,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     ]);
   });
 
-  test("a push request, even one left for a person, gets no card", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    if (!session) throw new Error("no session");
-    const push = async (state: string, branch = "") => {
-      const receiptId = randomUUID();
-      await db.insert(receipts).values({
-        id: receiptId,
-        ownerId: session.ownerId,
-        operation: "request_push",
-        targetRef: { kind: "session", id: sessionId },
-      });
-      const id = randomUUID();
-      await db.insert(pushRequests).values({
-        id,
-        ownerId: session.ownerId,
-        sessionId,
-        repositoryId: "sandbox",
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        targetBranch: `agent/${sessionId}${branch}`,
-        state,
-        requestedBy: {
-          principal: { kind: "installation", id: "i" },
-          actor_user_id: null,
-          agent_id: null,
-        },
-        requestReceiptId: receiptId,
-        ...(state === "requested"
-          ? {}
-          : {
-              decidedAt: new Date(),
-              decidedBy: { kind: "policy" },
-              decisionReceiptId: receiptId,
-            }),
-      });
-      return { id, receiptId };
-    };
-    await push("requested");
-    await push("pushed");
-    await outboxPass();
-    await outboxPass();
-    expect(posted()).toEqual([]);
-  });
-
   test("a send Slack took but whose answer cannot be read is never resent", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
@@ -4741,37 +4689,6 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     },
   );
 
-  test("a push request left for a person waits on no one", async () => {
-    const { sessionId } = await idleThread();
-    const session = await sessionRow(sessionId);
-    await db.update(sessions).set({ checkpointRevision: 1 });
-    const receiptId = randomUUID();
-    await db.insert(receipts).values({
-      id: receiptId,
-      ownerId: session.ownerId,
-      operation: "request_push",
-      targetRef: { kind: "session", id: sessionId },
-    });
-    const pushId = randomUUID();
-    await db.insert(pushRequests).values({
-      id: pushId,
-      ownerId: session.ownerId,
-      sessionId,
-      repositoryId: "sandbox",
-      checkpointRevision: 1,
-      gitCommit: "a".repeat(40),
-      targetBranch: `agent/${sessionId}`,
-      requestedBy: {
-        principal: { kind: "installation", id: "i" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      requestReceiptId: receiptId,
-    });
-    await outboxPass();
-    expect(shown().at(-1)).toBe("active");
-  });
-
   test("a late active never lands after the suspended computed later, with two writers", async () => {
     const { sessionId } = await idleThread();
     const first = heldSlack();
@@ -4995,48 +4912,6 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     const stamped = await statusRows();
     expect(stamped).toHaveLength(120);
     expect(stamped.every((row) => row.reconciledAt !== null)).toBe(true);
-  });
-
-  test("a push intent or a pull request stage change marks the thread status due", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    const [session] = await db
-      .select()
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    const [turn] = await db
-      .select({ id: turns.id })
-      .from(turns)
-      .where(eq(turns.sessionId, sessionId));
-    if (!session || !turn) throw new Error("no session or turn");
-    const dirty = async () => (await statusRows())[0]?.dirtyRev ?? 0;
-    const intentId = randomUUID();
-    let before = await dirty();
-    await db.insert(pushIntents).values({
-      id: intentId,
-      ownerId: session.ownerId,
-      sessionId,
-      turnId: turn.id,
-      attemptId: "attempt-1",
-      repositoryId: "sandbox",
-      targetBranch: `agent/${sessionId}`,
-      status: "deferred",
-      actor: {
-        principal: { kind: "api_key", id: "k" },
-        actor_user_id: null,
-        agent_id: null,
-      },
-      approvalBasis: "push.primary",
-      policySource: "agent",
-    });
-    expect(await dirty()).toBeGreaterThan(before);
-    before = await dirty();
-    await db
-      .update(pushIntents)
-      .set({ status: "cancelled", refusalCode: "session_closed" })
-      .where(eq(pushIntents.id, intentId));
-    expect(await dirty()).toBeGreaterThan(before);
   });
 
   test("processing is sent again after 50 minutes, before Slack drops it", async () => {

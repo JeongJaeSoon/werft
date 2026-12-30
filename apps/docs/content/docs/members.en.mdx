@@ -99,10 +99,34 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 ### Disable and re-enable
 
 1. Open **Manage** on the person's row, choose **Disable** and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their personal MCP connections are deleted. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
-3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys. Canceled invites do not return either, so send new ones if they are still needed.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. Their linked Slack and GitHub accounts and personal MCP connections are cut off, and their unanswered approval requests, waits and reminders end. Connections they made for the workspace or an agent stay. Disconnect or reconnect any you no longer want to use: an owner does this for the workspace's, and an owner or a manager of the agent for an agent's. Disabling a member also cancels the invites they sent. If any are still waiting to be accepted, the confirmation dialog shows how many. It also writes a `disable_member` receipt. If the person was the last active team manager of a responsible team, the screen lists the agents left without a manager. Click **Choose their managers** to name new managers, or give the responsible team a team manager.
+3. Click **Re-enable** to restore membership only. The confirmation dialog shows the role and teams that come back, and what does not. Previously cut logins and personal keys do not return, so the user must sign in again and issue new keys. They also have to connect their Slack and GitHub accounts and personal MCP servers again themselves. Canceled invites do not return either, so send new ones if they are still needed.
 
-For frozen sessions and suspending an account across the installation, see [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수).
+For frozen sessions, what is deleted after 90 days, and suspending an account across the installation, see [Offboarding members](#offboarding).
+
+### See whether the tokens of personal MCP connections were revoked [#member-tokens]
+
+When you disable a member, Werft deletes their personal MCP connections at once and asks each connected service to revoke the token. The mark on the member's row shows how far that has come.
+
+| Mark | Meaning | What to do |
+| --- | --- | --- |
+| **Cleaning up** | The service is being asked. If it does not answer, it is asked again for up to a day | Nothing |
+| **Needs a check** | The service refused, has no way to be asked, or did not answer for a day. No token is left in Werft | Click the mark, cut the connection off at the service it names, then click **I cut it off** |
+| None | The token was revoked, or there was none to revoke | Nothing |
+
+If another live connection uses the same outside account, the service is not asked and the token is deleted from Werft only, because asking could end that connection too. If the service does not say which account it is, a connection to the same MCP server counts as the same account when the same person made it or nobody knows who did. What was not asked, and why, is in the audit log under `revoke_mcp_token`. Disconnecting a connection, deleting an agent and changing the responsible team ask for revocation the same way, and what could not be revoked then is in the audit log only.
+
+### Members whose Slack account was deactivated [#slack-deactivated]
+
+In a workspace with the Slack app installed, when your company deactivates a Slack account, that person's Werft membership is disabled automatically. It happens within 1 hour at the latest, and the same things end and stay as when an owner clicks **Disable**. Owners get a Slack DM saying who, why and what was cut off, and the audit log records that it was because of Slack.
+
+- It acts only when Slack answers that the account is deactivated. Leaving a channel or the app, disconnecting Slack, or a failed check of Slack disables nobody.
+- A person who also linked another live Slack account is not disabled. Owners are only told.
+- The primary owner, the last owner who can log in, and whoever holds the [emergency login](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) are not disabled. Only their login and personal API keys are blocked. Their role stays, and their row shows **Login blocked**. Once another owner who can log in takes their place, they are disabled about a minute later. [The server operator gives the place](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) of a blocked primary owner to another owner.
+- Blocked owners are left out when the owners who can log in are counted, so disabling someone or changing a role is refused where it would leave only blocked owners.
+- The block ends when another owner chooses **Lift login block** under **Manage**, or when the Slack account is active again. Personal API keys do not return. Where password sign-in is turned off, the emergency login still works while blocked.
+- A blocked owner cannot get in with a password either. If no other owner can lift the block, the server operator makes a link with the [recovery command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and creating a new password with it ends the block. While password sign-in is closed, this works only for the primary owner. Blocking cancels every link the person had, so make it after the block.
+- A disabled member does not return on their own when the Slack account is active again. An owner re-enables them. Someone an owner re-enabled or unblocked is not turned off again for the same deactivation.
 
 ### Revoke a member's personal API key
 
@@ -120,9 +144,40 @@ Another owner can revoke the primary owner's key too. Only a signed-in owner can
 | --- | --- |
 | `403 FORBIDDEN` | A `member` called an action only workspace owners may take |
 | `403 SELF_PROTECTED` | Attempted to change your own role or disable yourself |
-| `409 LAST_OWNER` | Attempted to demote or disable the only `owner` (make someone else an owner first) |
+| `409 LAST_OWNER` | Attempted to demote or disable the last `owner` who can log in; blocked owners are not counted (make someone else an owner first) |
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
+
+## Offboarding members [#offboarding]
+
+A workspace owner disables a member on the console **Members** screen. This action is screen-only; it is not for API keys or scripts. Another owner can be disabled too. You cannot disable yourself (`403 SELF_PROTECTED`), and the last owner who can sign in cannot be disabled or made a member (`409 LAST_OWNER`). An [owner whose login is blocked](#slack-deactivated) is not counted here. While the primary owner has no password and the [emergency login holder (earlier setting)](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) still holds the emergency login, that person cannot be disabled either (`409 REVISION_CONFLICT`, `reason_code: emergency_login`).
+
+### Primary owner [#primary-owner]
+
+A workspace has one **primary owner**, who is always a live workspace owner. Only this person can use [Audit view](/audit#outside-share-scope) and change the [audit retention period](/audit#audit-log), the unused session cleanup period (`session_cleanup_after_days`) and the sign-in methods ([login providers](/run-server/self-hosting/sso), and closing and reopening password sign-in). Other owners can only read them. The primary owner is also the one person who can sign in with a password while password sign-in is closed. Other owners cannot do the following four things to the primary owner. Each is refused with `409 REVISION_CONFLICT`, `reason_code: primary_owner`. Transfer the role first.
+
+- Disable the membership
+- Change them to member
+- Suspend the account
+- Issue a password reset link (a link issued before they became primary owner stops working too)
+
+Creating the first owner or recovering an owner makes that person the primary owner. For a workspace that predates this feature, the upgrade picks the owner most recently created or recovered this way, or the oldest live owner if that person is no longer a live owner.
+
+**Transfer.** The current primary owner clicks **Transfer primary owner** under **Settings > Organization > General**, or from a signed-in session sends `user_id` (the owner who receives the role) and `current_password` to `POST /v1/workspaces/{id}/primary-owner`. The role moves at once without the other person accepting it, and you stay a workspace owner. The receiver must be an active owner of this workspace. While password sign-in is closed the receiver must also have a password (otherwise `409`, `reason_code: no_password`), and after the transfer you can no longer sign in with yours. API keys cannot call it. The audit log records a `transfer_primary_owner` receipt, and both people's consoles show a notice for 14 days. The one for the person who gave the role says what to do if it was not them, and each of their logins closes it for itself. With the [Werft Notifications app](/integrations/slack#werft-app) installed, both people also get a Slack DM if they linked their Slack accounts. A primary owner who signs in only with SSO goes to the sign-in service from the same dialog and signs in again instead of typing a password. The role moves as soon as that is done. If the sign-in service gives no proof that the person just signed in (Google, for example), they [create a password with a link from the operator](/run-server/self-hosting/reference/sso-providers#reauth) and then transfer the role. When the method they signed in with is [not confirmed](/run-server/self-hosting/sso#8-계정-연결과-끊기), they do the same, or the server's operator transfers the role with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
+
+### What disabling does [#after-disable]
+
+- In one step it disables the membership, revokes all of that person's sign-in sessions and their personal keys in that workspace, revokes the linked Slack and GitHub accounts, deletes their personal MCP connections and [asks the services to revoke those tokens](#member-tokens), and cancels the invites they sent that nobody has accepted yet. The receipt lists the canceled invites in `revoked_invite_ids`. Agent keys and the MCP connections of the workspace and agents are not touched.
+- The turns that person asked for stop. Queued ones are cancelled, running ones are interrupted, and ones parked waiting for an answer are given up. Turns other people asked for go on.
+- The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. A turn already running for another person finishes first. If the departed member's turn does not finish within 10 seconds, other people's queued turns also wait for a recovery decision.
+- Their open sessions shared as "Only me" freeze. They take no new messages, approval answers or resume, and nothing new starts in them. Nobody else can continue them. An owner can see the list of [frozen sessions](/audit#outside-share-scope), end them and close their open pull requests.
+- A frozen session hidden by the automatic cleanup is not in the frozen list. To close its open pull requests, restore it from the session cleanup list first. After the restore period, close them on GitHub.
+- Sessions with any other share scope are not marked. Whoever can write to them carries on, and the creator stays the same. An agent's manager or a workspace owner reads the agent's sessions whose requester has left (session id, creation time, the person who left) with `GET /v1/agents/{id}/departed-requester-sessions`. It lists only sessions they can see.
+- **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys, Slack and GitHub links, personal MCP connections and stopped turns do not come back, so the person signs in again, gets new keys and connects again. Frozen sessions that are not closed open again.
+- Once 90 days have passed since a person was disabled, what agents remember for that person alone, their view marks and their profile photo are deleted. The photo of a person who is live in another workspace stays. If you re-enable them before that, all of it stays. For people disabled before this rule existed, the 90 days count from the day you upgrade.
+- When you upgrade from an earlier version, sessions that were frozen but are not "Only me" are released on the reconciler's next pass. Turns the departed person had asked for there stop.
+- The console has no screen to suspend or restore a whole account right now. Suspend and activate on the console **Members** screen only affect membership in this workspace.
+- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](/api-keys#credential-lifetimes) bounds how long their sign-in lasts. If you deactivate their Slack account, they are disabled here too, [within 1 hour at the latest](#slack-deactivated).
 
 ## Assign roles and permissions
 
@@ -160,6 +215,15 @@ Other members see your display name and photo. Find both under **My account › 
 - **Delete the photo**: Unlink that Google account under **Sign-in methods**, and the stored photo is deleted too. Your name stays.
 
 The Werft server stores the photo and shows it only to signed-in members of the same workspace.
+
+## Ending sign-ins on other devices [#login-sessions]
+
+A person sees and ends only their own sign-ins, from a sign-in session of their own. An API key cannot (`403`).
+
+- `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
+- `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
+- An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+- Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
 
 ## Read next
 

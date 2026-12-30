@@ -1,10 +1,23 @@
-import type { FilesWithheld } from "@werft-ai/contracts";
+import {
+  type FilesWithheld,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
 import { type ChangedOutput, FORK_REVISION } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { fromSessions, fromTurns } from "../sessions/index.ts";
+import {
+  fromSessions,
+  fromTurns,
+  goesOnFrom,
+  handedAlong,
+  leftUnsaved,
+  quotable,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type { FILE_ORIGIN_SCOPES } from "./schema-file-origins.ts";
+import {
+  CONTENT_UNREAD,
+  type FILE_ORIGIN_SCOPES,
+} from "./schema-file-origins.ts";
 
 // Which request each of a session's files came of, and so what goes once one
 // is deleted. A request is every Slack message a turn was asked by: its own,
@@ -25,8 +38,21 @@ export type TurnLink = {
   /** Whether its own request is known: a Slack message, the web or the API. */
   known: boolean;
   asked: number | null;
+  /** The turn whose input it runs again. */
   prepended: number | null;
-  takenAlongBy: number | null;
+  /**
+   * The other turns it follows, its own message aside: the one it goes on
+   * from, those whose requests it was told, cut off before it or set aside for
+   * it, and those whose work it undoes.
+   */
+  told: readonly number[];
+  /** The unsaved work it was told of: the turns after `after` to `through`. */
+  quoted: { after: number; through: number } | null;
+  /**
+   * Whether its request is quoted with unsaved work it is in: false where it
+   * is only as the last of that, null where it never is.
+   */
+  quotable: boolean | null;
 };
 
 /** A checkpoint of a session, in the order they were made. */
@@ -93,13 +119,68 @@ const directKeys = sql`jsonb_array_elements(
   LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
 const askedByKey = sql`(NOT was.read OR i.turn_id = t.id)`;
 
-const turnsOf = async (db: Database, sessionId: string) =>
-  rowsOf<SessionRequests["turns"][number]>(
+const postOfTurn = placeOf(
+  sql`(t.slack_message->>'team_id')`,
+  sql`(t.slack_message->>'channel_id')`,
+  sql`(t.slack_message->>'ts')`,
+);
+
+// The messages of the talk turn `t` was told with its own, as `directKeys`.
+const talkKeys = sql`jsonb_array_elements(t.talk_before->'direct') k
+  LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
+
+/** The messages that asked for turn `t`, and those of the talk told with it. */
+const placesOfTurn = sql`array_remove(ARRAY(
+  SELECT ${postOfTurn}
+  UNION SELECT ${placeOf(
+    sql`(k.value->>'team_id')`,
+    sql`(k.value->>'channel_id')`,
+    sql`(k.value->>'ts')`,
+  )} FROM ${directKeys} WHERE ${askedByKey}
+  UNION SELECT ${placeOf(
+    sql`i.slack_team_id`,
+    sql`i.slack_channel_id`,
+    sql`i.slack_ts`,
+  )} FROM ${directKeys} WHERE ${askedByKey}
+  UNION SELECT ${placeOf(
+    sql`(k.value->>'team_id')`,
+    sql`(k.value->>'channel_id')`,
+    sql`(k.value->>'ts')`,
+  )} FROM ${talkKeys}
+  UNION SELECT ${placeOf(
+    sql`i.slack_team_id`,
+    sql`i.slack_channel_id`,
+    sql`i.slack_ts`,
+  )} FROM ${talkKeys}), NULL)`;
+
+type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
+  /** The cut-off turn right before it, and why that one's input was left out. */
+  cut: number | null;
+  skipped: string | null;
+  /** Those it goes on from. */
+  parts: readonly number[];
+  /** The message it was taken with. */
+  post: Place | null;
+  /** The turn of the message it undoes, which its person took out. */
+  undoes: number | null;
+};
+
+const turnRowsOf = async (db: Database, sessionId: string) =>
+  rowsOf<TurnRow>(
     await db.execute(sql`
+      WITH unsaved AS MATERIALIZED (${leftUnsaved(sql`${sessionId}::uuid`)})
       SELECT t.sequence, t.asked_sequence AS asked,
-        t.taken_along_by AS "takenAlongBy",
-        CASE WHEN t.prepend_skip_reason IS NULL
-          OR t.prepend_skip_reason IN ('continuation', 'retry')
+        CASE WHEN t.prepended_turn < t.sequence THEN t.prepended_turn END
+          AS cut, t.prepend_skip_reason AS skipped, ${goesOnFrom} AS parts,
+        ${postOfTurn} AS post,
+        (t.requester_auth ->> 'undoes')::int AS undoes,
+        ${quotable} AS quotable,
+        CASE WHEN t.quoted_after IS NOT NULL THEN jsonb_build_object(
+            'after', t.quoted_after, 'through', t.quoted_through)
+          WHEN unsaved.through IS NOT NULL THEN jsonb_build_object(
+            'after', unsaved.after, 'through', unsaved.through)
+          END AS quoted,
+        CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
           THEN t.prepended_turn END AS prepended,
         (t.slack_message IS NOT NULL OR t.asked_sequence IS NOT NULL
           OR coalesce(t.channel IN ('web', 'api'), false)
@@ -108,24 +189,122 @@ const turnsOf = async (db: Database, sessionId: string) =>
               AND t.slack_message IS NULL))) AS known,
         coalesce(t.sources->'inherited' = '[]'::jsonb
           AND t.sources->'overflow' IS NULL, false) AS alone,
-        array_remove(ARRAY(
-          SELECT ${placeOf(
-            sql`(t.slack_message->>'team_id')`,
-            sql`(t.slack_message->>'channel_id')`,
-            sql`(t.slack_message->>'ts')`,
-          )}
-          UNION SELECT ${placeOf(
-            sql`(k.value->>'team_id')`,
-            sql`(k.value->>'channel_id')`,
-            sql`(k.value->>'ts')`,
-          )} FROM ${directKeys} WHERE ${askedByKey}
-          UNION SELECT ${placeOf(
-            sql`i.slack_team_id`,
-            sql`i.slack_channel_id`,
-            sql`i.slack_ts`,
-          )} FROM ${directKeys} WHERE ${askedByKey}), NULL) AS places
-      ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid
+        ${placesOfTurn} AS places
+      ${fromTurns("t")}
+      LEFT JOIN unsaved ON t.quoted_after IS NULL
+        AND t.delivery_started_at IS NOT NULL
+        AND t.sequence > unsaved.through
+        AND t.sequence <= COALESCE(unsaved.until, t.sequence)
+      WHERE t.session_id = ${sessionId}::uuid
       ORDER BY t.sequence`),
+  );
+
+/**
+ * The nearest cut-off turn whose request a turn was handed, which was handed
+ * those before it (`readCutOffBehind`).
+ */
+function handedWith(turn: TurnRow, rows: ReadonlyMap<number, TurnRow>) {
+  let at: TurnRow | undefined = turn;
+  while (at?.cut != null && at.skipped !== TURN_EMERGENCY_STOPPED_REASON) {
+    if (at.skipped === null || at.skipped === "left_trace") return [at.cut];
+    at = rows.get(at.cut);
+  }
+  return [];
+}
+
+/**
+ * The turns that were told what came back of work, each with the one that
+ * handed it on: the last turn stored before it was marked as told, which their
+ * one transaction does (`markTold`).
+ */
+const toldOfReturns = async (db: Database, sessionId: string) =>
+  rowsOf<{ turn: number; giver: number }>(
+    await db.execute(sql`
+      SELECT DISTINCT told.turn, told.giver FROM (
+        SELECT max(it.turn) OVER (ORDER BY it.at) AS turn, it.giver FROM (
+          SELECT t.sequence AS turn, NULL::int AS giver, t.created_at AS at
+          ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid
+          UNION ALL
+          SELECT NULL, h.giver_turn_sequence, h.end_told_at
+          FROM agent_handoffs h WHERE h.giver_session_id = ${sessionId}::uuid
+          UNION ALL
+          SELECT NULL, h.giver_turn_sequence, m.delivered_at
+          FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
+          WHERE h.giver_session_id = ${sessionId}::uuid
+            AND m.kind = 'question') it
+        WHERE it.at IS NOT NULL) told
+      WHERE told.giver < told.turn`),
+  );
+
+/**
+ * The turns taken with a message that asked for work before, as one is once an
+ * account the work waited for is connected, each with the turns of that work.
+ * `rows` are in order.
+ */
+function takenUpAgain(rows: readonly TurnRow[]) {
+  const works = new Map<number, number[]>();
+  const askedBy = new Map<Place, number>();
+  const again: { turn: number; of: readonly number[] }[] = [];
+  for (const { sequence, asked, post } of rows) {
+    const began = asked ?? sequence;
+    if (post !== null) {
+      const before = askedBy.get(post);
+      if (before !== undefined && asked === null) {
+        again.push({ turn: sequence, of: [...(works.get(before) ?? [])] });
+      }
+      askedBy.set(post, began);
+    }
+    const work = works.get(began);
+    if (work === undefined) works.set(began, [sequence]);
+    else work.push(sequence);
+  }
+  return again;
+}
+
+async function turnsOf(
+  db: Database,
+  sessionId: string,
+): Promise<SessionRequests["turns"]> {
+  const rows = await turnRowsOf(db, sessionId);
+  const bySequence = new Map(rows.map((row) => [row.sequence, row]));
+  const others = new Map<number, number[]>();
+  const follows = (turn: number, other: number) =>
+    others.set(turn, [...(others.get(turn) ?? []), other]);
+  for (const { turn, of } of takenUpAgain(rows)) {
+    for (const before of of) follows(turn, before);
+  }
+  for (const { input, turn } of await handedAlong(db, sessionId)) {
+    follows(turn, input);
+  }
+  for (const { turn, giver } of await toldOfReturns(db, sessionId)) {
+    const of = bySequence.get(giver);
+    // One that ended with nobody told is marked so too, and by no turn.
+    if (of && bySequence.get(turn)?.asked === (of.asked ?? giver)) {
+      follows(turn, giver);
+    }
+  }
+  const turns = rows.map((row) => ({
+    ...row,
+    told: [
+      ...row.parts,
+      ...handedWith(row, bySequence),
+      ...(others.get(row.sequence) ?? []),
+    ],
+  }));
+  // In order: a message may have come of one undone before it.
+  for (const [index, turn] of turns.entries()) {
+    if (turn.undoes !== null) {
+      turn.told.push(...cameOfTurn(turns.slice(0, index), turn.undoes));
+    }
+  }
+  return turns;
+}
+
+/** The turn and those that go on with it or were told of it, of `turns`. */
+const cameOfTurn = (turns: readonly TurnLink[], sequence: number) =>
+  turnsOfDeleted(
+    turns.map((turn) => ({ ...turn, known: true })),
+    new Set([sequence]),
   );
 
 const originsOf = async (db: Database, sessionId: string) =>
@@ -251,9 +430,9 @@ export async function deletedIn(
 
 /**
  * The turns that came of the deleted ones: those that go on with one, those
- * that took one along, and those whose request nobody knows, after one. In a
- * session that does work another handed on, `handedLater` says that a later
- * request of the giver's was deleted, which any word it passed on may be of.
+ * told of one, and those whose request nobody knows, after one. In a session
+ * that does work another handed on, `handedLater` says that a later request of
+ * the giver's was deleted, which any word it passed on may be of.
  */
 export function turnsOfDeleted(
   turns: readonly TurnLink[],
@@ -262,26 +441,32 @@ export function turnsOfDeleted(
 ): ReadonlySet<number> {
   const found = new Set(deleted);
   if (found.size === 0 && !handedLater) return found;
-  const took = new Map<number, number[]>();
-  for (const { sequence, takenAlongBy } of turns) {
-    if (takenAlongBy === null) continue;
-    took.set(takenAlongBy, [...(took.get(takenAlongBy) ?? []), sequence]);
-  }
+  const onlyLast = new Set(
+    turns.flatMap(({ sequence, quotable }) =>
+      quotable === false ? [sequence] : [],
+    ),
+  );
   for (let before = -1; before !== found.size; ) {
     before = found.size;
     const first = handedLater ? 1 : Math.min(...found);
+    // Up to each turn, the last of them that any unsaved work is quoted with:
+    // what a turn was told of is one range, so it is not gone through.
+    const lastTo = new Map<number, number>();
+    let last = 0;
     for (const turn of turns) {
-      const from = [
-        turn.asked,
-        turn.prepended,
-        ...(took.get(turn.sequence) ?? []),
-      ];
+      const { sequence, quoted } = turn;
+      const from = [turn.asked, turn.prepended, ...turn.told];
       if (
         from.some((one) => one !== null && found.has(one)) ||
-        (!turn.known && turn.sequence > first)
+        (quoted !== null &&
+          ((lastTo.get(quoted.through) ?? 0) > quoted.after ||
+            (onlyLast.has(quoted.through) && found.has(quoted.through)))) ||
+        (!turn.known && sequence > first)
       ) {
-        found.add(turn.sequence);
+        found.add(sequence);
       }
+      if (turn.quotable && found.has(sequence)) last = sequence;
+      lastTo.set(sequence, last);
     }
   }
   return found;
@@ -293,8 +478,19 @@ export type JudgedTurns = {
    * was deleted, or nothing says any more whether it was.
    */
   all: "session_request" | "source_emptied" | null;
+  /** Those whose work goes: what they made, and what their tools were told. */
   turns: ReadonlySet<number>;
+  /**
+   * Those whose message goes, with the files that came with it. The message of
+   * a turn only told of a deleted request is its own, and stays.
+   */
+  messages: ReadonlySet<number>;
 };
+const allOf = (all: NonNullable<JudgedTurns["all"]>): JudgedTurns => ({
+  all,
+  turns: new Set(),
+  messages: new Set(),
+});
 
 /** What was kept of the deleted messages, and of those nobody knows. */
 const kept = (session: SessionRequests, deleted: Deleted) =>
@@ -326,7 +522,7 @@ export function judgeTurns(
     giver?.all === "session_request" ||
     giver?.turns.has(given)
   ) {
-    return { all: "session_request", turns: new Set() };
+    return allOf("session_request");
   }
   // The messages it was handed on for may be named on its own turns too, the
   // first of which took the giver's sources over. What came along there tells
@@ -344,16 +540,24 @@ export function judgeTurns(
         lost(session, "handed").length > 0) &&
         !named))
   ) {
-    return { all: "source_emptied", turns: new Set() };
+    return allOf("source_emptied");
   }
   const own = session.turns.filter(({ places }) => places.some(deleted));
-  const turns = turnsOfDeleted(
-    session.turns,
-    new Set(own.map(({ sequence }) => sequence)),
-    scopes.has("handed_later") ||
-      [...(giver?.turns ?? [])].some((turn) => turn > given),
-  );
-  return { all: turns.has(1) ? "session_request" : null, turns };
+  const cameOf = (turns: readonly TurnLink[]) =>
+    turnsOfDeleted(
+      turns,
+      new Set(own.map(({ sequence }) => sequence)),
+      scopes.has("handed_later") ||
+        [...(giver?.turns ?? [])].some((turn) => turn > given),
+    );
+  const turns = cameOf(session.turns);
+  return {
+    all: turns.has(1) ? "session_request" : null,
+    turns,
+    messages: cameOf(
+      session.turns.map((turn) => ({ ...turn, told: [], quoted: null })),
+    ),
+  };
 }
 
 /** The revisions, each with the first turn that may have worked on it. */
@@ -477,6 +681,8 @@ type Attached = {
   /** With the first turn that had it. */
   gone: ReadonlyMap<string, number>;
   stands: ReadonlySet<string>;
+  /** The first turn that had one that goes, of content nobody knows. */
+  unread: number | null;
 };
 
 /** Of the session's messages, and of those it was copied from. */
@@ -492,22 +698,32 @@ function attachedOf(
   const stands = new Set(from?.stands);
   const goes = (sha256: string, since: number) =>
     gone.set(sha256, Math.min(since, gone.get(sha256) ?? since));
-  for (const { scope, place, sha256 } of session.origins) {
+  // The files whose digest is known, or that a message still standing has.
+  const settled = new Set(
+    session.origins
+      .filter(
+        ({ place, sha256 }) =>
+          sha256 !== CONTENT_UNREAD || (place !== null && !deleted(place)),
+      )
+      .map(({ fileId }) => fileId),
+  );
+  let unread = from?.unread == null ? null : 0;
+  for (const { scope, place, fileId, sha256 } of session.origins) {
     if (sha256 === null || place === null) continue;
     if (deleted(place)) {
-      goes(
-        sha256,
+      const since =
         session.turns.find(({ places }) => places.includes(place))?.sequence ??
-          0,
-      );
+        0;
+      if (sha256 !== CONTENT_UNREAD) goes(sha256, since);
+      else if (!settled.has(fileId)) unread = Math.min(since, unread ?? since);
     } else if (scope === "given") stands.add(sha256);
   }
-  const { all, turns } = judgeTurns(session, deleted, told);
+  const { all, messages } = judgeTurns(session, deleted, told);
   for (const { turn, sha256 } of session.uploads) {
-    if (all === "session_request" || turns.has(turn)) goes(sha256, turn);
+    if (all === "session_request" || messages.has(turn)) goes(sha256, turn);
     else stands.add(sha256);
   }
-  return { gone, stands };
+  return { gone, stands, unread };
 }
 
 /** What a copy was given of files a deleted request made. */
@@ -609,7 +825,8 @@ function takenOf(
  * The out/ files that go with deleted requests, as the session's checkpoints
  * have them up to `through`: what one of theirs wrote, wherever a later one
  * moved it, and what is at a path once it held that. What another request
- * had written before stays that one's.
+ * had written before stays that one's. Since a turn had a file of theirs that
+ * could not be read, all else written may be a copy of it, and goes too.
  */
 export function heldOutputs(
   session: SessionRequests,
@@ -640,12 +857,13 @@ export function heldOutputs(
   );
   for (const { revision, from, to, outputs } of own) {
     const theirs = [...turns].some((turn) => from <= turn && turn <= to);
+    const maybeCopies = attached.unread !== null && attached.unread <= to;
     if (theirs) written.push({ ago: 0, revision, since: from });
     if (outputs === null) {
-      if (theirs || paths.size > 0 || unnamed.length > 0) {
+      if (theirs || maybeCopies || paths.size > 0 || unnamed.length > 0) {
         unnamed.push({
           ago: 0,
-          revision: theirs ? revision : null,
+          revision: theirs || maybeCopies ? revision : null,
           since: from,
           within: [],
         });
@@ -660,7 +878,8 @@ export function heldOutputs(
     for (const { path, sha256 } of outputs) {
       since.add(path);
       const moved = sha256 === null ? undefined : contents.get(sha256);
-      if (!theirs && moved === undefined && !paths.has(path)) {
+      const maybeCopy = maybeCopies && (sha256 === null || !others.has(sha256));
+      if (!theirs && !maybeCopy && moved === undefined && !paths.has(path)) {
         if (sha256 !== null) others.add(sha256);
         continue;
       }
@@ -867,9 +1086,9 @@ const attachedTo = (
       file_sha256: sha256,
     })),
   ...placesIn(session).flatMap((place) => {
-    const { all, turns } = judgeTurns(session, (one) => one === place, told);
+    const { all, messages } = judgeTurns(session, (one) => one === place, told);
     return session.uploads
-      .filter(({ turn }) => all === "session_request" || turns.has(turn))
+      .filter(({ turn }) => all === "session_request" || messages.has(turn))
       .map(({ sha256 }) => ({
         session_id: copy,
         place,
@@ -879,53 +1098,67 @@ const attachedTo = (
   }),
 ];
 
+const ofFile = sql`o.session_id = s.id AND o.scope = 'given'
+  AND o.file_id = file.value->>'id'
+  AND (o.team_id, o.channel_id, o.ts) = (p.team_id, p.channel_id, p.ts)`;
+
 /**
- * The messages the session was asked by that the file is attached to, and
- * that no `given` row is kept for yet.
+ * The files attached to messages the session was asked by whose content is not
+ * noted, each with those messages; `unread` where it is noted that it could
+ * not be read.
  */
-async function unnotedGivers(
+export async function unnotedFiles(
   db: Database,
   sessionId: string,
-  fileId: string,
-): Promise<Place[]> {
-  const asked = new Set(
-    (await turnsOf(db, sessionId)).flatMap(({ places }) => places),
-  );
-  return rowsOf<{ place: Place }>(
+): Promise<ReadonlyMap<string, { places: Place[]; unread: boolean }>> {
+  const asked = rowsOf<{ places: Place[] }>(
     await db.execute(sql`
-      SELECT DISTINCT ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
-        AS place
+      SELECT ${placesOfTurn} AS places
+      ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid`),
+  ).flatMap(({ places }) => places);
+  if (asked.length === 0) return new Map();
+  const keys = [...new Set(asked)].map((place) => place.split("/"));
+  const files = new Map<string, { places: Place[]; unread: boolean }>();
+  for (const { id, place, unread } of rowsOf<{
+    id: string;
+    place: Place;
+    unread: boolean;
+  }>(
+    await db.execute(sql`
+      SELECT DISTINCT file.value->>'id' AS id,
+        ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)} AS place,
+        EXISTS (SELECT 1 FROM session_file_origins o WHERE ${ofFile}
+          AND o.file_sha256 = ${CONTENT_UNREAD}) AS unread
       ${fromSessions("s")}
+      CROSS JOIN jsonb_array_elements(${JSON.stringify(keys)}::jsonb) k
       JOIN slack_post_authors p ON p.workspace_id = s.workspace_id
-        AND ${placeOf(sql`p.team_id`, sql`p.channel_id`, sql`p.ts`)}
-          IN (SELECT jsonb_array_elements_text(
-            ${JSON.stringify([...asked])}::jsonb))
+        AND p.team_id = k.value->>0 AND p.channel_id = k.value->>1
+        AND p.ts = k.value->>2
+      CROSS JOIN LATERAL jsonb_array_elements(p.files) file
       WHERE s.id = ${sessionId}::uuid
-        AND p.files @> jsonb_build_array(
-          jsonb_build_object('id', ${fileId}::text))
-        AND NOT EXISTS (SELECT 1 FROM session_file_origins o
-          WHERE o.session_id = s.id AND o.scope = 'given'
-            AND o.file_id = ${fileId}
-            AND (o.team_id, o.channel_id, o.ts)
-              = (p.team_id, p.channel_id, p.ts))`),
-  ).map(({ place }) => place);
+        AND NOT EXISTS (SELECT 1 FROM session_file_origins o WHERE ${ofFile}
+          AND o.file_sha256 <> ${CONTENT_UNREAD})`),
+  )) {
+    const before = files.get(id);
+    files.set(id, {
+      places: [...(before?.places ?? []), place],
+      unread: unread && before?.unread !== false,
+    });
+  }
+  return files;
 }
 
-/** Whether what is in the file is still to be noted (`noteGiven`). */
-export const givenUnnoted = async (
-  db: Database,
-  sessionId: string,
-  fileId: string,
-): Promise<boolean> => (await unnotedGivers(db, sessionId, fileId)).length > 0;
-
-/** Keeps what was in a file attached to messages the session was asked by. */
+/**
+ * Keeps what was in a file attached to messages the session was asked by, or
+ * that it could not be read (null).
+ */
 export async function noteGiven(
   db: Database,
   sessionId: string,
-  file: { id: string; sha256: string },
+  file: { id: string; sha256: string | null },
 ): Promise<void> {
-  const places = await unnotedGivers(db, sessionId, file.id);
-  if (places.length === 0) return;
+  const places = (await unnotedFiles(db, sessionId)).get(file.id)?.places;
+  if (places === undefined) return;
   const [session] = rowsOf<{ workspace_id: string }>(
     await db.execute(sql`
       SELECT s.workspace_id ${fromSessions("s")}
@@ -940,7 +1173,7 @@ export async function noteGiven(
       place,
       scope: "given",
       file_id: file.id,
-      file_sha256: file.sha256,
+      file_sha256: file.sha256 ?? CONTENT_UNREAD,
     })),
   );
 }

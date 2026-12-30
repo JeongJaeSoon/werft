@@ -250,14 +250,24 @@ function useDockerNoticeRead() {
   };
 }
 
-/** Every line the inbox lists: the requests the reader can answer, their work that stopped and the setup asked of them. */
+/** Every line the inbox lists: the requests the reader can answer, their work that stopped, the accounts it waits for and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
   const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
-    select: ({ items, stopped_waits = [], session_endings = [], more }) => ({
-      count: items.length + stopped_waits.length + session_endings.length,
+    select: ({
+      items,
+      stopped_waits = [],
+      session_endings = [],
+      account_notices = [],
+      more,
+    }) => ({
+      count:
+        items.length +
+        stopped_waits.length +
+        session_endings.length +
+        account_notices.length,
       more,
     }),
     enabled: canRead,

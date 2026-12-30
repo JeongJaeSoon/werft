@@ -17,6 +17,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -31,6 +32,7 @@ import {
   agentReleases,
   agents,
   attempts,
+  checkpoints,
   receipts,
   sessionRepositoryAttachments,
   sessionRepositoryPins,
@@ -439,10 +441,29 @@ export function createPostgresRepositoryPins(db: Database): RepositoryPinStore {
       );
     return new Map(rows.map((row) => [row.repositoryId, row.commit]));
   };
+  // The pointer's, and those of the older one a restore may fall back to.
+  const needed = async (tx: Database, sessionId: string) => {
+    const rows = await tx
+      .select({ ids: checkpoints.remoteBaseAttached })
+      .from(checkpoints)
+      .innerJoin(sessions, eq(sessions.id, checkpoints.sessionId))
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          or(
+            eq(checkpoints.revision, sessions.checkpointRevision),
+            eq(checkpoints.revision, sessions.checkpointFallbackRevision),
+          ),
+        ),
+      );
+    return new Set(rows.flatMap(({ ids }) => ids ?? []));
+  };
   return {
     list: (rawSessionId) => read(db, rawSessionId.toLowerCase(), false),
     restoreFailures: (rawSessionId) =>
       read(db, rawSessionId.toLowerCase(), true),
+    neededByCheckpoint: (rawSessionId) =>
+      needed(db, rawSessionId.toLowerCase()),
     pin: (fence, pins, restoreFailed = []) =>
       db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
@@ -490,6 +511,22 @@ export function createPostgresRepositoryPins(db: Database): RepositoryPinStore {
             })),
           )
           .onConflictDoNothing();
+        // One marked failed was handed out again only where the checkpoint
+        // needs it, and was fetched this time.
+        const asked = await needed(tx, sessionId);
+        for (const pin of pins) {
+          if (!asked.has(pin.repositoryId)) continue;
+          await tx
+            .update(sessionRepositoryPins)
+            .set({ gitCommit: pin.commit, restoreFailedAt: null })
+            .where(
+              and(
+                eq(sessionRepositoryPins.sessionId, sessionId),
+                eq(sessionRepositoryPins.repositoryId, pin.repositoryId),
+                isNotNull(sessionRepositoryPins.restoreFailedAt),
+              ),
+            );
+        }
         return {
           outcome: "ok",
           pins: await read(

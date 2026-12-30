@@ -393,6 +393,7 @@ describe("who each settings screen opens for", () => {
     refused(`${SETTINGS}/network-access`),
     refused(`${SETTINGS}/transfer`),
     missing("/audit-log"),
+    missing("/package-security"),
     missing("/agents/ownerless"),
     missing("/sessions/cleanups"),
     missing("/sessions/hidden"),

@@ -45,6 +45,7 @@ export * from "./pending.ts";
 export * from "./permission-rules.ts";
 export * from "./person-routines.ts";
 export * from "./pull-request.ts";
+export * from "./pull-request-requests.ts";
 export * from "./push-request.ts";
 export * from "./receipt.ts";
 export * from "./repository-ceiling.ts";

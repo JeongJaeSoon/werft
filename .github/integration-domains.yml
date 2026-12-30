@@ -70,6 +70,7 @@ always_with:
       - packages/db/src/sessions/launch-gate.integration.test.ts
       - packages/db/src/sessions/message-files.integration.test.ts
       - packages/db/src/sessions/seat-handover.integration.test.ts
+      - packages/db/src/sessions/session-lock-overlap.integration.test.ts
       - packages/db/src/sessions/turn-end-return.integration.test.ts
       - packages/db/src/sessions/worker-unit-of-work.integration.test.ts
       - packages/db/src/surface/channel-introduction-wake-locks.integration.test.ts
@@ -295,24 +296,29 @@ domains:
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
       - packages/storage/
-    shards: 2
+    # The medians of 16 runs of 2026-12-29, which took up to 916s in two shards.
+    # In four, little else runs beside either of the two longest files.
+    shards: 4
     weights:
-      apps/control-host/src/slack/session-handler.integration.test.ts: 533
-      apps/control-host/src/slack/outbox.integration.test.ts: 308
-      apps/control-host/src/slack/code-channel-work.test.ts: 207
-      apps/control-host/src/slack/routine-runs.integration.test.ts: 96
-      apps/control-host/src/slack/handoff-lines.test.ts: 95
-      apps/control-host/src/slack/thread-wait-wakes.test.ts: 66
-      apps/web/src/routes/agent-detail/slack.test.tsx: 66
-      apps/control-host/src/slack/handoff-code-channels.test.ts: 65
-      apps/web/src/routes/sessions.test.tsx: 57
-      apps/web/src/routes/teams.test.tsx: 28
-      apps/web/src/routes/agents.test.tsx: 28
-      apps/web/src/routes/settings-skill-repositories.test.tsx: 27
-      apps/web/src/routes/agent-detail/github.test.tsx: 27
-      apps/control-host/src/slack/budget-refusal-place.test.ts: 26
-      apps/control-host/src/slack/handoff-wakes.test.ts: 29
-      apps/control-host/src/slack/web-turn-endings.test.ts: 17
+      apps/control-host/src/slack/session-handler.integration.test.ts: 564
+      apps/control-host/src/slack/outbox.integration.test.ts: 521
+      apps/control-host/src/slack/code-channel-work.test.ts: 158
+      apps/control-host/src/slack/handoff-lines.test.ts: 137
+      apps/control-host/src/slack/routine-runs.integration.test.ts: 109
+      apps/control-host/src/slack/handoff-code-channels.test.ts: 84
+      apps/web/src/routes/sessions.test.tsx: 64
+      apps/control-host/src/slack/thread-wait-wakes.test.ts: 50
+      apps/web/src/routes/agent-detail/slack.test.tsx: 36
+      apps/web/src/routes/agents.test.tsx: 36
+      apps/web/src/routes/settings-skill-repositories.test.tsx: 35
+      apps/web/src/routes/teams.test.tsx: 27
+      apps/control-host/src/slack/handoff-wakes.test.ts: 27
+      apps/control-host/src/slack/web-turn-endings.test.ts: 25
+      apps/control-host/src/slack/budget-refusal-place.test.ts: 24
+      apps/control-host/src/slack/web-tasks.test.ts: 20
+      apps/control-host/src/slack/woken-turn-tasks.test.ts: 18
+      apps/web/src/routes/agent-detail/new-session.test.tsx: 17
+      apps/web/src/components/menu-search.test.tsx: 16
     reads_tree:
       - apps/web/src/phone-windows.test.ts
       - apps/web/src/routes/workspace-shell-split.test.tsx
@@ -386,6 +392,7 @@ domains:
     docker: true
     inputs:
       - apps/control-host/
+      - apps/docs/content/docs/run-server/self-hosting/upgrade-compose.
       - apps/egress-proxy/
       - apps/worker/
       - packages/adapters/execution/
@@ -781,6 +788,7 @@ domains:
       - tests/comment-tags.
       - tests/commit-notice-roles.
       - tests/company-github-ways.
+      - tests/docs-access-by-place.
       - tests/docs-budget-held.
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.

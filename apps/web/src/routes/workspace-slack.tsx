@@ -20,16 +20,17 @@ import {
   cn,
   DangerZone,
   DangerZoneRow,
+  DisabledReason,
   ErrorState,
   Field,
   FieldDescription,
-  FieldError,
   FieldLabel,
   FormActions,
   formatTableDateTime,
   Input,
   IntegrationHeader,
   Link,
+  RefusalNote,
   RowListItem,
   SettingRow,
   SettingsSection,
@@ -717,7 +718,8 @@ function TokenForm({
   readonly onSubmit: (value: string) => void;
 }) {
   const { t } = useI18n();
-  const [missing, setMissing] = useState(false);
+  const [missing, setMissing] = useState(true);
+  const refusedId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   // Mounted by the button that opened it; the field is where the user goes.
   useEffect(() => {
@@ -735,13 +737,12 @@ function TokenForm({
       if (input instanceof HTMLInputElement) input.focus();
       return;
     }
-    setMissing(false);
+    setMissing(true);
     // Slack spends the pasted token on the first try, so it is no use in
     // the field afterwards; keep the secret out of the DOM either way.
     if (input instanceof HTMLInputElement) input.value = "";
     onSubmit(value);
   };
-  const shownError = missing ? t("workspace.tokenMissing") : error;
   // Only the address is the link; `{url}` marks where it sits in each language.
   const [openBefore, openAfter] = t("workspace.tokenStepOpen").split("{url}");
 
@@ -778,20 +779,25 @@ function TokenForm({
           type="password"
           autoComplete="off"
           spellCheck={false}
-          onChange={(event) => {
-            if (event.target.value.trim()) setMissing(false);
-          }}
+          aria-invalid={(error !== null && missing) || undefined}
+          aria-describedby={error !== null ? refusedId : undefined}
+          onChange={(event) => setMissing(event.target.value.trim() === "")}
         />
         <FieldDescription>{t("workspace.tokenNewHint")}</FieldDescription>
-        <FieldError>{shownError}</FieldError>
       </Field>
+      <RefusalNote id={refusedId}>{error}</RefusalNote>
       <FormActions>
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={pending || undefined}>
-          {t("workspace.tokenSubmit")}
-        </Button>
+        <DisabledReason
+          mode="control"
+          reason={missing && !pending ? t("workspace.tokenMissing") : undefined}
+        >
+          <Button type="submit" busy={pending && t("settings.saving")}>
+            {t("workspace.tokenSubmit")}
+          </Button>
+        </DisabledReason>
       </FormActions>
     </form>
   );

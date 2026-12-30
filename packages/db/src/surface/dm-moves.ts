@@ -14,6 +14,8 @@ import {
   fromTurns,
   holdSessionKey,
   sessionMadeUnderKey,
+  sessionRests,
+  turnAskedUnderKey,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { threadOfWebWork } from "./talk-threads.ts";
@@ -34,6 +36,17 @@ export function createPostgresDmMoveStore(db: Database): DmMoveStore {
               AND t.started_at IS NULL`),
         ).length > 0
       );
+    },
+
+    undoAsked: ({ workspaceId, sessionId, key }) =>
+      turnAskedUnderKey(db, { principal: workspaceId, sessionId, key }),
+
+    async rests(sessionId) {
+      const [row] = rowsOf<{ rests: boolean }>(
+        await db.execute(sql`
+          SELECT ${sessionRests(sql`${sessionId}::uuid`)} AS rests`),
+      );
+      return row?.rests === true;
     },
 
     localeOf: (userId) => userLocale(db, userId),

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SessionId } from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -10,7 +9,6 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, sessions } from "../schema.ts";
-import { requestedPush } from "../testing/waits.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -182,7 +180,7 @@ integration("checkpoint collection store on PostgreSQL", () => {
     expect(seen).toEqual(all);
   });
 
-  test("settleCollection marks only a session closed over a day ago with no open push request, and listSessionIds then leaves it out", async () => {
+  test("settleCollection marks only a session closed over a day ago, and listSessionIds then leaves it out", async () => {
     const store = createPostgresCheckpointStore(db);
     const closedAgo = async (interval: string) => {
       const id = await session({
@@ -206,34 +204,15 @@ integration("checkpoint collection store on PostgreSQL", () => {
     await db.execute(
       sql`UPDATE sessions SET updated_at = now() - interval '2 days' WHERE id = ${active}`,
     );
-    const pushed = await session({
-      checkpointRevision: 2,
-      repositoryId: "sample-app",
-    });
-    await requestedPush(
-      db,
-      {
-        sessionId: pushed as SessionId,
-        intentId: crypto.randomUUID(),
-        branch: `agent/${pushed}`,
-      },
-      { state: "approved", checkpointRevision: 2 },
-    );
-    await db.execute(
-      sql`UPDATE sessions SET admission_state = 'closed', updated_at = now() - interval '2 days' WHERE id = ${pushed}`,
-    );
 
     expect(await store.settleCollection(settled)).toBe(true);
     expect(await store.settleCollection(settled)).toBe(false);
     expect(await store.settleCollection(recent)).toBe(false);
     expect(await store.settleCollection(active)).toBe(false);
-    expect(await store.settleCollection(pushed)).toBe(false);
     expect(await store.settleCollection(bound)).toBe(false);
 
     const listed = await store.listSessionIds({ after: null, limit: 10_000 });
     expect(listed).not.toContain(settled);
-    expect(listed).toEqual(
-      expect.arrayContaining([recent, active, pushed, bound]),
-    );
+    expect(listed).toEqual(expect.arrayContaining([recent, active, bound]));
   });
 });

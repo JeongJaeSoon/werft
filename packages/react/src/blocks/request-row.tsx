@@ -4,6 +4,7 @@ import {
   FieldError,
   formatRelativeTime,
   formatTableDateTime,
+  RefusalNote,
   RequestAnswer,
   RequestAnswers,
   RequestLine,
@@ -20,7 +21,6 @@ import {
   useState,
 } from "react";
 import type { PermissionRequest } from "../components/session/approval-card.tsx";
-import { Busy } from "../components/session/busy.tsx";
 import { CallView } from "../components/session/call-view.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "../components/session/expiry.ts";
@@ -66,15 +66,30 @@ export interface RequestLineProps {
  * Drops a press that lands in a request's first half second: it was meant for
  * what stood there before, such as the request answered just now. A key
  * press, whose `detail` is 0, goes where the keyboard is.
+ *
+ * With `at`, its place in a list, it arrives by moving there, not by being
+ * drawn. With `asFirst`, nothing stood there before.
  */
-function useArrival() {
+export function useArrival({
+  at,
+  asFirst = at !== undefined,
+}: {
+  readonly at?: number | undefined;
+  readonly asFirst?: boolean | undefined;
+} = {}) {
   const born = useRef<number | null>(null);
-  born.current ??= performance.now();
+  const stood = useRef(at);
+  if (!asFirst) born.current ??= performance.now();
+  if (stood.current !== at) {
+    stood.current = at;
+    born.current = performance.now();
+  }
   return {
     onClickCapture: (event: MouseEvent) => {
       if (
         event.detail > 0 &&
-        performance.now() - (born.current ?? 0) < NEW_FOR
+        born.current !== null &&
+        performance.now() - born.current < NEW_FOR
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -263,7 +278,11 @@ function Notes({
     reason === undefined &&
     lapsed === null ? null : (
     <div className="flex flex-col gap-1 pt-2 empty:hidden">
-      {error === undefined ? null : <FieldError>{error}</FieldError>}
+      {lapsed === null ? (
+        <RefusalNote>{error}</RefusalNote>
+      ) : (
+        <FieldError>{error}</FieldError>
+      )}
       {lapsed}
       {reason === undefined ? null : (
         <p className="m-0 text-description text-muted-foreground">{reason}</p>
@@ -308,13 +327,13 @@ export function plainAllow({
  */
 export function AllowAnswer({
   request,
-  busy,
+  held,
   onAllow,
   ...props
 }: Omit<ButtonProps, "onClick"> & {
   readonly request: Pick<PermissionRequest, "session_allow" | "confirm">;
   /** An answer is on its way, or none may be given. */
-  readonly busy: boolean;
+  readonly held: boolean;
   readonly onAllow: (allow: PermissionAllow) => void;
 }) {
   const { t } = useBlockText();
@@ -350,7 +369,7 @@ export function AllowAnswer({
     return (
       <RequestSplitAnswer
         {...once}
-        busy={busy}
+        held={held}
         menuLabel={t("request.allowMore")}
         menu={(close) =>
           offered.map(({ value, label, kind }) => {
@@ -387,7 +406,7 @@ export function AllowAnswer({
   return (
     <RequestSplitAnswer
       {...once}
-      busy={busy}
+      held={held}
       menuLabel={t("request.allowMore")}
       menu={(close) => (
         <>
@@ -468,22 +487,22 @@ export function PermissionRow({
                 setDenying(true);
                 onDeny();
               }}
+              busy={pending && denying && t("session.answer.deny")}
             >
-              <Busy shown={pending && denying} />
               {t("session.answer.deny")}
             </RequestAnswer>
             <AllowAnswer
               {...sending}
               aria-label={t("request.allow", { request: title.text })}
               request={request}
-              busy={blocked || pending}
+              held={blocked || pending}
+              busy={pending && !denying && t("session.answer.allow")}
               onAllow={(allow) => {
                 if (blocked || pending) return;
                 setDenying(false);
                 onAllow(allow);
               }}
             >
-              <Busy shown={pending && !denying} />
               {t("session.answer.allow")}
             </AllowAnswer>
           </RequestAnswers>
@@ -639,8 +658,8 @@ export function QuestionRow({
                     },
                   ]);
                 }}
+                busy={pending && picked === option.option_id && option.label}
               >
-                <Busy shown={pending && picked === option.option_id} />
                 {option.label}
               </RequestAnswer>
             ))}

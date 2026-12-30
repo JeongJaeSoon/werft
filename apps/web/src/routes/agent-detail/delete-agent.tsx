@@ -12,12 +12,12 @@ import {
   FieldContent,
   FieldDescription,
   FieldLabel,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   filesIn,
@@ -124,9 +124,7 @@ export function AgentDangerZone({
 
   return (
     <>
-      <OutcomeLine
-        outcome={refused === null ? null : { kind: "error", text: refused }}
-      />
+      <RefusalNote>{refused}</RefusalNote>
       <DangerZone
         id={anchor}
         tabIndex={-1}

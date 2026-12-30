@@ -26,9 +26,6 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 
-/** A push an earlier version's wait hangs on, and the branch it goes to. */
-type WaitPush = { intentId: string; branch: string };
-
 type SessionPlace = { sessionId: SessionId; armedTurnSequence: number };
 /** `sourceTs` is the mention in the thread the wait rests on. */
 type TopicPlace = {
@@ -43,16 +40,17 @@ export type WaitPlace = SessionPlace | TopicPlace;
 /**
  * A commit whose checks are waited for has the number of its pull request
  * beside it, null for none; a review or a merge is of a number alone, and a
- * thread is named by its key. `push` is an earlier version's.
+ * thread is named by its key. `branch` is of a wait an earlier version armed
+ * on a push it was to send: with no number, none was opened from there.
  */
 export type WaitTarget =
   | ({
       kind: Exclude<WaitTargetKind, "slack_reply">;
       repositoryId: string;
     } & (
-      | { pullRequestNumber: number; commitSha?: null; push?: null }
-      | { pullRequestNumber: number | null; commitSha: string; push?: null }
-      | { pullRequestNumber: number | null; commitSha?: null; push: WaitPush }
+      | { pullRequestNumber: number; commitSha?: null; branch?: null }
+      | { pullRequestNumber: number | null; commitSha: string; branch?: null }
+      | { pullRequestNumber: number | null; commitSha?: null; branch: string }
     ))
   | { kind: "slack_reply"; slackThreadKey: string };
 
@@ -133,7 +131,6 @@ export type WaitRow = {
   repository_id: string | null;
   pull_request_number: number | null;
   commit_sha: string | null;
-  push_intent_id: string | null;
   push_branch: string | null;
   slack_thread_key: string | null;
   baseline: Record<string, number>;
@@ -186,18 +183,15 @@ function targetOf(row: WaitRow): WaitTarget {
     return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
   }
   const { repository_id: repositoryId, commit_sha: commitSha } = row;
+  const { push_branch: branch } = row;
   // 0 is a commit with no pull request (schema.ts).
   const number = row.pull_request_number || null;
-  const push =
-    row.push_intent_id === null || row.push_branch === null
-      ? null
-      : { intentId: row.push_intent_id, branch: row.push_branch };
   const target = repositoryId && { kind: row.target_kind, repositoryId };
   if (target && commitSha !== null) {
     return { ...target, pullRequestNumber: number, commitSha };
   }
-  if (target && push !== null) {
-    return { ...target, pullRequestNumber: number, push };
+  if (target && branch !== null) {
+    return { ...target, pullRequestNumber: number, branch };
   }
   if (target && number !== null) {
     return { ...target, pullRequestNumber: number };
@@ -313,27 +307,20 @@ export async function armWait(
     pullRequest === null
       ? sql`(coalesce(session_id, topic_id), slack_thread_key)
           WHERE state <> 'ended' AND slack_thread_key IS NOT NULL`
-      : number === null
-        ? sql`(coalesce(session_id, topic_id), target_kind, repository_id, push_branch)
-            WHERE state <> 'ended' AND repository_id IS NOT NULL
-              AND pull_request_number IS NULL`
-        : sql`(coalesce(session_id, topic_id), target_kind, repository_id, pull_request_number)
-            WHERE state <> 'ended' AND repository_id IS NOT NULL`;
+      : sql`(coalesce(session_id, topic_id), target_kind, repository_id, pull_request_number)
+          WHERE state <> 'ended' AND repository_id IS NOT NULL`;
   const rows = rowsOf<WaitRow>(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
-        pull_request_number, commit_sha, push_intent_id, push_branch, slack_thread_key,
-        baseline, note, follows_reviews, state,
+        pull_request_number, commit_sha, slack_thread_key, baseline, note, follows_reviews, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
         ${topic?.sourceTs ?? null}, ${target.kind}, ${pullRequest?.repositoryId ?? null},
-        ${number}::integer, ${pullRequest?.commitSha ?? null},
-        ${pullRequest?.push?.intentId ?? null}::uuid,
-        ${pullRequest?.push?.branch ?? null}, ${thread},
+        ${number}::integer, ${pullRequest?.commitSha ?? null}, ${thread},
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
@@ -346,8 +333,6 @@ export async function armWait(
         armed_turn_id = EXCLUDED.armed_turn_id,
         source_ts = EXCLUDED.source_ts,
         commit_sha = EXCLUDED.commit_sha,
-        push_intent_id = EXCLUDED.push_intent_id,
-        push_branch = EXCLUDED.push_branch,
         -- One that follows reviews passes over none: it goes on after the one
         -- its turn deals with, or before the one a turn left undone.
         baseline = CASE WHEN NOT agent_waits.follows_reviews THEN EXCLUDED.baseline
@@ -545,6 +530,19 @@ export async function cancelSessionWaits(
     }
   }
   return taken;
+}
+
+/** How many waits armed in the session are open. */
+export async function openSessionWaits(
+  tx: Database,
+  sessionId: string,
+): Promise<number> {
+  const [row] = rowsOf<{ open: number }>(
+    await tx.execute(sql`
+      SELECT count(*)::integer AS open FROM agent_waits
+      WHERE session_id = ${sessionId}::uuid AND state <> 'ended'`),
+  );
+  return row?.open ?? 0;
 }
 
 /** Takes a wait back: the agent that armed it, or a person, ends it. */

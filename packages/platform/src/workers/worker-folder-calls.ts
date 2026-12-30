@@ -9,8 +9,11 @@ import type {
   SessionFileAnswer,
   SessionFileRequest,
   SessionId,
+  ToldErrorsRequest,
+  ToldErrorsResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
+import type { ToldErrorStore } from "../access-control/ports/told-errors.ts";
 import type { WorkerMemory } from "../memory/index.ts";
 import type { WorkerSentFiles } from "./ports/sent-files.ts";
 import type { WorkerSessionFiles } from "./ports/session-files.ts";
@@ -33,6 +36,8 @@ export function workerFolderCalls<Principal>(
     sessionFiles?: WorkerSessionFiles;
     // Absent, no turn has a file to check.
     sentFiles?: WorkerSentFiles;
+    // Absent, a command's result says nothing of what was stopped in it.
+    toldErrors?: Pick<ToldErrorStore, "ofAttempt">;
   },
 ) {
   const turnOf = (id: string | null) =>
@@ -110,6 +115,22 @@ export function workerFolderCalls<Principal>(
       }
       await deps.sentFiles.checked(of, found ?? [], addresses);
       return { files: [] };
+    },
+
+    // What Werft stopped for the attempt while a command of its engine ran.
+    async toldErrors(
+      principal: Principal,
+      request: ToldErrorsRequest,
+    ): Promise<ToldErrorsResponse> {
+      const fence = requireScope(principal, request);
+      if (deps.toldErrors === undefined) return { errors: [] };
+      await owned(fence);
+      return {
+        errors: await deps.toldErrors.ofAttempt(
+          fence.attemptId,
+          request.since_ms,
+        ),
+      };
     },
 
     // What a turn changed in the agent's memory folder. The worker names the

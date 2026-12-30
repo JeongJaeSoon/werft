@@ -118,3 +118,8 @@ export const sentFilesResponseSchema = z.object({
   notes_addresses: z.literal(true).optional(),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
+
+export const sentFilesRoute = {
+  request: sentFilesRequestSchema,
+  response: sentFilesResponseSchema,
+} as const;

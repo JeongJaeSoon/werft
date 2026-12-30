@@ -208,7 +208,10 @@ export function createPushSender(deps: {
         detail: pushed.detail,
         reason_code: "merge_off",
       });
-      return refuse("github_refused", "merge_off");
+      return {
+        ...refuse("github_refused", "merge_off"),
+        ...(grant.neverMerges === true ? { neverMerges: true as const } : {}),
+      };
     }
     // The token asks for `workflows` only when the agent's settings and
     // the workspace ceiling have it on, so what it asked for (or the

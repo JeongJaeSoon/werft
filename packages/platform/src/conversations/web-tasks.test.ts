@@ -138,6 +138,7 @@ function stage(options: {
         talkBefore: async () => ({
           text: "the talk before",
           sources: [],
+          posts: posts(1),
           said: options.said ?? [],
         }),
         talk: {
@@ -195,7 +196,10 @@ describe("work the talk opens", () => {
     expect(await run()).toBe("opened");
     return opened[0] as {
       body: { message: string };
-      readBefore: { sources: { inherited: { channel_id: string }[] } };
+      readBefore: {
+        sources: { inherited: { channel_id: string }[] };
+        talkBefore?: { text: string };
+      };
       staysPrivate?: true;
     };
   };
@@ -204,7 +208,12 @@ describe("work the talk opens", () => {
     const { body, readBefore, staysPrivate } = await first({});
     expect(body.message).toStartWith("go on with that\n\n");
     expect(body.message).toContain("Fix it.");
-    expect(body.message).toContain("the talk before");
+    // Beside its message, with the posts it is of.
+    expect(body.message).not.toContain("the talk before");
+    expect(readBefore.talkBefore).toMatchObject({
+      text: "the talk before",
+      direct: [{ channel_id: "C9" }],
+    });
     expect(readBefore.sources.inherited).toMatchObject([{ channel_id: "C9" }]);
     expect(staysPrivate).toBeUndefined();
   });
@@ -224,8 +233,8 @@ describe("work the talk opens", () => {
   ])(
     "[보안] is its person's own by what an answer in the talk before it %s",
     async (_, held, own) => {
-      const { body, staysPrivate } = await first({ said: [held] });
-      expect(body.message).toContain("the talk before");
+      const { readBefore, staysPrivate } = await first({ said: [held] });
+      expect(readBefore.talkBefore?.text).toBe("the talk before");
       expect(staysPrivate).toBe(own);
     },
   );
@@ -254,6 +263,7 @@ describe("work the talk opens", () => {
     async (_, options) => {
       const { body, readBefore } = await first(options);
       expect(body.message).toBe("go on with that");
+      expect(readBefore).not.toHaveProperty("talkBefore");
       expect(readBefore.sources.inherited).toEqual([]);
     },
   );

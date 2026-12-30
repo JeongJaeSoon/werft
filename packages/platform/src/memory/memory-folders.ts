@@ -24,8 +24,8 @@ type Channel = { slackTeamId: string; channelId: string };
  * `teamId` is the agent's managing team when they are inside it now.
  */
 export type MemoryAudience =
-  /** Every member of the workspace may read it. */
-  | { kind: "workspace" }
+  /** Every member of the workspace may read it: in a channel, a public one. */
+  | ({ kind: "workspace" } & Partial<Channel>)
   /** The agent's managing team alone. */
   | { kind: "managing_team"; teamId: string }
   /** One member: their direct message, or a session only they see. */

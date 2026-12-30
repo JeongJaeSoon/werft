@@ -20,11 +20,15 @@ import * as schema from "@werft-ai/db";
 import {
   agentHandoffs,
   agents,
+  createPostgresHandoffReader,
   type Database,
   handoffMessages,
   memberships,
   memberTeamMembers,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
   saveBudgetLimit,
+  sessionStops,
   sessions,
   slackOutbox,
   turns,
@@ -387,6 +391,25 @@ describe("who the work is done for", () => {
   });
 });
 
+// `HANDOFF_END_REASON_VALUES` as v0.7.0 and v0.8.0 have it: all that a version
+// taken back to reads, and refuses anything else in the same column.
+const ENDS_BEFORE_DETAILS: (string | null)[] = [
+  "done",
+  "declined",
+  "agent_unavailable",
+  "agent_paused",
+  "no_budget",
+  "asker_gone",
+  "could_not_start",
+  "not_answered",
+  "failed",
+  "stopped",
+  "giver_stopped",
+  "source_deleted",
+];
+
+type BudgetTurn = { sessionId: string; attemptId: string; turnId: string };
+
 describe("what the receiver's turn came to", () => {
   test.each<[TurnStatus, string | null, string | null, string]>([
     ["failed", null, null, "failed"],
@@ -411,6 +434,79 @@ describe("what the receiver's turn came to", () => {
       expect(await talkOf(db, id)).toHaveLength(1);
     },
   );
+
+  test.each<[string, (turn: BudgetTurn) => Promise<unknown>]>([
+    [
+      "no_budget",
+      (turn) => recordBudgetAccountRefusal(db, { ...turn, owner: "agent" }),
+    ],
+    [
+      "no_budget",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          budgetZero: true,
+        }),
+    ],
+    [
+      "budget_too_small",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          reserveCostUsd: 4.85,
+          budgetLeftUsd: 1.2,
+        }),
+    ],
+    [
+      "budget_held",
+      (turn) =>
+        recordBudgetAccountRefusal(db, {
+          ...turn,
+          owner: "agent",
+          reserveCostUsd: 4.85,
+          budgetLeftUsd: 12.3,
+          budgetHeld: true,
+        }),
+    ],
+    [
+      "session_limit",
+      (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
+    ],
+    [
+      "unknown_price",
+      (turn) =>
+        recordSessionLimitRefusal(db, {
+          ...turn,
+          limit: "unknown_price_tokens",
+        }),
+    ],
+  ])("a budget that ended its turn is named: %s", async (end, refuse) => {
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const turnRow = await endLastTurn(db, sessionId, "failed");
+    const [turn] = await db.select().from(turns).where(eq(turns.id, turnRow));
+    await refuse({
+      sessionId,
+      attemptId: turn?.attemptId as string,
+      turnId: String(turn?.sequence),
+    });
+    await pass();
+    expect(await stands(id)).toBe("ended: no_budget");
+    const { rows } = await client.query<{ end_detail: string | null }>(
+      "SELECT end_detail FROM agent_handoffs WHERE id = $1",
+      [id],
+    );
+    expect(rows).toEqual([{ end_detail: end === "no_budget" ? null : end }]);
+    expect(ENDS_BEFORE_DETAILS).toContain((await handoffRow(db, id)).endReason);
+    const { received } = await createPostgresHandoffReader(db).ofSession(
+      sessionId,
+      { userId: idOf(world.asker), apiKeyId: null, agentIds: [] },
+    );
+    expect(received?.end_reason).toBe(end as never);
+  });
 
   test("[보안] a secret in its answer does not reach the giver", async () => {
     const id = await handIn(db, world);
@@ -775,6 +871,65 @@ describe("telling the giver what came back", () => {
     await pass();
     expect(await giverTurns()).toHaveLength(2);
   });
+
+  test.each([
+    "whoever stopped it",
+    "whoever asked for the turn",
+    "whoever may control the session",
+  ])(
+    "what a turn stopped on its own handed on waits for the word of %s",
+    async (whose) => {
+      const id = await handIn(db, world);
+      await pass();
+      await finish(id, "Sales are 1,204.");
+      const stopper = await person(db, world.workspaceId, "member");
+      const asked = await person(db, world.workspaceId, "member");
+      await db
+        .update(turns)
+        .set({ requesterId: idOf(asked) })
+        .where(eq(turns.sessionId, world.giverSessionId));
+      await db.insert(sessionStops).values({
+        sessionId: world.giverSessionId,
+        idempotencyKey: randomUUID(),
+        kind: "interrupt",
+        cancelled: 0,
+        runningTurnId: "1",
+        ownInputOf: idOf(stopper),
+      });
+      await giverDone();
+      await pass();
+      expect(await giverTurns()).toHaveLength(1);
+      const says = async (who: typeof stopper, sequence: number) =>
+        db.insert(turns).values({
+          sessionId: world.giverSessionId,
+          sequence,
+          message: "go on",
+          status: "completed",
+          requesterKind: "user",
+          requesterId: idOf(who),
+          requesterAuth: { method: "web_session" },
+          sentByPerson: true,
+          deliveryStartedAt: sql`clock_timestamp()`,
+        });
+      await says(await person(db, world.workspaceId, "member"), 2);
+      await pass();
+      expect(await giverTurns()).toHaveLength(2);
+      const may = {
+        "whoever stopped it": stopper,
+        "whoever asked for the turn": asked,
+        "whoever may control the session": await person(
+          db,
+          world.workspaceId,
+          "owner",
+        ),
+      };
+      await says(may[whose as keyof typeof may], 3);
+      await pass();
+      const back = (await giverTurns()).at(-1);
+      expect(back).toMatchObject({ sequence: 4, status: "queued" });
+      expect(back?.message).toContain("| Sales are 1,204.");
+    },
+  );
 
   test("a question and work that cannot be done come at once, the rest once all is over", async () => {
     const { sales, costs } = await handedTwo();

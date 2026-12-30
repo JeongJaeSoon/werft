@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
 import {
   GitHubCallError,
@@ -11,6 +12,7 @@ import type {
   WaitArmStore,
 } from "../../../waits/ports/wait-arm-store.ts";
 import { waitEndTextIn } from "../../../waits/wait-end.ts";
+import { waitReadError } from "../../../waits/wait-read-error.ts";
 import type { WerftMcpCall } from "../part.ts";
 import { WERFT_WAIT_TOOL, waitPart } from "./wait.ts";
 
@@ -77,6 +79,8 @@ function world(
       endTextOf: waitEndTextIn(async (asker) =>
         asker === ASKER ? "Asia/Seoul" : null,
       ),
+      readErrorOf: (error) => waitReadError(error, { consoleOrigin: null }),
+      consoleOrigin: null,
     }).tools ?? [];
   if (tool === undefined) throw new Error("no tool");
   const ask = async (args: object) => {
@@ -90,6 +94,11 @@ function world(
     };
   };
   return { tool, ask, reads, armed, takenBack };
+}
+
+function errorOf({ isError, text }: { isError: boolean; text: string }) {
+  expect(isError).toBe(true);
+  return (JSON.parse(text) as { error: AgentError }).error;
 }
 
 /** A wait on pull request #412 in place of the commit's checks. */
@@ -190,20 +199,28 @@ describe("wait_for", () => {
   });
 
   test.each([
-    ["another's repository", "repository_not_allowed", "may not work on"],
-    ["reading CI off for the agent", "feature_off", "CI is off"],
-    ["reading CI off for the workspace", "over_workspace_ceiling", "workspace"],
-    ["GitHub off for the agent", "github_disabled", "GitHub is off"],
-    ["no repository to mean", "repository_none", "Name one"],
-    ["a setting with no words here", "app_required", "(app_required)"],
+    ["another's repository", "repository_not_allowed", {}],
+    [
+      "reading CI off for the agent",
+      "feature_off",
+      {
+        code: "workflows_off",
+        where: "Werft console: Agents > this agent > GitHub",
+      },
+    ],
+    [
+      "reading CI off for the workspace",
+      "over_workspace_ceiling",
+      { code: "workflows_off", who: "a workspace owner" },
+    ],
+    ["GitHub off for the agent", "github_disabled", {}],
+    ["no repository to mean", "repository_none", {}],
+    ["no App to read as", "app_required", {}],
   ] as const)(
     "%s is refused with the reason, and nothing is armed",
     async (_name, code, says) => {
       const { ask, armed } = world({ read: new GitHubGateError(code, null) });
-      const { isError, text } = await ask({});
-      expect(isError).toBe(true);
-      expect(text).toStartWith("Refused: ");
-      expect(text).toContain(says);
+      expect(errorOf(await ask({}))).toMatchObject({ code, ...says });
       expect(armed).toEqual([]);
     },
   );
@@ -213,21 +230,17 @@ describe("wait_for", () => {
       const missing = world({
         read: new GitHubCallError("read", status, null),
       });
-      expect(await missing.ask({})).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("no such commit or pull request"),
-      });
+      expect(errorOf(await missing.ask({})).code).toBe("not_found");
     }
-    for (const error of [
-      new GitHubCallError("read", 502, null),
-      new GitHubUnavailableError("down"),
-      new ForgeCredentialError("no App"),
-    ]) {
+    for (const [error, then] of [
+      [new GitHubCallError("read", 502, null), "retry_later"],
+      [new GitHubUnavailableError("no App"), "ask_person"],
+      [new ForgeCredentialError("no App"), "ask_person"],
+    ] as const) {
       const { ask, armed } = world({ read: error });
-      expect(await ask({})).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("could not be read"),
-      });
+      const { code, next } = errorOf(await ask({}));
+      expect(code).not.toBe("not_found");
+      expect(next).toBe(then);
       expect(armed).toEqual([]);
     }
   });
@@ -235,9 +248,7 @@ describe("wait_for", () => {
   test("in work someone not known to be a member took part in, nothing is read or armed", async () => {
     for (const args of [{}, REVIEW]) {
       const { ask, reads, armed } = world({ outsider: true });
-      const answer = await ask(args);
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toContain("Refused: a guest, or someone who could");
+      expect(errorOf(await ask(args)).code).toBe("guest_took_part");
       expect([reads, armed]).toEqual([[], []]);
     }
   });
@@ -256,18 +267,17 @@ describe("wait_for", () => {
   });
 
   test.each([
-    ["no_turn", "no turn"],
-    ["no_person", "no person"],
-    ["no_budget", "budget"],
-    ["turned_off", "turned off"],
-    ["past_end", "has passed"],
+    ["no_turn", "no_turn_yet"],
+    ["no_person", "no_person_asked"],
+    ["no_budget", "budget_for_own_work"],
+    ["turned_off", "person_turned_off"],
+    ["restarted", "work_not_wanted"],
+    ["past_end", "time_not_taken"],
   ] as const)(
     "the store's refusal %s reaches the agent with its reason",
-    async (reason, says) => {
+    async (reason, code) => {
       const { ask } = world({ outcome: { outcome: "refused", reason } });
-      const { isError, text } = await ask({});
-      expect(isError).toBe(true);
-      expect(text).toContain(says);
+      expect(errorOf(await ask({}))).toMatchObject({ code });
     },
   );
 
@@ -312,19 +322,18 @@ describe("wait_for", () => {
       { ...REVIEW, pull_request_number: undefined },
     ]) {
       const { ask, reads } = world();
-      expect(await ask(args)).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("Invalid arguments"),
+      expect(errorOf(await ask(args))).toMatchObject({
+        code: "bad_request",
+        next: "fix_call",
       });
       expect(reads).toEqual([]);
     }
   });
 
   test("the agent is told whose reviews count, and of no wait on Slack", () => {
-    const { description } = world().tool;
-    expect(description).toContain(
-      "Only reviews by people who may write to the repository count",
-    );
-    expect(description).not.toContain("Slack");
+    const { description, inputSchema } = world().tool;
+    const told = `${description} ${JSON.stringify(inputSchema)}`;
+    expect(told).toContain("a person who may write to the repository");
+    expect(told).not.toContain("Slack");
   });
 });

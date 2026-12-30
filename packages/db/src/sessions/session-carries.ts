@@ -330,28 +330,23 @@ const CARRIED_CUT_WITHIN_LINE =
 const CARRIED_END_LINE = "End of that conversation. The request now:";
 
 /**
- * What goes ahead of an input whose engine holds nothing of the conversation
- * the session carries on: the first of an attempt that restores no save.
- * Null for any other, and once the session was told to forget.
+ * Whether the engine that takes `turn` holds nothing the session began with:
+ * the first input of an attempt that restores no save. False once the session
+ * was told to forget, which that goes with.
  */
-export async function carriedInput(
+export async function hearsFromTheStart(
   tx: Database,
-  sources: CarriedSources,
   session: SessionRow,
   turn: Pick<typeof turns.$inferSelect, "sequence">,
   attemptId: string,
-): Promise<string | null> {
+): Promise<boolean> {
   if (
     hasRestorePoint(session) ||
     session.contextResetTurnSequence !== null ||
     session.contextRestartRequestedAt !== null
   ) {
-    return null;
+    return false;
   }
-  const said = (await carriedOf(tx, sources, session.id)).filter(
-    ({ withheld }) => !withheld,
-  );
-  if (said.length === 0) return null;
   const [heard] = await tx
     .select({ id: turns.id })
     .from(turns)
@@ -364,7 +359,22 @@ export async function carriedInput(
       ),
     )
     .limit(1);
-  if (heard !== undefined) return null;
+  return heard === undefined;
+}
+
+/**
+ * What goes ahead of an input whose engine holds nothing of the conversation
+ * the session carries on; null for none.
+ */
+export async function carriedInput(
+  tx: Database,
+  sources: CarriedSources,
+  session: SessionRow,
+): Promise<string | null> {
+  const said = (await carriedOf(tx, sources, session.id)).filter(
+    ({ withheld }) => !withheld,
+  );
+  if (said.length === 0) return null;
   const messages = said.flatMap(({ asked, askedBy, answered }) => [
     ...(asked === null ? [] : [{ from: "person", name: askedBy, text: asked }]),
     ...(answered === null ? [] : [{ from: "you", text: answered }]),

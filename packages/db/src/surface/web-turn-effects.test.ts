@@ -1,20 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import { type ConversationTurnId, parseSessionId } from "@werft-ai/contracts";
 import { endMentionTurns } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
-import { giveUpDecisions } from "../conversations/index.ts";
+import { giveUpDecisions, threadOfSession } from "../conversations/index.ts";
 import { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
-import { endedByV070 } from "../testing/ended-by-v0-7-0.ts";
+import {
+  endedByPrevious,
+  openedByPrevious,
+  previousTaskKey,
+} from "../testing/previous-release.ts";
 import { createPostgresMentionTurnRetries } from "./mention-turn-retries.ts";
+import { createPostgresWebTasks } from "./web-tasks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -96,7 +101,7 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
     const dm = await world.person({ linked: false });
     const { receipt, turnId } = await dm.writeOnWeb("look into it");
     await dm.askedForWork(turnId);
-    expect(await endedByV070(db)).toEqual([turnId]);
+    expect(await endedByPrevious(db)).toEqual([turnId]);
     expect(await shown(dm, receipt.inputId)).toMatchObject({
       open: true,
       refused: undefined,
@@ -124,7 +129,7 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
     await pass(dm);
     const { turnId } = await dm.writeOnWeb("make it shorter");
     await dm.askedForWork(turnId, report.sessionId);
-    expect(await endedByV070(db)).toEqual([turnId]);
+    expect(await endedByPrevious(db)).toEqual([turnId]);
 
     expect(await pass(dm)).toMatchObject({ routed: 1, failed: 0 });
     expect(await pass(dm)).toMatchObject({ routed: 0, failed: 0 });
@@ -139,7 +144,7 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
     const { receipt, turnId } = await dm.writeOnWeb("when is it?");
     await dm.mirrored(receipt.inputId);
     await dm.decided(turnId, "on Friday");
-    expect(await endedByV070(db)).toEqual([turnId]);
+    expect(await endedByPrevious(db)).toEqual([turnId]);
 
     await pass(dm);
     await pass(dm);
@@ -165,7 +170,7 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
            ended_at = now() - $2::interval WHERE id = $1`,
         [turnId, ago],
       );
-      await endedByV070(db);
+      await endedByPrevious(db);
       await pass(dm);
       await world.outbox.closeUnaddressed();
       const { rows } = await client.query<{ status: string }>(
@@ -189,7 +194,7 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
     const dm = await world.person({ linked: false });
     const { receipt, turnId } = await dm.writeOnWeb("look into it");
     await dm.askedForWork(turnId);
-    await endedByV070(db);
+    await endedByPrevious(db);
     await giveUpDecisions(db, sql`t.id = ${turnId}::uuid`, "agent");
 
     expect(await pass(dm)).toMatchObject({ spawned: 0 });
@@ -198,6 +203,101 @@ describe("what a web turn decided is done once, whichever Slack role ended it", 
       refused: "stopped",
       threads: 0,
     });
+  });
+});
+
+describe("work v0.8.0 opened for a web message", () => {
+  /** As that version opens it: private, its parent the DM, in no thread. */
+  const opens = async (dm: Dm, turnId: ConversationTurnId) =>
+    (
+      await work.createSession(work.effects(dm).caller, {
+        idempotencyKey: previousTaskKey(turnId),
+        body: { agent_release_id: world.releaseId, message: "look into it" },
+        shareScope: "private",
+        parentConversationId: dm.conversationId,
+      })
+    ).session_id;
+  const asked = async () => {
+    const dm = await world.person({ linked: false });
+    const { receipt, turnId } = await dm.writeOnWeb("look into it");
+    await dm.askedForWork(turnId);
+    const sessionId = await opens(dm, turnId);
+    return { dm, turnId, sessionId, messageId: receipt.inputId };
+  };
+  const threadsOf = async (dm: Dm) =>
+    (
+      await createPostgresDmTalkReadStore(db).threads({
+        workspaceId: world.workspaceId,
+        conversationId: dm.conversationId,
+        cursor: undefined,
+        limit: 50,
+      })
+    ).items.map(({ session }) => session?.id);
+  const sessionsOf = async (dm: Dm) =>
+    (
+      await client.query(
+        "SELECT 1 FROM sessions WHERE parent_conversation_id = $1",
+        [dm.conversationId],
+      )
+    ).rows.length;
+
+  test("is a thread of the talk, and the message is in it", async () => {
+    const { dm, turnId, sessionId, messageId } = await asked();
+    await openedByPrevious(db, turnId, sessionId);
+    expect(await endedByPrevious(db)).toEqual([turnId]);
+    expect(await threadsOf(dm)).toEqual([]);
+
+    await pass(dm);
+    await pass(dm);
+    expect(await threadsOf(dm)).toEqual([sessionId]);
+    expect(await shown(dm, messageId)).toMatchObject({
+      open: false,
+      refused: undefined,
+      threads: 1,
+    });
+    expect(await sessionsOf(dm)).toBe(1);
+  });
+
+  test("is not opened a second time where that version noted nothing yet", async () => {
+    const { dm, sessionId } = await asked();
+    expect(await pass(dm)).toMatchObject({ spawned: 1, failed: 0 });
+    expect(await threadsOf(dm)).toEqual([sessionId]);
+    expect(await sessionsOf(dm)).toBe(1);
+  });
+
+  test("leaves a message its person took out meanwhile where it is", async () => {
+    const { dm, turnId, sessionId, messageId } = await asked();
+    await openedByPrevious(db, turnId, sessionId);
+    const store = createPostgresWebTasks(db, world.secretKey);
+    const late = await store.pendingTask(turnId);
+    if (late === null) throw new Error("no task");
+    await pass(dm);
+    await client.query(
+      "UPDATE conversation_message_threads SET moved_at = now() WHERE message_id = $1",
+      [messageId],
+    );
+    const opened = { effect: "opened", sessionId: parseSessionId(sessionId) };
+    await store.settleTask(late, opened as never, null);
+    expect((await shown(dm, messageId)).threads).toBe(0);
+  });
+
+  test("in a topic of that version is the work of the thread the topic is now, for what is moved there too", async () => {
+    const { dm, turnId, sessionId } = await asked();
+    await openedByPrevious(db, turnId, sessionId);
+    await endedByPrevious(db);
+    const { rows } = await client.query<{ id: string }>(
+      "UPDATE conversation_topics SET floor = false WHERE conversation_id = $1 RETURNING id",
+      [dm.conversationId],
+    );
+    await pass(dm);
+    expect(await threadsOf(dm)).toEqual([sessionId]);
+
+    const { receipt } = await dm.writeOnWeb("and this");
+    const topicId = await db.transaction((tx) =>
+      threadOfSession(tx, receipt.topicId, sessionId),
+    );
+    expect(topicId as string).toBe(rows[0]?.id as string);
+    expect(await threadsOf(dm)).toEqual([sessionId]);
   });
 });
 
@@ -244,7 +344,7 @@ describe("a message no session took is shown as failed", () => {
         "UPDATE conversation_turns SET web_effects_due = NULL WHERE id = $1",
         [turnId],
       );
-      await endedByV070(db);
+      await endedByPrevious(db);
       await pass(dm);
       expect(await effectOf(turnId)).toBeNull();
       expect(await shown(dm, receipt.inputId)).toMatchObject({

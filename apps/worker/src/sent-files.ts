@@ -7,6 +7,7 @@ import {
   type SentFilesResponse,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type CheckpointObjectStore,
   type WorkerGatewayClient,
@@ -49,7 +50,7 @@ export function pathRefusal(
     }
   };
   return paths.some(held)
-    ? "Refused: the path of one of these files has what looks like a secret in it, and such a file is not posted. None of them was taken. Say in your answer that a file stays in the session, without its name."
+    ? agentErrorJson(agentError("FILE_NAME_SECRET"))
     : null;
 }
 

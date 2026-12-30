@@ -152,7 +152,12 @@ describe.each(Object.keys(ROUTES))(
       };
       const first = await timed();
       expect(first.status).toBe(503);
-      expect(first.said).toStartWith("authorizer_unreachable: ");
+      expect(first.said).toMatch(
+        // No agent reads these two routes' words.
+        route === "model" || route === "git"
+          ? /^authorizer_unreachable: /
+          : /"code":"address_not_checked"/,
+      );
       expect(first.ms).toBeGreaterThanOrEqual(390);
       const second = await timed();
       expect(second.status).toBe(503);

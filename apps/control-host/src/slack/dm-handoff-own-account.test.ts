@@ -247,15 +247,18 @@ const reads = ({ threadTs, answerTs }: Ended) =>
       sharing: async () => "internal",
       channelSummary: async () => ({ outcome: "unknown_conversation" }),
     },
-    events: schema.createPostgresSessionReader(w.db),
     sharingOf: async () => "internal",
   });
 
 const read = async (
   ended: Ended,
-  { turnId, leaseId, runtimeId }: HeldTurn,
-  tool: "read_thread" | "read_task_progress" | "read_turns",
+  held: HeldTurn,
+  tool: "read_thread" | "find_work" | "read_turns",
 ) => {
+  const { turnId, leaseId, runtimeId } = held;
+  if (tool === "find_work") {
+    return (await h.call(held, tool, { id: ended.sessionId })).text;
+  }
   const answer = await reads(ended).call({
     turnId,
     leaseId: leaseId as ConversationTurnLeaseId,
@@ -282,7 +285,7 @@ const keptReads = (turnId: string, tools: string[]) =>
 const REQUEST = `Look into these: ${ANSWER}`;
 
 describe("a DM's turn after a task that used the person's own account", () => {
-  for (const tool of ["read_thread", "read_task_progress"] as const) {
+  for (const tool of ["read_thread", "find_work"] as const) {
     test(`hands nothing on once ${tool} gave the answer, and is told to open a task`, async () => {
       const ended = await endedTask({ ownAccount: true });
       expect(
@@ -337,7 +340,7 @@ describe("a DM's turn after a task that used the person's own account", () => {
     const turnId = await nextTurn(ended.topicId);
     const answer = await h.within(turnId, async (held) => {
       await read(ended, held, "read_thread");
-      await read(ended, held, "read_task_progress");
+      await read(ended, held, "find_work");
       return h.handOff(held, receiver, { request: REQUEST });
     });
     expect(answer).toMatchObject({ isError: false });
@@ -467,7 +470,7 @@ describe("a DM's turn after a task that used the person's own account", () => {
 /** The task a turn of the topic opens once it read the thread's last one. */
 async function opensTask(
   ended: Ended,
-  tool: "read_thread" | "read_task_progress" | null,
+  tool: "read_thread" | "find_work" | null,
 ): Promise<SessionId> {
   const turnId = await nextTurn(ended.topicId);
   const runs = randomUUID();
@@ -544,7 +547,7 @@ const handsOn = (sessionId: SessionId) =>
   callTool(w.db, h, sessionId, "hand_off_work", work());
 
 describe("a task a DM's turn opens", () => {
-  for (const tool of ["read_thread", "read_task_progress"] as const) {
+  for (const tool of ["read_thread", "find_work"] as const) {
     test(`asks the person first when the turn read the answer by ${tool}`, async () => {
       const task = await opensTask(await endedTask({ ownAccount: true }), tool);
       expect(await toolsOf(w.db, h, task)).toContain(CONFIRMED_HAND_OFF_TOOL);
@@ -568,7 +571,7 @@ describe("a task a DM's turn opens", () => {
 
   test("asks from its start, before its turn keeps which task it opened", async () => {
     const ended = await endedTask({ ownAccount: true });
-    const task = await opensTask(ended, "read_task_progress");
+    const task = await opensTask(ended, "find_work");
     await sql("DELETE FROM conversation_turn_sessions");
     expect(await handsOn(task)).toMatchObject({ isError: true });
   });

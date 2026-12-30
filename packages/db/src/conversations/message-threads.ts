@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import { fromTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { directSourceDeletedAt } from "./deleted-sources.ts";
+import { openedOnWebIn } from "./turn-sessions.ts";
 
 /**
  * Whether turn `turn` of `session` answers a message of the talk that is still
@@ -79,8 +80,8 @@ export async function threadUnderPost(
 
 /**
  * The thread of a talk's conversation whose work `sessionId` is: the one that
- * says so, the one whose Slack thread the session is linked to, or a new one
- * in no Slack thread yet.
+ * says so, the one whose Slack thread the session is linked to, the one whose
+ * web message opened it, or a new one in no Slack thread yet.
  */
 export async function threadOfSession(
   tx: Database,
@@ -102,7 +103,9 @@ export async function threadOfSession(
                 AND l.agent_id = th.agent_id
                 AND i.team_id = th.slack_team_id
                 AND l.channel_id = th.slack_channel_id
-                AND l.thread_id = th.slack_thread_ts)))
+                AND l.thread_id = th.slack_thread_ts))
+          OR (th.session_id IS NULL
+            AND ${openedOnWebIn(sql`th.id`)} = ${sessionId}::uuid))
         ORDER BY th.session_id NULLS LAST, th.created_at LIMIT 1`),
     )[0];
   let thread = await found();

@@ -6,6 +6,7 @@ import {
   readDmTalkResponseSchema,
   readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
+import { refusalNote } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
@@ -444,6 +445,7 @@ describe("여러 스레드가 함께 기다릴 때", () => {
     ];
     const waiting = new Set(["req_1", "req_2"]);
     const refusing = new Set<string>();
+    let settles: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     const work = (of: DmThread, id: string): Routes => ({
       ...workOf(of, { asks: [command(id, `run ${id}`)] }),
       [`GET /v1/sessions/${sessionOf(of)}/pending-requests`]: () =>
@@ -451,10 +453,11 @@ describe("여러 스레드가 함께 기다릴 때", () => {
           answerable: true,
           items: waiting.has(id) ? [command(id, `run ${id}`)] : [],
         }),
-      [`POST /v1/sessions/${sessionOf(of)}/answers`]: () => {
+      [`POST /v1/sessions/${sessionOf(of)}/answers`]: async () => {
         if (refusing.has(id))
           return apiError(409, "REQUEST_STALE", "stale", false);
         waiting.delete(id);
+        await settles?.promise;
         return json(202, {
           receipt_id: crypto.randomUUID(),
           receipt_status: "accepted",
@@ -479,10 +482,10 @@ describe("여러 스레드가 함께 기다릴 때", () => {
 
     refusing.add(first);
     await answer(first);
-    await waitFor(() => {
-      expect(cards(foot)).toEqual([first]);
-      expect(foot.textContent).toContain("이 요청은 더 이상 유효하지 않습니다");
-    });
+    expect((await refusalNote()).textContent).toContain(
+      "이 요청은 더 이상 유효하지 않습니다",
+    );
+    expect(cards(foot)).toEqual([first]);
 
     refusing.clear();
     await answer(first);
@@ -495,8 +498,14 @@ describe("여러 스레드가 함께 기다릴 때", () => {
       ).toBe(second);
     });
 
-    // With the last one answered nothing is left over the message box.
+    // While an answer is on its way its request stays, whatever the reads say.
+    settles = Promise.withResolvers<void>();
     await answer(second);
+    await waitFor(() => expect(waiting.has(second)).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(cards(foot)).toEqual([second]);
+    settles.resolve();
+    // With the last one answered nothing is left over the message box.
     await waitFor(() => {
       expect(cards(foot)).toEqual([]);
       expect(document.activeElement?.tagName).toBe("TEXTAREA");
@@ -527,6 +536,21 @@ describe("세션의 주소", () => {
     expect(stays.history.location.pathname).toBe(
       `/sessions/${sessionOf(work)}`,
     );
+  });
+
+  test("요청 하나로 온 링크는 스레드로 열려도 그 요청을 먼저 보인다", async () => {
+    const work = thread("결제 테스트 고치기", { group: "waiting" });
+    renderAt(`/sessions/${sessionOf(work)}#request=req_2`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        asks: [command("req_1", "git tag"), command("req_2", "bun run deploy")],
+        over: conversation,
+      }),
+    });
+    const side = await besideTalk();
+    await within(side).findByText(/bun run deploy/);
+    expect(side.textContent).not.toContain("git tag");
   });
 
   test("내 대화에 그 스레드가 없으면 세션 화면으로 열린다", async () => {

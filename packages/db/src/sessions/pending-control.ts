@@ -18,8 +18,6 @@ import type {
   PendingControlResult,
   RegisterPendingInput,
   RegisterPendingResult,
-  RequestParkInput,
-  RequestParkResult,
   SessionAllowInput,
   SessionAllowResult,
   WorkerFence,
@@ -69,7 +67,7 @@ import { drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
-import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
+import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
@@ -464,6 +462,7 @@ export function createPostgresWorkerPendingStore(
             transcriptBytes: checkpoint.transcriptBytes ?? null,
             ...runtimeColumns(checkpoint.runtime),
             remoteBaseCommit: checkpoint.remoteBaseCommit ?? null,
+            remoteBaseAttached: checkpoint.remoteBaseAttached ?? null,
             attemptId: fence.attemptId,
             turnId: turn.id,
             answersThrough: checkpoint.answersThrough,
@@ -576,7 +575,7 @@ export function createPostgresWorkerPendingStore(
         // Due at once: parked here, not at the next reconciler pass, which
         // would hold the slot for up to its interval.
         if (terms?.parkAfterMs === 0) {
-          await parkDueSession(tx, fence.sessionId);
+          await parkDueSession(tx, fence.sessionId, "no key update");
         }
         return {
           outcome: "registered",
@@ -645,7 +644,6 @@ export function createPostgresWorkerPendingStore(
                 : sessionAllowLasts(tx, {
                     attemptId: fence.attemptId,
                     inputHash: input.inputHash,
-                    olderWorker: input.olderWorker === true,
                   })
             }, false)`,
           })
@@ -1132,85 +1130,6 @@ export function createPostgresWorkerPendingStore(
           now,
         });
         return { outcome: "ok", reverted: true };
-      });
-    },
-
-    /**
-     * The worker's own turn is about to run past its deadline waiting on
-     * nobody but a person: the same system pause a timed park opens, named
-     * so the worker can cut, finalize and release under it. Asked again
-     * while that park is still the open pause, it names the same one.
-     */
-    requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult> {
-      const { fence } = input;
-      return db.transaction(async (tx) => {
-        const fenced = await acquireFence(tx, fence);
-        if (fenced.outcome !== "ok") return fenced;
-        const { session } = fenced;
-        const sequence = parseTurnSequence(input.turnId);
-        const [turn] =
-          sequence === null
-            ? []
-            : await tx
-                .select({ id: turns.id })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.sessionId, fence.sessionId),
-                    eq(turns.sequence, sequence),
-                    eq(turns.attemptId, fence.attemptId),
-                    inArray(turns.status, OPEN_TURN_STATUSES),
-                  ),
-                )
-                .limit(1);
-        if (!turn) return { outcome: "not_found" };
-        const [pause] =
-          session.admissionState === "pausing" &&
-          session.pauseReason === "awaiting_input"
-            ? await tx
-                .select({ id: receipts.id })
-                .from(receipts)
-                .where(openPauseReceipt(fence.sessionId))
-                .limit(1)
-            : [];
-        const open = await tx
-          .select({ answeredAt: pendingRequests.answeredAt })
-          .from(pendingRequests)
-          .where(
-            and(
-              eq(pendingRequests.turnId, turn.id),
-              eq(pendingRequests.attemptId, fence.attemptId),
-              isNull(pendingRequests.settledAt),
-              isNull(pendingRequests.parkedAt),
-            ),
-          );
-        const now = await dbNow(tx);
-        if (!leaseHeld(fenced.attempt, now)) {
-          return { outcome: "lease_expired" };
-        }
-        if (pause !== undefined) {
-          return { outcome: "ok", pauseControlId: pause.id };
-        }
-        if (session.admissionState !== "active") {
-          return {
-            outcome: "refused",
-            reason: `the session is ${session.admissionState}`,
-          };
-        }
-        if (open.length === 0) {
-          return { outcome: "refused", reason: "the turn waits on no request" };
-        }
-        // An answer already on its way would be cut off by the park.
-        if (open.some((row) => row.answeredAt !== null)) {
-          return {
-            outcome: "refused",
-            reason: "an answer has not been settled yet",
-          };
-        }
-        return {
-          outcome: "ok",
-          pauseControlId: await openSystemPark(tx, session, now),
-        };
       });
     },
   };

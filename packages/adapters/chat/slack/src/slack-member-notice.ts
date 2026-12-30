@@ -7,6 +7,7 @@ import type {
   MemberNoticeSettled,
   MemberNoticeStore,
 } from "@werft-ai/platform";
+import { ACCESS_WORDS } from "./slack-access-notice.ts";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
 import {
   SlackApiError,
@@ -19,6 +20,7 @@ import {
   HIDING_WORDS,
 } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { PACKAGE_WORDS } from "./slack-package-notice.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 import { escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
@@ -162,6 +164,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 앱 승인 열기",
             path: APPROVALS_PATH,
           };
+        case "member_access_ended":
+          return ACCESS_WORDS.ko(notice.facts);
         case "test":
           return {
             title: "시험 알림입니다",
@@ -169,6 +173,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.ko(notice);
         default:
           return HIDING_WORDS.ko(notice);
       }
@@ -264,6 +271,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             path: APPROVALS_PATH,
           };
         }
+        case "member_access_ended":
+          return ACCESS_WORDS.en(notice.facts);
         case "test":
           return {
             title: "This is a test notice",
@@ -271,6 +280,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.en(notice);
         default:
           return HIDING_WORDS.en(notice);
       }
@@ -361,6 +373,8 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack アプリの承認を開く",
             path: APPROVALS_PATH,
           };
+        case "member_access_ended":
+          return ACCESS_WORDS.ja(notice.facts);
         case "test":
           return {
             title: "テスト通知です",
@@ -368,6 +382,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
           };
+        case "malicious_package_found":
+        case "malicious_package_taken":
+          return PACKAGE_WORDS.ja(notice);
         default:
           return HIDING_WORDS.ja(notice);
       }

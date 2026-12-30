@@ -8,6 +8,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
+  createPostgresToldErrors,
   type Database,
   endEgressRequests,
   githubLendRefusal,
@@ -51,6 +52,10 @@ import {
   createEgressRequestEndsHandler,
   EGRESS_REQUEST_ENDS_PATH,
 } from "./egress-request-ends.ts";
+import {
+  createToldErrorsHandler,
+  EGRESS_TOLD_ERRORS_PATH,
+} from "./told-errors.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
@@ -449,10 +454,16 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const toldErrors = createToldErrorsHandler({
+    keep: createPostgresToldErrors(db).keepByToken,
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
     (request) => {
       const { pathname } = new URL(request.url);
+      if (pathname === EGRESS_TOLD_ERRORS_PATH) return toldErrors(request);
       if (pathname === EGRESS_FORWARD_PATH) return forward(request);
       if (pathname === EGRESS_ACCESSES_PATH) return accesses(request);
       if (pathname === EGRESS_REQUEST_ENDS_PATH) return requestEnds(request);

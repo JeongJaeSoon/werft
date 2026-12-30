@@ -7,7 +7,6 @@ import {
   rm,
   rmdir,
   stat,
-  writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import type {
@@ -45,7 +44,12 @@ import {
   type Secret,
 } from "./git-environment.ts";
 import { type Collected, collect, collectTail } from "./git-output.ts";
+import {
+  LOCAL_WORKSPACE_IDENTITY,
+  writeLocalExcludes,
+} from "./local-workspace.ts";
 import { messageOf } from "./message-of.ts";
+import { askOriginForMissing, mayLackContents } from "./promisor-remotes.ts";
 import {
   childOf,
   entriesIn,
@@ -91,6 +95,8 @@ export interface WorkspacePreparer {
    */
   attachRepositories?(input: {
     descriptor: WorkspaceDescriptor;
+    /** Those a restore has put in place already (`placedRepositories`). */
+    placed?: readonly string[] | undefined;
     signal: AbortSignal;
   }): Promise<AttachedRepositories>;
   /**
@@ -207,9 +213,12 @@ export type Git = (
  *   wedge the claim while the heartbeat keeps its lease alive.
  * Failures are reported with the URL and the credential replaced.
  *
- * Deliberately minimal: a clone takes whatever history the remote serves,
- * with no depth or size limit beyond the workspace volume's own.
- * Revisit when clone time starts eating the claim's lease budget.
+ * A clone takes every commit and folder the remote serves. Where the claim
+ * says `contents_on_demand` it leaves out the contents of files the checkout
+ * does not need. Git then downloads them from origin when a command reads
+ * them: for the session's git that is the proxy's repository route, which
+ * checks the session's access on each request, and the command fails when the
+ * download does.
  */
 export class GitWorkspace implements WorkspacePreparer {
   private instructions: PinnedInstructions = NOTHING_PINNED;
@@ -245,17 +254,23 @@ export class GitWorkspace implements WorkspacePreparer {
 
   /**
    * A fresh clone in place of whatever the root holds, which stays as it is
-   * until the clone has arrived.
+   * until the clone has arrived. A session without a repository starts from
+   * an empty one.
    */
   async replace(input: {
     descriptor: WorkspaceDescriptor;
     signal: AbortSignal;
   }): Promise<void> {
     const { repository } = input.descriptor;
-    if (repository === null) throw new Error("The session has no repository");
-    const { git, remote } = this.repositoryGit(repository, [], input.signal);
     this.instructions = NOTHING_PINNED;
-    await this.clone(git, remote, repository.branch, input.signal, true);
+    if (repository === null) {
+      for (const { path } of await entriesIn(this.root)) await removeTree(path);
+      return this.init(this.offlineGit([], input.signal), input.signal);
+    }
+    const { git, remote } = this.repositoryGit(repository, [], input.signal);
+    await this.clone(git, remote, repository.branch, input.signal, {
+      keepUntilCloned: true,
+    });
     // Not the session's branch when the remote no longer has that one.
     const head = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
     await this.pinCloned(git, head.stdout.trim(), input.signal);
@@ -341,7 +356,9 @@ export class GitWorkspace implements WorkspacePreparer {
         throw new Error(`Workspace ${this.root} refused: ${plan.reason}`);
       case "recreate":
       case "clone":
-        await this.clone(git, remote, plan.branch, input.signal);
+        await this.clone(git, remote, plan.branch, input.signal, {
+          contentsOnDemand: input.descriptor.repository.contents_on_demand,
+        });
         await this.pinCloned(git, plan.branch, input.signal);
         return plan.action;
       case "reuse": {
@@ -383,10 +400,12 @@ export class GitWorkspace implements WorkspacePreparer {
    * branch fetched to `refs/remotes/<id>/<branch>`. Runs once the checkout is in place, a restored one included.
    * Fetched as `fetchThroughMirror` does: the network is reached only from a
    * scratch mirror this worker just made, never with the checkout's own
-   * config, which the engine can write. One that fails is skipped.
+   * config, which the engine can write. One that fails is skipped. One in
+   * `placed` is only given its remote.
    */
   async attachRepositories(input: {
     descriptor: WorkspaceDescriptor;
+    placed?: readonly string[] | undefined;
     signal: AbortSignal;
   }): Promise<AttachedRepositories> {
     const attached: string[] = [];
@@ -396,7 +415,9 @@ export class GitWorkspace implements WorkspacePreparer {
       try {
         commits.set(
           repository.id,
-          await this.attachRepository(repository, input.signal),
+          input.placed?.includes(repository.id)
+            ? await this.addRemote(repository, input.signal)
+            : await this.attachRepository(repository, input.signal),
         );
         attached.push(repository.id);
       } catch (error) {
@@ -539,11 +560,29 @@ export class GitWorkspace implements WorkspacePreparer {
       clearInterval(sizer);
       await rm(scratch, { force: true, recursive: true });
     }
+    return this.addRemote(repository, signal);
+  }
+
+  /** The commit its branch, fetched already, is at. */
+  private async addRemote(
+    { id, url, branch }: AdditionalWorkspaceRepository,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const git: Git = (args) =>
+      runGit(args, {
+        cwd: this.root,
+        egressTraceId: this.egressTraceId(),
+        network: null,
+        overrides: [],
+        redact: redactor(url, splitSecret(url).secret),
+        signal,
+      });
     // The real URL, without a credential, as for origin: the engine sees
     // where the remote is but cannot reach it.
-    const added = await git(["remote", "add", id, remote.url]);
+    const remote = storableRepositoryUrl(url);
+    const added = await git(["remote", "add", id, remote]);
     if (added.code !== 0) {
-      await check(git(["remote", "set-url", id, remote.url]), "remote set-url");
+      await check(git(["remote", "set-url", id, remote]), "remote set-url");
     }
     const head = await git([
       "rev-parse",
@@ -578,14 +617,7 @@ export class GitWorkspace implements WorkspacePreparer {
     this.instructions = NOTHING_PINNED;
     if (input.restore !== null) return this.restored();
     const neutralized: Array<[string, string]> = [];
-    const git: Git = (args, options = {}) =>
-      runGit(args, {
-        cwd: options.cwd ?? this.root,
-        network: null,
-        overrides: neutralized,
-        redact: (text) => text,
-        signal: input.signal,
-      });
+    const git = this.offlineGit(neutralized, input.signal);
     const plan = planWorkspacePreparation({
       workspace: { repository: null },
       restore: null,
@@ -612,6 +644,20 @@ export class GitWorkspace implements WorkspacePreparer {
           `A workspace without a repository planned ${plan.action}`,
         );
     }
+  }
+
+  private offlineGit(
+    overrides: Array<[string, string]>,
+    signal: AbortSignal,
+  ): Git {
+    return (args, options = {}) =>
+      runGit(args, {
+        cwd: options.cwd ?? this.root,
+        network: null,
+        overrides,
+        redact: (text) => text,
+        signal,
+      });
   }
 
   private async init(git: Git, signal: AbortSignal): Promise<void> {
@@ -742,14 +788,21 @@ export class GitWorkspace implements WorkspacePreparer {
    * deleted, so an attempt stopped at any point leaves `interrupted`.
    *
    * With `keepUntilCloned` nothing is deleted before the clone has arrived,
-   * unless the volume cannot hold both.
+   * unless the volume cannot hold both. With `contentsOnDemand` only the files
+   * of the checkout are downloaded, and no older version of them.
    */
   private async clone(
     git: Git,
     remote: Remote,
     branch: string,
     signal: AbortSignal,
-    keepUntilCloned = false,
+    {
+      keepUntilCloned = false,
+      contentsOnDemand = false,
+    }: {
+      keepUntilCloned?: boolean;
+      contentsOnDemand?: boolean | undefined;
+    } = {},
   ): Promise<void> {
     signal.throwIfAborted();
     const gitDirectory = join(this.root, ".git");
@@ -779,6 +832,7 @@ export class GitWorkspace implements WorkspacePreparer {
           [
             "clone",
             "--quiet",
+            ...(contentsOnDemand ? ["--filter=blob:none"] : []),
             ...wanted,
             "--",
             remote.route ?? remote.url,
@@ -834,6 +888,11 @@ export class GitWorkspace implements WorkspacePreparer {
         "remote set-url",
       );
     }
+    if (contentsOnDemand) {
+      await askOriginForMissing((args) =>
+        check(git(args, { cwd: staging }), "config"),
+      );
+    }
     const stagedGit = join(staging, ".git");
     for (const { name, raw, path } of await entriesIn(staging)) {
       if (name === ".git") continue;
@@ -870,11 +929,15 @@ export class GitWorkspace implements WorkspacePreparer {
       }),
       "fetch",
     );
+    // The mirror is whole, so a checkout cloned without old contents takes
+    // them from it: git here has no way to origin to download them later.
+    const incomplete = await mayLackContents(join(this.root, ".git"));
     await check(
       git([
         "fetch",
         "--quiet",
         "--no-tags",
+        ...(incomplete ? ["--refetch"] : []),
         mirror,
         "+refs/heads/*:refs/remotes/origin/*",
       ]),
@@ -913,52 +976,6 @@ async function cloneStaged(root: string): Promise<boolean> {
     () => null,
   );
   return staging?.isDirectory() === true;
-}
-
-/**
- * What a session without a repository keeps out of its checkpoints, having
- * no `.gitignore` of its own: dependencies, caches and build output an
- * engine rebuilds, whose many small files would otherwise fill the bundle up
- * to its limit. A restore does not bring them back. Build output is left out
- * at the top only: a deeper folder of the same name (`src/build/`) is as
- * likely the engine's own source. `out/` stays in: it is where an engine
- * leaves what it made for the person.
- */
-const LOCAL_WORKSPACE_EXCLUDES = [
-  "node_modules/",
-  ".venv/",
-  "__pycache__/",
-  ".cache/",
-  "/dist/",
-  "/build/",
-  "/target/",
-  "/.next/",
-  "/.nuxt/",
-  "/.svelte-kit/",
-  "/.turbo/",
-  "/.gradle/",
-] as const;
-
-const LOCAL_WORKSPACE_IDENTITY = {
-  GIT_AUTHOR_EMAIL: "workspace@werft.invalid",
-  GIT_AUTHOR_NAME: "Werft workspace",
-  GIT_COMMITTER_EMAIL: "workspace@werft.invalid",
-  GIT_COMMITTER_NAME: "Werft workspace",
-};
-
-/**
- * Writes `LOCAL_WORKSPACE_EXCLUDES` into the `.git` an init or a restore
- * just made without a template. Neither leaves `info/` behind, so one that
- * exists was not made here and is refused rather than overwritten.
- */
-export async function writeLocalExcludes(root: string): Promise<void> {
-  const info = join(root, ".git", "info");
-  await mkdir(info);
-  await writeFile(
-    join(info, "exclude"),
-    LOCAL_WORKSPACE_EXCLUDES.map((pattern) => `${pattern}\n`).join(""),
-    { flag: "wx" },
-  );
 }
 
 /**

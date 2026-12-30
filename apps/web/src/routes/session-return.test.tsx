@@ -95,9 +95,9 @@ function quietStream(request: Request) {
 
 const open = (
   patch: Partial<SessionDetail> = {},
-  { answerable = true, items = [QUESTION] as unknown[] } = {},
+  { answerable = true, items = [QUESTION] as unknown[], hash = "" } = {},
 ) =>
-  renderAt(`/sessions/${SESSION_ID}`, {
+  renderAt(`/sessions/${SESSION_ID}${hash}`, {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
     [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, detail(patch)),
@@ -180,5 +180,29 @@ describe("세션 화면: 오래 비웠다가 열었을 때", () => {
     await waitFor(() =>
       expect(localStorage.getItem(SEEN)).toContain(SESSION_ID),
     );
+  });
+});
+
+describe("세션 화면: 요청 하나로 온 링크", () => {
+  const [asked] = QUESTION.questions;
+  const items = [
+    QUESTION,
+    {
+      ...QUESTION,
+      request_id: "req/2",
+      questions: [{ ...asked, prompt: "언제 배포할까요?" }],
+    },
+  ];
+
+  test("기다리는 요청이 여럿이면 링크가 가리킨 요청이 먼저 보인다", async () => {
+    open({}, { items, hash: `#request=${encodeURIComponent("req/2")}` });
+    expect(await screen.findByText("언제 배포할까요?")).toBeTruthy();
+    expect(screen.queryAllByText("버릴까요, 모아 둘까요?")).toHaveLength(0);
+  });
+
+  test("링크가 가리킨 요청이 끝났으면 기다리는 첫 요청이 보인다", async () => {
+    open({}, { items, hash: "#request=gone" });
+    expect(await screen.findByText("버릴까요, 모아 둘까요?")).toBeTruthy();
+    expect(screen.queryAllByText("언제 배포할까요?")).toHaveLength(0);
   });
 });

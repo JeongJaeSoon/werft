@@ -12,7 +12,7 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import { Check, ChevronDown, MessageSquare, Plus, X } from "lucide-react";
-import { type JSX, type KeyboardEvent, useRef, useState } from "react";
+import { type JSX, type KeyboardEvent, useId, useRef, useState } from "react";
 
 import { useBlockText } from "./text.ts";
 
@@ -52,6 +52,7 @@ export function MoveMenu({
 }: MoveMenuProps): JSX.Element {
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   const moved = useRef(false);
   const onCloseAutoFocus = (event: Event) => {
     if (!moved.current || focusMoved === undefined) return;
@@ -69,6 +70,9 @@ export function MoveMenu({
       aria-label={label}
       title={label}
       aria-disabled={disabled || undefined}
+      // The menu itself, not the window it is in: what a choice came to is
+      // said beside this button.
+      aria-controls={open ? menuId : undefined}
       className={cn(
         "size-6 flex-none text-muted-foreground max-md:size-8",
         !inSight &&
@@ -87,6 +91,7 @@ export function MoveMenu({
   };
   const choices = (
     <MoveChoices
+      id={menuId}
       threads={threads}
       current={current}
       opener={opener}
@@ -148,14 +153,18 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 function MoveChoices({
+  id,
   threads,
   current,
   opener,
   onMove,
-}: Pick<MoveMenuProps, "threads" | "current" | "opener" | "onMove">) {
+}: Pick<MoveMenuProps, "threads" | "current" | "opener" | "onMove"> & {
+  readonly id: string;
+}) {
   const { t } = useBlockText();
   return (
     <div
+      id={id}
       role="menu"
       aria-label={t("talk.move.menu")}
       className="flex max-h-80 flex-col gap-0.5 overflow-y-auto"

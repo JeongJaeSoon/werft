@@ -31,6 +31,7 @@ import {
   answersForLaterTurns,
   inputTexts,
   POSTS_OF_TURN,
+  TOLD_WORK_ELSEWHERE,
 } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -61,6 +62,7 @@ type MessageRow = {
   turn_id: ConversationTurnId | null;
   sources: unknown;
   told: unknown;
+  told_work_elsewhere: boolean | null;
   answer_posts: { team_id: string; channel_id: string; ts: string }[];
   threads: ConversationTopicId[];
 };
@@ -169,6 +171,7 @@ export async function talkMessages(
       )
       SELECT p.id, p.at, p.web, p.team_id, p.channel_id, p.ts,
         pt.slack_thread_ts AS thread_ts, an.id AS turn_id, an.sources, an.told,
+        an.told_work_elsewhere,
         COALESCE(an.posts, '[]'::jsonb) AS answer_posts,
         ARRAY(SELECT mt.topic_id::text FROM conversation_message_threads mt
           WHERE mt.message_id = p.id AND mt.moved_at IS NULL
@@ -176,7 +179,8 @@ export async function talkMessages(
       FROM picked p
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
-        SELECT ct.id, ct.sources, ct.told, (
+        SELECT ct.id, ct.sources, ct.told,
+          ${TOLD_WORK_ELSEWHERE} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
           FROM slack_outbox o
@@ -225,6 +229,7 @@ export async function talkMessages(
               text: answer.text,
               sources,
               elsewhere:
+                row.told_work_elsewhere === true ||
                 (row.turn_id !== null && channelsRead.has(row.turn_id)) ||
                 sources.some(
                   ({ place }) =>

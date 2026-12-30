@@ -17,11 +17,6 @@ export type AccountNeedStore = {
    */
   servers(call: AccountNeedCall): Promise<string[]>;
   /**
-   * The MCP servers a session with the assistant is without until its person
-   * connects an account of their own there, by name. None in any other.
-   */
-  toConnect(call: AccountNeedCall): Promise<string[]>;
-  /**
    * False when `server` is none of `servers`; again in a turn adds nothing.
    * With no other part answered (`answeredRest`), the thread is told whom the
    * work waits for in place of the turn's words.
@@ -29,4 +24,20 @@ export type AccountNeedStore = {
   note(
     call: AccountNeedCall & { server: string; answeredRest: boolean },
   ): Promise<boolean>;
+  /**
+   * The MCP servers the agent has on that nobody connected, or whose own
+   * account the person has to sign in to again, by name: in a channel's thread
+   * those alone that take no account of a person's own (`servers`). None for a
+   * turn no person of the company asked in Slack.
+   */
+  unconnected(call: AccountNeedCall): Promise<string[]>;
+  /**
+   * The turn stops for want of one of `unconnected`: the person who asked is
+   * told. `goes_on`: the work does by itself once it is connected; `told`: they
+   * have to ask again then. False when `server` is none of them; again in a
+   * turn adds nothing.
+   */
+  waitFor(
+    call: AccountNeedCall & { server: string },
+  ): Promise<"goes_on" | "told" | false>;
 };

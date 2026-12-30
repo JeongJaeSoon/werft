@@ -104,69 +104,26 @@ export const NOT_DECIDED =
 // The authorizer's reason_code for a public registry the agent has off.
 export const PACKAGES_OFF = "packages_off";
 /**
- * What a worker is told in place of an MCP server's 401. On that route only
- * this proxy writes a 401's body (its own other one is "egress token
- * refused"), so the name is the server's refusal and nothing an upstream
- * could forge.
- */
-export const MCP_SERVER_UNAUTHORIZED = "mcp_server_unauthorized";
-/**
- * What the agent is told of a refused credential, on every route, by the
- * authorizer's reason_code. Any other refusal names its receipt alone. The
- * agent may repeat it in an answer others see: it never names a person or
- * says that an account of theirs is what ended.
- */
-export const CREDENTIAL_REFUSAL_REASONS = new Map([
-  [
-    "attempt_outside_requester",
-    "connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session",
-  ],
-  [
-    "session_outside_requester",
-    "connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
-  ],
-  [
-    "credential_unavailable",
-    "this session has no account it can use on this MCP server now; do not call the server again in this turn, and say in your answer that it could not be used, without guessing why",
-  ],
-  [
-    "workspace_account_needs_reauth",
-    "the workspace's account on this MCP server has to be connected again by a workspace owner; do not call the server again in this turn, and say so in your answer",
-  ],
-  [
-    "agent_account_needs_reauth",
-    "the agent's account on this MCP server has to be connected again by a manager of the agent; do not call the server again in this turn, and say so in your answer",
-  ],
-  [
-    "workspace_server_unavailable",
-    "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
-  ],
-  [
-    "write_not_allowed",
-    "this tool writes, and the person has not allowed this very call: nothing was sent; an allow is for one call with exactly the input they were shown; if they denied it or nobody answered, do not call it again, and say in your answer what was not sent",
-  ],
-]);
-/**
- * What a packages_off refusal tells the worker, by the authorizer's
+ * Why a session has the public package registries off, by the authorizer's
  * `details.cause`. An authorizer from before causes sends none, and means
  * the switch.
  */
 export const PACKAGES_OFF_REASONS = new Map([
   [
     "switched_off",
-    "the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
+    "the public package registries are turned off for this agent in its settings",
   ],
   [
     "agent_paused",
-    "this session's agent is paused, and a paused agent's sessions do not reach the public package registries",
+    "this agent is paused, and a paused agent's sessions reach no registry",
   ],
   [
     "agent_deleted",
-    "this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+    "this agent was deleted, and a deleted agent's sessions reach no registry",
   ],
   [
     "no_agent",
-    "this session has no agent, so no switch turns the public package registries on for it; start a session with an agent that has them on",
+    "this session has no agent, whose settings could turn the registries on",
   ],
 ]);
 /**

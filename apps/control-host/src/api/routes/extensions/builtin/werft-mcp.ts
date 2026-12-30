@@ -18,7 +18,6 @@ import {
   type RepositoryCommandStore,
   repositoryCommandsPart,
   sendFilesPart,
-  statusPart,
   type ThreadFileLister,
   type ThreadPeopleReader,
   type ThreadPostChannels,
@@ -33,7 +32,6 @@ import {
   type WebPageReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
-  type WerftStatusStore,
   waitPart,
   webReadPart,
 } from "@werft-ai/platform";
@@ -41,7 +39,6 @@ import { installedWerftDocs } from "../../../werft-docs.ts";
 
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
-  statusStore: WerftStatusStore;
   progressNotes: ProgressNoteStore;
   threadPeople: ThreadPeopleReader;
   codeChannels: CodeChannelAsker;
@@ -58,6 +55,7 @@ export type WerftMcpPartDeps = {
   waitArms: WaitArmStore;
   waitReader: Pick<WaitGitHubReader, "readToArm">;
   waitEndTextOf: WaitEndText;
+  waitReadErrorOf: Parameters<typeof waitPart>[0]["readErrorOf"];
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
@@ -65,6 +63,8 @@ export type WerftMcpPartDeps = {
   ownRoutines: OwnRoutines;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
+  /** Where the screens an error names are; null when no console is known. */
+  consoleOrigin: string | null;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -80,13 +80,6 @@ export function werftMcpParts(
   return [
     // The installed documentation: search, and the pages as resources.
     docsPart(context, installedWerftDocs(), deps.responseLanguageOf),
-
-    // What this session's agent is connected to and may do.
-    statusPart(context, {
-      store: deps.statusStore,
-      authorization: deps.authorization,
-      accounts: deps.accountNeeds,
-    }),
 
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.
@@ -121,6 +114,8 @@ export function werftMcpParts(
             store: deps.waitArms,
             reader: deps.waitReader,
             endTextOf: deps.waitEndTextOf,
+            readErrorOf: deps.waitReadErrorOf,
+            consoleOrigin: deps.consoleOrigin,
           }),
         ]),
 

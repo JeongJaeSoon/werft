@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { mcpConfirmReplyOf, sha256Hex } from "@werft-ai/system/mcp-confirm";
 import {
   createFakeGoogleMcp,
@@ -170,11 +171,13 @@ describe("a server that asks before it runs a call", () => {
   });
 
   test("a refusal declines, and the model is told whose word it was and to go on without it", async () => {
-    const { call, fake } = await google(() => ({ refused: "They said no." }));
+    const { call, fake } = await google(() => ({
+      refused: agentError("REQUEST_DENIED", { fill: { how: "" } }),
+    }));
     const result = await call("create_file", { title: "a" });
     expect(result.isError).toBe(true);
     const text = JSON.stringify(result.content);
-    expect(text).toContain("They said no.");
+    expect(text).toContain("The user denied this request.");
     expect(text).toContain("Do not make this call again");
     expect(text).toContain("Go on with the rest of the task");
     expect(outcomes(fake)).toEqual(["refused", "asked", "declined"]);

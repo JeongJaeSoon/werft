@@ -68,7 +68,7 @@ export const sessionShareSchema = z
     }),
     audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
       description:
-        "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.",
+        "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). With `channel_members`, a `people` or `team` scope reaches only those of the named who are in the channel now, and `workspace` cannot be set until the channel is public. Absent for a private channel's session whose `scope` is `private`, and from a server older than the field.",
     }),
   })
   .strict();

@@ -1,562 +1,808 @@
 import { describe, expect, test } from "bun:test";
+import type { WorkspaceRole } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { createAuthorizationPolicy } from "../../../access-control/policy.ts";
-import { createWerftMcpServer } from "../server.ts";
-import {
-  statusPart,
-  WERFT_STATUS_TOOL,
-  type WerftStatusFacts,
-  werftStatusOf,
-} from "./status.ts";
+import type {
+  StatusAsk,
+  StatusConnections,
+  StatusStopped,
+  WerftStatusStore,
+} from "../../ports/status-store.ts";
+import { STATUS_ABOUT_VALUES, statusTool } from "./status.ts";
 
-const WORKSPACE = "6f1f3b1e-0000-4000-8000-000000000001";
-const AGENT = "6f1f3b1e-0000-4000-8000-0000000000a1";
-const INSIDER = "6f1f3b1e-0000-4000-8000-0000000000b1";
-const OUTSIDER = "6f1f3b1e-0000-4000-8000-0000000000b2";
-const PRIVATE_CONVERSATION = "6f1f3b1e-0000-4000-8000-0000000000c1";
-const OTHER_PRIVATE_CONVERSATION = "6f1f3b1e-0000-4000-8000-0000000000c2";
-const PUBLIC_CONVERSATION = "6f1f3b1e-0000-4000-8000-0000000000c3";
+const WORKSPACE = crypto.randomUUID();
+const AGENT = crypto.randomUUID();
+const MANAGER = crypto.randomUUID();
+const OWNER = crypto.randomUUID();
+const TEAMMATE = crypto.randomUUID();
+const ADDED = crypto.randomUUID();
+const MEMBER = crypto.randomUUID();
+const GONE = crypto.randomUUID();
+const SECRET_CHANNEL = crypto.randomUUID();
+const OTHER_CHANNEL = crypto.randomUUID();
+const AT = new Date("2026-12-28T00:00:00.000Z");
 
-function factsFor(
-  requesterUserId: string | null,
-  change: Partial<WerftStatusFacts> = {},
-): WerftStatusFacts {
-  return {
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
-    requesterUserId,
-    // The requester's own DM unless a test moves it.
-    replyTo:
-      requesterUserId === null
-        ? null
-        : { kind: "dm", personUserId: requesterUserId, alone: true },
-    github: {
-      app: true,
-      agentEnabled: true,
-      repositories: [{ owner: "acme", name: "api" }],
+const place = {
+  workspaceId: WORKSPACE,
+  agentId: AGENT,
+  sessionId: "session-1",
+  topicId: null,
+  outsiders: false,
+  opens: true,
+} satisfies Omit<StatusAsk, "alone">;
+
+const connections: StatusConnections = {
+  github: {
+    app: true,
+    agentEnabled: true,
+    repositories: [{ owner: "acme", name: "api" }],
+    approveReviews: "on",
+    runWorkflows: "off_for_agent",
+    mergePullRequests: "off_for_workspace",
+  },
+  slack: {
+    app: true,
+    identity: true,
+    channels: [
+      {
+        conversationId: crypto.randomUUID(),
+        channelId: "C0PUBLIC",
+        name: "general",
+        private: false,
+        listen: "free",
+      },
+      {
+        conversationId: SECRET_CHANNEL,
+        channelId: "C0SECRET",
+        name: "launch-plans",
+        private: true,
+        listen: "mention",
+      },
+      {
+        conversationId: OTHER_CHANNEL,
+        channelId: "C0OTHER",
+        name: "board",
+        private: true,
+        listen: "free",
+      },
+      {
+        conversationId: null,
+        channelId: "C0NEW",
+        name: null,
+        private: true,
+        listen: "free",
+      },
+    ],
+  },
+  mcpServers: [
+    { name: "linear", state: "connected" },
+    { name: "notion", state: "sign_in_needed" },
+    { name: "sentry", state: "left_out" },
+  ],
+  skills: [{ name: "review", scope: "workspace" }],
+  tools: ["Read", "Bash"],
+};
+
+const refused = (
+  host: string,
+  id: string,
+  still: StatusStopped["still"],
+): StatusStopped => ({
+  error: {
+    ...agentError("ADDRESS_NOT_ALLOWED", { fill: { host } }),
+    id,
+  },
+  at: AT,
+  still,
+});
+const STOPPED = [
+  refused("api.stripe.com", "e_00000001", true),
+  refused("opened.example", "e_00000002", false),
+];
+
+const budgetOf = (
+  spent: number,
+  costUsd = 100,
+): Awaited<ReturnType<WerftStatusStore["budget"]>> => ({
+  limit: { costUsd },
+  revision: null,
+  unpricedModel: null,
+  usage: {
+    periodStart: "2026-12-01",
+    timeZone: "UTC",
+    agentStopPercent: 80,
+    estimatedCallCount: 0,
+    costUsd: {
+      spent,
+      converted: 0,
+      convertedInWorkspace: false,
+      reserved: 0,
+      agentStopped: spent >= costUsd * 0.8,
+      stopped: spent >= costUsd,
     },
-    slack: {
-      app: true,
-      identity: true,
-      channels: [
+    tokens: { spent: 0, reserved: 0 },
+  },
+});
+
+function storeOf(over: Partial<WerftStatusStore> = {}) {
+  const asked: (keyof WerftStatusStore)[] = [];
+  const store: WerftStatusStore = {
+    connections: async () => connections,
+    stopped: async () => STOPPED,
+    stoppedOf: async (_ask, id) =>
+      STOPPED.find(({ error }) => error.id === id) ?? null,
+    packages: async () => ({ enabled: true, minReleaseAgeDays: 7 }),
+    addresses: async () => ({
+      entries: [
         {
-          conversationId: PUBLIC_CONVERSATION,
-          channelId: "C0PUBLIC",
-          name: "general",
-          private: false,
-          listen: "free",
+          host: "api.linear.app",
+          port: 443,
+          kind: "allow",
+          methods: ["GET"],
+          pathPatterns: ["/v1/*"],
+          forWorkspace: true,
         },
         {
-          conversationId: PRIVATE_CONVERSATION,
-          channelId: "C0SECRET",
-          name: "launch-plans",
-          private: true,
-          listen: "mention",
-        },
-        {
-          conversationId: OTHER_PRIVATE_CONVERSATION,
-          channelId: "C0OTHER",
-          name: "board",
-          private: true,
-          listen: "free",
-        },
-        {
-          conversationId: null,
-          channelId: "C0NEW",
-          name: null,
-          private: true,
-          listen: "free",
+          host: "blocked.example",
+          port: 443,
+          kind: "block",
+          methods: null,
+          pathPatterns: [],
+          forWorkspace: false,
         },
       ],
-    },
-    workspaceMcpServers: ["linear"],
-    skills: [{ name: "review", scope: "workspace" }],
-    tools: ["Read", "Bash"],
-    ...change,
+      publicWebRead: false,
+    }),
+    secrets: async () => [
+      {
+        name: "Stripe",
+        variables: ["STRIPE_KEY"],
+        addresses: ["api.stripe.com:443"],
+        set: true,
+      },
+    ],
+    budget: async () => budgetOf(10),
+    approvals: async () => [
+      {
+        what: "Bash",
+        kind: "permission",
+        since: AT,
+        who: ["requester", "agent_team"],
+      },
+    ],
+    waits: async () => [
+      {
+        for: "pr_checks",
+        on: "acme/api@abc",
+        note: "merge it",
+        state: "waiting",
+        since: AT,
+        until: AT,
+      },
+    ],
+    session: async () => ({
+      status: "running",
+      admission: "open",
+      pauseReason: null,
+      startedAt: AT,
+      lastActiveAt: AT,
+    }),
+    ...over,
   };
+  for (const name of Object.keys(store) as (keyof WerftStatusStore)[]) {
+    const read = store[name] as (...args: unknown[]) => Promise<never>;
+    store[name] = ((...args: unknown[]) => {
+      asked.push(name);
+      return read(...args);
+    }) as never;
+  }
+  return { store, asked };
 }
 
-// The insider administers the agent; only C0SECRET has them as a member
-// unless `member` says otherwise. `pending` holds every channel's check, or
-// the ones it names.
-function policy(
-  options: {
-    fails?: boolean;
-    pending?: boolean | string[];
-    member?: string[];
-    inline?: string[];
-    asked?: string[];
-    // Collects the decisions kept; "down" is a log that cannot keep one.
-    kept?: [string, string, string, boolean | undefined][] | "down";
-  } = {},
-) {
-  const { kept } = options;
-  const member = options.member ?? ["C0SECRET"];
-  const isPending = (channelId: string) =>
-    options.pending === true ||
-    (Array.isArray(options.pending) && options.pending.includes(channelId));
-  return createAuthorizationPolicy({
-    ...(kept === undefined
-      ? {}
-      : {
-          decisions: {
-            async record({ request, decision, ordinary }) {
-              if (kept === "down") throw new Error("log down");
-              kept.push([
-                request.action,
-                decision.outcome,
-                request.request_id,
-                ordinary,
-              ]);
-            },
-          },
-        }),
+const member = (channelId: string, userId: string) =>
+  channelId === "C0SECRET" && userId !== MEMBER ? "member" : "not_member";
+
+/** The policy the console asks, over who is what. */
+const policy = (
+  over: { managers?: string[]; pending?: boolean; down?: Error } = {},
+) =>
+  createAuthorizationPolicy({
+    identity: {
+      async reread({ principal }) {
+        const { id } = principal as { id: string };
+        if (id === GONE) return { status: "inactive" } as never;
+        const role: WorkspaceRole =
+          id === OWNER ? "owner" : ("member" as WorkspaceRole);
+        return {
+          status: "ok",
+          principal: { ...principal, role } as typeof principal,
+        };
+      },
+    },
     agents: {
       async agentOf(_workspaceId, resource) {
-        if (options.fails) throw new Error("store down");
+        if (over.down) throw over.down;
         return resource.kind === "agent" ? resource.id : null;
       },
-      relationTo: async (_workspaceId, agentId, userId) =>
-        agentId === AGENT && userId === INSIDER ? "manager" : null,
+      relationTo: async (_workspaceId, _agentId, userId) =>
+        (over.managers ?? [MANAGER]).includes(userId)
+          ? "manager"
+          : userId === TEAMMATE || userId === ADDED
+            ? "team_member"
+            : null,
     },
     sessions: {
-      async visibleTo() {
-        return true;
-      },
-      async originOf() {
+      visibleTo: async () => true,
+      originOf: async () => {
         throw new Error("not used");
       },
       cleanedUp: async () => null,
       hiddenByAdmin: async () => false,
-      async privateChannels() {
-        options.asked?.push("privateChannels");
-        return [
-          {
-            conversationId: PRIVATE_CONVERSATION,
-            agentId: AGENT,
-            channelId: "C0SECRET",
-          },
-          {
-            conversationId: OTHER_PRIVATE_CONVERSATION,
-            agentId: AGENT,
-            channelId: "C0OTHER",
-          },
-        ];
-      },
-    },
+      privateChannels: async () => [
+        {
+          conversationId: SECRET_CHANNEL,
+          agentId: AGENT,
+          channelId: "C0SECRET",
+        },
+        {
+          conversationId: OTHER_CHANNEL,
+          agentId: AGENT,
+          channelId: "C0OTHER",
+        },
+      ],
+    } as never,
     channelMembers: {
-      async isMember({ channelId, userId }) {
-        options.inline?.push(channelId);
-        return member.includes(channelId) && userId === INSIDER;
-      },
-      async membership({ channelId, userId }) {
-        return member.includes(channelId) && userId === INSIDER
-          ? "member"
-          : "not_member";
-      },
-      async cachedMembership({ channelId, userId }) {
-        if (isPending(channelId)) return "pending";
-        return member.includes(channelId) && userId === INSIDER
-          ? "member"
-          : "not_member";
-      },
-      async answerMembership({ channelId, userId }) {
-        return member.includes(channelId) && userId === INSIDER
-          ? "member"
-          : "not_member";
-      },
+      isMember: async ({ channelId, userId }) =>
+        member(channelId, userId) === "member",
+      membership: async ({ channelId, userId }) => member(channelId, userId),
+      cachedMembership: async ({ channelId, userId }) =>
+        over.pending ? "pending" : member(channelId, userId),
+      answerMembership: async ({ channelId, userId }) =>
+        member(channelId, userId),
     },
+    ...(over.down && { storageUnavailable: (error) => error === over.down }),
   });
+
+type Answer = Record<string, unknown> & { isError?: boolean };
+
+const asking =
+  (
+    ask: Partial<StatusAsk> | null,
+    over: Partial<WerftStatusStore> = {},
+    authorization = policy(),
+  ) =>
+  async (args: Record<string, unknown> = {}): Promise<Answer> => {
+    const { store } = storeOf(over);
+    const answer = await statusTool<{ requestId: string }>({
+      store,
+      authorization,
+      askOf: async () =>
+        ask === null ? null : { ...place, alone: null, ...ask },
+      version: "v9.9.9",
+      consoleOrigin: "https://werft.example",
+    }).call(args, { requestId: "request-1" });
+    return answer.isError
+      ? { ...JSON.parse(answer.content[0]?.text ?? ""), isError: true }
+      : (answer.structuredContent ?? {});
+  };
+
+/** Who reads the answer, each way an answer can be read. */
+const READERS = {
+  channel: { alone: null },
+  "channel, not all of whom may open the session": {
+    alone: null,
+    opens: false,
+  },
+  "member alone": { alone: MEMBER },
+  "someone who left": { alone: GONE },
+  "added team alone": { alone: ADDED },
+  "managing team alone": { alone: TEAMMATE },
+  "manager alone": { alone: MANAGER },
+  "owner alone": { alone: OWNER },
+  "someone from outside": { alone: null, outsiders: true, opens: false },
+  // Whatever else is said of them, someone from outside reads it too.
+  "manager, and someone from outside": { alone: MANAGER, outsiders: true },
+} as const satisfies Record<string, Partial<StatusAsk>>;
+type Reader = keyof typeof READERS;
+
+const INSIDE = (Object.keys(READERS) as Reader[]).filter(
+  (reader) => !reader.includes("outside"),
+);
+const MANAGERS: Reader[] = ["manager alone", "owner alone"];
+const TEAMS: Reader[] = [
+  "added team alone",
+  "managing team alone",
+  ...MANAGERS,
+];
+const OPENS = INSIDE.filter((reader) => !reader.includes("not all"));
+const EVERYONE = Object.keys(READERS) as Reader[];
+
+/** Who is told each field, by its place in an answer; `*` is any of a list. */
+const FIELDS: Record<string, readonly Reader[]> = {
+  "connections.github.state": EVERYONE,
+  "connections.slack.state": EVERYONE,
+  "connections.werft_version": INSIDE,
+  "connections.names": INSIDE,
+  "connections.github.app": INSIDE,
+  "connections.github.agent": INSIDE,
+  "connections.github.approve_reviews": INSIDE,
+  "connections.github.run_workflows": INSIDE,
+  "connections.github.merge_pull_requests": INSIDE,
+  "connections.github.repositories": INSIDE,
+  "connections.github.repositories.*": TEAMS,
+  "connections.slack.app": INSIDE,
+  "connections.slack.channels": INSIDE,
+  "connections.slack.channels.*": TEAMS,
+  "connections.mcp_servers.servers": INSIDE,
+  "connections.mcp_servers.servers.*": TEAMS,
+  "connections.skills.skills": INSIDE,
+  "connections.skills.skills.*": TEAMS,
+  "connections.tools.tools": INSIDE,
+  "connections.tools.tools.*": TEAMS,
+  "network.refused_here": OPENS,
+  "network.refused_here.*": OPENS,
+  "network.allowed.public_web_read": TEAMS,
+  "network.allowed.addresses": TEAMS,
+  "network.allowed.addresses.*": TEAMS,
+  "network.allowed.blocked": TEAMS,
+  "network.allowed.blocked.*": TEAMS,
+  "packages.release_age_days": INSIDE,
+  "packages.refused_here": OPENS,
+  "packages.refused_here.*": OPENS,
+  "secrets.note": MANAGERS,
+  "secrets.secrets": MANAGERS,
+  "secrets.secrets.*": MANAGERS,
+  "budget.limit_usd": TEAMS,
+  "budget.spent_usd": TEAMS,
+  "budget.held_usd": TEAMS,
+  "budget.month_from": TEAMS,
+  "budget.time_zone": TEAMS,
+  "budget.work_you_start_yourself": TEAMS,
+  "approvals.requests": OPENS,
+  "approvals.requests.*": OPENS,
+  "waits.waits": OPENS,
+  "waits.waits.*": OPENS,
+  "session.id": OPENS,
+  "session.started_at": OPENS,
+  "session.last_active_at": OPENS,
+  "session.stopped_here": OPENS,
+  "session.stopped_here.*": OPENS,
+};
+/** What says nothing of the agent: how a part stands, and where to change it. */
+const SAID_OF_THE_PART = /(^|\.)(about|state|reason|setup)$/;
+
+/** Every field of `answer`; what stands in a list or an entry is one with it. */
+function fieldsOf(about: string, answer: object): string[] {
+  const walk = (path: string, value: unknown): string[] => {
+    if (Array.isArray(value)) {
+      return [path, ...(value.length > 0 ? [`${path}.*`] : [])];
+    }
+    const whole = path.split(".").length > 2 || path.endsWith(".setup");
+    if (value === null || typeof value !== "object" || whole) return [path];
+    return Object.entries(value).flatMap(([key, each]) =>
+      walk(`${path}.${key}`, each),
+    );
+  };
+  return Object.entries(answer).flatMap(([key, value]) =>
+    walk(`${about}.${key}`, value),
+  );
 }
 
-const status = (facts: WerftStatusFacts, authorization = policy()) =>
-  werftStatusOf({ authorization, version: "v9.9.9" }, facts, "request-1");
+/** The fields nobody has said who is told of. */
+const undecidedOf = (fields: readonly string[]) =>
+  fields.filter((field) => !(field in FIELDS) && !SAID_OF_THE_PART.test(field));
 
-describe("the status tool", () => {
-  test("someone inside the agent sees its repositories, public channels and the private channels they are a member of", async () => {
-    const answer = await status(factsFor(INSIDER));
-    expect(answer.details).toBe("shown");
-    expect(answer.github).toMatchObject({
-      state: "connected",
-      repositories: ["acme/api"],
-    });
-    expect(answer.slack.channels?.map((channel) => channel.id)).toEqual([
-      "C0PUBLIC",
-      "C0SECRET",
-    ]);
-    expect(answer).not.toHaveProperty("incomplete");
-  });
+/** Words only one thing would put in an answer, and who may read them. */
+const WORDS: Record<string, readonly Reader[]> = {
+  "acme/api": TEAMS,
+  general: TEAMS,
+  C0PUBLIC: TEAMS,
+  notion: TEAMS,
+  linear: TEAMS,
+  "review-skill": TEAMS,
+  AskUserQuestion: TEAMS,
+  "api.stripe.com": OPENS,
+  "left-pad-refused": OPENS,
+  e_00000001: OPENS,
+  "Bash-waits": OPENS,
+  "merge it": OPENS,
+  "acme/waited": OPENS,
+  "session-1": OPENS,
+  "paused-because": OPENS,
+  "api.linear.app": TEAMS,
+  "blocked.example": TEAMS,
+  STRIPE_KEY: MANAGERS,
+  "keys.example": MANAGERS,
+  "Stripe live": MANAGERS,
+  "v9.9.9": INSIDE,
+};
 
-  // 94S-2270 (Architect answer): a model's tool call never sends Slack a
-  // question. A private channel whose members are not cached is left out,
-  // and the answer says only that it may be incomplete.
-  test("a private channel not yet confirmed is left out, the answer says incomplete, and Slack is not asked", async () => {
-    const inline: string[] = [];
-    const answer = await status(
-      factsFor(INSIDER),
-      policy({ pending: true, inline }),
-    );
-    expect(answer.slack.channels?.map((channel) => channel.id)).toEqual([
-      "C0PUBLIC",
-    ]);
-    expect(answer.incomplete).toBe(true);
-    expect(inline).toEqual([]);
-  });
-
-  // 94S-2292 (Architect, 2026-11-26): membership is the requester's, and
-  // the place the answer goes is looked at too. A private channel is named
-  // only in that channel itself or in the requester's own DM.
-  describe("names a private channel only where the answer goes", () => {
-    const shownIn = async (
-      replyTo: WerftStatusFacts["replyTo"],
-      authorization = policy(),
-    ) => {
-      const answer = await status(
-        factsFor(INSIDER, { replyTo }),
-        authorization,
-      );
-      expect(answer.details).toBe("shown");
-      return answer.slack.channels?.map((channel) => channel.id);
-    };
-
-    test("the requester's own DM: every private channel they are a member of", async () => {
-      expect(
-        await shownIn({
-          kind: "dm",
-          personUserId: INSIDER.toUpperCase(),
-          alone: true,
+const EVERYTHING: Partial<WerftStatusStore> = {
+  connections: async () => ({
+    ...connections,
+    skills: [{ name: "review-skill", scope: "workspace" }],
+    tools: ["Read", "AskUserQuestion"],
+  }),
+  stopped: async () => [
+    ...STOPPED,
+    {
+      error: {
+        ...agentError("PACKAGES_OFF", {
+          fill: { host: "left-pad-refused" } as never,
         }),
-      ).toEqual(["C0PUBLIC", "C0SECRET"]);
-    });
+        message: "left-pad-refused",
+        id: "e_00000003",
+      },
+      at: AT,
+      still: true,
+    },
+  ],
+  secrets: async () => [
+    {
+      name: "Stripe live",
+      variables: ["STRIPE_KEY"],
+      addresses: ["keys.example:443"],
+      set: true,
+    },
+  ],
+  approvals: async () => [
+    { what: "Bash-waits", kind: "permission", since: AT, who: ["requester"] },
+  ],
+  waits: async () => [
+    {
+      for: "pr_checks",
+      on: "acme/waited@abc",
+      note: "merge it",
+      state: "waiting",
+      since: AT,
+      until: AT,
+    },
+  ],
+  session: async () => ({
+    status: "running",
+    admission: "paused",
+    pauseReason: "paused-because",
+    startedAt: AT,
+    lastActiveAt: AT,
+  }),
+};
 
-    // Coordinator (2026-11-27): a DM counts only while no one else may read
-    // the session; a shared one is a place whose readers are not known.
-    test("the requester's own DM shared with someone: no private channel, and again once unshared", async () => {
-      const dm = { kind: "dm", personUserId: INSIDER } as const;
-      expect(await shownIn({ ...dm, alone: true })).toEqual([
-        "C0PUBLIC",
-        "C0SECRET",
-      ]);
-      expect(await shownIn({ ...dm, alone: false })).toEqual(["C0PUBLIC"]);
-      expect(await shownIn({ ...dm, alone: true })).toEqual([
-        "C0PUBLIC",
-        "C0SECRET",
-      ]);
-    });
-
-    test("the requester's own DM, a member of both private channels: both", async () => {
-      expect(
-        await shownIn(
-          { kind: "dm", personUserId: INSIDER, alone: true },
-          policy({ member: ["C0SECRET", "C0OTHER"] }),
+describe("[보안] who is told what of an agent's standing", () => {
+  for (const [reader, ask] of Object.entries(READERS) as [
+    Reader,
+    Partial<StatusAsk>,
+  ][]) {
+    test(`${reader}: each field, and each word in every way of asking`, async () => {
+      const get = asking(ask, EVERYTHING);
+      const parts = await Promise.all(
+        STATUS_ABOUT_VALUES.map(
+          async (about) => [about, await get({ about })] as const,
         ),
-      ).toEqual(["C0PUBLIC", "C0SECRET", "C0OTHER"]);
-    });
+      );
+      const fields = parts.flatMap(([about, told]) =>
+        told.state === "not_told_here" ? [] : fieldsOf(about, told),
+      );
+      expect(undecidedOf(fields)).toEqual([]);
+      expect(fields.filter((field) => field in FIELDS).sort()).toEqual(
+        Object.keys(FIELDS)
+          .filter((field) => FIELDS[field]?.includes(reader))
+          .sort(),
+      );
 
-    test("that private channel itself: it, and no other private channel the requester is a member of", async () => {
-      expect(
-        await shownIn(
-          {
-            kind: "channel",
-            conversationId: PRIVATE_CONVERSATION.toUpperCase(),
-          },
-          policy({ member: ["C0SECRET", "C0OTHER"] }),
-        ),
-      ).toEqual(["C0PUBLIC", "C0SECRET"]);
-    });
-
-    test("a public channel, someone else's DM, or no conversation, the requester a confirmed member of both: no private channel", async () => {
-      for (const replyTo of [
-        { kind: "channel", conversationId: PUBLIC_CONVERSATION },
-        { kind: "dm", personUserId: OUTSIDER, alone: true },
-        null,
-      ] as const) {
-        expect(
-          await shownIn(replyTo, policy({ member: ["C0SECRET", "C0OTHER"] })),
-        ).toEqual(["C0PUBLIC"]);
+      const inFull = JSON.stringify(parts);
+      const inShort = JSON.stringify(await get());
+      const byId = JSON.stringify(await get({ error: "e_00000001" }));
+      for (const [word, readers] of Object.entries(WORDS)) {
+        const may = readers.includes(reader);
+        expect([word, inFull.includes(word)]).toEqual([word, may]);
+        if (may) continue;
+        expect([word, inShort.includes(word)]).toEqual([word, false]);
+        // The id asked for is said back; that it is of an error is not.
+        if (word === "e_00000001") continue;
+        expect([word, byId.includes(word)]).toEqual([word, false]);
       }
     });
+  }
 
-    test("another private channel still being checked does not make that channel's answer incomplete", async () => {
-      const answer = await status(
-        factsFor(INSIDER, {
-          replyTo: { kind: "channel", conversationId: PRIVATE_CONVERSATION },
-        }),
-        policy({ pending: ["C0OTHER"] }),
-      );
-      expect(answer.slack.channels?.map((channel) => channel.id)).toEqual([
-        "C0PUBLIC",
-        "C0SECRET",
-      ]);
-      expect(answer).not.toHaveProperty("incomplete");
-    });
-
-    test("a public channel, someone else's DM, or no conversation: no private channel, though the requester is a member, and none is asked about", async () => {
-      for (const replyTo of [
-        { kind: "channel", conversationId: PUBLIC_CONVERSATION },
-        { kind: "dm", personUserId: OUTSIDER, alone: true },
-        null,
-      ] as const) {
-        const asked: string[] = [];
-        const answer = await status(
-          factsFor(INSIDER, { replyTo }),
-          policy({ pending: true, asked }),
-        );
-        expect(answer.slack.channels?.map((channel) => channel.id)).toEqual([
-          "C0PUBLIC",
-        ]);
-        // Nothing left out could have been shown here, so none is pending.
-        expect(answer).not.toHaveProperty("incomplete");
-        expect(asked).toEqual([]);
-        const text = JSON.stringify(answer);
-        for (const hidden of ["C0SECRET", "launch-plans", "C0OTHER", "board"]) {
-          expect(text).not.toContain(hidden);
-        }
-      }
-    });
-
-    test("another private channel: not the one the requester is a member of, nor that one while they are not its member", async () => {
-      expect(
-        await shownIn({
-          kind: "channel",
-          conversationId: OTHER_PRIVATE_CONVERSATION,
-        }),
-      ).toEqual(["C0PUBLIC"]);
-    });
-
-    test("that private channel itself, not yet confirmed: left out and incomplete", async () => {
-      const answer = await status(
-        factsFor(INSIDER, {
-          replyTo: { kind: "channel", conversationId: PRIVATE_CONVERSATION },
-        }),
-        policy({ pending: ["C0SECRET"] }),
-      );
-      expect(answer.slack.channels?.map((channel) => channel.id)).toEqual([
-        "C0PUBLIC",
-      ]);
-      expect(answer.incomplete).toBe(true);
-    });
-  });
-
-  test("someone outside the agent sees each state and where to set it up, and no name", async () => {
-    const answer = await status(factsFor(OUTSIDER));
-    expect(answer.details).toBe("hidden");
-    expect(answer.github.state).toBe("connected");
-    expect(answer.slack.state).toBe("connected");
-    expect("repositories" in answer.github).toBe(false);
-    expect("channels" in answer.slack).toBe(false);
-    expect(answer.github.setup.path).toBe(`/agents/${AGENT}?tab=github`);
-    expect(answer.mcp_servers.setup.path).toBe(`/agents/${AGENT}?tab=mcp`);
-    expect(answer.skills.setup.path).toBe(`/agents/${AGENT}?tab=skills`);
-    expect(answer.mcp_servers.setup.menu).toBe(
-      "Settings > Connections & tools > MCP servers, then Agents > this agent > MCP servers",
-    );
-    expect(answer.skills.setup.menu).toBe(
-      "Settings > Connections & tools > Skill library, then Agents > this agent > Skills",
-    );
-    expect(answer.tools.setup.menu).toBe(
-      "Agents > this agent > Change history",
-    );
-    expect(answer.tools.setup.path).toBe(`/agents/${AGENT}?tab=history`);
-    const text = JSON.stringify(answer);
-    for (const name of ["acme/api", "general", "launch-plans", "board"]) {
-      expect(text).not.toContain(name);
-    }
-  });
-
-  test("whether the details were handed over is kept under the tool call's request: an ordinary allow for the insider, a refusal for the outsider", async () => {
-    const kept: [string, string, string, boolean | undefined][] = [];
-    const authorization = policy({ kept });
-    expect((await status(factsFor(INSIDER), authorization)).details).toBe(
-      "shown",
-    );
-    expect((await status(factsFor(OUTSIDER), authorization)).details).toBe(
-      "hidden",
-    );
-    expect(kept).toEqual([
-      ["agent.read", "allow", "request-1", true],
-      ["agent.read", "deny", "request-1", false],
+  test("a field nobody decided the readers of is found, in a part or in a list of one", () => {
+    expect(
+      undecidedOf(
+        fieldsOf("connections", { github: { state: "on", topics: [1] } }),
+      ),
+    ).toEqual(["connections.github.topics", "connections.github.topics.*"]);
+    expect(undecidedOf(fieldsOf("network", { proxies: "p" }))).toEqual([
+      "network.proxies",
     ]);
+    expect(undecidedOf(fieldsOf("quota", { left: 1 }))).toEqual(["quota.left"]);
   });
 
-  test("an insider whose allow cannot be kept is shown no names", async () => {
-    const answer = await status(factsFor(INSIDER), policy({ kept: "down" }));
-    expect(answer.details).toBe("hidden");
-    expect("repositories" in answer.github).toBe(false);
-  });
-
-  test("a session no person asked in, and a policy that cannot answer, show no names", async () => {
-    for (const answer of [
-      await status(factsFor(null)),
-      await status(factsFor(INSIDER), policy({ fails: true })),
-    ]) {
-      expect(answer.details).toBe("hidden");
-      expect("repositories" in answer.github).toBe(false);
-      expect("channels" in answer.slack).toBe(false);
-    }
-  });
-
-  test("GitHub reads not connected without the workspace's app, and not allowed when this agent is off or names no repository", async () => {
-    const none = await status(
-      factsFor(INSIDER, {
-        github: { app: false, agentEnabled: true, repositories: [] },
-      }),
-    );
-    expect(none.github.state).toBe("not_connected");
-    expect(none.github.setup.path).toBe(
-      "/settings/workspace/integrations/github",
-    );
-    expect(none.github.setup.menu).toBe(
-      "Settings > Connections & tools > App integrations > GitHub",
-    );
-    for (const github of [
-      {
-        app: true,
-        agentEnabled: false,
-        repositories: [{ owner: "a", name: "b" }],
-      },
-      { app: true, agentEnabled: true, repositories: [] },
-    ]) {
-      const answer = await status(factsFor(INSIDER, { github }));
-      expect(answer.github.state).toBe("not_allowed");
-      expect(answer.mcp_servers.servers.map((s) => s.name)).toEqual([
-        "linear",
-        "werft",
-      ]);
-    }
-  });
-
-  test("Slack reads not connected until the bot identity is active", async () => {
-    const answer = await status(
-      factsFor(INSIDER, {
-        slack: { app: true, identity: false, channels: [] },
-      }),
-    );
-    expect(answer.slack).toMatchObject({
-      state: "not_connected",
-      app: "connected",
-      identity: "not_connected",
+  test("each part says which of the agent's own pages it is set on", async () => {
+    const get = asking({ alone: OWNER }, EVERYTHING);
+    const { github, slack, mcp_servers, skills, tools } = await get({
+      about: "connections",
     });
-  });
-
-  test("the server serves it read only, with the version, the session's servers, skills and tools", async () => {
-    const handle = createWerftMcpServer({
-      parts: [
-        statusPart(
-          { version: "v9.9.9" },
-          {
-            store: { factsOf: async () => factsFor(INSIDER) },
-            authorization: policy(),
-            accounts: { toConnect: async () => [] },
-          },
+    const parts = { github, slack, mcp_servers, skills, tools };
+    for (const about of ["network", "packages", "secrets", "budget"]) {
+      Object.assign(parts, { [about]: await get({ about }) });
+    }
+    const page = (tab: string, name: string) => ({
+      setup: {
+        path: `/agents/${AGENT}?tab=${tab}`,
+        menu: expect.stringMatching(
+          new RegExp(`Agents > this agent > ${name}$`),
         ),
-      ],
-      version: "v9.9.9",
-    });
-    const grant = { sessionId: "session-1", attemptId: "att_1" };
-    const listed = await handle(
-      grant,
-      { jsonrpc: "2.0", id: 1, method: "tools/list" },
-      "request-1",
-    );
-    expect(listed?.result).toMatchObject({
-      tools: [{ name: WERFT_STATUS_TOOL, annotations: { readOnlyHint: true } }],
-    });
-    const called = await handle(
-      grant,
-      {
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: { name: WERFT_STATUS_TOOL, arguments: {} },
       },
-      "request-2",
-    );
-    const result = called?.result as {
-      structuredContent: Awaited<ReturnType<typeof status>>;
-    };
-    expect(result.structuredContent).toMatchObject({
-      werft: { version: "v9.9.9" },
-      mcp_servers: {
-        servers: [
-          { name: "linear", kind: "workspace" },
-          { name: "github", kind: "built_in" },
-          { name: "werft", kind: "built_in" },
-        ],
-      },
-      skills: { skills: [{ name: "review", scope: "workspace" }] },
-      tools: { tools: ["Read", "Bash"] },
+    });
+    expect(parts).toMatchObject({
+      github: page("github", "GitHub"),
+      slack: page("slack", "Slack"),
+      mcp_servers: page("mcp", "MCP servers"),
+      skills: page("skills", "Skills"),
+      tools: page("history", "Change history"),
+      network: page("network", "Website access"),
+      packages: page("network", "Website access"),
+      secrets: page("secrets", "Secrets"),
+      budget: page("budget", "Budget"),
     });
   });
 
-  test("a policy that could not read its store fails the call, to be tried again, instead of hiding names", async () => {
+  test("where names are not told, how many there are is; a private channel is not in the number", async () => {
+    for (const alone of [MEMBER, null]) {
+      const get = asking({ alone });
+      expect(await get({ about: "connections" })).toMatchObject({
+        names: "hidden",
+        github: { repositories: 1 },
+        slack: { channels: 1 },
+        mcp_servers: { servers: 3 },
+        skills: { skills: 1 },
+        tools: { tools: 2 },
+      });
+      expect((await get()).attention).toContainEqual(
+        expect.objectContaining({ mcp_servers: 1, state: "sign_in_needed" }),
+      );
+    }
+  });
+
+  test("where not all may open the session, how it is in a word, whichever way it is asked", async () => {
+    const get = asking({ opens: false }, EVERYTHING);
+    const reason = expect.stringContaining("may not open the session");
+    const parts = {
+      network: { state: "something_refused", reason },
+      approvals: { state: "waiting", reason },
+      waits: { state: "waiting", reason },
+      session: { state: "paused", reason },
+    } as const;
+    for (const [about, told] of Object.entries(parts)) {
+      expect(await get({ about })).toMatchObject(told);
+    }
+    const { approvals: _a, waits: _w, session, network, ...rest } = await get();
+    expect([network, session]).toEqual([
+      "An address was refused here lately.",
+      "The session is paused.",
+    ]);
+    expect(rest.attention).toEqual([
+      expect.objectContaining({ mcp_servers: 1 }),
+    ]);
+    const nothing = asking(
+      { opens: false },
+      {
+        stopped: async () => [],
+        approvals: async () => [],
+        waits: async () => [],
+        session: async () => null,
+      },
+    );
+    expect(await nothing({ about: "network" })).toMatchObject({
+      state: "nothing_refused",
+    });
+    expect(await nothing({ about: "approvals" })).toMatchObject({
+      state: "none_waiting",
+    });
+    expect(await nothing({ about: "waits" })).toMatchObject({ state: "none" });
+  });
+
+  for (const place of [
+    "someone from outside",
+    "channel, not all of whom may open the session",
+  ] as const) {
+    test(`an error looked up by ${place} reads as one that never was`, async () => {
+      const get = asking(READERS[place]);
+      const none = await get({ error: "e_99999999" });
+      expect(none).toMatchObject({ error: { code: "not_found" } });
+      expect(JSON.stringify(await get({ error: "e_00000001" }))).toBe(
+        JSON.stringify(none).replaceAll("e_99999999", "e_00000001"),
+      );
+    });
+  }
+
+  test("where someone from outside may read, only whether GitHub and Slack are connected", async () => {
+    const { store, asked } = storeOf();
+    const get = asking({ alone: MANAGER, outsiders: true }, store);
+    for (const about of STATUS_ABOUT_VALUES) {
+      const told = await get({ about });
+      if (about === "connections") {
+        expect(told).toEqual({
+          about,
+          state: "told",
+          github: { state: "connected" },
+          slack: { state: "connected" },
+        });
+      } else {
+        expect(told).toMatchObject({
+          state: "not_told_here",
+          reason: expect.stringContaining("direct message"),
+        });
+      }
+    }
+    const { more: _, ...summary } = await get();
+    expect(summary).toEqual({
+      attention: [],
+      connections: "GitHub connected, Slack connected.",
+      ...Object.fromEntries(
+        STATUS_ABOUT_VALUES.filter((about) => about !== "connections").map(
+          (about) => [about, "Not told here."],
+        ),
+      ),
+    });
+    await get({ error: "e_00000001" });
+    expect(new Set(asked)).toEqual(new Set(["connections"]));
+  });
+
+  test("a right taken away mid-session is gone at the next call", async () => {
+    const managers = [MANAGER];
+    const get = asking({ alone: MANAGER }, {}, policy({ managers }));
+    expect(await get({ about: "secrets" })).toMatchObject({ state: "told" });
+    managers.pop();
+    expect(await get({ about: "secrets" })).toMatchObject({
+      state: "not_told_here",
+    });
+  });
+
+  test("a private channel's name goes to its members alone, and one still being checked is said to be missing", async () => {
+    const idsOf = (told: Answer) =>
+      (told.slack as { channels: { id: string }[] }).channels.map(
+        ({ id }) => id,
+      );
+    const told = await asking({ alone: MANAGER })({ about: "connections" });
+    expect(idsOf(told)).toEqual(["C0PUBLIC", "C0SECRET"]);
+    expect(told).not.toHaveProperty("incomplete");
+    const checking = await asking(
+      { alone: MANAGER },
+      {},
+      policy({ pending: true }),
+    )({ about: "connections" });
+    expect(idsOf(checking)).toEqual(["C0PUBLIC"]);
+    expect(checking.incomplete).toBe(true);
+  });
+
+  test("a store that cannot be read fails the call instead of hiding what it holds", async () => {
     const down = new Error("connection terminated");
-    const undecided = createAuthorizationPolicy({
-      agents: {
-        async agentOf() {
-          throw down;
-        },
-        relationTo: async () => null,
-      },
-      storageUnavailable: (error) => error === down,
-    });
-    const handle = createWerftMcpServer({
-      parts: [
-        statusPart(
-          { version: "v9.9.9" },
-          {
-            store: { factsOf: async () => factsFor(INSIDER) },
-            authorization: undecided,
-            accounts: { toConnect: async () => [] },
-          },
-        ),
-      ],
-      version: "v9.9.9",
-    });
-    const called = await handle(
-      { sessionId: "session-1", attemptId: "att_1" },
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: WERFT_STATUS_TOOL, arguments: {} },
-      },
-      "request-1",
-    );
-    expect(called?.result).toMatchObject({
-      isError: true,
-      content: [
-        {
-          text: "The Werft server could not answer this call. Try it again.",
-        },
-      ],
-    });
-    expect(called?.result).not.toHaveProperty("structuredContent");
+    expect(
+      asking({ alone: MANAGER }, {}, policy({ down }))({ about: "secrets" }),
+    ).rejects.toThrow();
   });
 
-  test("a session with no release gets an error answer, not a status", async () => {
-    const handle = createWerftMcpServer({
-      parts: [
-        statusPart(
-          { version: "v9.9.9" },
-          {
-            store: { factsOf: async () => null },
-            authorization: policy(),
-            accounts: { toConnect: async () => [] },
-          },
-        ),
-      ],
-      version: "v9.9.9",
+  test("a budget that stopped the work is said to everyone inside, its amounts only to those who manage it", async () => {
+    for (const [used, code] of [
+      [budgetOf(100), "used_up"],
+      [budgetOf(0, 0), "none"],
+    ] as const) {
+      for (const reader of INSIDE) {
+        const get = asking(READERS[reader], { budget: async () => used });
+        const told = await get({ about: "budget" });
+        expect(told).toMatchObject({
+          state: code,
+          reason: expect.any(String),
+          who: expect.any(String),
+          where: expect.stringContaining("https://werft.example/agents/"),
+        });
+        expect("limit_usd" in told).toBe(TEAMS.includes(reader));
+        expect((await get()).attention).toContainEqual(
+          expect.objectContaining({ message: told.reason }),
+        );
+      }
+    }
+    expect(
+      await asking(
+        { alone: MANAGER },
+        { budget: async () => budgetOf(85) },
+      )({ about: "budget" }),
+    ).toMatchObject({
+      state: "over_80_percent",
+      work_you_start_yourself: "stopped",
     });
-    const called = await handle(
-      { sessionId: "session-1", attemptId: "att_1" },
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name: WERFT_STATUS_TOOL, arguments: {} },
+  });
+});
+
+describe("what the status tool answers", () => {
+  test("with nothing chosen, a line of each and only what needs a look", async () => {
+    const told = await asking({ alone: MEMBER })();
+    expect(told).toMatchObject({
+      werft_version: "v9.9.9",
+      connections:
+        "GitHub connected, Slack connected, 3 MCP servers (1 without a sign-in that works), 1 skill.",
+      waits: "You wait for 1 thing.",
+      budget: "Not told here.",
+    });
+    expect(told.attention).toEqual([
+      expect.objectContaining({
+        code: "address_not_allowed",
+        id: "e_00000001",
+        still: true,
+      }),
+      expect.objectContaining({ mcp_servers: 1, state: "sign_in_needed" }),
+      { waits_for_a_person: expect.objectContaining({ what: "Bash" }) },
+    ]);
+  });
+
+  test("each kind of GitHub work off says who turns it on and where", async () => {
+    const { github } = (await asking({ alone: MEMBER })({
+      about: "connections",
+    })) as { github: Record<string, unknown> };
+    expect(github).toMatchObject({
+      approve_reviews: { state: "on" },
+      run_workflows: {
+        state: "off",
+        who: "a manager of this agent or a workspace owner",
+        where: expect.stringContaining(AGENT),
       },
-      "request-1",
+      merge_pull_requests: { state: "off", who: "a workspace owner" },
+    });
+  });
+
+  test("merging, in a session that never does, is off with nobody to turn it on", async () => {
+    const { github } = (await asking(
+      { alone: MEMBER },
+      {
+        connections: async () => ({
+          ...connections,
+          github: { ...connections.github, mergePullRequests: "never_here" },
+        }),
+      },
+    )({ about: "connections" })) as { github: Record<string, unknown> };
+    expect(github.merge_pull_requests).toEqual({
+      state: "off",
+      reason: agentError("MERGES_NOT_HERE").message,
+    });
+  });
+
+  test("an error's id says whether it still stands; one of no error here is not found", async () => {
+    const get = asking({ alone: null });
+    expect(await get({ error: "e_00000001" })).toMatchObject({
+      error: { code: "address_not_allowed", still: true },
+    });
+    expect(await get({ error: "e_00000002" })).toMatchObject({
+      error: { still: false },
+    });
+    expect(await get({ error: "e_0000000f" })).toMatchObject({
+      isError: true,
+      error: { code: "not_found", next: "fix_call" },
+    });
+    expect(await get({ error: "e_00000001", about: "network" })).toMatchObject({
+      isError: true,
+      error: { next: "fix_call" },
+    });
+  });
+
+  test("a long list says how many more there are", async () => {
+    const mcpServers = Array.from({ length: 53 }, (_, n) => ({
+      name: `server-${n}`,
+      state: "connected" as const,
+    }));
+    const told = await asking(
+      { alone: MANAGER },
+      { connections: async () => ({ ...connections, mcpServers }) },
+    )({ about: "connections" });
+    expect(told.mcp_servers).toMatchObject({ servers_not_listed: 3 });
+  });
+
+  test("a turn that is over, and an agent that is gone, get an error", async () => {
+    expect(await asking(null)()).toMatchObject({
+      isError: true,
+      error: { code: "turn_over" },
+    });
+    expect(await asking({}, { connections: async () => null })()).toMatchObject(
+      { isError: true, error: { next: "stop" } },
     );
-    expect(called?.result).toMatchObject({ isError: true });
   });
 });

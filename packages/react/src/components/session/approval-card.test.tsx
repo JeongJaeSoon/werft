@@ -38,10 +38,8 @@ const MESSAGES: ApprovalCardMessages = {
   input: "input",
   inputNames: {
     tool: "Tool",
-    change: "Change",
     reason: "Why",
-    title: "Title",
-    openedBy: "Opened by",
+    rest: "Rest",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
@@ -444,13 +442,93 @@ describe("ApprovalCard", () => {
       const shown = view.container.textContent ?? "";
       for (const said of [
         `action.tool.${action} acme/app #7`,
-        "TitleTry it",
-        "Opened byoctocat",
+        "titleTry it",
+        "opened_byoctocat",
       ]) {
         expect(shown).toContain(said);
       }
     },
   );
+
+  describe("what decides a call", () => {
+    const REVIEW = "mcp__github__submit_review";
+    const body = `Looks right.\n${"A long line of the review.\n".repeat(400)}End.`;
+    const drawn = (tool: string, input: PermissionRequest["input"]) => {
+      const request: PermissionRequest = {
+        ...REQUEST,
+        tool,
+        input,
+        summary: presentPendingRequest(tool, input),
+      };
+      const names = MESSAGES.inputNames;
+      const { container } = render(
+        <InputView request={request} names={names} />,
+      );
+      const list = container.querySelector("dl") as HTMLElement;
+      return {
+        fields: Array.from(list.children).map((cell) => cell.textContent),
+        text: container.querySelector("pre"),
+        list,
+        rest: container.textContent?.includes("Rest") ?? false,
+      };
+    };
+
+    test("comes first and whole, and the rest is under it to its end", () => {
+      const event = "x".repeat(6000);
+      const shown = drawn(REVIEW, { body, event, number: 7 });
+      expect(shown.fields).toEqual([
+        "Tool",
+        REVIEW,
+        "number",
+        "7",
+        "event",
+        event,
+      ]);
+      expect(shown.rest).toBe(true);
+      expect(shown.text?.textContent).toBe(`body:\n${body}`);
+      expect(
+        shown.list.compareDocumentPosition(shown.text as Element) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    test("of a file tool is its path, which the line above says when it fits", () => {
+      const content = "one\ntwo\n";
+      const short = drawn("Write", { file_path: "src/a.ts", content });
+      expect(short.fields).toEqual(["Tool", "Write"]);
+      expect(short.text?.textContent).toBe(`content:\n${content}`);
+      const path = `src/${"deep/".repeat(80)}a.ts`;
+      const long = drawn("Write", { file_path: path, content });
+      expect(long.fields).toEqual(["Tool", "Write", "file_path", path]);
+    });
+
+    test("has nothing under it when no text goes with the call", () => {
+      const shown = drawn("mcp__github__dispatch_workflow", {
+        workflow: "ci.yml",
+        ref: "main",
+      });
+      expect(shown.fields).toEqual([
+        "Tool",
+        "mcp__github__dispatch_workflow",
+        "workflow",
+        "ci.yml",
+        "ref",
+        "main",
+      ]);
+      expect(shown.text).toBeNull();
+      expect(shown.rest).toBe(false);
+    });
+
+    test("is not known of another tool: all of its input is shown to its end", () => {
+      const command = `echo ${"x".repeat(20_000)}`;
+      const shown = drawn("Bash", { command });
+      expect(shown.fields).toEqual(["Tool", "Bash"]);
+      expect(shown.rest).toBe(false);
+      expect(shown.text?.textContent).toBe(
+        JSON.stringify({ command }, null, 2),
+      );
+    });
+  });
 
   test("the input view lists named values", () => {
     const view = render(
@@ -461,10 +539,7 @@ describe("ApprovalCard", () => {
             verb: { key: "action.tool.runCommand" },
             target: "git push",
             excerpt: null,
-            details: [
-              { name: "change", value: "fix/webhook-retry" },
-              { name: "reason", value: "Push the fix" },
-            ],
+            details: [{ name: "reason", value: "Push the fix" }],
           },
         }}
         messages={MESSAGES}
@@ -477,8 +552,6 @@ describe("ApprovalCard", () => {
     expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
       "Tool",
       "Bash",
-      "Change",
-      "fix/webhook-retry",
       "Why",
       "Push the fix",
     ]);

@@ -8,8 +8,14 @@ import {
   WORKSPACE_STOPPED_REASON,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  type PlainAgentErrorCode,
+} from "@werft-ai/contracts/agent-error";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
+import type { PackageNotice } from "../package-security/ports/package-records.ts";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
   EgressAuthorization,
@@ -33,6 +39,9 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
 ]);
 
 export class WorkerGatewayError extends CodedError<ApiErrorCode> {
+  /** What the egress proxy tells the agent of it, where it refused a request. */
+  agent?: AgentError;
+
   constructor(
     readonly status: WorkerGatewayStatus,
     code: ApiErrorCode,
@@ -46,6 +55,11 @@ export class WorkerGatewayError extends CodedError<ApiErrorCode> {
     readonly retryCase?: RetryCase,
   ) {
     super(code, message, { reason: retryCase ?? reasonCode });
+  }
+
+  tells(agent: AgentError | undefined): this {
+    if (agent !== undefined) this.agent = agent;
+    return this;
   }
 }
 
@@ -96,46 +110,57 @@ export function unanswerable(
 
 type EgressRefusal = Exclude<EgressAuthorization["outcome"], "ok">;
 
-const NOT_ITS_SESSION = [
-  403,
-  "FORBIDDEN",
-  "The attempt this token belongs to no longer owns its session",
-] as const;
+type RefusalRow = {
+  message: string;
+  reasonCode?: string;
+  told: PlainAgentErrorCode;
+};
+
+const NOT_ITS_SESSION: RefusalRow = {
+  message: "The attempt this token belongs to no longer owns its session",
+  told: "STALE_EPOCH",
+};
 
 const EGRESS_REFUSALS: Record<
-  EgressRefusal,
-  readonly [WorkerGatewayStatus, ApiErrorCode, string, string?]
+  Exclude<EgressRefusal, "invalid_token">,
+  RefusalRow
 > = {
-  invalid_token: [
-    401,
-    "UNAUTHORIZED",
-    "Egress token is missing, expired, revoked or for another route",
-  ],
   stale_epoch: NOT_ITS_SESSION,
   lease_expired: NOT_ITS_SESSION,
-  turn_stopped: [
-    403,
-    "FORBIDDEN",
-    "The turn this token's attempt was running was stopped",
-    EGRESS_TURN_STOPPED_REASON,
-  ],
-  workspace_stopped: [
-    403,
-    "FORBIDDEN",
-    WORKSPACE_STOPPED_MESSAGE,
-    WORKSPACE_STOPPED_REASON,
-  ],
-  closed_to_assistant: [
-    403,
-    "FORBIDDEN",
-    "The assistant's sessions reach no repository and no package registry",
-  ],
+  turn_stopped: {
+    message: "The turn this token's attempt was running was stopped",
+    reasonCode: EGRESS_TURN_STOPPED_REASON,
+    told: "SESSION_STOPPED",
+  },
+  workspace_stopped: {
+    message: WORKSPACE_STOPPED_MESSAGE,
+    reasonCode: WORKSPACE_STOPPED_REASON,
+    told: "WORKSPACE_STOPPED",
+  },
+  closed_to_assistant: {
+    message:
+      "The assistant's sessions reach no repository and no package registry",
+    told: "ASSISTANT_REACHES_NEITHER",
+  },
 };
 
 /** What an egress token that stands for nothing now is told. */
 export function egressRefusal(outcome: EgressRefusal): WorkerGatewayError {
-  const [status, code, message, reasonCode] = EGRESS_REFUSALS[outcome];
-  return new WorkerGatewayError(status, code, message, undefined, reasonCode);
+  if (outcome === "invalid_token") {
+    return new WorkerGatewayError(
+      401,
+      "UNAUTHORIZED",
+      "Egress token is missing, expired, revoked or for another route",
+    );
+  }
+  const { message, reasonCode, told } = EGRESS_REFUSALS[outcome];
+  return new WorkerGatewayError(
+    403,
+    "FORBIDDEN",
+    message,
+    undefined,
+    reasonCode,
+  ).tells(agentError(told));
 }
 
 /** A refused MCP exchange as the egress proxy is told it. */
@@ -148,7 +173,7 @@ export function mcpRefused(
     decision.message,
     decision.receiptId,
     decision.reasonCode,
-  );
+  ).tells(decision.agent);
 }
 
 const TOKEN_REFUSALS: Record<
@@ -187,6 +212,9 @@ export function tokenRefused(refusal: TokenRefusal): never {
   const [status, code, message] = TOKEN_REFUSALS[refusal];
   throw new WorkerGatewayError(status, code, message);
 }
+
+const packageNote = (of: PackageNotice): string =>
+  `${of.name} ${of.version}, added in this session, has a known ${of.severity} vulnerability (${of.advisoryId}). It is fixed in ${of.fixed}, which can be installed now.`;
 
 /**
  * A heartbeat. Its token is judged in the statement that writes it, so the
@@ -244,6 +272,9 @@ export function heartbeatCall(deps: {
       lease_expires_at: result.leaseExpiresAt.toISOString(),
       lease_remaining_ms: result.leaseRemainingMs,
       control_pending: result.controlPending,
+      ...(result.packageNotices === undefined
+        ? {}
+        : { notes: result.packageNotices.map(packageNote) }),
     };
   };
 }

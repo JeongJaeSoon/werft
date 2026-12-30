@@ -1,4 +1,5 @@
 export { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
+export { LISTED_AT_ONCE, listedFrom, nextField } from "./listed.ts";
 export type {
   WerftMcpCall,
   WerftMcpPart,
@@ -12,14 +13,25 @@ export type {
   WerftMcpTool,
   WerftMcpToolResult,
 } from "./part.ts";
-export { toolInputSchema, werftTool } from "./part.ts";
+export { errorResult, toolInputSchema, werftTool } from "./part.ts";
+export { type AddressAskTurn, addressAskPart } from "./parts/address-ask.ts";
 export {
   type CodeChannelAsker,
   codeChannelPart,
   WERFT_CODE_CHANNEL_TOOL,
 } from "./parts/code-channel.ts";
-export { docsPart } from "./parts/docs.ts";
-export { guidePart } from "./parts/guide.ts";
+export { docsPart, docsSearchTool } from "./parts/docs.ts";
+export {
+  FIND_WORK_TOOL,
+  type FindWorkPlace,
+  type FoundWork,
+  findWorkTool,
+  WORK_PAGE_SIZE,
+  type WorkFinder,
+  type WorkQuery,
+  type WorkState,
+} from "./parts/find-work.ts";
+export { guidePart, readSkillTool } from "./parts/guide.ts";
 export {
   type LookAroundProposalInput,
   type LookAroundProposalOutcome,
@@ -27,13 +39,16 @@ export {
   lookAroundPart,
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
-export { OWN_ACCOUNT_TOOL, ownAccountPart } from "./parts/own-account.ts";
+export {
+  CONNECTION_TOOL,
+  OWN_ACCOUNT_TOOL,
+  ownAccountPart,
+} from "./parts/own-account.ts";
 export { ownRoutinesPart } from "./parts/own-routines.ts";
 export {
   type ProgressCall,
   type ProgressNoteStore,
   progressPart,
-  WERFT_PROGRESS_TOOL,
 } from "./parts/progress.ts";
 export {
   type RepositoryCommandStore,
@@ -45,9 +60,9 @@ export {
   WERFT_SEND_FILES_TOOL,
 } from "./parts/send-files.ts";
 export {
-  statusPart,
-  type WerftStatusFacts,
-  type WerftStatusStore,
+  type StatusToolDeps,
+  statusTool,
+  WERFT_STATUS_TOOL,
 } from "./parts/status.ts";
 export {
   type ThreadFileLister,
@@ -74,6 +89,7 @@ export {
   type WerftMcpResponse,
   werftMcpToolNames,
 } from "./server.ts";
+export { type EveryTurnToolName, turnToolOf } from "./turn-tools.ts";
 export {
   WERFT_VERSION_UNKNOWN,
   WERFT_VERSION_VARIABLE,

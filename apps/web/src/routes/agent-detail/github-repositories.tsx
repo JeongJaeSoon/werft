@@ -5,8 +5,8 @@ import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   EmptyState,
-  FieldError,
   Link,
+  RefusalNote,
   Switch,
   Table,
   TableBody,
@@ -345,9 +345,10 @@ export function RepositoryList({
                             {reason}
                           </Text>
                         )}
-                        {refusal ? (
-                          <FieldError id={errorId}>{refusal}</FieldError>
-                        ) : null}
+                        <span id={errorId} hidden={true}>
+                          {refusal}
+                        </span>
+                        <RefusalNote>{refusal}</RefusalNote>
                       </div>
                     </TableCell>
                     <TableCell variant="switch">

@@ -18,6 +18,7 @@ export {
   type StoppedScope,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopConversationTurnsOfPerson,
   stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
@@ -102,6 +103,7 @@ export {
   turnAskedTs,
 } from "./engagements.ts";
 export { endFloorsOf, floorTopicOf } from "./floor-topics.ts";
+export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -111,6 +113,7 @@ export {
   CANCELLED_TRY,
   cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
+  dropFollowUpsOfPerson,
   dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
   endedByRestartOf,
@@ -251,7 +254,12 @@ export {
   wokenTurns,
 } from "./turn-asks.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
-export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
+export {
+  openedInNoThread,
+  recordOpenedSession,
+  sessionOpenedBy,
+  turnsOpening,
+} from "./turn-sessions.ts";
 export {
   conversationTurnHoldsPlace,
   newTurnSources,

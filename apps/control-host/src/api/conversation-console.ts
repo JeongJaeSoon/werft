@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AccountNoticeService,
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
@@ -89,6 +90,7 @@ export function conversationConsoleRoutes(deps: {
   startChannels: SessionStartChannels;
   stoppedWaits: StoppedWaitService;
   endingNotices: EndingNoticeService;
+  accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
@@ -197,6 +199,7 @@ export function conversationConsoleRoutes(deps: {
         stoppedWaits,
         restarts,
         deps.endingNotices,
+        deps.accountNotices,
       );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);

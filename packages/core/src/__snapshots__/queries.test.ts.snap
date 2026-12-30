@@ -191,6 +191,14 @@ exports[`query keys 1`] = `
   "me": [
     "me",
   ],
+  "memberDeparture": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "member-departure",
+    "id-1",
+  ],
   "memberPages": [
     {
       "actor": "user:u-1",
@@ -951,6 +959,31 @@ exports[`query options and the request each query makes 1`] = `
         "id-1",
         "candidates",
         "ki",
+      ],
+      "retry": false,
+    },
+  },
+  "memberDepartureQuery": {
+    "calls": [
+      [
+        "/v1/members/{user_id}/departure",
+        {
+          "params": {
+            "path": {
+              "user_id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "member-departure",
+        "id-1",
       ],
       "retry": false,
     },

@@ -405,6 +405,33 @@ describe("Heartbeat", () => {
     }
   });
 
+  test("what a beat has for the engine is handed over once, however often it comes", async () => {
+    const says = [["one"], ["one", "two"], undefined, ["two"]];
+    const beat = new Heartbeat({
+      gateway: {
+        heartbeat: async () => {
+          const next = says.shift();
+          return { ...answer(60_000), ...(next && { notes: next }) };
+        },
+      },
+      scope: () => scope,
+      attemptState: () => "running",
+      intervalMs: 10_000,
+      lease: { remainingMs: 30_000, sentAt: timer.now() },
+      safetyMarginMs: 1_000,
+      onLost: () => {},
+      monotonicNow: timer.now,
+      scheduleTimer: timer.schedule,
+    });
+    await beat.beatOnce();
+    expect(beat.notes.take()).toEqual(["one"]);
+    await beat.beatOnce();
+    await beat.beatOnce();
+    await beat.beatOnce();
+    expect(beat.notes.take()).toEqual(["two"]);
+    expect(beat.notes.take()).toEqual([]);
+  });
+
   test("reports the attempt alive and carries the lease forward", async () => {
     const { beats, heartbeat: beat } = heartbeat(async () => answer(60_000), {
       remainingMs: 5_000,

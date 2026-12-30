@@ -27,6 +27,7 @@ import {
   ChatMessage,
   chatLooks,
   formatDay,
+  RefusalNote,
   Skeleton,
   type SpokenLine,
   StatusDot,
@@ -370,19 +371,8 @@ export function TalkFeed({
             {
               onSuccess: ({ undo_not_asked }) => {
                 if (undo_not_asked)
-                  notify(t("dm.talk.move.undoNotAsked"), {
-                    tone: "error",
-                    persistent: true,
-                  });
+                  notify(t("dm.talk.move.undoNotAsked"), { tone: "error" });
               },
-              onError: (error) =>
-                notify(
-                  t(
-                    error instanceof ApiError
-                      ? (reasonKey(error, MOVE_REFUSED) ?? errorKey(error.code))
-                      : "error.UNKNOWN",
-                  ),
-                ),
             },
           )
         }
@@ -544,18 +534,30 @@ export function TalkFeed({
         </li>
       ));
   return (
-    <ChatList aria-label={t("dm.messages.title")}>
-      {items.flatMap((item, index) => [
-        ...hiddenIn(items[index - 1]?.sent_at, item.sent_at),
-        ...(item.kind === "message"
-          ? drawMessage(item)
-          : item.kind === "answer"
-            ? [drawAnswer(item)]
-            : item.kind === "routine"
-              ? [drawRoutine(item)]
-              : []),
-      ])}
-      {hiddenIn(items.at(-1)?.sent_at, undefined)}
-    </ChatList>
+    <>
+      <ChatList aria-label={t("dm.messages.title")}>
+        {items.flatMap((item, index) => [
+          ...hiddenIn(items[index - 1]?.sent_at, item.sent_at),
+          ...(item.kind === "message"
+            ? drawMessage(item)
+            : item.kind === "answer"
+              ? [drawAnswer(item)]
+              : item.kind === "routine"
+                ? [drawRoutine(item)]
+                : []),
+        ])}
+        {hiddenIn(items.at(-1)?.sent_at, undefined)}
+      </ChatList>
+      {move.error ? (
+        <RefusalNote>
+          {t(
+            move.error instanceof ApiError
+              ? (reasonKey(move.error, MOVE_REFUSED) ??
+                  errorKey(move.error.code))
+              : "error.UNKNOWN",
+          )}
+        </RefusalNote>
+      ) : null}
+    </>
   );
 }

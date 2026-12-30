@@ -392,8 +392,8 @@ export function enqueueWorkspaceReplacedNotices(
 }
 
 /**
- * The thread hears that the session stopped because its repository refused
- * the fetch its checkpoint needs.
+ * The thread hears that the session stopped because a repository refused the
+ * fetch its checkpoint needs, by name when it is an attached one.
  */
 export function enqueueRemoteBaseRefusedNotices(
   tx: Database,
@@ -401,12 +401,13 @@ export function enqueueRemoteBaseRefusedNotices(
     sessionId: string;
     checkpointRevision: number;
     restoreSuccessCount?: number;
+    attachedId?: string;
   },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "repository.base_refused",
-    text: remoteBaseRefusedNoticeText,
+    text: (locale) => remoteBaseRefusedNoticeText(locale, input.attachedId),
     dedupeKey: (workspaceId, linkId) =>
       remoteBaseRefusedDedupeKey(
         workspaceId,
@@ -414,6 +415,7 @@ export function enqueueRemoteBaseRefusedNotices(
         input.checkpointRevision,
         linkId,
         input.restoreSuccessCount,
+        input.attachedId,
       ),
   });
 }
@@ -690,6 +692,8 @@ export async function enqueueThreadNotice(
     throughMute?: true;
     tells: SlackNoticeName;
     text: (locale: UserLocale | null, agent: string) => string;
+    /** The addresses `text` links (`SurfaceOutboxBody.own_links`). */
+    links?: readonly string[];
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
 ): Promise<number> {
@@ -722,6 +726,7 @@ export async function enqueueThreadNotice(
         body: {
           tells: notice.tells,
           text: notice.text(link.locale, agent.name),
+          ...(notice.links?.length ? { own_links: notice.links } : {}),
           ...(link.locale === null ? {} : { locale: link.locale }),
         },
       }),

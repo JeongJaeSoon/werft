@@ -12,6 +12,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -37,11 +38,11 @@ import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import { lookedUpText } from "../../components/channel-text.ts";
+import { proposalsKey } from "../../components/inbox-proposals.ts";
 import { LIST_READ } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
-import { proposalsKey } from "./conversation-turn-detail.tsx";
 import { RoutineFormDialog } from "./routine-form.tsx";
 import { useSlackChannelNames } from "./slack/queries.ts";
 
@@ -115,6 +116,7 @@ const REFUSAL_REASON = {
   bad_day: "agent.routines.refused.schedule",
   bad_hours: "agent.routines.refused.schedule",
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
+  channel_guests: "agent.routines.refused.channel_guests",
   routine_changed: "agent.routines.refused.routine_changed",
   agent_deleted: "agent.routines.refused.agent_deleted",
 } as const satisfies Record<string, MessageKey>;
@@ -148,6 +150,46 @@ export function weekdayName(
   }).format(Date.UTC(2026, 11, 13 + day));
 }
 
+/** The schedule's days and times, without the time zone they are of. */
+export function scheduleWords(
+  t: Translate,
+  locale: string,
+  schedule: Routine["schedule"],
+): string {
+  switch (schedule.kind) {
+    case "once":
+      return t("agent.routines.schedule.once", {
+        date: schedule.date,
+        time: schedule.time,
+      });
+    case "daily":
+      return t("agent.routines.schedule.daily", { time: schedule.time });
+    case "weekdays":
+      return t("agent.routines.schedule.weekdays", { time: schedule.time });
+    case "weekly":
+      return t("agent.routines.schedule.weekly", {
+        days: [...schedule.days]
+          .sort((a, b) => a - b)
+          .map((day) => weekdayName(locale, day))
+          .join(", "),
+        time: schedule.time,
+      });
+    case "monthly":
+      return t("agent.routines.schedule.monthly", {
+        day: schedule.day,
+        time: schedule.time,
+      });
+    case "every_hours":
+      return t("agent.routines.schedule.every_hours", {
+        date: schedule.date,
+        time: schedule.time,
+        hours: schedule.hours,
+      });
+    default:
+      return t("agent.routines.schedule.unknown");
+  }
+}
+
 /** The schedule in the routine's own local time, with its time zone. */
 export function scheduleText(
   t: Translate,
@@ -155,41 +197,10 @@ export function scheduleText(
   schedule: Routine["schedule"],
   zone: string,
 ): string {
-  const text = (() => {
-    switch (schedule.kind) {
-      case "once":
-        return t("agent.routines.schedule.once", {
-          date: schedule.date,
-          time: schedule.time,
-        });
-      case "daily":
-        return t("agent.routines.schedule.daily", { time: schedule.time });
-      case "weekdays":
-        return t("agent.routines.schedule.weekdays", { time: schedule.time });
-      case "weekly":
-        return t("agent.routines.schedule.weekly", {
-          days: [...schedule.days]
-            .sort((a, b) => a - b)
-            .map((day) => weekdayName(locale, day))
-            .join(", "),
-          time: schedule.time,
-        });
-      case "monthly":
-        return t("agent.routines.schedule.monthly", {
-          day: schedule.day,
-          time: schedule.time,
-        });
-      case "every_hours":
-        return t("agent.routines.schedule.every_hours", {
-          date: schedule.date,
-          time: schedule.time,
-          hours: schedule.hours,
-        });
-      default:
-        return t("agent.routines.schedule.unknown");
-    }
-  })();
-  return t("agent.routines.schedule.zone", { schedule: text, zone });
+  return t("agent.routines.schedule.zone", {
+    schedule: scheduleWords(t, locale, schedule),
+    zone,
+  });
 }
 
 /**
@@ -259,12 +270,7 @@ export function RoutinesTab({
           </Button>
         ) : null}
       </div>
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {list.isPending ? (
         <Skeleton lines={2} label={t("agent.routines.loading")} />
       ) : list.error ? (

@@ -22,6 +22,8 @@ export const MCP_RESERVED_SERVER_NAMES = [
 export const WERFT_MCP_SERVER = "werft";
 /** Its tool that reads one web page, which the assistant's sessions have. */
 export const WEB_READ_TOOL = "read_web_page";
+/** Its tool that writes a session's progress note. */
+export const WERFT_PROGRESS_TOOL = "update_progress";
 /**
  * Every built-in MCP server's name. A new one must be a name no workspace
  * server registers under, and a release policy may not name its tools.

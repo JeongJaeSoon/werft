@@ -484,6 +484,30 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     expect(sharePosts(api)).toEqual([]);
   });
 
+  test("고를 수 있는 수를 넘기면 저장을 누르기 전에 몇까지인지 말한다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({
+          scope: "people",
+          user_ids: Array.from({ length: 101 }, () => crypto.randomUUID()),
+        }),
+      })),
+      ...listsMembers,
+    });
+    const { user, dialog } = await openChange();
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    await user.click(save);
+    expect(
+      (
+        await screen.findAllByText(
+          "100개까지 고를 수 있습니다. 몇 개를 빼세요.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(sharePosts(api)).toEqual([]);
+  });
+
   test("멤버 목록을 볼 수 없는 사람은 팀에 속한 사람에서 찾고, 멤버 목록을 부르지 않는다", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...(await routes({ who: me(undefined, "member") })),
@@ -531,7 +555,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ).length;
     const before = reads();
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다.",
     );
     expect(chosenNames(dialog)).toEqual(["김하나 빼기"]);
@@ -691,12 +715,101 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     const before = reads();
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "나만 보는 세션은 넓힐 수 없습니다. 팀과 이어가려면 새 팀 세션을 엽니다.",
       ),
     ).toBeTruthy();
     await waitFor(() => expect(reads()).toBe(before + 1));
   });
+});
+
+describe("세션 공유 바꾸기: 비공개 채널의 세션", () => {
+  const session = { ...detail, channel: "slack" } as SessionDetail;
+  const following = shareOf({
+    scope: "private_channel",
+    audience_limited: true,
+    audience: "channel_members",
+  });
+  const chosen = {
+    ...following,
+    scope: "team",
+    team_ids: [TEAM_ID],
+  };
+
+  test("고른 세션은 채널을 따름 없이 바꾸고, 채널에 있는 사람만 본다고 말한다", async () => {
+    const { api } = renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes({ session, share: chosen }),
+    );
+    await shareLine("고른 팀 1개의 사람 가운데 지금 비공개 채널에 있는 사람");
+    const { user, dialog } = await openChange();
+    expect(radios(dialog)).toEqual([
+      ["team", "true"],
+      ["people", "false"],
+      ["private", "false"],
+    ]);
+    expect(
+      within(dialog).getByText(
+        "지금 채널이 비공개라서 ‘채널을 따름’은 고를 수 없습니다. 채널이 다시 공개되면 고를 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(hintOf(dialog)).toBe(
+      "고른 팀에 있는 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+    );
+    await user.click(radio(dialog, "고른 사람"));
+    expect(hintOf(dialog)).toBe(
+      "고른 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+    );
+    await user.click(radio(dialog, "나만 보기"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "나만 보기로 좁히기" }),
+    );
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        { scope: "private", expected_revision: 2 },
+      ]),
+    );
+  });
+
+  test("창을 연 사이 채널이 비공개가 되어 거절되면 까닭을 말한다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes({
+        session,
+        share: { ...chosen, audience: "agent_users" },
+        answer: () =>
+          apiError(409, "REVISION_CONFLICT", "x", false, {
+            reason_code: "private_channel_session",
+          }),
+      }),
+    );
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "채널을 따름"));
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "채널이 비공개라서 저장하지 못했습니다.",
+    );
+  });
+
+  test.each([
+    ["ko", CHANGE, "채널이 공개되면 바꿀 수 있습니다."],
+    ["en", "Change who can see it", "You can once the channel is public."],
+    ["ja", "表示できる人を変更", "チャンネルが公開になると変更できます。"],
+  ] as const)(
+    "%s: 고른 적 없는 세션은 고르는 칸 없이 바꿀 수 없는 까닭을 말한다",
+    async (locale, change, why) => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        await routes({ session, share: following }),
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: change }));
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain(why);
+      expect(within(dialog).queryAllByRole("radio")).toEqual([]);
+    },
+  );
 });
 
 describe("세션 공유 바꾸기: 나만 보는 세션", () => {
@@ -765,6 +878,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
     ["API 키가 연", { channel: "api" }, "workspace"],
     ["API 키가 연", { channel: "api" }, "private"],
     ["미리보기", { preview: true }, "private"],
+    ["다른 사람이 만든", otherOwner, "private_channel"],
   ] as const)(
     "%s 세션(%o, %s)에는 바꾸기도 이어가기도 없다",
     async (_, over, scope) => {

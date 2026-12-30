@@ -11,6 +11,11 @@ import {
   type McpConfirmRequest,
   mcpConfirmRequestSchema,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
 import type { FileContent } from "./mcp-files.ts";
 
@@ -33,7 +38,7 @@ export type McpAsk = {
 };
 
 /** `refused` is what the model is told. */
-export type McpAskAnswer = { choice: string } | { refused: string };
+export type McpAskAnswer = { choice: string } | { refused: AgentError };
 
 export type McpAskHost = {
   ask(ask: McpAsk): Promise<McpAskAnswer>;
@@ -194,8 +199,14 @@ function confirmOf(
   return parsed.success ? parsed.data : null;
 }
 
+/** Beside a no that stands: calling again would put it to a person again. */
 const AFTER_NO =
-  "The server was told no. Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
+  "Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
+
+const told = (refused: AgentError) =>
+  [agentErrorJson(refused), ...(refused.next === "stop" ? [AFTER_NO] : [])].map(
+    (text) => ({ type: "text" as const, text }),
+  );
 
 /**
  * A tool call to a server that asks: what it asks is put to a person, and the
@@ -243,8 +254,11 @@ export async function callThatAsks(
     const answer: McpAskAnswer =
       confirm === null || call.toolUseId === undefined
         ? {
-            refused:
-              "The server asked for a confirmation that cannot be shown to a person here, so nobody was asked.",
+            refused: agentError("MCP_NOT_CONFIRMED", {
+              fill: {
+                why: "What it asked cannot be shown to a person here, so nobody was asked",
+              },
+            }),
           }
         : await host.ask({
             toolUseId: call.toolUseId,
@@ -265,7 +279,6 @@ export async function callThatAsks(
       });
       continue;
     }
-    const told = `${"refused" in answer ? answer.refused : ""} ${AFTER_NO}`;
     const settled = await send({
       ...back,
       inputResponses: Object.fromEntries(
@@ -278,7 +291,7 @@ export async function callThatAsks(
         settled.isError === true || settled.resultType === "input_required",
       content: [
         ...(Array.isArray(content) ? content : []),
-        { type: "text", text: told },
+        ...("refused" in answer ? told(answer.refused) : []),
       ],
     };
   }

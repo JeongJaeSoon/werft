@@ -19,6 +19,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type Caller,
+  connectPathOf,
   createRequestsWaitingOn,
   type GitHubOAuthStore,
   type SecretBox,
@@ -45,6 +46,9 @@ import {
 } from "./scheduled-work.ts";
 import { slackHomeTabs, wireLinkedAccounts } from "./slack-home-tabs.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
+import { wireAccountNotices } from "./waits.ts";
+
+const ANSWER_REFUSALS = new Set(["NOT_FOUND", "REQUEST_EXPIRED"]);
 
 type HomeDeps = Parameters<typeof slackHome>[0];
 type StartedSession = ListSessionsResponse["items"][number];
@@ -80,6 +84,7 @@ export function slackHome(
     departed: (workspaceId, userIds) =>
       departedMembers(db, workspaceId, userIds),
   });
+  const accountNotices = wireAccountNotices(db, authorization);
   const scheduledWork = consoleScheduledWork(deps);
   const linkedAccounts = wireLinkedAccounts(deps);
   const webUrl = (sessionId: string) =>
@@ -133,6 +138,25 @@ export function slackHome(
       }),
     );
   }
+
+  const accountsNeeded = async (
+    caller: Caller,
+    at: HomeAt,
+  ): Promise<HomeWaiting[]> =>
+    (await accountNotices.waitingOn(caller, at.agentId)).map(
+      ({ account, channelId, ...one }) => ({
+        ...one,
+        kind: "account",
+        place: placeOf(channelId),
+        connectUrl:
+          account === null || deps.consoleOrigin === null
+            ? null
+            : new URL(
+                connectPathOf(account, at.agentId),
+                deps.consoleOrigin,
+              ).toString(),
+      }),
+    );
 
   /** What the person started and has not ended, of every page. */
   async function started(caller: Caller, at: HomeAt) {
@@ -284,14 +308,16 @@ export function slackHome(
     async work(person, at) {
       const caller = consoleCallerOf(person, at.workspaceId);
       const read = await channelsRead(at, person.userId);
-      const [asks, runs, times] = await Promise.all([
+      const [asks, accounts, runs, times] = await Promise.all([
         waiting(caller, at),
+        accountsNeeded(caller, at),
         running(caller, at),
         scheduled(caller, at, person.userId),
       ]);
       const held = new Set(asks.map(({ sessionId }) => sessionId));
       return {
-        waiting: asks,
+        // As the web's inbox has them: requests, then accounts.
+        waiting: [...asks, ...accounts],
         running: runs.filter(({ sessionId }) => !held.has(sessionId)),
         scheduled: times,
         unread: !read,
@@ -328,6 +354,20 @@ export function slackHome(
         github: accountOf(live.find((one) => one.provider === "github")),
         githubLinkable: github !== null,
       };
+    },
+
+    async answerAccount(person, at, askId, answer) {
+      try {
+        await accountNotices.answer(
+          consoleCallerOf(person, at.workspaceId),
+          askId,
+          answer,
+        );
+        return "taken";
+      } catch (error) {
+        if (refusedBy(error, ANSWER_REFUSALS)) return "refused";
+        throw error;
+      }
     },
 
     codeChannels: places.codeChannelsOf,

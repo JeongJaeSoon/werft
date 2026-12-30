@@ -1,3 +1,8 @@
+import {
+  type AgentError,
+  agentErrorJson,
+  wrongInputError,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 
 /** The one exchange a call belongs to: the session and attempt its grant names. */
@@ -128,11 +133,24 @@ export type WerftMcpPartContext = {
   version: string;
 };
 
-/** The JSON Schema a model is given of a tool's arguments. */
-export const toolInputSchema = (input: z.ZodType): Record<string, unknown> => ({
-  type: "object",
-  ...z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+/** What a call that did nothing, or not all it was asked, answers. */
+export const errorResult = (error: AgentError): WerftMcpToolResult => ({
+  isError: true,
+  content: [{ type: "text", text: agentErrorJson(error) }],
 });
+
+/** The JSON Schema a model is given of a tool's arguments. */
+export function toolInputSchema(input: z.ZodType): Record<string, unknown> {
+  const { $schema: _, ...schema } = z.toJSONSchema(input, {
+    io: "input",
+    unrepresentable: "any",
+    override: ({ jsonSchema }) => {
+      // It says over again, at length, what `format` says.
+      if (jsonSchema.format !== undefined) delete jsonSchema.pattern;
+    },
+  });
+  return { type: "object", ...schema };
+}
 
 /** A tool whose arguments are parsed with `input` before `call` sees them. */
 export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
@@ -148,15 +166,7 @@ export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Invalid arguments: ${z.prettifyError(parsed.error)}`,
-            },
-          ],
-        };
+        return errorResult(wrongInputError(parsed.error.issues));
       }
       return tool.call(parsed.data, call);
     },

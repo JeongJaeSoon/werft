@@ -1,10 +1,12 @@
 import { routineScheduleSchema } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 import type {
   OwnRoutineChange,
   OwnRoutines,
 } from "../../ports/own-routines.ts";
 import {
+  errorResult,
   type WerftMcpPart,
   type WerftMcpTool,
   type WerftMcpToolResult,
@@ -24,8 +26,7 @@ const times = {
 };
 const id = z.uuid().describe("The routine's id, from `list_routines`.");
 
-const said = (text: string, isError = false): WerftMcpToolResult => ({
-  ...(isError ? { isError: true } : {}),
+const said = (text: string): WerftMcpToolResult => ({
   content: [{ type: "text", text }],
 });
 
@@ -45,17 +46,13 @@ function told(change: OwnRoutineChange, done: string): WerftMcpToolResult {
         structuredContent: { routine: change.routine },
       };
     case "not_asked":
-      return said(
-        "Nothing changed: routines are changed only while you answer a message this person wrote themselves. Say what you would change and let them ask for it.",
-        true,
-      );
+      return errorResult(agentError("ROUTINE_NOT_ASKED"));
     case "not_found":
-      return said(
-        "Nothing changed: this person has no such routine. Read `list_routines` first.",
-        true,
-      );
+      return errorResult(agentError("ROUTINE_NOT_THEIRS"));
     case "refused":
-      return said(`Nothing changed: ${change.message}.`, true);
+      return errorResult(
+        agentError("ROUTINE_REFUSED", { fill: { why: change.message } }),
+      );
   }
 }
 

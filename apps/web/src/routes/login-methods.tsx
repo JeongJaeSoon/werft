@@ -18,8 +18,13 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { queryKeys } from "../api/queries.ts";
+import { loginMethodsQuery, queryKeys } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { useIsPrimaryOwner } from "../components/hidden-conversation.tsx";
+import {
+  PasswordLinkDoc,
+  useIdentityProof,
+} from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonKey } from "../components/refusal.ts";
@@ -114,7 +119,7 @@ function MethodRow({
   action,
 }: {
   readonly name: string;
-  readonly state: { readonly label: string; readonly on: boolean };
+  readonly state?: { readonly label: string; readonly on: boolean } | undefined;
   readonly description: ReactNode;
   readonly todo?: string | undefined;
   readonly action?: ReactNode;
@@ -133,12 +138,14 @@ function MethodRow({
           >
             {name}
           </Text>
-          <StatusText
-            status={state.on ? "done" : "idle"}
-            className="text-description"
-          >
-            {state.label}
-          </StatusText>
+          {state ? (
+            <StatusText
+              status={state.on ? "done" : "idle"}
+              className="text-description"
+            >
+              {state.label}
+            </StatusText>
+          ) : null}
         </span>
         <Text
           as="span"
@@ -169,21 +176,24 @@ export function LoginMethods() {
   const me = useMe();
   // The first password is an owner's to make, as the server judges.
   const makesPassword = useHasPermission("workspace.manage");
+  const primaryOwner = useIsPrimaryOwner();
+  const closed =
+    useQuery(loginMethodsQuery(client)).data?.password === "emergency_only";
+  // An owner's password still confirms it is them while it signs nobody in.
+  const onlyConfirms = (method: MyLoginMethod) =>
+    method.kind === "password" &&
+    makesPassword &&
+    !primaryOwner &&
+    !method.usable;
   const [held, leaveFor] = useLeave();
   const queryClient = useQueryClient();
   const key = scopedKey(client, "my-login-methods");
-  const list = useQuery({
-    queryKey: key,
-    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
-    // Whether this session may change anything turns false on its own.
-    staleTime: 0,
-  });
+  const { methods: list, byPassword, needsPassword } = useIdentityProof();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [removing, setRemoving] = useState<MyLoginMethod | null>(null);
   const [linking, setLinking] = useState<Linkable | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const secret = useRef<HTMLInputElement>(null);
-  const outcomeRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { came: created, forget: forgetCreated } = usePasswordCreated();
   const [creating, setCreating] = useState(false);
@@ -241,10 +251,6 @@ export function LoginMethods() {
     void reread();
   };
 
-  // The person first shows it is them: with their password when the account
-  // has one, else by signing in again where they did.
-  const byPassword =
-    list.data?.methods.some((method) => method.kind === "password") === true;
   const link = useMutation<void, ApiError, string | null>({
     // The variables hold the password; keep it nowhere once the attempt ends.
     gcTime: 0,
@@ -311,10 +317,10 @@ export function LoginMethods() {
           : refusal(t, error),
       ),
     // The row the dialog was opened from may be gone or withheld by now: the
-    // keyboard goes to what happened.
+    // keyboard goes to the section it was in.
     onSettled: () => {
       setRemoving(null);
-      outcomeRef.current?.focus();
+      document.getElementById(SECTION_ID)?.focus();
     },
   });
   const busy = held || unlink.isPending;
@@ -337,6 +343,13 @@ export function LoginMethods() {
         return t("loginMethods.reason.unconfirmed");
       return isLast(method) ? t("loginMethods.reason.last") : undefined;
     };
+    const passwordUse = (method: MyLoginMethod) => {
+      if (onlyConfirms(method)) return t("loginMethods.passwordConfirms");
+      if (!method.usable) return t("loginMethods.passwordClosed");
+      return closed && primaryOwner
+        ? t("loginMethods.passwordConfirmsAndEmergency")
+        : null;
+    };
     return (
       <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
@@ -345,21 +358,23 @@ export function LoginMethods() {
             <MethodRow
               key={method.id}
               name={nameOf(t, method)}
-              state={{
-                on: method.usable,
-                label: t(
-                  method.usable
-                    ? isPassword
-                      ? "loginMethods.state.inUse"
-                      : "loginMethods.state.linked"
-                    : "loginMethods.state.unusable",
-                ),
-              }}
+              state={
+                onlyConfirms(method)
+                  ? undefined
+                  : {
+                      on: method.usable,
+                      label: t(
+                        method.usable
+                          ? isPassword
+                            ? "loginMethods.state.inUse"
+                            : "loginMethods.state.linked"
+                          : "loginMethods.state.unusable",
+                      ),
+                    }
+              }
               description={
                 isPassword
-                  ? method.usable
-                    ? null
-                    : t("loginMethods.passwordClosed")
+                  ? passwordUse(method)
                   : [
                       method.email_at_link ?? method.issuer,
                       t("loginMethods.linkedAt", {
@@ -400,23 +415,33 @@ export function LoginMethods() {
           <MethodRow
             name={t("loginMethods.password")}
             state={{ on: false, label: t("loginMethods.state.none") }}
-            description={t("loginMethods.create.hint")}
+            description={
+              needsPassword ? (
+                <>
+                  {t("loginMethods.passwordFirstHint")} <PasswordLinkDoc />
+                </>
+              ) : (
+                t("loginMethods.create.hint")
+              )
+            }
             action={
-              <Action
-                label={t("loginMethods.create")}
-                name={t("loginMethods.create.title")}
-                reason={
-                  unconfirmedHere
-                    ? t("loginMethods.reason.unconfirmed")
-                    : undefined
-                }
-                busy={busy}
-                onClick={() => {
-                  acted();
-                  setOpener(document.activeElement as HTMLElement | null);
-                  setCreating(true);
-                }}
-              />
+              needsPassword ? null : (
+                <Action
+                  label={t("loginMethods.create")}
+                  name={t("loginMethods.create.title")}
+                  reason={
+                    unconfirmedHere
+                      ? t("loginMethods.reason.unconfirmed")
+                      : undefined
+                  }
+                  busy={busy}
+                  onClick={() => {
+                    acted();
+                    setOpener(document.activeElement as HTMLElement | null);
+                    setCreating(true);
+                  }}
+                />
+              )
             }
           />
         )}
@@ -467,14 +492,7 @@ export function LoginMethods() {
         email: me?.user?.email ?? "",
       })}
     >
-      {/* Out of the flow while empty, or it takes a gap of the section's own. */}
-      <div
-        ref={outcomeRef}
-        tabIndex={-1}
-        className={outcome ? "outline-none" : "sr-only"}
-      >
-        <OutcomeLine outcome={outcome} live />
-      </div>
+      <OutcomeLine outcome={outcome} live />
       {list.isPending ? (
         <StatusScreen kind="loading" />
       ) : list.error ? (
@@ -563,6 +581,9 @@ export function LoginMethods() {
               ? "loginMethods.unlinkConsequence.password"
               : "loginMethods.unlinkConsequence",
           ),
+          ...(removing?.kind === "password" && makesPassword && closed
+            ? [t("loginMethods.unlinkConsequence.confirms")]
+            : []),
           ...(removing?.photo_source ? [t("loginMethods.unlinkPhoto")] : []),
           t("loginMethods.unlinkRemaining"),
         ].join(" ")}

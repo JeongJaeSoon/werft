@@ -2,7 +2,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { DmThread } from "@werft-ai/contracts";
 import { pendingRequestsQuery } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { useAnswering, useWerft } from "@werft-ai/react";
 import {
   PendingAnswers,
   type RenderTalkLink,
@@ -230,10 +230,14 @@ export function useThreadRequests(
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const unavailable = useUnavailable();
+  const answering = useAnswering();
   const waiting = (useDmThreads(agentId).data?.pages ?? [])
     .flatMap((page) => page.items)
     .flatMap((thread) =>
-      thread.group === "waiting" && thread.session && thread.id !== openThread
+      thread.session &&
+      thread.id !== openThread &&
+      // An answered request stays in sight until its answer settles.
+      (thread.group === "waiting" || answering.has(thread.session.id))
         ? [{ thread, session: thread.session }]
         : [],
     );

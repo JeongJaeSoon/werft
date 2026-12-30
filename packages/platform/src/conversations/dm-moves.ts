@@ -58,6 +58,17 @@ export interface DmMoveStore {
   madeSession(workspaceId: string, key: string): Promise<string | null>;
   /** The turn was cancelled before anything of it ran. */
   neverRan(sessionId: string, turn: string): Promise<boolean>;
+  /** The turn already asked under `key` to undo a message; null for none. */
+  undoAsked(asked: {
+    workspaceId: string;
+    sessionId: string;
+    key: string;
+  }): Promise<string | null>;
+  /**
+   * Whether the session's work stays stopped until a person speaks, who took
+   * out what they had said since or not.
+   */
+  rests(sessionId: string): Promise<boolean>;
   /** The language the person reads in; null when they chose none. */
   localeOf(userId: UserId): Promise<UserLocale | null>;
   /**
@@ -72,30 +83,47 @@ const QUOTED_CHARS = 200;
 // Sent as the person's own message in the thread, which Slack shows too.
 const UNDO: Record<
   UserLocale,
-  { named: (words: string) => string; unnamed: string; ask: string }
+  {
+    named: (words: string) => string;
+    unnamed: string;
+    ask: string;
+    /** What of the rest of the work: it goes on, or it was stopped. */
+    goOn: string;
+    stayStopped: string;
+  }
 > = {
   ko: {
     named: (words) => `이 말은 이 스레드의 일이 아니라서 뺐어요.\n> ${words}`,
     unnamed: "방금 이 스레드로 온 말 하나는 이 일이 아니라서 뺐어요.",
-    ask: "그 말 때문에 한 일이 있으면 되돌리고, 되돌리지 못하는 것은 무엇이 남는지 알려 주세요. 나머지 일은 그대로 이어 가 주세요.",
+    ask: "그 말 때문에 한 일이 있으면 되돌리고, 되돌리지 못하는 것은 무엇이 남는지 알려 주세요.",
+    goOn: "나머지 일은 그대로 이어 가 주세요.",
+    stayStopped: "나머지 일은 제가 다시 말할 때까지 멈춰 두세요.",
   },
   en: {
     named: (words) =>
       `I took this message out of the thread. It is not about this work.\n> ${words}`,
     unnamed:
       "I took one message out of this thread. It is not about this work.",
-    ask: "Undo anything you did because of it, and tell me what is left if something cannot be undone. Go on with the rest as before.",
+    ask: "Undo anything you did because of it, and tell me what is left if something cannot be undone.",
+    goOn: "Go on with the rest as before.",
+    stayStopped: "Leave the rest of the work stopped until I write again.",
   },
   ja: {
     named: (words) =>
       `このメッセージはこのスレッドの仕事ではないので外しました。\n> ${words}`,
     unnamed:
       "このスレッドに届いたメッセージを一つ、この仕事ではないので外しました。",
-    ask: "そのために行ったことがあれば元に戻し、戻せないものは何が残るか教えてください。残りの仕事はそのまま続けてください。",
+    ask: "そのために行ったことがあれば元に戻し、戻せないものは何が残るか教えてください。",
+    goOn: "残りの仕事はそのまま続けてください。",
+    stayStopped: "残りの仕事は、私がまた書き込むまで止めておいてください。",
   },
 };
 
-function undoRequest(locale: UserLocale | null, words: string | null): string {
+function undoRequest(
+  locale: UserLocale | null,
+  words: string | null,
+  rests: boolean,
+): string {
   const copy = UNDO[locale ?? DEFAULT_USER_LOCALE];
   const line = words?.replace(/\s+/gu, " ").trim() ?? "";
   const chars = [...line];
@@ -103,7 +131,8 @@ function undoRequest(locale: UserLocale | null, words: string | null): string {
     chars.length > QUOTED_CHARS
       ? `${chars.slice(0, QUOTED_CHARS).join("")}…`
       : line;
-  return `${quoted === "" ? copy.unnamed : copy.named(quoted)}\n\n${copy.ask}`;
+  const rest = rests ? copy.stayStopped : copy.goOn;
+  return `${quoted === "" ? copy.unnamed : copy.named(quoted)}\n\n${copy.ask} ${rest}`;
 }
 
 const refused = (reason: string, message: string) =>
@@ -115,7 +144,9 @@ const refused = (reason: string, message: string) =>
  * Moves a person's message of their DM between its threads and the talk. The
  * thread it goes to is given the words as they wrote them. In the one it
  * leaves, a turn that has not started is cancelled; one that has is stopped,
- * and the agent is asked to undo what it did for the message. Every step is
+ * and the agent is asked to undo what it did for the message, and no more than
+ * that where the work was stopped: it stays so until a person writes there.
+ * Every step is
  * keyed by the message as it stood, so a move cut off half way is finished by
  * asking again.
  */
@@ -176,6 +207,7 @@ export function createDmMoves(deps: {
   async function takeOut(
     caller: Caller,
     given: {
+      workspaceId: string;
       sessionId: SessionId;
       turn: string;
       key: string;
@@ -184,7 +216,7 @@ export function createDmMoves(deps: {
       readBefore: ReadBefore;
     },
   ): Promise<string | null | "not_asked"> {
-    const { sessionId, turn, key } = given;
+    const { workspaceId, sessionId, turn, key } = given;
     const stopped = await deps.stops.cancelQueued({
       principal: caller,
       sessionId,
@@ -198,14 +230,23 @@ export function createDmMoves(deps: {
         await deps.interrupts.interrupt(caller, sessionId, {
           idempotencyKey: key,
           body: { target_turn_id: stopped.runningTurnId },
+          ofMessage: true,
         });
       }
+      // What it says may differ by now: what was asked stands.
+      const before = await store.undoAsked({ workspaceId, sessionId, key });
+      if (before !== null) return before;
       const asked = await sessions.appendMessage(caller, sessionId, {
         idempotencyKey: key,
         body: {
-          message: undoRequest(await store.localeOf(given.userId), given.words),
+          message: undoRequest(
+            await store.localeOf(given.userId),
+            given.words,
+            await store.rests(sessionId),
+          ),
           mode: "enqueue",
         },
+        undoes: Number(turn),
         readBefore: given.readBefore,
       });
       return asked.turn_id;
@@ -331,13 +372,13 @@ export function createDmMoves(deps: {
           requesterUserId: dm.userId,
           sources,
         });
-        const told = reads.open
-          ? await toldTalkBefore(deps, { ...ask, ...known }, words)
-          : { message: words, ...known };
+        const { talkBefore, ...told } = await toldTalkBefore(
+          reads.open ? deps : {},
+          { ...ask, ...known },
+        );
         const created = await sessions.createSession(caller, {
           idempotencyKey: newKey,
-          body: { agent_release_id: dm.releaseId, message: told.message },
-          titleFrom: words,
+          body: { agent_release_id: dm.releaseId, message: words },
           task: taskTerms(words, {
             goal: words,
             doneWhen: REQUEST_DONE_WHEN,
@@ -351,7 +392,10 @@ export function createDmMoves(deps: {
             closedToGuests: { channels: reads.open ? reads.channels : [] },
           }),
           ...(reads.open && reads.found && { foundBySearch: reads.found }),
-          readBefore: await readBefore(told.sources ?? sources),
+          readBefore: {
+            ...(await readBefore(told.sources ?? sources)),
+            ...(talkBefore && { talkBefore }),
+          },
         });
         return {
           sessionId: parseSessionId(created.session_id),
@@ -365,6 +409,7 @@ export function createDmMoves(deps: {
         from === undefined || from.sessionId === null || from.turn === null
           ? null
           : await takeOut(caller, {
+              workspaceId,
               sessionId: from.sessionId,
               turn: from.turn,
               key,

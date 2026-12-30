@@ -756,12 +756,6 @@ describe("the claim's runtime config", () => {
     runtimeConfig,
   });
 
-  // The contract's `user_env` key goes once no worker in the support window
-  // announces it.
-  test("the worker does not announce user_env", () => {
-    expect("user_env" in WORKER_CAPABILITIES).toBe(false);
-  });
-
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
     const at = "/home/worker/.memory";
     expect(
@@ -855,8 +849,7 @@ describe("the claim's runtime config", () => {
     autoMode: { hard_deny: ["Never touch billing."] },
   };
 
-  test("run rules an older server still sends are neither announced nor passed on", () => {
-    expect(WORKER_CAPABILITIES.engine_settings).toBeUndefined();
+  test("run rules an older server still sends are not passed on", () => {
     const withSettings = {
       ...launch(),
       runtimeConfig: { ...runtimeConfig, engine_settings: engineSettings },

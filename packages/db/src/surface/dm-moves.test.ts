@@ -4,7 +4,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   ConversationInputId,
   ConversationTopicId,
+  HandoffId,
   MoveDmMessageRequest,
+  SessionId,
 } from "@werft-ai/contracts";
 import {
   createDmMoves,
@@ -19,6 +21,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
+import { stoppedHandoffsLine } from "../handoffs/index.ts";
 import {
   createPostgresMessageFiles,
   createPostgresSessionStops,
@@ -33,6 +36,7 @@ import { dmWork, NOTHING_READ } from "../testing/dm-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresDmMoveStore } from "./dm-moves.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 let client: PGlite;
 let db: Database;
@@ -64,9 +68,12 @@ function moves(
     post?: ThreadPostText;
     /** The refusal the threads' work gives every message. */
     refusing?: ConstructorParameters<typeof SessionServiceError>[0];
+    /** What happens once the input is taken back, and its turn runs still. */
+    halfWay?: () => Promise<unknown>;
   } = {},
 ) {
   const { refusing } = over;
+  const stops = createPostgresSessionStops(db);
   const authorization = {
     authorize: async () =>
       ({ outcome: "allow", reason_code: "allowed" }) as never,
@@ -92,7 +99,14 @@ function moves(
         },
       }),
     },
-    stops: createPostgresSessionStops(db),
+    stops: {
+      ...stops,
+      cancelQueued: async (input) => {
+        const stopped = await stops.cancelQueued(input);
+        await over.halfWay?.();
+        return stopped;
+      },
+    },
     interrupts: createInterruptService({
       authorization,
       store: createPostgresTurnInterrupts(db),
@@ -178,6 +192,10 @@ const linesOf = async (dm: Dm) => {
         : [item.kind, item.id],
   );
 };
+
+/** How the undoing is asked for ends: what becomes of the rest of the work. */
+const GO_ON = "Go on with the rest as before.";
+const STAY_STOPPED = "Leave the rest of the work stopped until I write again.";
 
 describe("moving a message of the talk", () => {
   test("to another thread before its turn started: only that turn is taken back, and nothing is to be undone", async () => {
@@ -357,37 +375,369 @@ describe("moving a message of the talk", () => {
   });
 
   test.each([
-    ["under way is stopped", false, { stops: 1, settled_outcome: null }],
+    [
+      "under way is stopped",
+      false,
+      { stops: 1, settled_outcome: null, rests: false },
+    ],
     [
       "parked on a question is asked it no more",
       true,
-      { stops: 0, settled_outcome: "cancelled" },
+      { stops: 0, settled_outcome: "cancelled", rests: false },
     ],
-  ])("whose turn %s, and undone", async (_, parked, left) => {
-    const dm = await world.person({ linked: false });
-    const report = await work.askedFor(dm, "deploy it");
-    const { requestId } = await asks(db, report.sessionId, QUESTION);
-    if (parked) {
-      await work.ended(report.sessionId, 1, null);
-      await client.query(
-        "UPDATE pending_requests SET parked_at = now() WHERE request_id = $1",
+  ])(
+    "whose turn %s, and undone, while the rest of the work goes on",
+    async (_, parked, left) => {
+      const dm = await world.person({ linked: false });
+      const report = await work.askedFor(dm, "deploy it");
+      const { requestId } = await asks(db, report.sessionId, QUESTION);
+      if (parked) {
+        await work.ended(report.sessionId, 1, null);
+        await client.query(
+          "UPDATE pending_requests SET parked_at = now() WHERE request_id = $1",
+          [requestId],
+        );
+      }
+
+      await move(dm, report.messageId, report.topicId, { kind: "talk" });
+
+      const { rows } = await client.query(
+        `SELECT r.settled_outcome,
+         (SELECT count(*)::int FROM control_intents c
+          WHERE c.session_id = r.session_id AND c.kind = 'interrupt') AS stops,
+         EXISTS (SELECT 1 FROM session_stops s
+          WHERE s.session_id = r.session_id AND s.held_by IS NOT NULL) AS rests
+       FROM pending_requests r WHERE r.request_id = $1`,
         [requestId],
       );
+      expect(rows).toEqual([left]);
+      expect((await turnsOf(report.sessionId))[1]?.message).toContain(
+        "> deploy it",
+      );
+    },
+  );
+
+  describe.each(["a call was denied", "the work was stopped"] as const)(
+    "out of a thread at rest since %s",
+    (since) => {
+      const restsNow = (sessionId: string) =>
+        createPostgresDmMoveStore(db).rests(sessionId);
+
+      const handedOut = (sessionId: string, turn: number) =>
+        client.query(
+          `UPDATE turns SET status = 'running', started_at = clock_timestamp(),
+             delivery_started_at = clock_timestamp()
+           WHERE session_id = $1 AND sequence = $2`,
+          [sessionId, turn],
+        );
+      const endedAs = (
+        sessionId: string,
+        turn: number,
+        status = "completed",
+        reason: string | null = null,
+      ) =>
+        client.query(
+          `UPDATE turns SET status = $3, terminal_reason = $4,
+             ended_at = clock_timestamp()
+           WHERE session_id = $1 AND sequence = $2`,
+          [sessionId, turn, status, reason],
+        );
+
+      /** A person has the thread's first turn, at work, go no further. */
+      async function rest(dm: Dm, sessionId: string) {
+        await handedOut(sessionId, 1);
+        if (since === "the work was stopped") {
+          await createPostgresSessionStops(db).cancelQueued({
+            principal: work.effects(dm).caller,
+            sessionId: sessionId as SessionId,
+            idempotencyKey: randomUUID(),
+          });
+        } else {
+          await client.query(
+            `INSERT INTO pending_requests (request_id, session_id, turn_id,
+               attempt_id, kind, payload, input_hash, expires_at, resolved_at,
+               answered_at, answer, settled_reason)
+             SELECT $2, session_id, id, 'att-1', 'permission',
+               '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, 'h',
+               now(), now(),
+               clock_timestamp(), '{"decision":"deny"}'::jsonb, 'request_denied'
+             FROM turns WHERE session_id = $1`,
+            [sessionId, randomUUID()],
+          );
+        }
+        // Its worker's next one needs no save of it.
+        await endedAs(sessionId, 1, "interrupted", "interrupted_before_input");
+        await client.query("DELETE FROM queue_messages WHERE session_id = $1", [
+          sessionId,
+        ]);
+        expect(await restsNow(sessionId)).toBe(true);
+      }
+
+      test("only the undoing is asked for, it rests on once that is done, and the person's next words take it on", async () => {
+        const dm = await world.person({ linked: false });
+        const report = await work.askedFor(dm, "rename the file");
+        const { sessionId } = report;
+        await rest(dm, sessionId);
+
+        await move(dm, report.messageId, report.topicId, { kind: "talk" });
+        const [, undo] = await turnsOf(sessionId);
+        expect(undo?.status).toBe("queued");
+        expect(undo?.message).toContain("> rename the file");
+        expect(undo?.message).toEndWith(STAY_STOPPED);
+        expect(undo?.message).not.toContain(GO_ON);
+        await handedOut(sessionId, 2);
+        await endedAs(sessionId, 2);
+        expect(await restsNow(sessionId)).toBe(true);
+
+        await work.saidInThread(dm, sessionId, "now go on");
+        await handedOut(sessionId, 3);
+        expect(await restsNow(sessionId)).toBe(false);
+      });
+
+      test("whose words had taken it on and are at work: it rests once more, and only the undoing is asked for", async () => {
+        const dm = await world.person({ linked: false });
+        const first = await work.askedFor(dm, "write the notes");
+        const { sessionId } = first;
+        await rest(dm, sessionId);
+        const more = await dm.writeOnWeb("and rename the file");
+        await dm.decided(more.turnId, "which?");
+        const { inputId } = more.receipt;
+        await move(dm, inputId, null, {
+          kind: "thread",
+          topic_id: first.topicId,
+        });
+        await asks(db, sessionId, QUESTION);
+        expect(await restsNow(sessionId)).toBe(false);
+
+        await move(dm, inputId, first.topicId, { kind: "talk" });
+        expect((await turnsOf(sessionId))[2]?.message).toEndWith(STAY_STOPPED);
+        await endedAs(sessionId, 2, "interrupted", "interrupted");
+        expect(await restsNow(sessionId)).toBe(true);
+      });
+
+      test("asked again after the person spoke there, it is undone once", async () => {
+        const dm = await world.person({ linked: false });
+        const report = await work.askedFor(dm, "rename the file");
+        const { sessionId } = report;
+        await rest(dm, sessionId);
+        await expect(
+          move(
+            dm,
+            report.messageId,
+            report.topicId,
+            { kind: "talk" },
+            {
+              store: {
+                record: async () => {
+                  throw new Error("cut off");
+                },
+              },
+            },
+          ),
+        ).rejects.toThrow("cut off");
+        await work.saidInThread(dm, sessionId, "now go on");
+        await handedOut(sessionId, 3);
+        await move(dm, report.messageId, report.topicId, { kind: "talk" });
+        expect(await turnsOf(sessionId)).toHaveLength(3);
+        expect((await threadOf(dm, report.topicId))?.from_talk).toMatchObject([
+          { moved: true, undo_turn_id: "2" },
+        ]);
+      });
+    },
+  );
+
+  describe("out of a thread that handed work to other agents", () => {
+    /** Work the turn handed on, still being done. */
+    async function handsOn(
+      { sessionId, dm }: { sessionId: string; dm: Dm },
+      turn: number,
+      title: string,
+    ) {
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(schema.agentHandoffs).values({
+        id: randomUUID() as HandoffId,
+        workspaceId: world.workspaceId,
+        giverAgentId: world.agentId,
+        receiverAgentId: randomUUID(),
+        giverSessionId: sessionId as SessionId,
+        giverTurnSequence: turn,
+        sendKey: title,
+        title,
+        askedByUserId: dm.userId,
+        personWroteAt: new Date(),
+        nextOpenAt: new Date(),
+      });
+      await client.exec("SET session_replication_role = origin");
     }
 
-    await move(dm, report.messageId, report.topicId, { kind: "talk" });
+    /** What of it still goes on. */
+    const goesOn = async (sessionId: string) =>
+      (
+        await client.query<{ title: string }>(
+          `SELECT title FROM agent_handoffs
+           WHERE giver_session_id = $1 AND state <> 'ended' ORDER BY title`,
+          [sessionId],
+        )
+      ).rows.map(({ title }) => title);
 
-    const { rows } = await client.query(
-      `SELECT r.settled_outcome,
-         (SELECT count(*)::int FROM control_intents c
-          WHERE c.session_id = r.session_id AND c.kind = 'interrupt') AS stops
-       FROM pending_requests r WHERE r.request_id = $1`,
-      [requestId],
-    );
-    expect(rows).toEqual([left]);
-    expect((await turnsOf(report.sessionId))[1]?.message).toContain(
-      "> deploy it",
-    );
+    /** Two messages of the talk in one thread, the second one's turn at work. */
+    async function twoAtWork() {
+      const dm = await world.person({ linked: false });
+      const first = await work.askedFor(dm, "write the notes");
+      const { sessionId, topicId } = first;
+      await work.ended(sessionId, 1, "written", "interrupted");
+      // Its worker's next one needs no save of it.
+      await client.query(
+        `UPDATE turns SET terminal_reason = 'interrupted_before_input'
+         WHERE session_id = $1`,
+        [sessionId],
+      );
+      await client.query("DELETE FROM queue_messages WHERE session_id = $1", [
+        sessionId,
+      ]);
+      const more = await dm.writeOnWeb("and rename the file");
+      await dm.decided(more.turnId, "which?");
+      const second = more.receipt.inputId;
+      await move(dm, second, null, { kind: "thread", topic_id: topicId });
+      await asks(db, sessionId, QUESTION);
+      const out = async (
+        messageId: ConversationInputId,
+        over?: Parameters<typeof moves>[0],
+      ) => {
+        await move(dm, messageId, topicId, { kind: "talk" }, over);
+        const sequence = (await turnsOf(sessionId)).at(-1)?.sequence ?? 0;
+        return stoppedHandoffsLine(db, { sessionId, sequence });
+      };
+      return { sessionId, dm, first: first.messageId, second, out };
+    }
+
+    test("what the message at work handed on ends, and what another did goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      const told = await at.out(at.second);
+      expect(await goesOn(at.sessionId)).toEqual(["of the first"]);
+      expect(told).toContain('- "of the second" to "": stopped');
+      expect(told).toContain("do not say that it was undone");
+      expect(told).not.toContain("of the first");
+    });
+
+    test("what a message whose turn is over handed on ends, and what another did goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the second"]);
+    });
+
+    test("what the message handed on while it was being taken out ends too", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await at.out(at.second, {
+        halfWay: () => handsOn(at, 2, "of the second"),
+      });
+      expect(await goesOn(at.sessionId)).toEqual(["of the first"]);
+    });
+
+    test("what a turn that went on with the message handed on is the message's", async () => {
+      const at = await twoAtWork();
+      await client.query(
+        `INSERT INTO turns (session_id, sequence, message, status,
+           asked_sequence, prepended_turn)
+         VALUES ($1, 3, 'its worker was lost', 'completed', 1, 1)`,
+        [at.sessionId],
+      );
+      await handsOn(at, 2, "of the second");
+      await handsOn(at, 3, "once more of the first");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the second"]);
+    });
+
+    test("what the message handed on ends where another joined it only later", async () => {
+      const at = await twoAtWork();
+      await client.query(
+        `INSERT INTO turns (session_id, sequence, message, status,
+           asked_sequence, prepended_turn)
+         VALUES ($1, 3, 'an answer came back', 'completed', 1, 2)`,
+        [at.sessionId],
+      );
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 3, "of the two");
+      await at.out(at.first);
+      expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+    });
+
+    describe.each([
+      ["took the first along", "UPDATE turns SET taken_along_by = 2", 1],
+      ["was given the first ahead", "UPDATE turns SET prepended_turn = 1", 2],
+      [
+        "was told the first again, its work not saved",
+        "UPDATE turns SET quoted_after = 0, quoted_through = 1",
+        2,
+      ],
+    ])("whose second message %s", (_, given, turn) => {
+      test.each(["first", "second"] as const)(
+        "what was handed on for the two goes on without the %s, and the agent is told so",
+        async (which) => {
+          const at = await twoAtWork();
+          await client.query(
+            `${given} WHERE session_id = $1 AND sequence = $2`,
+            [at.sessionId, turn],
+          );
+          await handsOn(at, 2, "of the two");
+          const told = await at.out(at[which]);
+          expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+          expect(told).toContain('- "of the two" to "": still being done');
+        },
+      );
+    });
+
+    test("what a turn that took two posts handed on goes on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 2, "of the two");
+      await client.exec("SET session_replication_role = replica");
+      for (const seq of [901, 902]) {
+        await client.query(
+          `INSERT INTO conversation_inputs (id, workspace_id, agent_id,
+             topic_id, seq, slack_team_id, slack_channel_id, slack_ts,
+             requester_kind, requester_id, turn_id)
+           SELECT $2::uuid, $3, $4, $2::uuid, $5::int, 'T0MOVES', 'C0MOVES',
+             '1700000000.000' || $5::int, 'user', $6, id
+           FROM turns WHERE session_id = $1 AND sequence = 2`,
+          [
+            at.sessionId,
+            randomUUID(),
+            world.workspaceId,
+            world.agentId,
+            seq,
+            at.dm.userId,
+          ],
+        );
+      }
+      await client.exec("SET session_replication_role = origin");
+      await at.out(at.second);
+      expect(await goesOn(at.sessionId)).toEqual(["of the two"]);
+    });
+
+    test("a stop of the whole work ends what every message handed on", async () => {
+      const at = await twoAtWork();
+      await handsOn(at, 1, "of the first");
+      await handsOn(at, 2, "of the second");
+      await createPostgresSessionStops(db).cancelQueued({
+        principal: work.effects(at.dm).caller,
+        sessionId: at.sessionId as SessionId,
+        idempotencyKey: randomUUID(),
+      });
+      expect(await goesOn(at.sessionId)).toEqual([]);
+    });
+  });
+
+  test("out of a thread at work, the agent is asked to go on with the rest", async () => {
+    const dm = await world.person({ linked: false });
+    const report = await work.askedFor(dm, "rename the file");
+    await work.ended(report.sessionId, 1, "renamed");
+    await move(dm, report.messageId, report.topicId, { kind: "talk" });
+    expect((await turnsOf(report.sessionId))[1]?.message).toEndWith(GO_ON);
   });
 
   test("that went to no thread puts it in one, written on the web or in Slack", async () => {
@@ -484,6 +834,87 @@ describe("moving a message of the talk", () => {
         move(dm, post.messageId, null, to, { post: { state: "deleted" } }),
       ),
     ).toBe("message_unreadable");
+  });
+});
+
+describe("[보안] a thread's files go with the messages they came of", () => {
+  /** A message of the Slack DM, put in the thread by its person. */
+  async function putIn(dm: Dm, topicId: ConversationTopicId) {
+    const post = await dm.writeInSlack("");
+    await dm.decided(post.turnId, "what?");
+    await move(dm, post.messageId, null, { kind: "thread", topic_id: topicId });
+    return post;
+  }
+  /** The turns whose files and tool records go once the post is deleted. */
+  async function goneWith(dm: Dm, sessionId: string, { ts }: { ts: string }) {
+    const at = [world.workspaceId, dm.place.teamId, dm.place.channelId, ts];
+    await client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+         deleted_at) VALUES ($1, $2, $3, $4, now())`,
+      at,
+    );
+    const { all, turns } = await judgedTurnsOf(db, sessionId);
+    await client.query(
+      `DELETE FROM deleted_sources WHERE workspace_id = $1 AND team_id = $2
+         AND channel_id = $3 AND ts = $4`,
+      at,
+    );
+    return all ?? [...turns].sort();
+  }
+
+  test.each([
+    {
+      told: "the message was told of the other's work",
+      first: "the other",
+      ofOther: [2, 3, 4],
+      ofMessage: [3, 4],
+    },
+    {
+      told: "the other was told of the message's work",
+      first: "the message",
+      ofOther: [3, 4],
+      ofMessage: [2, 3, 4],
+    },
+  ])("after a move, where $told", async ({ first, ofOther, ofMessage }) => {
+    const dm = await world.person();
+    const { sessionId, topicId } = await work.askedFor(dm, "write the notes");
+    const two = [await putIn(dm, topicId), await putIn(dm, topicId)] as const;
+    const [message, other] =
+      first === "the message" ? two : ([two[1], two[0]] as const);
+    for (const turn of [1, 2, 3]) await work.ended(sessionId, turn, "done");
+    await client.query(
+      `UPDATE turns SET delivery_started_at = now(),
+           quoted_after = CASE WHEN sequence = 3 THEN 1 END,
+           quoted_through = CASE WHEN sequence = 3 THEN 2 END
+         WHERE session_id = $1`,
+      [sessionId],
+    );
+    await move(dm, message.messageId, topicId, { kind: "talk" });
+    await work.saidInThread(dm, sessionId, "something else");
+    expect(await turnsOf(sessionId)).toHaveLength(5);
+
+    expect(await goneWith(dm, sessionId, other)).toEqual([...ofOther]);
+    expect(await goneWith(dm, sessionId, message)).toEqual([...ofMessage]);
+    expect(await goneWith(dm, sessionId, { ts: world.nextTs() })).toEqual([]);
+  });
+
+  test("in the thread one was moved to, and all of one that it began", async () => {
+    const dm = await world.person();
+    const notes = await work.askedFor(dm, "write the notes");
+    const report = await work.askedFor(dm, "write the report");
+    const post = await putIn(dm, notes.topicId);
+    await move(dm, post.messageId, notes.topicId, {
+      kind: "thread",
+      topic_id: report.topicId,
+    });
+    await work.saidInThread(dm, report.sessionId, "something else");
+    expect(await goneWith(dm, report.sessionId, post)).toEqual([2]);
+
+    const { topic_id } = await move(dm, post.messageId, report.topicId, {
+      kind: "new_thread",
+    });
+    const { session } = (await threadOf(dm, topic_id)) ?? {};
+    expect(await goneWith(dm, session?.id ?? "", post)).toBe("session_request");
   });
 });
 

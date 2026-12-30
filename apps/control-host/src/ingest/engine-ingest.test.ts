@@ -432,7 +432,7 @@ describe("the words of a conversation, code and tools", () => {
 
   test("with them all goes but an account's email and name", async () => {
     const at = setup({ content: true });
-    await at.sendAll();
+    expect(await at.sendAll()).toEqual([200, 200, 200]);
     for (const given of idsOf(at))
       for (const key of CONTENT) expect(given?.[key]).toBe(SAID);
     expect(at.got.spans[0]?.events[0]?.attributes).toMatchObject({

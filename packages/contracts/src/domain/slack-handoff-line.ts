@@ -76,6 +76,13 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
       agent_paused: "에이전트가 멈춰 있습니다.",
       no_budget: "에이전트에 남은 예산이 없습니다.",
+      budget_too_small:
+        "에이전트에 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자랍니다.",
+      budget_held:
+        "에이전트가 하고 있는 다른 일이 남은 예산을 잡아 두고 있었습니다. 그 일이 끝난 뒤 다시 맡겨 보세요.",
+      session_limit: "맡은 세션이 정해진 한도에 닿았습니다.",
+      unknown_price:
+        "모델의 단가를 알 수 없어 비용을 셀 수 없습니다. 워크스페이스 오너에게 알려 주세요.",
       asker_gone: "부탁한 사람이 이제 일을 맡길 수 없습니다.",
       could_not_start: "세션을 시작하지 못했습니다.",
       not_answered: "승인이나 답을 기한 안에 받지 못했습니다.",
@@ -129,6 +136,13 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       agent_unavailable: "The person who asked cannot use the agent.",
       agent_paused: "The agent is paused.",
       no_budget: "The agent has no budget left.",
+      budget_too_small:
+        "The agent has a little budget left, but too little for one model call.",
+      budget_held:
+        "Other work the agent is doing held what is left of its budget. Hand it on again once that work ends.",
+      session_limit: "The agent's session reached a limit set for it.",
+      unknown_price:
+        "The model's price is not known, so its cost cannot be counted. Let a workspace owner know.",
       asker_gone: "The person who asked can no longer hand on work.",
       could_not_start: "Its session could not be started.",
       not_answered: "Nobody gave the approval or answer it needed in time.",
@@ -182,6 +196,13 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       agent_unavailable: "依頼した方が使えないエージェントです。",
       agent_paused: "エージェントが停止しています。",
       no_budget: "エージェントの予算が残っていません。",
+      budget_too_small:
+        "エージェントの予算は少し残っていますが、モデルを1回呼び出すには足りません。",
+      budget_held:
+        "エージェントが進めているほかの作業が残りの予算を確保していました。その作業が終わってから、もう一度依頼してください。",
+      session_limit: "引き受けたセッションが、決められた上限に達しました。",
+      unknown_price:
+        "モデルの単価がわからず、費用を計算できません。ワークスペースオーナーに知らせてください。",
       asker_gone: "依頼した方は、もう作業を依頼できません。",
       could_not_start: "セッションを開始できませんでした。",
       not_answered: "承認や回答を期限までに受け取れませんでした。",

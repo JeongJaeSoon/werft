@@ -154,6 +154,7 @@ import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import { markInput } from "./input-mark.ts";
 import {
   type InputFrom,
+  inputStopped,
   originOf,
   type SessionInputParticipation,
   type StartFrom,
@@ -848,9 +849,8 @@ export function createPostgresSessionUnitOfWork(
         }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.
-        if (await participation.sessionHeld(tx, sessionId)) {
-          return { outcome: "emergency_stopped" };
-        }
+        const ended = await inputStopped(tx, participation, sessionId, from);
+        if (ended !== null) return ended;
         const askedBy = await turnRequesterRecord(tx, input, {
           usage,
           requester,

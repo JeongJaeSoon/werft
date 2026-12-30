@@ -25,7 +25,9 @@ export {
   secretReceiptRow,
   secretSummaryKey,
   secretTransaction,
+  setTokenAside,
   transactionWithKeys,
   wrappedColumns,
   writeSecretInTx,
 } from "./secret-values.ts";
+export { tokenRevocationRewrapSource } from "./token-revocations.ts";

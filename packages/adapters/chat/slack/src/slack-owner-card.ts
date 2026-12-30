@@ -114,8 +114,8 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
    * The thread is read from the value's session, never from the press:
    * refused as surface_mismatch, kept and told, unless the session is
    * attached, the press came from its channel (and thread, when Slack names
-   * one) for its agent, and the presser's linked account is its requester.
-   * Then judged by the policy as any press is.
+   * one) or from a direct message, for its agent, and the presser's linked
+   * account is its requester. Then judged by the policy as any press is.
    */
   async function admitOwner(
     pressed: Pressed,
@@ -141,6 +141,7 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
         refuse: "surface_mismatch",
         notice: "noApproveRight",
       });
+    const direct = pressed.channelId.startsWith("D");
     const session = brandedSessionIdSchema.safeParse(value.s);
     const attached =
       session.success && h.threadSessions !== undefined
@@ -150,8 +151,9 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
       attached === null ||
       !sameId(attached.agentId, pressed.agentId) ||
       !sameId(attached.workspaceId, pressed.workspaceId) ||
-      attached.channelId !== pressed.channelId ||
-      (threadTs !== undefined && attached.threadTs !== threadTs)
+      (!direct &&
+        (attached.channelId !== pressed.channelId ||
+          (threadTs !== undefined && attached.threadTs !== threadTs)))
     ) {
       return refuse();
     }
@@ -167,7 +169,11 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     ) {
       return refuse();
     }
-    return judged(attached.threadTs, { channelId: attached.channelId });
+    const { channelId } = attached;
+    const admitted = await judged(attached.threadTs, { channelId });
+    return !direct || "refused" in admitted
+      ? admitted
+      : { ...admitted, pressed: { ...pressed, askedIn: channelId } };
   }
 
   /**
@@ -204,22 +210,22 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
             ? slackSettledSaid(locale, done)
             : slackAlreadySaid(locale, state);
     await h.closeCard(pressed, responseUrl, said);
+    // A copy in a direct message says how it came out, not that it was late.
+    if (pressed.askedIn !== undefined && result === "already") {
+      await tell(pressed, slackAlreadySaid(locale, state));
+    }
     return result;
   }
 
   async function act(
     pressed: Pressed,
-    payload: SlackEphemeralBlockActionsPayload,
+    card: { threadTs: string | undefined; responseUrl: string | undefined },
     kind: string,
     value: SlackInteractionValue,
   ): Promise<string> {
-    const responseUrl = payload.response_url;
+    const { responseUrl } = card;
     try {
-      const admitted = await admitOwner(
-        pressed,
-        value,
-        payload.container.thread_ts,
-      );
+      const admitted = await admitOwner(pressed, value, card.threadTs);
       if ("refused" in admitted) return `refused:${admitted.refused}`;
       const noRedraw = async () => {};
       if (kind === SLACK_INTERACTION_ACTIONS.questionOption) {
@@ -352,7 +358,11 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
       });
     const kind = cardActionKind(action.action_id);
     if (kind !== SLACK_INTERACTION_ACTIONS.questionOpen) {
-      later((pressed) => act(pressed, payload, kind, value));
+      const card = {
+        threadTs: payload.container.thread_ts,
+        responseUrl: payload.response_url,
+      };
+      later((pressed) => act(pressed, card, kind, value));
       return h.ok("accepted");
     }
     if (payload.trigger_id === undefined) return h.ok("ignored");
@@ -369,6 +379,13 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     owns,
     admit: admitOwner,
     press,
+    act,
+    /** The card of a request found over, at the address its press came with. */
+    over: (
+      allowed: Allowed,
+      value: SlackInteractionValue,
+      responseUrl: string | undefined,
+    ) => closed(allowed, responseUrl, value, "already", "closed", null),
     /** A form's answer: its card has no address to change it at any more. */
     answered: (
       allowed: Allowed,

@@ -107,7 +107,11 @@ function gateway(remoteBaseCommit?: string) {
     pending: createPostgresWorkerPendingStore(db),
     ...(remoteBaseCommit && {
       checkpoints: {
-        verify: async () => ({ status: "verified", remoteBaseCommit }),
+        verify: async () => ({
+          status: "verified",
+          remoteBaseCommit,
+          remoteBaseAttached: ["docs"],
+        }),
       },
     }),
     options: {
@@ -455,10 +459,13 @@ describe("input sent to a session a park holds for a person's answer", () => {
     const turn = await parked({ remoteBaseCommit });
 
     const [row] = await db
-      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .select({
+        remoteBaseCommit: checkpoints.remoteBaseCommit,
+        remoteBaseAttached: checkpoints.remoteBaseAttached,
+      })
       .from(checkpoints)
       .where(eq(checkpoints.sessionId, turn.sessionId));
-    expect(row).toEqual({ remoteBaseCommit });
+    expect(row).toEqual({ remoteBaseCommit, remoteBaseAttached: ["docs"] });
   });
 
   test("is taken, not refused SESSION_PAUSED: its turn waits queued, past the place left for the turn that carries the answer, and the session stays paused", async () => {

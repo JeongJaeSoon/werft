@@ -383,7 +383,7 @@ for (const [name, screenOf] of Object.entries(SCREENS)) {
       pick(root, [file("a.csv")]);
       await settled(root, 1);
       submit(root);
-      await within(root).findByText(
+      await screen.findByText(
         "붙인 파일을 서버에서 찾지 못했습니다. 다시 시도한 뒤 보내세요.",
       );
       expect(written(root)).toBe("정리해 주세요");

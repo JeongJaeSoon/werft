@@ -8,7 +8,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "./db-clock.ts";
 import {
@@ -44,6 +44,7 @@ import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { withoutLastTurn } from "./testing/last-turn.ts";
 import { launchSession } from "./testing/launches.ts";
 import { CATALOG } from "./testing/litellm-catalog.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
@@ -698,6 +699,11 @@ describe("a worker that went away with no word, where no person asked for the st
   test("an interrupt of an earlier turn, settled as that turn completed, is no stop of the next: the turn fails as gone", async () => {
     const worker = await runningTurn();
     await append(worker.sessionId, "second input");
+    // A person's, which a stop leaves in the line.
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 2)));
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
       principal: owner,
       sessionId: worker.sessionId,
@@ -1231,7 +1237,7 @@ describe("the session after a lost turn", () => {
     expect(delivered.input?.turn_id).toBe("2");
     // Turn 2, with the lost turn's input put first: it came after the
     // checkpoint turn 2 starts from (cut-off-input.test.ts).
-    expect(delivered.input?.message).toBe(
+    expect(withoutLastTurn(delivered.input?.message ?? "")).toBe(
       `${NEW_WORKER_LINE}\n\n${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
     expect((await stateOf(worker.sessionId)).session.admission).toBe("active");

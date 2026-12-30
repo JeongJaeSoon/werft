@@ -718,7 +718,8 @@ export interface WorkspaceMcpOAuthStore {
     | {
         outcome: "disconnected";
         record: WorkspaceMcpServerRecord;
-        revocation: WorkspaceMcpRevocation | null;
+        /** The token set aside to be revoked (`McpTokenRevocationStore`). */
+        revocationId: string | null;
       }
     | {
         outcome:

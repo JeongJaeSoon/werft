@@ -57,6 +57,16 @@ Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 AGENT_SETTINGS_UNAVAILABLE`.
 
+## Start on a large repository [#large-repository]
+
+When GitHub says a repository is 200 MB or larger, a new session starts with its commit history and current files only. The contents of old files are downloaded from the repository when one of the agent's commands reads them. The first answer comes sooner by that much. Werft decides from the size, so there is nothing to set.
+
+- **Why 200 MB**: Downloading all of a smaller repository takes only a few seconds longer. When old contents are downloaded later, a command that reads many old versions, such as `git blame`, is slow the first time. For a small repository that costs more than it saves.
+- **When everything is downloaded first**: The whole history is downloaded when the repository is smaller than 200 MB, or when GitHub does not tell its size within 3 seconds. That includes repositories that are not on GitHub. It is also downloaded for a session restored from a checkpoint, and for a repository attached during a session.
+- **Reading a lot of history**: Werft tells the agent a command that downloads the remaining contents at once. The agent can run it before `git blame` or `git log -p`.
+- **When old contents cannot be downloaded**: If the connection is lost or access to the repository is taken away, the command fails. Werft tells the agent not to answer from incomplete contents and to say why. Each request for old contents is checked against the session's repository access and allowed addresses.
+- **Saving and resuming**: These work as in any other session. If a checkpoint needs old contents that are not there, Werft downloads them from the repository the session started on, even when the agent renamed a remote or changed its address. If that repository cannot give them, saving fails, and Werft says why and what you can do. The previous checkpoint stays as it was.
+
 ## Start without a repository [#without-repository]
 
 Omitting `repository_id` starts the worker in an empty workspace without cloning a repository (`repository_id: null`, `repository: null`). For agents with GitHub settings, starting without a repository is the default: the agent inspects allowed repositories with `list_repositories` and attaches only what the task needs via `attach_repository` ([Attaching a repository mid-session](/integrations/github#attaching-a-repository-mid-session)).
@@ -151,7 +161,7 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 
 | `scope` value | Who can view |
 | --- | --- |
-| `workspace` | The default (`revision: 0`). For a session started on the web or through the API, the agent's responsible team and managers (`audience_limited: true`); for one started in a public Slack channel, whoever can use the agent. `audience` in the response says who that is |
+| `workspace` | The default (`revision: 0`). For a session started on the web or through the API, whoever started it and people [on the agent's side](/agents/access-by-place) (`audience_limited: true`); for one started in a public Slack channel, whoever can use the agent. `audience` in the response says who that is |
 | `private` | Session creator only |
 | `people` | Creator and users listed in `user_ids` |
 | `team` | Creator and whoever is in the teams of `team_ids` now |
@@ -170,9 +180,19 @@ In the web console, only the creator of a session a person started sees a button
 
 Changing a session started in a Slack channel's thread to **Chosen teams**, **Chosen people** or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
 
-Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace owners (the primary owner can still read it through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`, and calling `POST /v1/sessions/{id}/share` fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`).
+Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace owners (the primary owner can still read it through [Audit view](/audit#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`.
 
-If the turn requester leaves a private channel, permission and question cards note the departure and any current channel member with `session.approve` can answer (choosing **Allow for session** binds only to that answering member). All reports and notices stay in that channel's thread. If the thread cannot take a post, only the notice that a request waits goes [by DM to people in the channel now](/sessions/waiting-and-resume#who-is-called). If the channel becomes public, sessions not narrowed to `private` become visible to the workspace. If Slack's notice of the change was missed, a new mention of the agent in the channel asks Slack for the channel's kind again and brings the connection and its sessions in line. A mention in a channel now private is told it waits for approval, and one in a channel now public is handled as usual. When sessions widen this way and the bot is in the channel, the agent posts one line there with the number of sessions (in Korean and Japanese).
+Who sees a session as its channel changes between private and public depends on whether viewers were chosen.
+
+| Session | While the channel is private | While the channel is public |
+| --- | --- | --- |
+| **Chosen teams** or **Chosen people** | Of the chosen, those in the channel now | The chosen teams and people |
+| Viewers never chosen | Channel members who can use the agent | Everyone who can use the agent |
+| **Only me** | Its creator alone, while in the channel | Its creator alone |
+
+The chosen teams and people stay the same however often the channel changes. While the channel is private, a session with chosen viewers can change to other teams or people or to **Only me**, and whoever is chosen, only those in the channel now see it. **Follows the channel** (`workspace`) can be chosen once the channel is public again. A session whose viewers were never chosen cannot be changed while the channel is private. A change that is not allowed fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`). Approval requests follow [the approval rules](/roles-and-permissions). Someone who can answer one but is not among the viewers cannot open the session.
+
+If the turn requester leaves a private channel, permission and question cards note the departure and any current channel member with `session.approve` can answer (choosing **Allow for session** binds only to that answering member). All reports and notices stay in that channel's thread. If the thread cannot take a post, only the notice that a request waits goes [by DM to people in the channel now](/sessions/waiting-and-resume#who-is-called). If the channel becomes public, sessions whose viewers were never chosen become visible to everyone who can use the agent. If Slack's notice of the change was missed, a new mention of the agent in the channel asks Slack for the channel's kind again and brings the connection and its sessions in line. A mention in a channel now private is told it waits for approval, and one in a channel now public is handled as usual. When sessions widen this way and the bot is in the channel, the agent posts one line there with the number of sessions (in Korean and Japanese).
 
 ## Continue in a new session [#carry-on]
 

@@ -1,5 +1,7 @@
 import {
+  createPostgresAccountNoticeStore,
   createPostgresEndingNoticeStore,
+  createPostgresMcpAccountAskStore,
   createPostgresPendingRequests,
   createPostgresSessionEndingReadStore,
   createPostgresSessionOutcomes,
@@ -10,6 +12,7 @@ import {
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
+  createAccountNoticeService,
   createEndingNoticeService,
   createPendingRequestService,
   createSessionEndingReads,
@@ -38,14 +41,27 @@ export function wireInbox(
     authorization,
     notices: createPostgresEndingNoticeStore(db),
   });
+  const accountNotices = wireAccountNotices(db, authorization);
   const pendingRequests = createPendingRequestService({
     authorization,
     store: createPostgresPendingRequests(db, secretKey),
     stoppedWaits,
     endingNotices,
+    accountNotices,
   });
-  return { pendingRequests, stoppedWaits, endingNotices };
+  return { pendingRequests, stoppedWaits, endingNotices, accountNotices };
 }
+
+/** What Slack asked a person about an account, for the inbox and the Home tab. */
+export const wireAccountNotices = (
+  db: Database,
+  authorization: AuthorizationPolicy,
+) =>
+  createAccountNoticeService({
+    authorization,
+    notices: createPostgresAccountNoticeStore(db),
+    asks: createPostgresMcpAccountAskStore(db),
+  });
 
 /** Reads GitHub for waits, on the rate-limit budget the outcome reads share. */
 export const waitReaderOf = (

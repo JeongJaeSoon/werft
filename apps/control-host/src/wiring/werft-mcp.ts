@@ -7,7 +7,6 @@ import {
   createPostgresThreadPeopleReader,
   createPostgresThreadPostStore,
   createPostgresWaitArmStore,
-  createPostgresWerftStatusStore,
   type Database,
   sessionResponseLanguage,
 } from "@werft-ai/db";
@@ -18,7 +17,6 @@ export function wireWerftMcpStores(
   consoleOrigin: string | null = null,
 ) {
   return {
-    statusStore: createPostgresWerftStatusStore(db),
     progressNotes: createPostgresProgressNoteStore(db),
     codeChannels: createPostgresCodeChannelAsker(db),
     threadPeople: createPostgresThreadPeopleReader(db),

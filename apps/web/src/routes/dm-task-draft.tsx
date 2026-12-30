@@ -4,12 +4,14 @@ import { useWerft } from "@werft-ai/react";
 import {
   Button,
   Card,
+  RefusalNote,
   StatusText,
   Text,
   Textarea,
   VisibleText,
 } from "@werft-ai/ui";
 import { useState } from "react";
+import { useSentPress } from "../components/sent-press.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import type { Outcome } from "./dm-state.ts";
 import { talkChanged } from "./dm-talk-data.ts";
@@ -32,7 +34,9 @@ export function TaskDraft({
   const [edited, setEdited] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
+  const sent = useSentPress();
   const start = async () => {
+    const refused = sent();
     setBusy(true);
     setFailed(null);
     try {
@@ -43,13 +47,12 @@ export function TaskDraft({
         }),
       );
     } catch (error) {
-      setFailed(
-        isApiError(error, "REVISION_CONFLICT")
-          ? "dm.draft.changed"
-          : isApiError(error)
-            ? errorKey(error.code)
-            : "error.UNKNOWN",
-      );
+      const why = isApiError(error, "REVISION_CONFLICT")
+        ? "dm.draft.changed"
+        : isApiError(error)
+          ? errorKey(error.code)
+          : "error.UNKNOWN";
+      if (refused(t(why))) setFailed(why);
     }
     await talkChanged(queryClient, client, agentId);
     setBusy(false);
@@ -57,10 +60,9 @@ export function TaskDraft({
   const open = draft.state === "open";
   return (
     <Card
-      variant="inset"
       data-slot="dm-task-draft"
       data-outcome="draft"
-      className="w-full max-w-170 bg-surface p-4"
+      className="w-full max-w-170 gap-2 p-4"
     >
       <Text>{t(open ? "dm.draft.title" : "dm.draft.accepted")}</Text>
       {open && edited !== null ? (
@@ -86,11 +88,7 @@ export function TaskDraft({
           {t("dm.draft.repository", { repository: draft.repository })}
         </Text>
       )}
-      {failed ? (
-        <Text role="alert" variant="meta">
-          {t(failed)}
-        </Text>
-      ) : null}
+      <RefusalNote>{failed ? t(failed) : null}</RefusalNote>
       {open ? (
         <div className="flex flex-wrap gap-2">
           <Button

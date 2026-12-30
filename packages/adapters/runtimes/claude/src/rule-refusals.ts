@@ -101,6 +101,14 @@ const SECRET_NAMED: Omit<RuleRefusal, "patterns"> = {
   person: "open the file themselves and say what in it is no secret",
 };
 
+/** For code whose file name only holds a secret file's: the rule reads text. */
+const LIKE_SECRET_NAMED: Omit<RuleRefusal, "patterns"> = {
+  why: "a shell command is matched as text, and a file's name in it holds the name of a file that keeps secrets.",
+  instead:
+    "Open that file with the file reading tool, which goes by the file's own name. Where that refuses it too, do the rest of the work without it.",
+  person: SECRET_NAMED.person,
+};
+
 const UNKNOWN: Omit<RuleRefusal, "patterns"> = {
   why: "a part of it is of a kind that is always refused here. Which part is not known.",
   instead:
@@ -131,6 +139,24 @@ const SECRET_WORDS = [
   ...refusedReadNames(),
   ...WORKSPACE_POLICY.secretNameParts,
 ].map((name) => new RegExp(matcher(`*${name}*`), "i"));
+const holdsSecretWord = (text: string) =>
+  SECRET_WORDS.some((name) => name.test(text));
+/** A read whose files are written out, with nothing the shell completes. */
+const PLAIN_READ = new RegExp(
+  `^(?:${WORKSPACE_POLICY.secretRead.readers.join("|")}) [\\w./ -]+$`,
+);
+const CODE_FILE =
+  /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|swift|cs|php|c|cc|cpp|h|hpp|vue|svelte)$/i;
+
+/** Whether each name in a read that holds a secret file's is a code file's. */
+function readsOnlyCode(command: string): boolean {
+  const names = command.split(" ").filter(holdsSecretWord);
+  return (
+    PLAIN_READ.test(command) &&
+    names.length > 0 &&
+    names.every((name) => CODE_FILE.test(name))
+  );
+}
 
 /**
  * The line and the commands in it, each without what is set before it, and
@@ -152,8 +178,8 @@ function refusalsOf(
     matchers.some((rule) => commands.some((part) => rule.test(part))),
   ).map(({ refusal }) => refusal);
   if (found.length > 0 || fileNamed) return found;
-  const secret = SECRET_WORDS.some((name) => name.test(command));
-  return [secret ? SECRET_NAMED : UNKNOWN];
+  if (!holdsSecretWord(command)) return [UNKNOWN];
+  return [readsOnlyCode(command) ? LIKE_SECRET_NAMED : SECRET_NAMED];
 }
 
 /**

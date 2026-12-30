@@ -13,7 +13,7 @@ On a narrow screen such as a phone, go in through **Agents** in the tab line at 
 
 ## Visibility and access
 
-Messages, summaries and thread titles are visible only to you. Workspace owners cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/run-server/self-hosting/users-and-keys#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
+Messages, summaries and thread titles are visible only to you. Workspace owners cannot open another person's one-to-one conversations either. Only the primary owner can read one for an audit, in [Audit view](/audit#audit-view), by giving a category, a reason and a reference (`POST /v1/conversations/{conversation_id}/audit-read`). Each read is recorded in the audit log.
 
 The agents list shows the switched-on agents that you manage or that your team is in charge of. An agent marked "Chat off" does not take one-to-one conversations. You cannot send messages to an agent you do not have permission to use.
 
@@ -30,7 +30,7 @@ The tabs at the top narrow the list to one state: **Waiting for an answer**, **I
 
 Werft keeps a copy of each message you send, and the cost comes out of that agent's monthly budget. A message waits its turn behind earlier ones. After 10 seconds of waiting you see "Working through earlier requests. It will answer shortly.", and while the agent tries again, "Trying again."
 
-**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Approvals and answers](/integrations/slack#approvals-and-answers).
+**Answering** stays under your message until the agent replies. If it decides not to, you see "Chose not to answer." If it could not answer, for example because the budget ran out or an error occurred, the reason is shown. When nothing is free to run the agent for 2 minutes, the message ends with a note that it cannot answer right now. The full waiting and retry rules are in [Task reports](/integrations/slack#task-reports).
 
 When the conversation grows long, the agent's judgment model sums up its older part. The cost of those calls also comes out of that agent's budget. The messages themselves stay, and you can scroll up to read them. A summary is used only in your own conversation.
 
@@ -53,7 +53,7 @@ Work started from a one-to-one conversation on the web also uses the accounts yo
 
 If a message went to the wrong thread, click **⌄** on the line under it. Send it to another thread or a new one, or take it out of the thread. You can move only your own messages, and the first message that opened a thread cannot be taken out.
 
-The message stays in the earlier thread, marked **Moved**. The agent undoes what it did for that message and says what remains if something could not be undone. If the earlier thread takes no more messages, so the agent could not be asked to undo anything, a notice says so after the move. Slack has no menu for moving, so move a message written in Slack on the web too.
+The message stays in the earlier thread, marked **Moved**. The agent undoes what it did for that message and says what remains if something could not be undone. Work it handed to other agents for that message ends, and work handed on for other messages goes on. If it worked on several messages together and cannot tell which one the work was for, that work does not end, and the agent says what is still being done. If the thread is at rest because you denied a request or stopped the work, the agent undoes only that, and the rest of the work stays stopped until you write in the thread again. The same goes for a message that had set the resting work going again. If the earlier thread takes no more messages, so the agent could not be asked to undo anything, a notice says so after the move. Slack has no menu for moving, so move a message written in Slack on the web too.
 
 ### Attach files [#files]
 
@@ -79,7 +79,7 @@ On an installation with no response server, an agent may not take conversations 
 
 With a linked Slack account, your Slack DM with the agent app and the web are the same conversation. Messages you send from the web are posted to the DM as `name (Web console)`, and answers to what you write in the DM are posted right there in the DM. Work is done in the Slack thread of the message that asked for it, and its results and questions also show once in the DM. What you write in a thread stays in that thread.
 
-**Open in Slack** on the web and **Open on the web** in Slack lead to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Approvals and answers](/integrations/slack#approvals-and-answers).
+**Open in Slack** on the web and **Open on the web** in Slack lead to the same thread. Without a linked account, the message box shows **Link a Slack account**. Other cases where nothing is posted to Slack are listed in [Task reports](/integrations/slack#task-reports).
 
 An answer that could not be posted to the Slack DM within 24 hours of being finished stays in the conversation on the web only, with "Not posted to Slack, as a day had passed." under it. The time counts from when the answer was finished, not from when you wrote.
 

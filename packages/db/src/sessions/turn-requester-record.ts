@@ -11,7 +11,11 @@ import { usageRecord } from "./usage-record.ts";
  */
 export async function turnRequesterRecord(
   tx: Database,
-  { principal, wokenBy }: { principal: Principal; wokenBy?: WokenBy },
+  {
+    principal,
+    wokenBy,
+    undoes,
+  }: { principal: Principal; wokenBy?: WokenBy; undoes?: number },
   by: {
     usage: UsageDecision | null;
     requester: Requester;
@@ -19,9 +23,10 @@ export async function turnRequesterRecord(
   },
 ) {
   const { actor } = principal;
+  const auth = await requesterAuthOf(tx, actor, by.requester);
   const asked = {
     ...usageRecord(by.usage, by.requester),
-    requesterAuth: await requesterAuthOf(tx, actor, by.requester),
+    requesterAuth: auth && { ...auth, ...(undoes && { undoes }) },
   };
   if (wokenBy === undefined || wokenBy.method === "handoff_turn") {
     return { actorId: actor?.userId ?? null, ...asked };

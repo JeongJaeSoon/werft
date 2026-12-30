@@ -470,10 +470,9 @@ async function openPendingTask(
       deps.logger.info("Conversation task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const { message, sources, staysPrivate } = await toldTalkBefore(
+  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
     task.floor && task.wokenBy === null && known.reads.open ? deps : {},
     { ...task, sources: known.sources, staysPrivate: known.staysPrivate },
-    opening.message,
   );
   const standings = await deps.carriedAuthors(task, sources);
 
@@ -497,7 +496,6 @@ async function openPendingTask(
   const topicId = await deps.store.threadOf(task);
   const opened = await openThreadTask(deps, caller, link, {
     ...opening,
-    message,
     ...(task.wokenBy && { wokenBy: task.wokenBy }),
     shareScope: task.shareScope ?? undefined,
     ...(staysPrivate && { staysPrivate: true }),
@@ -518,6 +516,7 @@ async function openPendingTask(
         }),
         sources,
         standings,
+        ...(talkBefore && { talkBefore }),
       },
     ),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),

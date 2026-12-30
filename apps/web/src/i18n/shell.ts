@@ -59,6 +59,7 @@ export const shellKo = {
   "shell.more.note.achievements": "세션이 낸 결과와 그 비용",
   "shell.more.note.members": "사람, 팀, 초대",
   "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
+  "shell.more.note.packageSecurity": "보안 업데이트, 차단, 설치 기록",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
   "shell.more.note.account": "언어·테마, 계정 연결, 로그인한 기기, API 키",
   "shell.mySessions": "내 세션",
@@ -222,6 +223,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.achievements": "What sessions produced, and its cost",
   "shell.more.note.members": "People, teams, invites",
   "shell.more.note.auditLog": "Who changed what",
+  "shell.more.note.packageSecurity": "Security updates, blocked, installed",
   "shell.more.note.workspaceSettings":
     "Organization, connections & tools, system",
   "shell.more.note.account":
@@ -389,6 +391,8 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.achievements": "セッションが出した結果とその費用",
   "shell.more.note.members": "メンバー・チーム・招待",
   "shell.more.note.auditLog": "誰が何を変更したか",
+  "shell.more.note.packageSecurity":
+    "セキュリティ更新、ブロック、インストール履歴",
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
   "shell.more.note.account":
     "言語・テーマ、アカウント連携、ログイン中の端末、API キー",

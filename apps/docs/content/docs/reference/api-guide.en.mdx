@@ -34,6 +34,8 @@ WERFT_COOKIE=<login-cookie>
 
 POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
 
+The console and the API use the same input rules.
+
 {/*
 ```bash
 scripts/local.sh up --fake-model
@@ -457,7 +459,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 - Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`). Read it with an API key.
 - Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
-- A model connection with no billing reports `cost.kind: "unmetered"` ([Configure model connections](/run-server/self-hosting/model-connections)).
+- A model connection with no billing reports `cost.kind: "unmetered"` ([Connect a model](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
 

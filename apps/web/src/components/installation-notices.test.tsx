@@ -4,7 +4,7 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { meQuery } from "../api/queries.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -738,8 +738,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
     await screen.findByText(TEXT);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "닫기" }));
-    const failed = await within(banner() as HTMLElement).findByRole("alert");
-    expect(failed.textContent).toStartWith("닫지 못했습니다.");
+    expect((await refusalNote()).textContent).toStartWith("닫지 못했습니다.");
     expect(screen.getByText(TEXT)).toBeDefined();
     expect(
       (screen.getByRole("button", { name: "닫기" }) as HTMLButtonElement)

@@ -22,6 +22,8 @@ Werft's mascot is a cheerful shipwright otter with a cream work cap, blue denim 
 
 The docs site's own smaller copies of `werft-face-512.png` and the mascot are in [`apps/docs/src/images`](../../apps/docs/src/images), and that of the README banner is in [`apps/docs/public`](../../apps/docs/public). Make them again when one of these changes.
 
+`apps/docs/public` also has `werft-face-512.png` as it is here: Slack fetches it from the docs site as the picture of Werft's own notices. Keep `werft-notice-512.png` beside it, which installations up to v0.7.0 and the notices they posted still point at.
+
 ## Design guidelines
 
 - Keep the cream cap with gold button, blue denim workwear, cinnamon fur and ivory muzzle.

@@ -1,19 +1,21 @@
-import {
-  type ConversationId,
-  type ConversationTopicId,
-  type ConversationTurnId,
-  MESSAGE_MAX_BYTES,
+import type {
+  ConversationId,
+  ConversationTopicId,
+  ConversationTurnId,
 } from "@werft-ai/contracts";
 import { dataBlock } from "../data-block.ts";
 import type { AnswerHeld, TalkMessage } from "./ports/talk-fold-store.ts";
 import {
+  EMPTY_SOURCE_SET,
   mergeSources,
   type SourceKey,
   type StoredSourceSet,
   sourceSetOf,
+  storedSourceSet,
 } from "./source-sets.ts";
 import { talkMessageSources, talkMessageText } from "./talk-memory.ts";
 import { restingOn, tellsMoreThan } from "./talk-told.ts";
+import type { ToldTalk } from "./text-authors.ts";
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
@@ -27,6 +29,8 @@ const TALK_BEFORE_LINE =
 export type TalkedBefore = {
   text: string;
   sources: SourceKey[];
+  /** The messages and answers it is the words of. */
+  posts: SourceKey[];
   /** What the turns that gave its answers held. */
   said: AnswerHeld[];
 };
@@ -65,6 +69,13 @@ export function talkedBefore(
     kept.unshift({
       text,
       sources: talkMessageSources(told),
+      posts: [
+        ...talkMessageSources({ ...told, answer: null }),
+        ...(told.answer?.posts ?? []).map((place) => ({
+          inputId: null,
+          place,
+        })),
+      ],
       said: told.answer === null ? [] : [told.answer.held],
     });
   }
@@ -75,14 +86,17 @@ export function talkedBefore(
     : {
         text: `${TALK_BEFORE_LINE}\n${dataBlock(kept.map(({ text }) => text).join("\n"))}`,
         sources: keys,
+        posts: kept
+          .flatMap(({ posts }) => posts)
+          .filter(({ inputId, place }) => inputId !== null || place !== null),
         said: kept.flatMap(({ said }) => said),
       };
 }
 
 /**
- * A new thread's first message with the talk before it, and what the two came
- * from; as it was where the talk is none, or does not fit. `staysPrivate` is
- * `TalkReading`'s, of the two.
+ * The talk before a new thread's first message, and what the two came from;
+ * no talk where there is none, or they came from more than a thread starts
+ * with. `staysPrivate` is `TalkReading`'s, of the two.
  */
 export async function toldTalkBefore(
   deps: { talkBefore?: TalkBefore },
@@ -91,22 +105,21 @@ export async function toldTalkBefore(
     sources: StoredSourceSet | null;
     staysPrivate: boolean;
   },
-  message: string,
 ): Promise<{
-  message: string;
+  talkBefore?: ToldTalk;
   sources: StoredSourceSet | null;
   staysPrivate: boolean;
 }> {
   const { staysPrivate } = ask;
-  const asIs = { message, sources: ask.sources, staysPrivate };
+  const alone = { sources: ask.sources, staysPrivate };
   const talk = (await deps.talkBefore?.(ask, ask.turnId)) ?? null;
-  if (talk === null) return asIs;
+  if (talk === null) return alone;
   const sources = restingOn(ask.sources, talk.sources);
-  const whole = `${message}\n\n${talk.text}`;
-  if (sources === null || bytesOf(whole) > MESSAGE_MAX_BYTES) return asIs;
+  if (sources === null) return alone;
   const { direct, inherited } = sourceSetOf(sources);
+  const posts = storedSourceSet({ ...EMPTY_SOURCE_SET, direct: talk.posts });
   return {
-    message: whole,
+    talkBefore: { text: talk.text, direct: posts?.direct ?? [] },
     sources,
     staysPrivate:
       staysPrivate || tellsMoreThan([...direct, ...inherited], talk.said),

@@ -136,9 +136,9 @@ describe("pages.yml", () => {
       const page = readFileSync(join(site, "api/index.html"), "utf8");
       const url = page.match(/data-url="([^"]+)"/)?.[1];
       expect(url).toBeDefined();
-      const served = readFileSync(join(site, "api", url ?? ""));
-      expect(served.equals(readFileSync(join(root, "docs/openapi.json")))).toBe(
-        true,
+      const spec = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+      expect(spec(join(site, "api", url ?? ""))).toEqual(
+        spec(join(root, "docs/openapi.json")),
       );
     } finally {
       rmSync(work, { recursive: true, force: true });

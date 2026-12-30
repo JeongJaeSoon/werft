@@ -795,19 +795,11 @@ describe("going back by the guide's SQL", () => {
     return id;
   };
 
-  test("stops and changes nothing while the assistant is there, and goes back once it is deleted", async () => {
+  test("goes back once the assistant is deleted", async () => {
     const w = await before();
     const schema = await w.catalog();
     await w.up();
     const id = await assistant(w);
-    const [upgraded, roles] = [await w.catalog(), await w.roles()];
-    await expect(w.client.exec(wayBackFromRoles())).rejects.toThrow(
-      "delete the assistant before going back",
-    );
-    await w.client.exec("ROLLBACK");
-    expect(await w.catalog()).toEqual(upgraded);
-    expect(await w.roles()).toEqual(roles);
-
     await w.client.query(
       "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
       [id, w.people.primary],
@@ -928,7 +920,7 @@ describe("going back by the guide's SQL", () => {
       shared: await session(kept.releaseId, {}, "workspace"),
       handed: await session(
         kept.releaseId,
-        { handedShareScope: "workspace" },
+        { handedByAgentId: kept.agentId, handedShareScope: "workspace" },
         "private",
       ),
       private: await session(kept.releaseId, {}, "private"),

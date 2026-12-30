@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import { assignedAgents } from "../test-support/agent-admins.ts";
@@ -2915,7 +2915,7 @@ describe("새 에이전트", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -2982,7 +2982,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -3242,7 +3242,7 @@ describe("게시 전 에이전트", () => {
     await within(preview).findByRole("link", { name: "세션 열기" });
     await user.type(field, "다음");
     await user.click(sendButton);
-    await within(preview).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(sendButton);
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));
     const keys = api.calls
@@ -3715,13 +3715,11 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await pickLanguage(user, "en");
-    const basics = document.getElementById("set-model") as HTMLElement;
-    expect((await within(basics).findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");
-    expect(language.closest("li")?.textContent).toContain("MCP 도구는");
   });
 
   test("상세는 게시 전이라고 알리고, 거기서 미리 써 보고 게시한다", async () => {
@@ -4065,7 +4063,7 @@ describe("게시 전 에이전트", () => {
         "C0123ABCD",
       );
       await user.click(publishButton(confirm));
-      await confirm.findByRole("alert");
+      await screen.findByRole("alert");
       expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
       expect(server.detail().agent.active_settings_id).toBeNull();
       expect(publishButton(confirm).disabled).toBe(false);
@@ -4234,7 +4232,7 @@ describe("에이전트 상세", () => {
     expect(patchesOf(api)).toHaveLength(0);
     await user.type(name, "새 이름");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).not.toBe("");
+    expect((await refusalNote()).textContent).not.toBe("");
     expect(name.value).toBe("새 이름");
     expect(patchesOf(api).map((call) => call.body)).toEqual([
       { name: "새 이름" },
@@ -4718,7 +4716,7 @@ describe("두 탭 동시 되돌리기", () => {
     const rollbackB = await b.findByRole("button", rollbackTo(1));
     await user.click(await a.findByRole("button", rollbackTo(1)));
     await confirmRollback(user);
-    expect(await a.findByText(/되돌렸습니다/)).toBeDefined();
+    expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
 
     await user.click(rollbackB);
     await confirmRollback(user);
@@ -4757,7 +4755,9 @@ describe("두 탭 동시 되돌리기", () => {
     await user.click(await b.findByRole("button", rollbackTo(2)));
     await confirmRollback(user);
     expect(
-      await b.findByText(new RegExp(`${label(2)}의 설정으로 되돌렸습니다`)),
+      await screen.findByText(
+        new RegExp(`${label(2)}의 설정으로 되돌렸습니다`),
+      ),
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({
@@ -5052,11 +5052,9 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await within(await findHistorySection()).findByRole(
-      "alert",
-    );
-    expect(refusal.textContent).toContain(
-      "anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아",
+    // The window it was pressed in is closed, so it stands over the page's foot.
+    const refusal = await screen.findByText(
+      /anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아/,
     );
     expect(refusal.textContent).toContain(
       "되돌리지 않았습니다. 지금 설정이 유지됩니다.",

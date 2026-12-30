@@ -27,6 +27,7 @@ import {
   type AgentService,
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelGuestsReadable,
   type ChannelMemberCheckable,
   type ChannelReadAudience,
   type ChannelSharingReadable,
@@ -56,6 +57,7 @@ import {
   viewerFor,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { wirePackageUpdates } from "../wiring/package-updates.ts";
 import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -94,6 +96,7 @@ export function agentSettingRoutes(deps: {
   threads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  channelGuests: ChannelGuestsReadable;
   channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
@@ -161,6 +164,7 @@ export function agentSettingRoutes(deps: {
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     sharingOf,
+    guestsIn: deps.channelGuests.guestsIn,
     watchChannel: deps.slackBindings.watchSlackChannel,
     runs: {
       placeOf: wireRoutineRunPlaces({
@@ -168,8 +172,10 @@ export function agentSettingRoutes(deps: {
         authorization,
         apps: deps.appStore,
         sharingOf,
+        guestsIn: deps.channelGuests.guestsIn,
       }),
       watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+      packageUpdates: wirePackageUpdates(db),
     },
   });
   const emergencyStop = createAgentEmergencyStopService({

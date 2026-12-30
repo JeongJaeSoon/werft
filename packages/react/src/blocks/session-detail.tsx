@@ -1,6 +1,5 @@
 import { isApiError } from "@werft-ai/client";
 import type {
-  PendingRequest,
   SessionDetail as SessionDetailData,
   SessionShareView,
   SessionUsageResponse,
@@ -66,6 +65,7 @@ import {
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
+  useAnswering,
   usePendingRequests,
   useRecheckSessionReads,
   useRetryFailedReadsOnStatus,
@@ -81,6 +81,7 @@ import {
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
 import { focusLost } from "./focus-lost.ts";
+import { useLapseClock } from "./lapse-clock.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
@@ -94,6 +95,7 @@ import {
 import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
+  type SessionChatProps,
   StreamRestMark,
   sessionEndedAt,
 } from "./session-chat.tsx";
@@ -206,6 +208,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's managers are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  /** Drawn for a viewer who may read the session's refused addresses. */
+  readonly addressAsk?: SessionChatProps["addressAsk"];
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -243,6 +247,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * repeat it. Without it both say so.
    */
   readonly budgetZeroSaid?: boolean | undefined;
+  /** Of several requests that wait, the one the viewer came for: shown first. */
+  readonly requestId?: string | undefined;
   /**
    * The viewer opened the session after long away from it: the panel over the
    * composer says where the work stands.
@@ -321,6 +327,7 @@ export function SessionDetail({
   finishedNote,
   watching,
   noApproverAction,
+  addressAsk,
   shareAction,
   carryOn,
   dockerGuide,
@@ -328,6 +335,7 @@ export function SessionDetail({
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  requestId,
   longAway = false,
   viewerUserId,
   thread,
@@ -379,6 +387,7 @@ export function SessionDetail({
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   const pending = usePendingRequests(id, readable);
+  const answering = useAnswering();
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
   const restarts = useSessionRestarts(id, readable);
@@ -608,7 +617,9 @@ export function SessionDetail({
       : undefined;
   const asksReader = goesOnFrom !== undefined || accounts.length > 0;
   const atBox = foot === "composer" && !saveNoted;
-  const joined = atBox && (requests.length > 0 || asksReader);
+  // An answered request stays in sight until its answer settles.
+  const requested = requests.length > 0 || answering.has(id);
+  const joined = atBox && (requested || asksReader);
   const waiting = pending.data ? (
     <PendingAnswers
       layout="composer"
@@ -616,6 +627,7 @@ export function SessionDetail({
       joined={joined}
       sessionId={id}
       items={pending.data.items}
+      first={requestId}
       answerable={pending.data.answerable}
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
@@ -843,6 +855,7 @@ export function SessionDetail({
             {...(noApproverAction === undefined
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
+            addressAsk={detail.egress_denials_readable ? addressAsk : undefined}
             turns={turns.data?.items}
             restarts={restarts.data?.items}
             restartLine={(restart) => (
@@ -991,7 +1004,7 @@ export function SessionDetail({
             goOn={continueTurn({ answers: true })}
             accounts={accounts}
             alone={share.data?.scope === "private"}
-            joined={atBox && requests.length === 0}
+            joined={atBox && !requested}
           />
           {waiting}
           {saveNoted && foot !== null ? (
@@ -1299,29 +1312,6 @@ export function SessionDetail({
       </DetailPanelRoot>
     </PageFrame>
   );
-}
-
-const TIMER_MAX = 2 ** 31 - 1;
-
-/** Date.now(), read again when the soonest of these requests lapses. */
-function useLapseClock(
-  requests: readonly PendingRequest[] | undefined,
-): number {
-  const [now, setNow] = useState(Date.now);
-  const next = Math.min(
-    ...(requests ?? [])
-      .map((request) => Date.parse(request.expires_at))
-      .filter((at) => at > now),
-  );
-  useEffect(() => {
-    if (!Number.isFinite(next)) return;
-    const id = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, next - Date.now()), TIMER_MAX),
-    );
-    return () => clearTimeout(id);
-  }, [next]);
-  return now;
 }
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */

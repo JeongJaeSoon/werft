@@ -102,7 +102,10 @@ export type SettledWebTask =
  * is in Slack too, goes to the DM there.
  */
 export interface WebTaskStore {
-  /** The turn's spawn_task with no effect yet; null for none. */
+  /**
+   * The turn's spawn_task with no effect yet, or whose session is in no thread
+   * of the talk, as v0.8.0 leaves one; null for none.
+   */
   pendingTask(turnId: ConversationTurnId): Promise<PendingWebTask | null>;
   /** The turn's route_to_task with no effect yet; null for none. */
   pendingRoute(turnId: ConversationTurnId): Promise<PendingWebRoute | null>;
@@ -112,7 +115,7 @@ export interface WebTaskStore {
   ): Promise<boolean>;
   /** The message in the person's words; null once it is gone. */
   request(turnId: ConversationTurnId): Promise<AskedWords | null>;
-  /** The session made under `webTaskKey`; null for none. */
+  /** The session the turn opened, or made under `webTaskKey`; null for none. */
   madeSession(task: PendingWebTask): Promise<string | null>;
   /** The message is in the session `route` names already. */
   handed(route: PendingWebRoute): Promise<boolean>;
@@ -153,8 +156,8 @@ export interface WebTaskStore {
   ): Promise<boolean>;
 }
 
-/** The key the session of a web message's task is made under. */
-export const webTaskKey = (turnId: ConversationTurnId) => `dm-task:${turnId}`;
+/** The key the session of a web message's task is made under, v0.8.0's too. */
+export const webTaskKey = (turnId: ConversationTurnId) => `web-task:${turnId}`;
 
 type Deps = {
   store: WebTaskStore;
@@ -365,14 +368,17 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
       }),
   });
   if (opening === null) return null;
-  const told = reads.open
-    ? await toldTalkBefore(deps, { ...task, ...known }, opening.message)
-    : { message: opening.message, ...known };
+  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
+    reads.open ? deps : {},
+    { ...task, ...known },
+  );
   return {
     ...opening,
-    message: told.message,
-    readBefore: await readBeforeOf(deps, { ...task, sources: told.sources }),
-    ...(told.staysPrivate && { staysPrivate: true as const }),
+    readBefore: {
+      ...(await readBeforeOf(deps, { ...task, sources })),
+      ...(talkBefore && { talkBefore }),
+    },
+    ...(staysPrivate && { staysPrivate: true as const }),
   };
 }
 

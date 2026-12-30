@@ -464,6 +464,7 @@ describe("the end of a request's row in a list", () => {
       <InboxRowAnswer
         sessionId="0192f0c4-3d1e-4c7a-9b2f-5e6d7c8a9b01"
         request={request}
+        at={0}
       />,
     )
       .queryAllByRole("button")

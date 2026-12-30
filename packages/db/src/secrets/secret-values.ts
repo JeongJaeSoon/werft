@@ -22,13 +22,25 @@ import {
   secretBinding,
   secretContext,
   secretOwnerRef,
+  type WorkspaceMcpAccount,
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { secretValues, users, workspaces } from "../schema.ts";
-import { insertReceipt, principalReceipt } from "../sessions/index.ts";
+import {
+  mcpTokenRevocations,
+  secretValues,
+  users,
+  type workspaceMcpServers,
+  workspaces,
+} from "../schema.ts";
+import {
+  insertReceipt,
+  principalReceipt,
+  writeSystemReceipt,
+} from "../sessions/index.ts";
+import { accountStillUsed } from "./token-accounts.ts";
 
 type Row = typeof secretValues.$inferSelect;
 
@@ -640,3 +652,125 @@ export function createPostgresSecretStore(
     },
   };
 }
+
+type Revocation = typeof mcpTokenRevocations.$inferSelect;
+
+/**
+ * Takes the credential of an MCP connection the caller has ended, to be
+ * revoked after the commit; the caller then drops the connection's secrets.
+ * What the service has no way to revoke is over here. Null when nothing is
+ * left to do. The connection's row, and those of all that end with it, are no
+ * longer live by now, or they would be taken for another use of the account.
+ */
+export async function setTokenAside(
+  tx: Database,
+  {
+    server,
+    connection,
+    owner,
+    account,
+    memberUserId,
+  }: {
+    server: typeof workspaceMcpServers.$inferSelect;
+    connection: Pick<Revocation, "subject" | "connectedByUserId">;
+    owner: SecretOwner;
+    account: WorkspaceMcpAccount | null;
+    /** Whose access is ending, where that is why. */
+    memberUserId: string | null;
+  },
+): Promise<string | null> {
+  const held = await tx
+    .select()
+    .from(secretValues)
+    .where(
+      and(
+        eq(secretValues.workspaceId, server.workspaceId),
+        eq(secretValues.ownerRef, secretOwnerRef(owner)),
+        inArray(secretValues.purpose, [
+          "mcp_access_token",
+          "mcp_refresh_token",
+          "mcp_bearer_token",
+          "mcp_service_account_key",
+        ]),
+      ),
+    )
+    .for("update");
+  if (held.length === 0) return null;
+  const of = (purpose: string) => held.find((row) => row.purpose === purpose);
+  const token = account?.service
+    ? undefined
+    : (of("mcp_refresh_token") ?? of("mcp_access_token"));
+  const row = {
+    id: randomUUID(),
+    workspaceId: server.workspaceId,
+    serverId: server.id,
+    subject: connection.subject,
+    memberUserId,
+    connectedByUserId: connection.connectedByUserId,
+    accountEmail: account?.email ?? null,
+  };
+  if (!token || !server.oauth?.revocationEndpoint || !server.oauth.client) {
+    // Cut off by hand, an account still in use would lose that use too.
+    const used =
+      token !== undefined &&
+      (await accountStillUsed(tx, row, server.oauth?.issuer ?? null));
+    if (memberUserId !== null && !used) {
+      await tx.insert(mcpTokenRevocations).values(row);
+    }
+    await noteTokenEnding(
+      tx,
+      row,
+      server.name,
+      used ? "same_account" : "no_way",
+    );
+    return null;
+  }
+  await tx.insert(mcpTokenRevocations).values({
+    ...row,
+    oauth: server.oauth,
+    token: {
+      id: token.id,
+      ownerRef: token.ownerRef,
+      purpose:
+        token.purpose === "mcp_refresh_token"
+          ? "mcp_refresh_token"
+          : "mcp_access_token",
+      secretVersion: token.secretVersion,
+      keyVersion: token.keyVersion,
+    },
+    nonce: token.nonce,
+    ciphertext: token.ciphertext,
+    wrappedKey: token.wrappedKey,
+    keyRef: token.keyRef,
+    nextAt: DB_NOW,
+  });
+  return row.id;
+}
+
+/** What became of a token. It names the server and whose it was, no value. */
+export const noteTokenEnding = (
+  tx: Database,
+  row: Pick<Revocation, "workspaceId" | "serverId" | "subject">,
+  serverName: string,
+  outcome:
+    | "revoked"
+    /** Another live connection is to the same account: the service is not told. */
+    | "same_account"
+    | "no_way"
+    | "refused"
+    | "gave_up",
+) =>
+  writeSystemReceipt(tx, {
+    ownerId: row.workspaceId,
+    operation: "revoke_mcp_token",
+    targetRef: {
+      resource: { kind: "workspace", id: row.workspaceId },
+      workspace_id: row.workspaceId,
+    },
+    result: {
+      server_id: row.serverId,
+      name: serverName,
+      subject: row.subject,
+      outcome,
+    },
+  });

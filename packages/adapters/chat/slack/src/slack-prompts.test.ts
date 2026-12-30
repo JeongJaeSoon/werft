@@ -545,20 +545,19 @@ describe("Slack prompt cards", () => {
     expect(typesOf(blocks)).toEqual([
       "section",
       "section",
-      "section",
       "rich_text",
       "container",
       "actions",
       "context",
     ]);
-    expect(JSON.stringify(blocks[2])).toContain("바뀌는 것 · README.md");
-    expect(preText(blocks[3])).toBe(
+    expect(JSON.stringify(blocks[1])).toContain("파일 쓰기: README.md");
+    expect(preText(blocks[2])).toBe(
       "# werft-sandbox\n\nWerft의 GitHub 연동을 점검하기 위한 테스트 저장소입니다.\n…",
     );
     const raw = preText(
-      (blocks[4] as { child_blocks: unknown[] }).child_blocks[0],
+      (blocks[3] as { child_blocks: unknown[] }).child_blocks[0],
     );
-    expect(raw).toBe(`content:\n${content}\nfile_path: README.md`);
+    expect(raw).toBe(`content:\n${content}`);
     expect(raw).not.toContain("\\n");
     expect(raw).not.toContain('"content"');
   });
@@ -895,14 +894,11 @@ describe("Slack prompt cards", () => {
       "allowed",
       "denied",
       "answered",
-      "approved",
-      "rejected",
       "expired",
       "waitEnded",
       "closed",
       "stopped",
       "workspaceStopped",
-      "notPushed",
     ];
     for (const locale of USER_LOCALE_VALUES) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
@@ -910,16 +906,9 @@ describe("Slack prompt cards", () => {
         expect(copy.settled[result]).not.toBe("");
         expect(copy.already[result]).not.toBe("");
       }
-      for (const word of [
-        copy.rawInput,
-        copy.details,
-        copy.done,
-        copy.answerOnWeb,
-        copy.openConsole,
-      ]) {
+      for (const word of [copy.done, copy.answerOnWeb, copy.openConsole]) {
         expect(word).not.toBe("");
       }
-      expect(copy.rawInput).not.toContain("{tool}");
     }
   });
 });
@@ -1036,20 +1025,6 @@ const settledLine = (settled: { blocks: unknown[] } | null) => {
 describe("slackSettledCard", () => {
   test("is null while the request can still be settled", () => {
     expect(slackSettledCard(card(askedTool({ state: "open" })))).toBeNull();
-    expect(
-      slackSettledCard(
-        card({
-          kind: "push",
-          repositoryId: "repo-1",
-          repositoryName: null,
-          targetBranch: "agent/x",
-          gitCommit: "a".repeat(40),
-          state: "requested",
-          endedUnsent: false,
-          decidedByUserId: null,
-        }),
-      ),
-    ).toBeNull();
   });
 
   test("an allow kept for the session says so, in each language", () => {
@@ -1124,24 +1099,16 @@ describe("slackSettledCard", () => {
     );
     // The text reads as the block does, in every language.
     for (const [locale, sentence] of [
-      ["ko", "*웹에서 push 거절됨* · <@U0DECIDER>"],
-      ["ja", "*Webでpush却下済み* · <@U0DECIDER>"],
-      ["en", "*Push rejected on the web* · <@U0DECIDER>"],
+      ["ko", "*웹에서 거절됨* · <@U0DECIDER>"],
+      ["ja", "*Webで拒否済み* · <@U0DECIDER>"],
+      ["en", "*Denied on the web* · <@U0DECIDER>"],
     ] as const) {
       const settled = slackSettledCard(
-        card(
-          {
-            kind: "push",
-            repositoryId: "repo-1",
-            repositoryName: null,
-            targetBranch: "agent/x",
-            gitCommit: "abcdef1".padEnd(40, "0"),
-            state: "rejected",
-            endedUnsent: false,
-            decidedByUserId: base.decidedByUserId,
-          },
-          { locale, linkUrl: null, decidedVia: "web" },
-        ),
+        card(askedTool({ decision: "deny" }), {
+          locale,
+          linkUrl: null,
+          decidedVia: "web",
+        }),
       );
       expect(settled?.text.split("\n")[0]).toBe(sentence);
       expect(settledLine(settled)[0]).toBe(`🚫 ${sentence}`);
@@ -1151,13 +1118,7 @@ describe("slackSettledCard", () => {
   test("every language has a web line for every decided result", () => {
     for (const locale of USER_LOCALE_VALUES as readonly UserLocale[]) {
       const copy = SLACK_PROMPT_MESSAGES[locale];
-      for (const result of [
-        "allowed",
-        "denied",
-        "answered",
-        "approved",
-        "rejected",
-      ] as const) {
+      for (const result of ["allowed", "denied", "answered"] as const) {
         expect(copy.settledOnWeb[result]).not.toBe("");
         expect(copy.settledOnWeb[result]).not.toBe(copy.settled[result]);
       }
@@ -1189,41 +1150,6 @@ describe("slackSettledCard", () => {
         ),
       );
       expect(lines[0]).toBe(line);
-    }
-  });
-
-  test("a decided push names the repository, the short commit and the branch", () => {
-    const decided = (
-      state: "approved" | "pushed" | "rejected",
-      endedUnsent = false,
-    ) =>
-      settledLine(
-        slackSettledCard(
-          card(
-            {
-              kind: "push",
-              repositoryId: "repo-1",
-              repositoryName: "JeongJaeSoon/werft-sandbox",
-              targetBranch: "agent/x",
-              gitCommit: "abcdef1".padEnd(40, "0"),
-              state,
-              endedUnsent,
-              decidedByUserId: base.decidedByUserId,
-            },
-            { locale: "en" },
-          ),
-        ),
-      );
-    expect(decided("pushed").slice(0, 2)).toEqual([
-      "✅ *Push approved* · <@U0DECIDER>",
-      "JeongJaeSoon/werft-sandbox ← abcdef1 · agent/x",
-    ]);
-    expect(decided("rejected")[0]).toBe("🚫 *Push rejected* · <@U0DECIDER>");
-    // Ended by an update: nobody rejected it, and nobody is named.
-    for (const state of ["approved", "rejected"] as const) {
-      expect(decided(state, true)[0]).toBe(
-        `🛑 *${SLACK_PROMPT_MESSAGES.en.settled.notPushed}*`,
-      );
     }
   });
 

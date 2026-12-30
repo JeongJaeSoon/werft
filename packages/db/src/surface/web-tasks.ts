@@ -28,6 +28,7 @@ import {
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  openedInNoThread,
   placeTurnMessage,
   recordOpenedSession,
   recordRouteEffect,
@@ -35,6 +36,7 @@ import {
   recordTaskEffect,
   releaseKeptTurnRequest,
   type StoppedScope,
+  sessionOpenedBy,
   threadOfSession,
   webTaskDrafted,
 } from "../conversations/index.ts";
@@ -109,7 +111,8 @@ export function createPostgresWebTasks(
         WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
           AND t.requester_kind = 'user' AND t.slack_installation_id IS NULL
           AND t.topic_id IS NOT NULL AND t.state = 'decided'
-          AND t.decision = ${decision} AND t.task_effect IS NULL`),
+          AND t.decision = ${decision} AND (t.task_effect IS NULL
+            OR ${openedInNoThread(sql`t`, sql`q.input_id`)})`),
     );
     if (turn === undefined) return null;
     return {
@@ -235,11 +238,22 @@ export function createPostgresWebTasks(
     );
   }
 
-  const taskSession = (executor: Database, task: PendingWebTask) =>
-    sessionMadeUnderKey(executor, {
+  const taskSession = async (executor: Database, task: PendingWebTask) =>
+    (await sessionOpenedBy(executor, task.turnId)) ??
+    (await sessionMadeUnderKey(executor, {
       principal: task.workspaceId,
       key: webTaskKey(task.turnId),
-    });
+    }));
+
+  /** The work the turn opened is in a thread, and its message with it. */
+  async function placeWork(
+    tx: Database,
+    task: PendingWebTask,
+    sessionId: string,
+  ) {
+    const topicId = await threadOfWebWork(tx, { ...task, sessionId });
+    await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
+  }
 
   const lateOf = async (ask: WebAsk, line: SlackNoticeMessage | null) =>
     line === "taskLate" ? lateAsksOf(db, ask) : [];
@@ -320,12 +334,20 @@ export function createPostgresWebTasks(
           effect === "opened" ? null : settled.refused,
         );
         await releaseKeptTurnRequest(tx, task.turnId);
-        if (written === undefined) return false;
+        if (written === undefined) {
+          if (effect !== "opened") return false;
+          const unplaced = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns t WHERE t.id = ${task.turnId}::uuid
+                AND ${openedInNoThread(sql`t`, sql`${task.inputId}::uuid`)}
+              FOR UPDATE`),
+          );
+          if (unplaced.length > 0) await placeWork(tx, task, settled.sessionId);
+          return false;
+        }
         if (effect === "opened") {
-          const { sessionId } = settled;
-          await recordOpenedSession(tx, task.turnId, sessionId);
-          const topicId = await threadOfWebWork(tx, { ...task, sessionId });
-          await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
+          await recordOpenedSession(tx, task.turnId, settled.sessionId);
+          await placeWork(tx, task, settled.sessionId);
         }
         await tell(tx, task, effect, written, line, late);
         return true;

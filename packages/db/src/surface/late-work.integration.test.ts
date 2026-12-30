@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import { spawnConversationTask } from "@werft-ai/platform";
+import { spawnConversationTask, webTaskKey } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -82,7 +82,7 @@ integration("work begun as it is ended as late, on PostgreSQL", () => {
       (tx) =>
         // The session's row is written; the turn's effect is not yet.
         dmWork(tx, world).createSession(dmWork(db, world).effects(dm).caller, {
-          idempotencyKey: `dm-task:${turnId}`,
+          idempotencyKey: webTaskKey(turnId),
           taskTurnId: turnId,
           body: { agent_release_id: world.releaseId, message: "look into it" },
           shareScope: "private",
