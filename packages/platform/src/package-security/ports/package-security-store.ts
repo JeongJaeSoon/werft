@@ -114,6 +114,8 @@ export type DependabotReads = {
   notPermitted: number;
   /** Those whose latest read failed. */
   failed: number;
+  /** Those never read to an end yet. */
+  unread: number;
   /** Whether one is being read now. */
   reading: boolean;
 };
@@ -136,12 +138,16 @@ export type PackageSecurityStore = {
     hiddenSessionCount: number;
     dependabot: DependabotReads;
   }>;
-  /** Has the alerts of the workspace's repositories read anew, where due. */
-  askDependabotReads(workspaceId: string): Promise<void>;
+  /**
+   * Has the alerts read anew, where due, of the repositories agents use and
+   * of those sessions the viewer sees took packages in.
+   */
+  askDependabotReads(reader: Reader): Promise<void>;
   /**
    * The vulnerable packages that sessions open to everyone in the channel of
    * the repository's routine took, beside what Dependabot found, which it is
-   * told of where `includesAlerts`. Null without a routine.
+   * told of where `includesAlerts`. Nothing of either, and `unread`, while the
+   * routine's agent has GitHub or the repository off. Null without a routine.
    */
   automaticUpdates(
     workspaceId: string,

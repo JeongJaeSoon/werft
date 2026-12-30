@@ -16,6 +16,7 @@ import type {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresPackageFindingsStore,
@@ -567,41 +568,91 @@ describe("the Dependabot alerts of repositories", () => {
       answeredAt: sql`now() - ${ago}::interval`,
     });
 
-  test("are read of what agents use and sessions took packages in, and of nothing else", async () => {
-    const [bySession, unused] = [
-      await packagesRepository(db, `session-${randomUUID()}`),
-      await packagesRepository(db, `unused-${randomUUID()}`),
-    ];
-    await agentUses();
-    await take(await session(true, bySession), "lib");
-    await findings.trackRepositories();
-    const claimed = await claim();
-    expect(claimed.map((one) => one.repositoryId).sort()).toEqual(
-      [repositoryId, bySession].sort(),
+  const kept = async () =>
+    (await db.select().from(repositoryDependabotAlerts)).map(
+      (row) => row.repositoryId,
     );
-    expect(claimed).not.toContainEqual(key(unused));
-    expect(await claim()).toEqual([]);
-    const rows = repositoryDependabotAlerts;
-    await findings.saveDependabotAlerts(key(bySession), "off");
-    expect(await db.$count(rows, eq(rows.state, "off"))).toBe(1);
 
-    // Gone from the catalog, or no longer used, nothing of it is kept.
+  test("are read of what agents use, and of nothing else unless someone it is shown to asks", async () => {
+    const [seen, unseen, untaken, unused] = await Promise.all(
+      ["seen", "unseen", "untaken", "unused"].map((name) =>
+        packagesRepository(db, `${name}-${randomUUID()}`),
+      ),
+    );
+    await agentUses();
+    await take(await session(true, seen), "lib");
+    await take(await session(false, unseen), "lib");
+    await session(true, untaken);
+    await findings.trackRepositories();
+    expect(await claim()).toEqual([key()]);
+    expect(await claim()).toEqual([]);
+
+    await store.askDependabotReads(reader());
+    expect(await claim()).toEqual([key(seen)]);
+    await findings.saveDependabotAlerts(key(seen), "failed");
+    // Nor is it read again on its own, whatever became of the read.
+    await triedBefore("59 minutes");
+    expect(await claim()).toEqual([]);
+    const now = await kept();
+    expect(now).toHaveLength(2);
+    expect(now).toContain(repositoryId);
+    expect(now).toContain(key(seen).repositoryId);
+    expect(now).not.toContain(key(unused).repositoryId);
+  });
+
+  test("are let go of an hour after the last read of a repository no agent uses, and at once of one gone from the catalog", async () => {
+    await agentUses();
+    await claim();
+    const using = (set: PgUpdateSetSource<typeof agents>) =>
+      db.update(agents).set(set).where(eq(agents.id, world.agentId));
+    for (const gone of [
+      { githubEnabled: false },
+      { status: "archived" as const, ...deletedBy(world.ownerUserId) },
+    ]) {
+      await using({ githubEnabled: true });
+      await claim();
+      await triedBefore("2 hours");
+      expect(await claim()).toEqual([key()]);
+      expect(await kept()).toEqual([repositoryId]);
+      await using(gone);
+      await triedBefore("59 minutes");
+      expect([await claim(), await kept()]).toEqual([[], [repositoryId]]);
+      await triedBefore("61 minutes");
+      expect(await claim()).toEqual([]);
+      expect(await kept()).toEqual([]);
+    }
+    await using({
+      githubEnabled: true,
+      status: "active",
+      deletedAt: null,
+      deletedBy: null,
+    });
+    await claim();
+    expect(await kept()).toEqual([repositoryId]);
     await db
       .update(catalogRepositories)
       .set({ removedAt: new Date() })
-      .where(eq(catalogRepositories.id, bySession));
-    for (const gone of [
-      { githubEnabled: false },
-      {
-        githubEnabled: true,
-        status: "archived" as const,
-        ...deletedBy(world.ownerUserId),
-      },
-    ]) {
-      await db.update(agents).set(gone).where(eq(agents.id, world.agentId));
-      await store.askDependabotReads(world.workspaceId);
-      expect(await db.$count(repositoryDependabotAlerts)).toBe(0);
-    }
+      .where(eq(catalogRepositories.id, repositoryId));
+    await store.askDependabotReads(reader());
+    expect([await claim(), await kept()]).toEqual([[], []]);
+  });
+
+  test("of a repository turned off for the agent are not read anew when the screen asks", async () => {
+    await agentUses();
+    await claim();
+    await db.delete(agentGitHubSettings);
+    await triedBefore("30 minutes");
+    await store.askDependabotReads(reader());
+    expect(await claim()).toEqual([]);
+  });
+
+  test("whose read was cut short are due at once, those of that repository and workspace alone", async () => {
+    const other = await packagesWorld(db);
+    await agentUses();
+    await agentUses(repositoryId, other);
+    expect(await claim()).toHaveLength(2);
+    await findings.releaseDependabotRead(key());
+    expect(await claim()).toEqual([key()]);
   });
 
   test("bring the row of a repository no session took packages in, in its own workspace alone", async () => {
@@ -640,12 +691,14 @@ describe("the Dependabot alerts of repositories", () => {
     await agentUses(repositoryId, await packagesWorld(db));
     await take(await session(false), "their-lib");
     await lockfiles(["their-lib"]);
-    await claim();
+    await db
+      .insert(repositoryDependabotAlerts)
+      .values({ ...key(), triedAt: new Date() });
     await findings.saveDependabotAlerts(key(), "read", [found("lib")]);
     expect(await store.updates(reader())).toEqual({
       repositories: [],
       hiddenSessionCount: 1,
-      dependabot: { notPermitted: 0, failed: 0, reading: false },
+      dependabot: { notPermitted: 0, failed: 0, unread: 0, reading: false },
     });
     // Once an agent uses it, its alerts are there, and still nothing of theirs.
     await agentUses();
@@ -659,30 +712,41 @@ describe("the Dependabot alerts of repositories", () => {
     ]);
   });
 
-  test("that could not be read keep what was known, and leave one without permission as it was", async () => {
+  test("that could not be read keep what was known, and one without permission stays so; not read yet is said too", async () => {
     await agentUses();
-    await claim();
     const now = async () => {
       const { repositories, dependabot } = await store.updates(reader());
       const [row] = repositories;
       return [row && [row.alerts?.length, row.judged], dependabot];
     };
-    const reads = { notPermitted: 0, failed: 0, reading: false };
+    const reads = { notPermitted: 0, failed: 0, unread: 0, reading: false };
+    await store.askDependabotReads(reader());
+    const unread = [undefined, { ...reads, unread: 1, reading: true }];
+    expect(await now()).toEqual(unread);
+    await claim();
+    expect(await now()).toEqual(unread);
+    // The server that read them is gone.
+    await db
+      .update(repositoryDependabotAlerts)
+      .set({ triedAt: sql`now() - interval '3 minutes'` });
+    expect(await now()).toEqual([undefined, { ...reads, unread: 1 }]);
+    await claim();
     await findings.saveDependabotAlerts(key(), "failed");
     expect(await now()).toEqual([[0, false], { ...reads, failed: 1 }]);
     await findings.saveDependabotAlerts(key(), "read", [found("lib")]);
     expect(await now()).toEqual([[1, true], reads]);
     await findings.saveDependabotAlerts(key(), "failed");
     expect(await now()).toEqual([[1, false], { ...reads, failed: 1 }]);
-    for (const [state, notPermitted] of [
-      ["not_permitted", 1],
-      ["off", 0],
-    ] as const) {
-      await findings.saveDependabotAlerts(key(), state);
-      expect(await now()).toEqual([undefined, { ...reads, notPermitted }]);
-      await findings.saveDependabotAlerts(key(), "failed");
-      expect(await now()).toEqual([undefined, { ...reads, notPermitted }]);
-    }
+    await findings.saveDependabotAlerts(key(), "off");
+    expect(await now()).toEqual([undefined, reads]);
+    // Whether they are off still is not known.
+    await findings.saveDependabotAlerts(key(), "failed");
+    expect(await now()).toEqual([[0, false], { ...reads, failed: 1 }]);
+    await findings.saveDependabotAlerts(key(), "not_permitted");
+    const refused = [undefined, { ...reads, notPermitted: 1 }];
+    expect(await now()).toEqual(refused);
+    await findings.saveDependabotAlerts(key(), "failed");
+    expect(await now()).toEqual(refused);
   });
 
   test("are due daily, hourly without an answer, and soon once an update was merged", async () => {
@@ -711,7 +775,7 @@ describe("the Dependabot alerts of repositories", () => {
     await agentUses(repositoryId, other);
     const asked = async (ago: string) => {
       await triedBefore(ago);
-      await store.askDependabotReads(world.workspaceId);
+      await store.askDependabotReads(reader());
       return claim();
     };
     await claim();
@@ -722,6 +786,9 @@ describe("the Dependabot alerts of repositories", () => {
     await findings.saveDependabotAlerts(key(), "not_permitted");
     expect(await asked("30 seconds")).toEqual([]);
     expect(await asked("2 minutes")).toEqual([key()]);
+    await db.update(repositoryDependabotAlerts).set({ state: null });
+    expect(await asked("1 minute")).toEqual([]);
+    expect(await asked("3 minutes")).toEqual([key()]);
   });
 });
 

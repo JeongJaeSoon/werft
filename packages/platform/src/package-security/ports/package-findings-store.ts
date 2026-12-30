@@ -66,13 +66,15 @@ export type PackageFindingsStore = {
   ): Promise<void>;
 
   /**
-   * The repositories the agents or sessions of a workspace use whose
-   * Dependabot alerts are due a read, taken by this caller alone.
+   * The repositories whose Dependabot alerts are due a read, taken by this
+   * caller alone: those an agent uses, and any other only as it was asked for.
    */
   claimDependabotReads(limit: number): Promise<LockfileRepositoryKey[]>;
+  /** One claimed was not read after all: it is due at once. */
+  releaseDependabotRead(key: LockfileRepositoryKey): Promise<void>;
   /**
    * `packages` go with `read` alone. A failed read keeps those of the last,
-   * and leaves one that was not permitted or turned off as it was.
+   * and leaves one that was not permitted as it was.
    */
   saveDependabotAlerts(
     key: LockfileRepositoryKey,

@@ -107,22 +107,24 @@ export function wirePackageSecurity(
     logger,
     url: packageAdvisoriesUrlFromEnv(process.env),
   });
+  const stopping = new AbortController();
   const findings = createPackageFindings({
     store: createPostgresPackageFindingsStore(db),
     gate: deps.gate,
     advisories: advisoriesInUse(db),
+    stopping: stopping.signal,
     logger,
   });
   const following = new Set<Promise<void>>();
   const looking = startPolling(
     LOOK_MS,
-    (stopped) => findings.pass(stopped),
+    () => findings.pass(),
     (error) => logger.warn("Package findings pass failed", { error }),
   );
   // Apart from the rest, which GitHub not answering here must not hold up.
   const alerts = startPolling(
     LOOK_MS,
-    (stopped) => findings.readDependabotAlerts(stopped),
+    () => findings.readDependabotAlerts(),
     (error) => logger.warn("Dependabot alerts pass failed", { error }),
   );
   return {
@@ -170,10 +172,17 @@ export function wirePackageSecurity(
       ),
     loops: [
       { name: "package-advisories", close: () => advisories.stop() },
-      { name: "dependabot-alerts", close: () => alerts.stop() },
+      {
+        name: "dependabot-alerts",
+        close: () => {
+          stopping.abort();
+          return alerts.stop();
+        },
+      },
       {
         name: "package-findings",
         close: async () => {
+          stopping.abort();
           await looking.stop();
           await Promise.all(following);
         },

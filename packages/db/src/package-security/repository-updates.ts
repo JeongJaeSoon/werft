@@ -10,7 +10,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { openToChannel } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { agentRepositories } from "../github/index.ts";
+import { agentRepositories, repositoriesOfAgents } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
@@ -203,6 +203,7 @@ export function readRepositoryUpdates(
           (SELECT jsonb_build_object(
               'notPermitted', count(*) FILTER (WHERE state = 'not_permitted'),
               'failed', count(*) FILTER (WHERE state = 'failed'),
+              'unread', count(*) FILTER (WHERE state IS NULL),
               'reading', coalesce(bool_or(tried_at = 'epoch'
                 OR (tried_at > now() - interval '2 minutes'
                   AND (answered_at IS NULL OR answered_at < tried_at))), false))
@@ -254,6 +255,7 @@ export function readRepositoryUpdates(
       dependabot: read?.dependabot ?? {
         notPermitted: 0,
         failed: 0,
+        unread: 0,
         reading: false,
       },
     };
@@ -263,7 +265,7 @@ export function readRepositoryUpdates(
 /**
  * What the routine that updates the repository may be told: the versions taken
  * by the sessions everyone in its channel may open now, and what Dependabot
- * found.
+ * found. Neither while its agent does not have the repository on itself.
  */
 export function readAutomaticUpdates(
   db: Database,
@@ -278,6 +280,7 @@ export function readAutomaticUpdates(
       packages: VulnerablePackage[] | null;
       alerts: DependabotPackage[] | null;
       includes_alerts: boolean;
+      agent_has_it: boolean;
       unread: boolean;
     }>(
       await tx.execute(sql`
@@ -295,11 +298,12 @@ export function readAutomaticUpdates(
         )
         SELECT ${repositoryName} AS name, d.packages AS alerts,
           q.includes_dependabot_alerts AS includes_alerts,
+          (q.workspace_id, q.agent_id, c.id) IN (${repositoriesOfAgents}) AS agent_has_it,
           EXISTS (SELECT 1 FROM ${repositoryLockfiles} l
             WHERE l.workspace_id = ${workspaceId}::uuid
               AND l.repository_id = c.id AND NOT ${judgedLockfiles})
             OR (q.includes_dependabot_alerts
-              AND d.state IS NOT DISTINCT FROM 'failed') AS unread,
+              AND coalesce(d.state, '') NOT IN ('read', 'off')) AS unread,
           ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
             AND p.repository_id = c.id
             AND (p.registry, p.name, p.version) IN (
@@ -311,6 +315,10 @@ export function readAutomaticUpdates(
         WHERE c.id = ${repositoryId} AND c.removed_at IS NULL`),
     );
     if (row === undefined) return null;
+    if (!row.agent_has_it) {
+      const { name, includes_alerts: includesAlerts } = row;
+      return { name, packages: [], alerts: [], includesAlerts, unread: true };
+    }
     return {
       name: row.name,
       packages: row.packages ?? [],

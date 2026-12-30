@@ -129,6 +129,8 @@ export const listRepositoryUpdatesResponseSchema = pageSchema(
     not_permitted_count: countSchema,
     /** Repositories whose alerts GitHub did not give the last time. */
     failed_count: countSchema,
+    /** Repositories whose alerts were not read even once yet. */
+    unread_count: countSchema,
     /** Whether some are being read now: read this list again soon. */
     reading: z.boolean(),
   }),

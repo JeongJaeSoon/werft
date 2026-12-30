@@ -18,6 +18,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   claimDependabotReads,
+  releaseDependabotRead,
   saveDependabotAlerts,
 } from "./dependabot-reads.ts";
 import { sessionRepositories } from "./package-sessions.ts";
@@ -210,6 +211,7 @@ export const createPackageFindingsStoreWith = (
   },
 
   claimDependabotReads: (limit) => claimDependabotReads(db, limit),
+  releaseDependabotRead: (key) => releaseDependabotRead(db, key),
   saveDependabotAlerts: (...answer) => saveDependabotAlerts(db, ...answer),
 
   async claimChecksReads(limit) {

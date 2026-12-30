@@ -52,14 +52,18 @@ const unsaved = sql`${agentGitHubSettings.agentId} IS NULL`;
 const agentGitHub = sql`(CASE WHEN ${unsaved} THEN ${agentReleases.policyPins} -> 'github' ELSE jsonb_build_object('repositories', ${agentGitHubSettings.repositories}, 'features', ${agentGitHubSettings.features}) END)`;
 const agentRepositoryIds = sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${agentGitHub} -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL AND ${unsaved}) AS ids(id)`;
 
-/** What agents with GitHub on use, rows of (workspace_id, repository_id). */
-export const agentRepositories: SQL = sql`
-  SELECT ${agents.workspaceId}, ids.id AS repository_id
+/** What agents with GitHub on use, rows of (workspace_id, agent_id, repository_id). */
+export const repositoriesOfAgents: SQL = sql`
+  SELECT ${agents.workspaceId}, ${agents.id} AS agent_id, ids.id AS repository_id
   FROM ${agents}
   JOIN ${agentReleases} ON ${agentReleases.id} = ${agents.activeReleaseId}
   LEFT JOIN ${agentGitHubSettings} ON ${agentGitHubSettings.agentId} = ${agents.id}
   JOIN ${agentRepositoryIds} ON true
   WHERE ${agents.githubEnabled} AND ${notDeleted(agents)}`;
+
+/** The same whichever agent it is, rows of (workspace_id, repository_id). */
+export const agentRepositories: SQL = sql`
+  SELECT workspace_id, repository_id FROM (${repositoriesOfAgents}) used`;
 
 const githubAppRows = eq(catalogRepositories.authKind, "github_app");
 

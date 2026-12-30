@@ -167,7 +167,7 @@ export function createPackageSecurityService(deps: {
         cursor === undefined ? null : decodeUpdatePlace(cursor, filter);
       const reader = await reading(caller);
       if (after === null) {
-        await store.askDependabotReads(reader.workspaceId);
+        await store.askDependabotReads(reader);
         deps.dependabotReadsAsked();
       }
       const { repositories, hiddenSessionCount, dependabot } =
@@ -197,6 +197,7 @@ export function createPackageSecurityService(deps: {
         dependabot: {
           not_permitted_count: dependabot.notPermitted,
           failed_count: dependabot.failed,
+          unread_count: dependabot.unread,
           reading: dependabot.reading,
         },
       };
@@ -259,6 +260,8 @@ export function createPackageSecurityService(deps: {
         if (other !== null) return other;
         const { session_id } = await deps.startSession(caller, {
           idempotencyKey,
+          // What it is asked says where the repository is vulnerable.
+          closedToGuests: { channels: [] },
           body: {
             agent_id,
             repository_id,

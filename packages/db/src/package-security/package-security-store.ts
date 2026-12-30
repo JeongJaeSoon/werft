@@ -21,7 +21,7 @@ export const createPackageSecurityStoreWith = (
   parts: PackageSecurityParts,
 ): PackageSecurityStore => ({
   updates: (query) => readRepositoryUpdates(db, query, parts),
-  askDependabotReads: (workspaceId) => askDependabotReads(db, workspaceId),
+  askDependabotReads: (reader) => askDependabotReads(db, reader),
   automaticUpdates: (workspaceId, repositoryId) =>
     readAutomaticUpdates(db, workspaceId, repositoryId, parts),
   updateUnderWay: (workspaceId, repositoryId) =>

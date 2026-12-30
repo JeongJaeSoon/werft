@@ -87,7 +87,8 @@ function service(
   const begun = new Set<string>();
   const asked: string[] = [];
   const store: PackageSecurityStore = {
-    askDependabotReads: async (workspaceId) => void asked.push(workspaceId),
+    askDependabotReads: async ({ workspaceId, viewer }) =>
+      void asked.push(workspaceId, viewer.userId ?? "a key"),
     updates: async ({ viewer, repositoryId }) => {
       viewers.push(viewer.userId);
       return {
@@ -100,7 +101,7 @@ function service(
             begun.has(row.repositoryId) ? { ...row, underWay: true } : row,
           ),
         hiddenSessionCount: 3,
-        dependabot: { notPermitted: 1, failed: 2, reading: true },
+        dependabot: { notPermitted: 1, failed: 2, unread: 3, reading: true },
       };
     },
     automaticUpdates: async () => null,
@@ -334,13 +335,18 @@ describe("what Dependabot found", () => {
     expect(first.dependabot).toEqual({
       not_permitted_count: 1,
       failed_count: 2,
+      unread_count: 3,
       reading: true,
     });
     await world.service.updates(owner, {
       limit: 1,
       cursor: first.next_cursor ?? "",
     });
-    expect(world.asked).toEqual([WORKSPACE, "now"]);
+    expect(world.asked).toEqual([
+      WORKSPACE,
+      owner.actor?.userId ?? "nobody",
+      "now",
+    ]);
   });
 });
 
@@ -440,6 +446,7 @@ describe("having an agent update a repository", () => {
         owner.actor?.userId,
         {
           idempotencyKey: "key-1",
+          closedToGuests: { channels: [] },
           body: {
             agent_id: AGENT.id,
             repository_id: "app",
