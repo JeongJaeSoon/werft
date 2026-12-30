@@ -263,6 +263,7 @@ export async function bookedByAnOwner(
       ...act(),
       hiddenId,
       reason: "personal_data",
+      memory: false,
       sessionCount: shown?.conversation?.sessions.length ?? 0,
       proof: { kind: "password", passwordHash: owner?.hash ?? "" },
     });

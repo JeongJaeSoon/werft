@@ -35,6 +35,22 @@ export {
   memoryFolderFull,
 } from "./limits.ts";
 export {
+  followMemoryLines,
+  goneMemoryLines,
+  hiddenMemoryLines,
+  hidesMemoryLine,
+  knownMemoryLines,
+  type LinesBefore,
+  MarkedLines,
+  type MemoryLine,
+  memoryBodyOf,
+  memoryLinesOf,
+  type StoredLineSessions,
+  shownMemoryBody,
+  storedLineSessions,
+  withoutMemoryLines,
+} from "./line-sessions.ts";
+export {
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
   MEMORY_FOLDER_TABLE,

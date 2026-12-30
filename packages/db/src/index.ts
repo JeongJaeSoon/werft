@@ -85,7 +85,7 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
-import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
+import { countShown, lockFolder, purgeAgentMemory } from "./memory/index.ts";
 import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
@@ -948,6 +948,7 @@ export function createPostgresAgentStore(
  */
 export const createPostgresManagingTeamStore = (db: Database) =>
   createManagingTeamStoreWith(db, {
+    memoryShown: countShown,
     connections: { own: agentOwnConnections, cut: cutAgentOwnConnections },
     addresses: { own: agentOwnAddresses, cut: cutAgentAddresses },
     repositories: { own: agentOwnRepositories, cut: cutAgentRepositories },

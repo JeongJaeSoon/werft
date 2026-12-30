@@ -55,11 +55,14 @@ export async function setHiddenDeletion(
     /** Null when begun again after a restore, whose record names no one. */
     userId: string | null;
     after: Date;
+    /** Whether what its sessions wrote in memory is deleted with it. */
+    memory: boolean;
   },
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = ${deletion.state},
       deletion_released_at = NULL, delete_reason = ${deletion.reason},
+      delete_memory = ${deletion.memory},
       delete_by_user_id = ${deletion.userId}::uuid,
       delete_after = ${deletion.after.toISOString()}::timestamptz
     WHERE id = ${hiddenId}::uuid`);
@@ -71,7 +74,7 @@ export async function clearHiddenDeletion(
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
-      delete_by_user_id = NULL, delete_after = NULL
+      delete_by_user_id = NULL, delete_after = NULL, delete_memory = NULL
     WHERE id = ${hiddenId}::uuid`);
 }
 
@@ -101,7 +104,7 @@ export async function releaseHiddenDeletions(
     await tx.execute(sql`
       WITH released AS (
         UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
-          delete_by_user_id = NULL, delete_after = NULL,
+          delete_by_user_id = NULL, delete_after = NULL, delete_memory = NULL,
           deletion_released_at = ${now}
         WHERE state = 'delete_scheduled' AND NOT ${keeps}
         RETURNING id, workspace_id)

@@ -22,6 +22,11 @@ export type MemoryFile = {
   revision: number;
   bodySha256: string;
   body: string;
+  /**
+   * The hidden sessions whose lines it is without; absent for none. The body
+   * is empty when nothing else is in it.
+   */
+  leftOut?: readonly string[];
 };
 
 /**

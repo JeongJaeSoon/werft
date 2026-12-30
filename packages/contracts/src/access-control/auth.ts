@@ -200,6 +200,11 @@ const conversationDeletionSchema = z.object({
   reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
   /** How many sessions they saw go with it; another number books nothing. */
   session_count: z.number().int().nonnegative(),
+  /**
+   * Whether the memory lines written or edited in it are deleted with it. Left
+   * out, they stay hidden until it is deleted and are in use again after.
+   */
+  delete_memory: z.boolean().optional(),
 });
 /** What signing in again does, in the request that ends it. */
 export const provenActionSchema = z.discriminatedUnion("kind", [

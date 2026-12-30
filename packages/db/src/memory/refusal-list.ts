@@ -14,6 +14,7 @@ import {
   sessionShownTo,
   userDisplayName,
 } from "../access-control/index.ts";
+import { memoryHiddenWith } from "../conversations/index.ts";
 import {
   decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
@@ -25,6 +26,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { refusalKeySql } from "./folder.ts";
+import { shownFiles } from "./line-sessions.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {
@@ -87,6 +89,7 @@ const heldRows = (
     AND d.agent_id = ${agentId}::uuid
     AND ${memoryFileToldTo(db, viewer, sql`d`)}
     AND v.scan_status = 'quarantined'
+    AND NOT ${memoryHiddenWith(sql`v.author_session_id`)}
     ${where}`;
 
 const heldItem = (row: HeldRow): MemoryHeldRevisionItem => ({
@@ -123,6 +126,7 @@ export function createPostgresMemoryRefusalListStore(
             WHERE r.workspace_id = ${input.workspaceId}::uuid
               AND r.agent_id = ${input.agentId}::uuid
               AND ${memoryRefusalToldTo(db, input.viewer, sql`r`)}
+              AND NOT ${memoryHiddenWith(sql`r.session_id`)}
               ${
                 cursor === null
                   ? sql``
@@ -197,7 +201,14 @@ export function createPostgresMemoryRefusalListStore(
           ),
         ),
       );
-      return row === undefined ? null : { ...heldItem(row), body: row.body };
+      if (row === undefined) return null;
+      const text = { ...input, body: row.body };
+      const { body } = (
+        await shownFiles(db, input.agentId, [row.document_id], async () => [
+          text,
+        ])
+      ).get(row.document_id) ?? { body: row.body };
+      return { ...heldItem(row), body: body ?? "" };
     },
 
     // The server writes each session's index within what the engine loads

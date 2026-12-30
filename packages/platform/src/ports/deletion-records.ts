@@ -128,6 +128,8 @@ const conversationWithdrawal = z.strictObject({
   reason: z.enum(HIDDEN_CONVERSATION_REASON_VALUES),
   /** Why it is deleted; null while it is hidden alone. */
   delete_reason: z.enum(CONVERSATION_DELETE_REASON_VALUES).nullable(),
+  /** What its sessions wrote in memory goes with it; absent: that stays. */
+  delete_memory: z.literal(true).optional(),
   session_id: z.guid().nullable(),
   topic_id: z.guid().nullable(),
   thread: z

@@ -150,14 +150,14 @@ export async function folderForWriting(
 }
 
 /**
- * Whether another of the folder's files has the name. One that is held or was
- * deleted by a session is shown to nobody there, so it keeps no name.
+ * The other one of the folder's files that has the name. One that is held or
+ * was deleted by a session is shown to nobody there, so it keeps no name.
  */
-export const nameTaken = (
+export const nameHolder = (
   folder: readonly FolderRow[],
   file: Pick<FolderRow, "id" | "path">,
-): boolean =>
-  folder.some(
+): FolderRow | undefined =>
+  folder.find(
     ({ id, path, state }) =>
       state === "active" && path === file.path && id !== file.id,
   );

@@ -71,8 +71,6 @@ export type HidingConversation = {
   sessions: HidingSession[];
   /** Lines of the channel's summary came from it. */
   summarized: boolean;
-  /** The memory files its sessions wrote. */
-  memoryFiles: number;
   pullRequests: string[];
   /** The routines made in it, which run on. */
   routines: { id: string; agentId: string; name: string }[];
@@ -96,6 +94,8 @@ export type HiddenConversationRow = {
   deleteReason: ConversationDeleteReason | null;
   deleteByUserId: string | null;
   deleteAfter: Date | null;
+  /** Null where no deletion is booked. */
+  deleteMemory: boolean | null;
   deletedAt: Date | null;
   deletionReleasedAt: Date | null;
   /** Its deletion is booked, and the reader may call it off. */
@@ -185,6 +185,8 @@ export interface ConversationHidingStore {
       principal: Caller;
       hiddenId: string;
       reason: ConversationDeleteReason;
+      /** Whether what its sessions wrote in memory is deleted with it. */
+      memory: boolean;
       sessionCount: number;
       proof: ReauthProof;
     },

@@ -129,6 +129,7 @@ export type HiddenRow = {
   hidden_at_text: string;
   delete_reason: ConversationDeleteReason | null;
   delete_by_user_id: string | null;
+  delete_memory: boolean | null;
   delete_after: Date | string | null;
   deleted_at: Date | string | null;
   deletion_released_at: Date | string | null;
@@ -396,6 +397,8 @@ export const withdrawalOf = async (
     place: HidingPlace;
     reason: HiddenConversationReason;
     deleteReason: ConversationDeleteReason | null;
+    /** Its deletion takes what its sessions wrote in memory too. */
+    memory?: boolean;
     sessions: readonly { id: string; relation: HiddenSessionRelation }[];
   },
 ): Promise<Deletion> => ({
@@ -405,6 +408,7 @@ export const withdrawalOf = async (
   hidden_id: hidden.hiddenId,
   reason: hidden.reason,
   delete_reason: hidden.deleteReason,
+  ...(hidden.memory ? { delete_memory: true as const } : {}),
   session_id: hidden.place.sessionId,
   topic_id: hidden.place.topicId,
   thread: hidden.place.thread && {
@@ -621,6 +625,7 @@ export function createPostgresConversationHiding(
     deleteReason: row.delete_reason,
     deleteByUserId: row.delete_by_user_id,
     deleteAfter: row.delete_after === null ? null : new Date(row.delete_after),
+    deleteMemory: row.delete_after === null ? null : row.delete_memory === true,
     deletedAt: row.deleted_at === null ? null : new Date(row.deleted_at),
     deletionReleasedAt:
       row.deletion_released_at === null
@@ -715,7 +720,7 @@ export function createPostgresConversationHiding(
     },
 
     scheduleDeletion(act) {
-      const { workspaceId, hiddenId, userId, reason } = act;
+      const { workspaceId, hiddenId, userId, reason, memory } = act;
       return db.transaction(async (tx) => {
         const owner = await heldOwner(tx, act);
         if (owner === null) return { outcome: "owner_only" };
@@ -749,6 +754,7 @@ export function createPostgresConversationHiding(
             reason,
             userId,
             after,
+            memory,
           });
           if (!owner.all) {
             await tellOfBooking(tx, {
@@ -775,6 +781,7 @@ export function createPostgresConversationHiding(
                   // By what the owner was shown it by.
                   name_id: rowOf(reader, row, found).nameId,
                   reason,
+                  delete_memory: memory,
                   scheduled_at: now.toISOString(),
                   delete_after: after.toISOString(),
                   unsettled_work: await leftUnsettled(tx, held),
@@ -1273,6 +1280,7 @@ export async function withdrawAgain(
         reason: before.delete_reason ?? "other",
         userId: before.delete_by_user_id,
         after: now,
+        memory: before.delete_memory === true,
       });
     } else {
       await unhide(tx, before.id);

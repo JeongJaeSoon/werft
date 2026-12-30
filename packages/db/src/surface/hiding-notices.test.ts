@@ -447,6 +447,7 @@ test("[보안] a deletion another owner books is told to the primary owner, and 
       ...actIn(world, by),
       hiddenId,
       reason: "requested",
+      memory: false,
       sessionCount,
       proof: { kind: "password", passwordHash: "argon2id$placeholder" },
     });
@@ -683,6 +684,7 @@ const deletionBooked = async () => {
       ...act(),
       hiddenId,
       reason: "requested",
+      memory: false,
       sessionCount: 0,
       proof: { kind: "password", passwordHash: "argon2id$placeholder" },
     });

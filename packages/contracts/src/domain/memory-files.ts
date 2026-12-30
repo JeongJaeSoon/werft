@@ -132,6 +132,8 @@ export const memoryFileResponseSchema = memoryFileSchema
   .extend({
     folder_id: z.uuid(),
     body: z.string(),
+    /** Of `body`, to change the file by. Absent from an earlier release. */
+    text_sha256: z.string().optional(),
     /** Newest first. */
     changes: z.array(memoryChangeSchema),
   })

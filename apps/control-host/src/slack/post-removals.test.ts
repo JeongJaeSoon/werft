@@ -223,6 +223,7 @@ async function deletedForGood() {
     ...actIn(world, world.primaryOwner),
     hiddenId,
     reason: "personal_data",
+    memory: false,
     sessionCount: 1,
     proof: {
       kind: "password",

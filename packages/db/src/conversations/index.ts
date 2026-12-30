@@ -149,6 +149,7 @@ export {
   lockedThreadHiding,
   lockedTopicHidden,
   lockThreadHiding,
+  memoryHiddenWith,
   proposalOfHidden,
   threadHidden,
   threadHidingOf,

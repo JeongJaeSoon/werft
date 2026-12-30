@@ -49,6 +49,7 @@ export type ScheduleDeletion = (
   input: {
     hiddenId: string;
     reason: ConversationDeleteReason;
+    memory: boolean;
     sessionCount: number;
     proof: ReauthProof;
   },
@@ -220,6 +221,7 @@ export async function runReauthAction(
         scheduleDeletion(input.caller, {
           hiddenId: action.hidden_id,
           reason: action.reason,
+          memory: action.delete_memory === true,
           sessionCount: action.session_count,
           proof,
         }),
