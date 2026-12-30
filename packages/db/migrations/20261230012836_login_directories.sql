@@ -1,3 +1,9 @@
+CREATE TABLE "held_address_notices" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"address" text NOT NULL,
+	"told_at" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "login_directories" (
 	"provider_id" uuid PRIMARY KEY NOT NULL,
 	"kind" text NOT NULL,
@@ -19,6 +25,8 @@ CREATE TABLE "login_directory_people" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"provider_id" uuid NOT NULL,
 	"external_id" text,
+	"former_external_id" text,
+	"company_id" text,
 	"user_name" text NOT NULL,
 	"profile" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"addresses" text[] DEFAULT '{}' NOT NULL,

@@ -202,7 +202,9 @@ The primary owner turns on **Automatic deactivation** on the detail screen of an
 2. Enter them on the provider's admin screen as below. Providers may rename their menus.
    - OneLogin: put the address (SCIM Base URL) and the token (SCIM Bearer Token) in a SCIM app, enable the connection and provisioning, then give the app to the people who use Werft.
    - Okta: put the address (Base URL) and the token (HTTP Header authentication) in a SCIM app, and keep `userName` as the unique identifier field. Okta sends deactivations only with **Deactivate Users** enabled under **To App**.
-   - Entra ID: under the enterprise app's provisioning, enter the address (Tenant URL) and the token (Secret Token), choose **Test Connection**, then start provisioning. Turn the group mapping off.
+   - Entra ID: under the enterprise app's provisioning, enter the address (Tenant URL) and the token (Secret Token), choose **Test Connection**, then start provisioning. Turn the group mapping off. Before you start it, change the `externalId` user mapping from `mailNickname` to `objectId` ([where to change it](https://learn.microsoft.com/en-us/entra/identity/saas-apps/sequr-tutorial)). [Microsoft's example mapping](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups) is `mailNickname`, with which a new person given an email may arrive under the ID of the person who had it.
+
+   `externalId` is the ID Werft tells company accounts apart by. It has to be different for every person and never change. [Okta](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) sends it without any setup. [OneLogin's default template](https://developers.onelogin.com/scim/define-user-schema) has no `externalId`. Without an ID, Werft cannot tell when a deactivated account is handed to someone new and turned back on, so give a new person a new account and a new address.
 3. Once the provider first calls, the time appears under **Last update received**.
 
 The provider's servers call Werft directly, so the `CONSOLE_ORIGIN` address has to be reachable from the internet over HTTPS. If your install is open only inside your network, let your front end open just what is under `/v1/scim/v2/`. These calls do not come in through an address opened for Slack or GitHub alone.
@@ -220,7 +222,8 @@ If Google stops honoring the consent, the screen shows **Reconnect needed** and 
 - A person is disabled only when the provider clearly says the account was deactivated or deleted. For Google that is suspended, archived or deleted. A failed check, or not being on a list, disables nobody.
 - Entra ID and Okta also report a person removed from the app as deactivated. Okta does not report **Suspend**, so disable that person in Werft yourself.
 - People are matched by an earlier match, then by their logins with that provider, then by verified email. If an email matches more than one member, nobody is changed and owners are told. Members the provider does not list are left alone.
-- An account with a member's email is not matched if that member already has another account at the provider, or if the account they had was deleted. Owners are told. Logging in with that account does not work either, and the screen says to ask an owner of the workspace. If it is the same person, an owner chooses **Re-enable** on the earlier account (disable it first if it is enabled), and the new account is matched to it from then on. If it is a new person, get them another address at your company and invite that one.
+- An account with a member's email is not matched if that member already has another account at the provider, or if the account they had was deleted or was given another email or ID (`externalId`). Owners are told once. Logging in with that account does not work either, and the screen says to ask an owner of the workspace. The same goes for a first login with that email at another provider. Login methods that are already connected keep working.
+- If it is the same person, an owner chooses **Re-enable** on the earlier account (disable it first if it is enabled). The new account is matched to it from then on, and the logins it had with this provider are disconnected. After that, only the first account to log in with this email is connected. If it is a new person, get them another address at your company and invite that one.
 - Before you give an email to someone else, disable the person who had it in Werft. The address still stays with that person's Werft account, so the new person cannot get in with it. Give them another address.
 - The provider's list never creates an account and never changes a name, an email or a role.
 - A disabled person cannot get in with an invite or another login method either, and an owner cannot re-enable them in Werft alone. Reactivate the company account, or turn automatic deactivation off.
@@ -228,6 +231,17 @@ If Google stops honoring the consent, the screen shows **Reconnect needed** and 
 - For the primary owner and the last owner who can log in, [only the login and personal API keys are blocked](/members#company-deactivated).
 
 Turning automatic deactivation off, making a new token, or disabling or deleting the provider changes nobody who is already disabled. While the provider is disabled its calls are refused, and they go on once it is enabled again.
+
+**Changing the ID (`externalId`) mapping after you turned it on**
+
+Changed in place, everyone's ID changes at once and every account looks new. Enabled members stay enabled, and whoever has logged in with this provider before still can, but someone who never did cannot get in by email. Until an owner re-enables each person, deactivating them at your company does not disable them in Werft, and owners are told of all those emails. Turning automatic deactivation off and on again does not change this. Change the mapping in this order instead.
+
+1. Make sure the primary owner can log in without this provider, with a password or another provider.
+2. Disable the provider in Werft and delete it. Every session logged in with it ends. From here on, nothing the provider sends is accepted.
+3. Create the provider again with the same issuer. Keep the IdP app and client ID you used for login, and register the new redirect URI. Enable it once a test login passes. People who logged in before log in again as they did.
+4. Change the `externalId` mapping in the provider's SCIM app. Turn on automatic deactivation, enter the new address and token, and send everyone again from the start.
+
+Members who are already disabled stay disabled. Those the earlier provider disabled do not come back by themselves, so an owner re-enables them.
 
 ## Verify [#확인]
 

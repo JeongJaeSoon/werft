@@ -3,10 +3,14 @@ import type {
   LoginDirectoryRecord,
   LoginProviderAudit,
 } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { loginDirectories, loginProviders } from "../schema.ts";
+import {
+  loginDirectories,
+  loginDirectoryPeople,
+  loginProviders,
+} from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { leaveCompany, membersToEnd, unreadNews } from "./directory-news.ts";
 import {
@@ -123,7 +127,16 @@ export function createPostgresLoginDirectoryAdminStore(
           .where(eq(loginDirectories.providerId, providerId));
         // Another company's list is a first one: its owner agrees to it anew.
         const anew = before !== undefined && before.companyId !== companyId;
-        if (anew) await leaveCompany(tx, providerId);
+        // Accounts outlast how it was followed.
+        const others = await tx.$count(
+          loginDirectoryPeople,
+          and(
+            eq(loginDirectoryPeople.providerId, providerId),
+            isNull(loginDirectoryPeople.deletedAt),
+            sql`${loginDirectoryPeople.companyId} IS DISTINCT FROM ${companyId}`,
+          ),
+        );
+        if (anew || others > 0) await leaveCompany(tx, providerId);
         await tx
           .insert(loginDirectories)
           .values({ providerId, kind: "google", ...connected })

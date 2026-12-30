@@ -233,6 +233,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   ],
   "one per person, their account, or their group": [
     "budget_accounts",
+    "held_address_notices",
     "invites",
     "linked_accounts",
     "login_directory_people",

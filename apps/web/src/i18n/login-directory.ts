@@ -75,8 +75,6 @@ export const loginDirectoryKo = {
     "{name} 님의 회사 계정이 비활성화되어 있어 Werft에서만 활성화할 수 없습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
   "members.companyAccount.off":
     "이 사람의 회사 계정이 비활성화되어 있습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
-  "members.companyAccount.addressStays":
-    "{name} 님이 쓰던 이메일입니다. 같은 사람이면 목록에서 다시 활성화하고, 다른 사람이면 다른 주소로 초대하세요.",
   "members.companyAccount.ok": "확인",
   "members.companyAccount.kept":
     "{name} 님의 회사 계정이 비활성화되었습니다. 로그인은 끊었지만 프라이머리 오너여서 역할은 남아 있습니다. 서버 운영자가 다른 오너에게 넘기면 비활성화됩니다.",
@@ -159,8 +157,6 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
     "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account and this comes back by itself.",
   "members.companyAccount.off":
     "This person's company account is deactivated. Reactivate the company account and this comes back by itself.",
-  "members.companyAccount.addressStays":
-    "{name} used this email. If it is the same person, re-enable them in the list. If it is someone else, invite them with another address.",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name}'s company account was deactivated. They were signed out, but they are still the primary owner. They are deactivated once the server operator gives the role to another owner.",
@@ -241,8 +237,6 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
     "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。会社アカウントを有効にすると、ここも自動で元に戻ります。",
   "members.companyAccount.off":
     "この人の会社アカウントは無効になっています。会社アカウントを有効にすると、ここも自動で元に戻ります。",
-  "members.companyAccount.addressStays":
-    "{name} さんが使っていたメールアドレスです。同じ人の場合は一覧で再有効化し、別の人の場合は別のアドレスで招待してください。",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name} さんの会社アカウントが無効になりました。ログインは切断しましたが、プライマリーオーナーのままです。サーバーの運用者が別のオーナーに役割を移すと無効になります。",

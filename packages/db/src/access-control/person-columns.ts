@@ -90,6 +90,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   github_installation_states: { actor_user_id: "asked" },
   github_packages_settings: { updated_by: "record" },
   github_workspace_settings: { updated_by: "record" },
+  // The owners were told of it either way.
+  held_address_notices: { user_id: "record" },
   hidden_conversations: {
     hidden_by_user_id: "record",
     delete_by_user_id: "record",

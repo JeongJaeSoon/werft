@@ -331,7 +331,7 @@ export async function checkDirectories(deps: {
         reason: heard.said,
       });
       await store
-        .checkFailed(provider.id, heard.unread)
+        .checkFailed(provider.id, companyId, heard.unread)
         .catch(goOn(provider.id));
     } else {
       await store

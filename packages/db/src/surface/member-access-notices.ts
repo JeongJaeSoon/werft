@@ -51,7 +51,7 @@ export async function tellOwnersOfAccess(
   const owners = await ownersBeside(tx, workspaceId, userId);
   if (providerId !== null) {
     const name = owners[0]?.member_name ?? "";
-    return gather(tx, workspaceId, providerId, owners, {
+    await gather(tx, workspaceId, providerId, owners, {
       disabled: notice.how === "disabled" ? [name] : [],
       blocked: notice.how === "blocked" ? [name] : [],
       unmatched: [],
@@ -60,6 +60,7 @@ export async function tellOwnersOfAccess(
       invites: notice.how === "disabled" ? notice.invites : 0,
       agents: notice.how === "disabled" ? notice.agents : [],
     });
+    return;
   }
   const sourceKey = `member_access:${randomUUID()}`;
   for (const owner of owners) {
@@ -79,7 +80,7 @@ const tellOfAccount = async (
   tx: Database,
   news: AccountNews,
   as: "unmatched" | "held" | "held_off",
-): Promise<void> =>
+): Promise<boolean> =>
   gather(
     tx,
     news.workspaceId,
@@ -98,38 +99,20 @@ const tellOfAccount = async (
   );
 
 /** Tells the owners of an account that could not be said to be a member's. */
-export const tellOwnersOfUnmatched = (
+export async function tellOwnersOfUnmatched(
   tx: Database,
   news: AccountNews,
   as: "unmatched" | "held_off",
-) => tellOfAccount(tx, news, as);
+): Promise<void> {
+  await tellOfAccount(tx, news, as);
+}
 
 /**
- * Tells the owners of an address that stays with another account here. Whoever
- * has it may try to sign in over and over: it is told once, until the one it
- * stays with is turned off again.
+ * Tells the owners of an address that stays with another account here; false
+ * when the workspace has no Slack app to tell them by.
  */
-export async function tellOwnersOfHeldAddress(
-  tx: Database,
-  news: AccountNews,
-): Promise<void> {
-  // The lock the news is gathered under: two at once are told as one.
-  await lockGathering(tx, news.providerId);
-  const told = await tx.$count(
-    slackMemberNotices,
-    and(
-      eq(slackMemberNotices.workspaceId, news.workspaceId),
-      eq(slackMemberNotices.kind, "company_accounts_off"),
-      sql`${slackMemberNotices.createdAt} >= coalesce((
-        SELECT m.disabled_at FROM memberships m JOIN users u ON u.id = m.user_id
-        WHERE m.workspace_id = ${news.workspaceId}::uuid
-          AND u.email = ${news.account}), '-infinity')`,
-      sql`${slackMemberNotices.facts} ->> 'provider_id' = ${news.providerId}`,
-      sql`${slackMemberNotices.facts} -> 'held' ? ${news.account}`,
-    ),
-  );
-  if (told === 0) await tellOfAccount(tx, news, "held");
-}
+export const tellOwnersOfHeldAddress = (tx: Database, news: AccountNews) =>
+  tellOfAccount(tx, news, "held");
 
 /** Tells the owners a provider's accounts have not been read since `since`. */
 export async function tellOwnersOfBreak(
@@ -154,22 +137,23 @@ export async function tellOwnersOfBreak(
   }
 }
 
-const lockGathering = (tx: Database, providerId: string) =>
-  tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtext(${`company_accounts:${providerId}`}))`,
-  );
-
-/** Adds the news to what is still to be told of the provider, or starts it. */
+/**
+ * Adds the news to what is still to be told of the provider, or starts it;
+ * false when there is no Slack app to tell anybody by.
+ */
 async function gather(
   tx: Database,
   workspaceId: string,
   providerId: string,
   owners: { id: string }[],
   news: Omit<Company, "provider_id" | "provider_name">,
-): Promise<void> {
+): Promise<boolean> {
   const provider_name = await providerName(tx, providerId);
   // Two accounts read at once would otherwise each start one.
-  await lockGathering(tx, providerId);
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${`company_accounts:${providerId}`}))`,
+  );
+  let told = false;
   for (const owner of owners) {
     const [waiting] = await tx
       .select({ id: slackMemberNotices.id, facts: slackMemberNotices.facts })
@@ -185,7 +169,7 @@ async function gather(
       )
       .for("update");
     if (waiting === undefined) {
-      await enqueueMemberNotice(tx, {
+      const queued = await enqueueMemberNotice(tx, {
         workspaceId,
         userId: owner.id,
         sourceKey: `company_accounts:${randomUUID()}`,
@@ -193,23 +177,26 @@ async function gather(
         facts: { provider_id: providerId, provider_name, ...news },
         delayMs: GATHERED_MS,
       });
+      if (queued !== "not_connected") told = true;
       continue;
     }
-    const told = waiting.facts as Company;
+    told = true;
+    const facts = waiting.facts as Company;
     await tx
       .update(slackMemberNotices)
       .set({
         facts: {
-          ...told,
-          disabled: [...told.disabled, ...news.disabled],
-          blocked: [...told.blocked, ...news.blocked],
-          unmatched: [...told.unmatched, ...news.unmatched],
-          held: [...told.held, ...news.held],
-          held_off: [...told.held_off, ...news.held_off],
-          agents: [...told.agents, ...news.agents],
-          invites: told.invites + news.invites,
+          ...facts,
+          disabled: [...facts.disabled, ...news.disabled],
+          blocked: [...facts.blocked, ...news.blocked],
+          unmatched: [...facts.unmatched, ...news.unmatched],
+          held: [...facts.held, ...news.held],
+          held_off: [...facts.held_off, ...news.held_off],
+          agents: [...facts.agents, ...news.agents],
+          invites: facts.invites + news.invites,
         } satisfies Company,
       })
       .where(eq(slackMemberNotices.id, waiting.id));
   }
+  return told;
 }

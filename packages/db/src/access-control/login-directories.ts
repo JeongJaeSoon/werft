@@ -13,12 +13,16 @@ import {
   loginDirectories,
   loginDirectoryPeople,
   loginProviders,
+  users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { addressGivenAway } from "./company-accounts.ts";
 import {
   actOnDirectoryNews,
   countUnasked,
   type DirectoryNewsParts,
+  isIn,
+  tellOfHeldAddress,
 } from "./directory-news.ts";
 import {
   DIRECTORY_REFRESH_TOKEN_PURPOSE,
@@ -58,6 +62,13 @@ const listed = (providerId: string, more?: SQL) =>
     eq(loginDirectoryPeople.providerId, providerId),
     isNull(loginDirectoryPeople.deletedAt),
     more,
+  );
+
+/** How it is followed, while that is still by this company's list. */
+const connectedTo = (providerId: string, companyId: string | null) =>
+  and(
+    eq(loginDirectories.providerId, providerId),
+    sql`${loginDirectories.companyId} IS NOT DISTINCT FROM ${companyId}`,
   );
 
 const nameTaken = (error: unknown) =>
@@ -190,11 +201,24 @@ export function createPostgresLoginDirectoryStore(
           .where(where)
           .for("update");
         if (!row) return undefined;
+        const said = changed(personOf(row));
+        const known = row.externalId ?? row.formerExternalId;
+        const renumbered =
+          said.externalId !== null && said.externalId !== known;
+        const given = renumbered && (await isGivenAway(tx, row, known));
         const [written] = await tx
           .update(loginDirectoryPeople)
-          .set(columnsOf(changed(personOf(row))))
+          .set({
+            ...columnsOf(said),
+            formerExternalId: said.externalId === null ? known : null,
+            // Whose it is under the new id is looked at as of a new account.
+            ...((given || row.userId === null) && renumbered
+              ? { userId: null, acted: null }
+              : {}),
+          })
           .where(where)
           .returning();
+        if (given) await keepAsDeleted(tx, row, known);
         return written;
       }),
 
@@ -258,14 +282,11 @@ export function createPostgresLoginDirectoryStore(
         const heard = await tx
           .update(loginDirectories)
           .set({ heardAt: DB_NOW, brokenAt: null, brokenReason: null })
-          .where(
-            and(
-              eq(loginDirectories.providerId, providerId),
-              sql`${loginDirectories.companyId} IS NOT DISTINCT FROM ${companyId}`,
-            ),
-          )
+          .where(connectedTo(providerId, companyId))
           .returning({ actsSince: loginDirectories.actsSince });
-        if (heard[0]) await keepGoogleAccounts(tx, providerId, accounts);
+        if (heard[0]) {
+          await keepGoogleAccounts(tx, providerId, companyId, accounts);
+        }
         return heard[0] ?? "not_found";
       });
       if (kept === "not_found") return;
@@ -275,7 +296,7 @@ export function createPostgresLoginDirectoryStore(
       await actOnDirectoryNews(db, parts, { providerId });
     },
 
-    async checkFailed(providerId, reason) {
+    async checkFailed(providerId, companyId, reason) {
       await db.transaction(async (tx) => {
         const [followed] = await tx
           .select({
@@ -287,7 +308,7 @@ export function createPostgresLoginDirectoryStore(
             loginProviders,
             eq(loginProviders.id, loginDirectories.providerId),
           )
-          .where(eq(loginDirectories.providerId, providerId))
+          .where(connectedTo(providerId, companyId))
           .for("update", { of: loginDirectories });
         if (!followed) return;
         const { directory, changedAt } = followed;
@@ -342,17 +363,57 @@ export function createPostgresLoginDirectoryStore(
         .where(
           and(eq(loginProviders.issuer, issuer), notDeleted(loginProviders)),
         );
-      if (workspaceId === null || !provider) return;
+      const [holder] = await db
+        .select({ userId: users.id })
+        .from(users)
+        .where(eq(users.email, address));
+      if (workspaceId === null || !provider || !holder) return;
+      const { userId } = holder;
+      // Named is the provider that says so, not the one they came by.
+      const providerId =
+        (await addressGivenAway(db, { address, userId })) ?? provider.id;
       await db.transaction((tx) =>
-        parts.tellOwnersOfHeldAddress(tx, {
-          workspaceId,
-          providerId: provider.id,
-          account: address,
-        }),
+        tellOfHeldAddress(
+          tx,
+          userId,
+          { workspaceId, providerId, account: address },
+          parts,
+        ),
       );
     },
   };
 }
+
+/**
+ * Whether a member's account that is given an id other than `known` is
+ * somebody else's from then on: always when it had one. The first it is given
+ * tells of nobody new while the account is on, and is unclear once it is off.
+ */
+async function isGivenAway(
+  tx: Database,
+  { userId, active }: Row,
+  known: string | null,
+): Promise<boolean> {
+  if (userId === null) return false;
+  if (known !== null) return true;
+  return active === null ? !(await isIn(tx, userId)) : !active;
+}
+
+/**
+ * Keeps the member's account as it was before its place in the list went to
+ * another, just as one deleted there. That it was on is no word of its end.
+ */
+const keepAsDeleted = (tx: Database, row: Row, externalId: string | null) =>
+  tx.insert(loginDirectoryPeople).values({
+    ...row,
+    id: randomUUID(),
+    externalId,
+    formerExternalId: null,
+    profile: {},
+    active: row.active === false ? false : null,
+    acted: row.active === false ? row.acted : null,
+    deletedAt: DB_NOW,
+  });
 
 /**
  * Keeps what Google says of the accounts that are a member's, or that were
@@ -361,13 +422,22 @@ export function createPostgresLoginDirectoryStore(
 async function keepGoogleAccounts(
   tx: Database,
   providerId: string,
+  companyId: string | null,
   accounts: readonly GoogleAccount[],
 ): Promise<void> {
   const said = sql`jsonb_to_recordset(${JSON.stringify(accounts)}::jsonb)
     AS said(id text, addresses text[], active boolean, deleted boolean)`;
+  // In one order, which whoever turns a member on takes them in too.
+  await tx
+    .select({ id: loginDirectoryPeople.id })
+    .from(loginDirectoryPeople)
+    .where(eq(loginDirectoryPeople.providerId, providerId))
+    .orderBy(asc(loginDirectoryPeople.id))
+    .for("update");
   await tx.execute(sql`
     UPDATE login_directory_people p
     SET addresses = said.addresses, active = said.active,
+        company_id = ${companyId},
         deleted_at = CASE WHEN said.deleted
           THEN coalesce(p.deleted_at, clock_timestamp()) END,
         updated_at = clock_timestamp()
@@ -375,11 +445,13 @@ async function keepGoogleAccounts(
     WHERE p.provider_id = ${providerId}::uuid AND p.external_id = said.id
       AND (p.active IS DISTINCT FROM said.active
         OR p.addresses IS DISTINCT FROM said.addresses
+        OR p.company_id IS DISTINCT FROM ${companyId}
         OR (p.deleted_at IS NOT NULL) <> said.deleted)`);
   await tx.execute(sql`
     INSERT INTO login_directory_people
-      (id, provider_id, external_id, user_name, addresses, active, deleted_at)
-    SELECT gen_random_uuid(), ${providerId}::uuid, said.id, said.id,
+      (id, provider_id, external_id, company_id, user_name, addresses, active,
+        deleted_at)
+    SELECT gen_random_uuid(), ${providerId}::uuid, said.id, ${companyId}, said.id,
       said.addresses, said.active,
       CASE WHEN said.deleted THEN clock_timestamp() END
     FROM ${said}

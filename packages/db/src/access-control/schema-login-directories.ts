@@ -78,6 +78,10 @@ export const loginDirectoryPeople = pgTable(
       .references(() => loginProviders.id),
     /** The provider's own id of the account, as it signs people in by. */
     externalId: text("external_id"),
+    /** The one it had before the provider took it away and gave none. */
+    formerExternalId: text("former_external_id"),
+    /** `google`: the company whose account it is. */
+    companyId: text("company_id"),
     userName: text("user_name").notNull(),
     /** What SCIM is answered with besides; nothing of it reaches a member. */
     profile: jsonb().$type<DirectoryProfile>().notNull().default({}),
@@ -115,3 +119,15 @@ export const loginDirectoryPeople = pgTable(
     ),
   ],
 );
+
+/**
+ * Whose address the owners were told another company account has. It stands
+ * until the member is let back in, whatever became of the message.
+ */
+export const heldAddressNotices = pgTable("held_address_notices", {
+  // No key to `users`: it is written with an account locked, which whoever
+  // changes that person's access takes after the person.
+  userId: uuid("user_id").primaryKey(),
+  address: text().notNull(),
+  toldAt: timestamp("told_at", { withTimezone: true }).notNull(),
+});

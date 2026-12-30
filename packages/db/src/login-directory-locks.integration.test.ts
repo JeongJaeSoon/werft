@@ -1,7 +1,7 @@
 // Whoever changes a followed provider's accounts takes the provider's row, then
 // how it is followed, then the accounts. Two of them at once wait in line.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { type Caller, SecretKey } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -11,7 +11,9 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { signInWithExternalIdentity } from "./access-control/identity.ts";
 import { lockedProvider, unfollow } from "./access-control/login-providers.ts";
+import { createPostgresMemberStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { rowsOf } from "./statement-rows.ts";
@@ -27,7 +29,8 @@ import {
   google,
   makePrimary,
 } from "./testing/login-directory.ts";
-import { person } from "./testing/people.ts";
+import { allowFor } from "./testing/member-manage-allow.ts";
+import { acting, idOf, person } from "./testing/people.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
@@ -87,6 +90,60 @@ integration("a followed provider's accounts", () => {
     });
     await acting;
     expect(await accessOf(db, w.member)).toBe("in");
+  }, 60_000);
+
+  test("of two sign-ins at once as a member an owner turned on, one is joined", async () => {
+    const { store, provider, providerId, add } = await directory(
+      db,
+      key,
+      admin,
+      "scim",
+    );
+    const who = await person(db, w.workspaceId, "member");
+    const email = addressOf(who);
+    await store.removePerson(
+      providerId,
+      await add(account({ externalId: "e-1", userName: email })),
+    );
+    await add(account({ externalId: "e-2", userName: email }));
+    await createPostgresMemberStore(db).setAccess({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      userId: idOf(who),
+      scope: "membership",
+      disabled: false,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+    const signIn = async (subject: string) =>
+      (
+        await signInWithExternalIdentity(db, {
+          provider: {
+            id: provider.id,
+            configRevision: provider.configRevision,
+          },
+          kind: "oidc",
+          issuer: provider.issuer,
+          subject,
+          email,
+          displayName: "Kim",
+          jitRole: "member",
+          ownsEmail: true,
+          newUserId: randomUUID(),
+          newLoginMethodId: randomUUID(),
+          receiptId: randomUUID(),
+          requestId: randomUUID(),
+          session: {
+            id: randomUUID(),
+            tokenHash: randomBytes(32),
+            ttlMs: 3_600_000,
+            userAgent: null,
+            maxLive: 5,
+          },
+        })
+      ).outcome;
+    const both = await Promise.all([signIn("s-1"), signIn("s-2")]);
+    expect(both.sort()).toEqual(["address_held", "signed_in"]);
   }, 60_000);
 
   test("two checks at once are taken one after the other", async () => {

@@ -1,8 +1,9 @@
 import type { LoginProvider } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
+  heldAddressNotices,
   loginDirectories,
   loginDirectoryPeople,
   loginMethods,
@@ -21,6 +22,7 @@ import {
   receiptOf,
 } from "./access-ends.ts";
 import {
+  addressSettled,
   companyAccountOff,
   directoryActs,
   listedAsAnother,
@@ -43,12 +45,58 @@ export type DirectoryNewsParts = AccessEndsParts & {
     news: { workspaceId: string; providerId: string; account: string },
     as: "unmatched" | "held_off",
   ): Promise<void>;
-  /** Tells the owners of an account whose address stays with somebody else's. */
+  /**
+   * Tells the owners of an account whose address stays with somebody else's;
+   * false when there was no way to.
+   */
   tellOwnersOfHeldAddress(
     tx: Database,
     news: { workspaceId: string; providerId: string; account: string },
-  ): Promise<void>;
+  ): Promise<boolean>;
 };
+
+/**
+ * Tells the owners that another account has a member's address, once until the
+ * member is let back in, however often it is tried.
+ */
+export async function tellOfHeldAddress(
+  tx: Database,
+  userId: string,
+  news: { workspaceId: string; providerId: string; account: string },
+  parts: Pick<DirectoryNewsParts, "tellOwnersOfHeldAddress">,
+): Promise<void> {
+  const said = { address: news.account, toldAt: DB_NOW };
+  // Of two at once, one waits here and then finds it told.
+  const first = await tx
+    .insert(heldAddressNotices)
+    .values({ userId, ...said })
+    .onConflictDoUpdate({
+      target: heldAddressNotices.userId,
+      set: said,
+      setWhere: ne(heldAddressNotices.address, news.account),
+    })
+    .returning({ userId: heldAddressNotices.userId });
+  if (first.length > 0 && !(await parts.tellOwnersOfHeldAddress(tx, news))) {
+    await addressSettled(tx, userId);
+  }
+}
+
+/** Whether they are a member who is neither disabled nor blocked. */
+export const isIn = async (tx: Database, userId: string): Promise<boolean> =>
+  (
+    await tx
+      .select({ id: users.id })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(and(eq(users.id, userId), IN))
+      .limit(1)
+  ).length > 0;
+
+const IN = and(
+  isNull(users.disabledAt),
+  isNull(memberships.disabledAt),
+  isNull(memberships.blockedAt),
+);
 
 const LINKS = "login_provider" as const;
 
@@ -217,12 +265,15 @@ async function link(
       // The one a member has: a sign-in with it tells of the same.
       account: address ?? row.addresses[0] ?? row.userName,
     };
-    if (found.length > 1) {
+    if (found.length > 1 || userId === undefined) {
       await parts.tellOwnersOfUnmatched(tx, news, "unmatched");
     } else if (!row.active) {
-      await parts.tellOwnersOfUnmatched(tx, news, "held_off");
+      // Asks them to turn the member off, who may be already.
+      if (await isIn(tx, userId)) {
+        await parts.tellOwnersOfUnmatched(tx, news, "held_off");
+      }
     } else if (by === "address") {
-      await parts.tellOwnersOfHeldAddress(tx, news);
+      await tellOfHeldAddress(tx, userId, news, parts);
     }
   }
   await actedOn(tx, row);
@@ -266,6 +317,7 @@ async function act(
             eq(memberships.userId, person.userId),
           ),
         );
+      await addressSettled(tx, person.userId);
       const released =
         disabled &&
         (await releaseSessionsOf(tx, person.userId, person.workspaceId));
@@ -349,9 +401,7 @@ export const membersToEnd = (db: Database, providerId: string) =>
         isNotNull(loginDirectoryPeople.userId),
         eq(loginDirectoryPeople.active, false),
         isNews,
-        isNull(users.disabledAt),
-        isNull(memberships.disabledAt),
-        isNull(memberships.blockedAt),
+        IN,
       ),
     )
     .orderBy(users.displayName, users.id);
@@ -407,8 +457,8 @@ export async function countUnasked(
 
 /**
  * Forgets the accounts of the company the provider was connected to, ahead of
- * another's. Whom that one had turned off stay known as somebody it had: an
- * account with their address at the new company does not bring them back.
+ * another's. Members who are off stay known as somebody it had: an account
+ * with their address at the new company does not bring them back.
  */
 export async function leaveCompany(
   tx: Database,
@@ -416,15 +466,30 @@ export async function leaveCompany(
 ): Promise<void> {
   const its = eq(loginDirectoryPeople.providerId, providerId);
   await tx
+    .delete(loginDirectoryPeople)
+    .where(
+      and(
+        its,
+        or(
+          isNull(loginDirectoryPeople.userId),
+          inArray(
+            loginDirectoryPeople.userId,
+            tx
+              .select({ id: users.id })
+              .from(memberships)
+              .innerJoin(users, eq(users.id, memberships.userId))
+              .where(IN),
+          ),
+        ),
+      ),
+    );
+  await forgetDirectoryWord(tx, providerId);
+  await tx
     .update(loginDirectoryPeople)
     .set({
       deletedAt: sql`coalesce(${loginDirectoryPeople.deletedAt}, ${DB_NOW})`,
     })
-    .where(and(its, eq(loginDirectoryPeople.active, false)));
-  await forgetDirectoryWord(tx, providerId);
-  await tx
-    .delete(loginDirectoryPeople)
-    .where(and(its, isNull(loginDirectoryPeople.deletedAt)));
+    .where(its);
 }
 
 /**

@@ -206,6 +206,7 @@ describe("database schema", () => {
       "handoff_lines",
       "handoff_messages",
       "handoff_wakes",
+      "held_address_notices",
       "hidden_conversations",
       "hidden_sessions",
       "idempotency_keys",

@@ -145,7 +145,7 @@ export function memberRefusal(
   if (reasonCode(error) === "company_account_off")
     return t("members.companyAccount.off");
   if (reasonCode(error) === "address_stays")
-    return t("members.companyAccount.addressStays", {
+    return t("members.invite.disabledHint", {
       name: (error.details as { member_name: string }).member_name,
     });
   const reason = error.code.toLowerCase() as MemberRefusal;

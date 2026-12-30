@@ -1094,7 +1094,7 @@ describe("멤버 화면", () => {
       expect(
         document.getElementById(email.getAttribute("aria-describedby") ?? "")
           ?.textContent,
-      ).toContain("다시 초대하지 말고 목록에서 다시 활성화하세요"),
+      ).toContain("같은 사람이면 목록에서 다시 활성화하고"),
     );
     // The server is asked about the typed address once typing pauses, not
     // for every member.
@@ -1144,7 +1144,7 @@ describe("멤버 화면", () => {
       expect(
         document.getElementById(email.getAttribute("aria-describedby") ?? "")
           ?.textContent,
-      ).toContain("다시 초대하지 말고 목록에서 다시 활성화하세요"),
+      ).toContain("같은 사람이면 목록에서 다시 활성화하고"),
     );
     expect(
       api.calls

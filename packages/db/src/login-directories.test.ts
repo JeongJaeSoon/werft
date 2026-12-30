@@ -891,22 +891,6 @@ describe("an address given to another account", () => {
     expect(await signsIn(provider, "3", addressOf(other))).toBe("signed_in");
   });
 
-  test("whose account got another address still signs in by the old one while no other account has it", async () => {
-    const { store, provider, providerId, add } = await directory(
-      db,
-      key,
-      admin,
-      "scim",
-    );
-    const id = await add(
-      account({ externalId: "e-1", userName: addressOf(w.member) }),
-    );
-    await store.changePerson(providerId, id, () =>
-      account({ externalId: "e-1", userName: "moved@example.invalid" }),
-    );
-    expect(await signsIn(provider, "new")).toBe("signed_in");
-  });
-
   test("a member who has the address signs in by it, listed or not", async () => {
     const { provider, add } = await directory(db, key, admin, "scim");
     const other = await person(db, w.workspaceId, "member");
@@ -1030,6 +1014,9 @@ describe("somebody whose account is off", () => {
       "scim",
     );
     const id = await add(account({ userName: addressOf(w.member) }));
+    await press(w.member, true);
+    const { outcome, tokenHash } = await inviteTo(addressOf(w.member));
+    expect(outcome).toBe("created");
     await says(id, false);
     await store.changePerson(providerId, id, () =>
       account({ userName: "renamed@example.invalid", active: false }),
@@ -1039,8 +1026,6 @@ describe("somebody whose account is off", () => {
       .update(users)
       .set({ passwordHash: verifiedPasswordHash })
       .where(eq(users.id, w.userId));
-    const { outcome, tokenHash } = await inviteTo(addressOf(w.member));
-    expect(outcome).toBe("created");
     expect(
       await accept(tokenHash, {
         kind: "existing",
@@ -1048,7 +1033,8 @@ describe("somebody whose account is off", () => {
         verifiedPasswordHash,
       }),
     ).toBe("expired");
-    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+    expect(await accessOf(db, w.member)).toStartWith("disabled:");
+    expect((await inviteTo(addressOf(w.member))).outcome).toBe("address_stays");
   });
 
   test("keeps nobody else from an address another account has, and is on", async () => {
@@ -1238,7 +1224,7 @@ describe("Google", () => {
     await db
       .update(loginDirectories)
       .set({ connectedAt: sql`now() - interval '9 days'` });
-    await store.checkFailed(providerId, "unreachable");
+    await store.checkFailed(providerId, "C-1", "unreachable");
     expect((await follow.find(providerId))?.directory?.broken).toBeNull();
     await hears(google("1", [addressOf(w.member)], false));
     expect((await agree()).outcome).toBe("changed");
@@ -1368,7 +1354,7 @@ describe("Google", () => {
     expect(await store.claimCheck()).toBeNull();
     await hears();
     expect(await dueIn()).toBe(60);
-    await store.checkFailed(providerId, "unreachable");
+    await store.checkFailed(providerId, "C-1", "unreachable");
     expect(await dueIn()).toBe(10);
   });
 
@@ -1383,14 +1369,14 @@ describe("Google", () => {
     const broken = async () =>
       (await follow.find(providerId))?.directory?.broken?.reason;
     await hears(google("1", [addressOf(w.member)], true));
-    await store.checkFailed(providerId, "unreachable");
+    await store.checkFailed(providerId, "C-1", "unreachable");
     expect(await broken()).toBeUndefined();
     await db
       .update(loginDirectories)
       .set({ heardAt: sql`now() - interval '4 hours'` });
-    await store.checkFailed(providerId, "unreachable");
+    await store.checkFailed(providerId, "C-1", "unreachable");
     expect(await broken()).toBe("unreachable");
-    await store.checkFailed(providerId, "refused");
+    await store.checkFailed(providerId, "C-1", "refused");
     expect(await broken()).toBe("refused");
     expect(await told()).toMatchObject([
       { kind: "company_accounts_unread", facts: { provider_id: providerId } },

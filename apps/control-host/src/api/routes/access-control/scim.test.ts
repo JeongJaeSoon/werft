@@ -261,6 +261,55 @@ describe("as each service calls", () => {
   });
 });
 
+describe("an account that is off, found by its user name and given another externalId", () => {
+  test.each([
+    ["PUT", (user: object) => user],
+    [
+      "PATCH with paths",
+      () => ({
+        schemas: [PATCH],
+        Operations: [
+          { op: "replace", path: "externalId", value: "e-2" },
+          { op: "replace", path: "active", value: true },
+        ],
+      }),
+    ],
+    [
+      "PATCH with no path",
+      () => ({
+        schemas: [PATCH],
+        Operations: [
+          { op: "replace", value: { externalId: "e-2", active: true } },
+        ],
+      }),
+    ],
+  ])("by %s: the member stays off", async (how, body) => {
+    const userName = addressOf(kim);
+    const user = {
+      schemas: [USER],
+      userName,
+      emails: [{ primary: true, value: userName, type: "work" }],
+    };
+    await call("POST", "/Users", { ...user, externalId: "e-1", active: true });
+    const at = `/Users/${(await found(userName)).body.Resources[0].id}`;
+    await call("PATCH", at, {
+      schemas: [PATCH],
+      Operations: [{ op: "replace", value: { active: false } }],
+    });
+    const said = await call(
+      how.startsWith("PUT") ? "PUT" : "PATCH",
+      at,
+      body({ ...user, externalId: "e-2", active: true }),
+    );
+    expect([said.status, said.body.externalId, said.body.active]).toEqual([
+      200,
+      "e-2",
+      true,
+    ]);
+    expect(await accessOf(db, kim)).toBe("disabled:login_provider");
+  });
+});
+
 describe("the list is the service's own", () => {
   test("a person it adds, renames or gives another address is no member here, and nobody here is on it by themselves", async () => {
     const people = () =>

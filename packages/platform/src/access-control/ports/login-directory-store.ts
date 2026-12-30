@@ -139,14 +139,19 @@ export interface LoginDirectoryStore {
     accounts: readonly GoogleAccount[],
   ): Promise<void>;
   /** A check that did not; the owners are told once it is broken by it. */
-  checkFailed(providerId: string, reason: DirectoryBrokenReason): Promise<void>;
+  checkFailed(
+    providerId: string,
+    companyId: string | null,
+    reason: DirectoryBrokenReason,
+  ): Promise<void>;
 
   /** Acts on what was heard and not yet acted on; of how many accounts. */
   actOnNews(): Promise<number>;
 
   /**
    * Tells the owners that somebody signed in at the provider with an address
-   * that stays with another account here, once a day of each address.
+   * that stays with another account here: once, until whoever has that account
+   * is let back in.
    */
   addressHeld(signIn: { issuer: string; address: string }): Promise<void>;
 }
