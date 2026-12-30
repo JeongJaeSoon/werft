@@ -120,8 +120,8 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
     async refusalsOfSession(input) {
       const workspaceId = input.workspaceId.toLowerCase();
       const agentId = input.agentId ?? undefined;
-      const askerId = input.askerId?.toLowerCase() ?? null;
-      const { sessionId, presentTeamOnly } = input;
+      const readerId = input.readerId.toLowerCase();
+      const { ownOnly, sessionId, presentTeamOnly } = input;
       const rows = rowsOf<
         FoldedRefusals & {
           sequence: number | string;
@@ -139,16 +139,15 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
           GROUP BY t.sequence, r.host, r.port
           ORDER BY t.sequence, r.host, r.port`),
       );
-      const theirs =
-        askerId === null
-          ? null
-          : await turnsAskedBy(
-              db,
-              workspaceId,
-              sessionId,
-              rows.map((row) => Number(row.sequence)),
-              askerId,
-            );
+      const theirs = ownOnly
+        ? await turnsAskedBy(
+            db,
+            workspaceId,
+            sessionId,
+            rows.map((row) => Number(row.sequence)),
+            readerId,
+          )
+        : null;
       const lines = rows
         .filter((row) => theirs === null || theirs.has(Number(row.sequence)))
         .map(({ sequence, host, port, last_at, ...detail }) => ({
@@ -169,30 +168,29 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
           : sql`'-infinity'`,
       );
       const states = lines.map((line) => now(line));
-      const asked = await askersOf(
+      const askers = await askersOf(
         db,
         states.flatMap(({ request }) => request?.id ?? []),
       );
       return lines.map(({ detail, last_at: _, ...line }, n) => {
         const { request, ...state } = states[n] as (typeof states)[number];
         const { last_reason, ...refusal } = foldedReasons(detail);
-        // Why it was returned was told to those who asked.
-        const told =
-          askerId === null ||
-          asked.some(
-            (one) =>
-              one.request_id === request?.id &&
-              one.agent_id === input.agentId &&
-              one.user_id === askerId,
-          );
+        const asked = askers.some(
+          (one) =>
+            one.request_id === request?.id &&
+            one.agent_id === input.agentId &&
+            one.user_id === readerId,
+        );
         return {
           ...line,
           ...refusal,
           last_reason: last_reason ?? null,
           ...state,
+          asked,
           request: request && {
             ...request,
-            reason: told ? request.reason : null,
+            // Why it was returned was told to those who asked.
+            reason: asked || !ownOnly ? request.reason : null,
           },
         };
       });

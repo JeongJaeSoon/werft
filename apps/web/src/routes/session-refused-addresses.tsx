@@ -83,7 +83,8 @@ function RefusedAddresses({
     <section
       data-slot="session-refused-addresses"
       aria-label={t("agentEgress.refused.title")}
-      className="flex min-w-0 flex-col gap-3 border-t pt-3"
+      // The conversation scrolls, and would cut the ring around a button.
+      className="flex min-w-0 flex-col gap-3 border-t pt-3 pr-px"
     >
       {shown.map((line) => (
         <RefusedAddress
@@ -159,6 +160,7 @@ function RefusedAddress({
             agentId={agentId}
             host={host}
             port={port}
+            joins={request?.state === "open"}
             onOutcome={onOutcome}
           />
         ) : null}

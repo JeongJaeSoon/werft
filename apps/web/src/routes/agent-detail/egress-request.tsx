@@ -215,6 +215,7 @@ export function AskToAllow({
   host,
   port,
   note,
+  joins = false,
   request,
   onOutcome,
 }: {
@@ -223,6 +224,8 @@ export function AskToAllow({
   readonly port: number;
   /** What the note starts with, for the asker to change. */
   readonly note?: string;
+  /** Another person's request is open: it keeps their note alone. */
+  readonly joins?: boolean;
   readonly request?: Pick<EgressAllowRequest, "state"> | undefined;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -287,7 +290,9 @@ export function AskToAllow({
         }}
         pending={ask.isPending}
         title={t("agentEgress.request.title", { address })}
-        description={t("agentEgress.request.body")}
+        description={t(
+          joins ? "agentEgress.request.joinBody" : "agentEgress.request.body",
+        )}
         error={error}
         submitLabel={t("agentEgress.request.submit")}
         pendingLabel={t("agentEgress.request.pending")}
@@ -296,18 +301,20 @@ export function AskToAllow({
           ask.mutate(String(form.get("note") ?? "").trim());
         }}
       >
-        <Field>
-          <FieldLabel>{t("agentEgress.request.note")}</FieldLabel>
-          <Input
-            name="note"
-            defaultValue={note}
-            maxLength={500}
-            autoComplete="off"
-          />
-          <FieldDescription>
-            {t("agentEgress.request.noteHint")}
-          </FieldDescription>
-        </Field>
+        {joins ? null : (
+          <Field>
+            <FieldLabel>{t("agentEgress.request.note")}</FieldLabel>
+            <Input
+              name="note"
+              defaultValue={note}
+              maxLength={500}
+              autoComplete="off"
+            />
+            <FieldDescription>
+              {t("agentEgress.request.noteHint")}
+            </FieldDescription>
+          </Field>
+        )}
       </FormDialog>
     </>
   );

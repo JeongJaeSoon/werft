@@ -45,14 +45,18 @@ export interface EgressLogRoutes {
 export type SessionRefusal = Omit<
   SessionRefusedAddress,
   "action" | "notice"
-> & { agent_gone: boolean };
+> & {
+  agent_gone: boolean;
+  /** Whether the reader is among those the request's answer is told to. */
+  asked: boolean;
+};
 
 export interface EgressLogReadStore {
   /** The agent of the session's release; null for a session without one. */
   sessionAgent(sessionId: string): Promise<string | null>;
   /**
    * What each ended turn of the session was refused, by turn and then
-   * address. With `askerId`, only of the turns that ran that person's own
+   * address. With `ownOnly`, only of the turns that ran the reader's own
    * request, none for anyone who is no member of the workspace, and why a
    * request was returned only to whoever made it.
    */
@@ -61,7 +65,8 @@ export interface EgressLogReadStore {
     sessionId: string;
     agentId: string | null;
     presentTeamOnly: boolean;
-    askerId: string | null;
+    readerId: string;
+    ownOnly: boolean;
   }): Promise<SessionRefusal[]>;
   /**
    * What the workspace's sessions reached and were refused, the latest day
@@ -130,9 +135,13 @@ type Judged = Pick<
   | "port"
   | "request"
   | "secret_levels"
->;
+> &
+  Partial<Pick<SessionRefusal, "asked">>;
 
-/** What the reader may do that would open a refused address. */
+/**
+ * What the reader may do that would open a refused address. An open request is
+ * asked for again only by a reader it is known not to answer.
+ */
 export function egressLogActionOf(
   line: Omit<Judged, "host" | "port"> & Pick<EgressLogDenied, "notice">,
   may: { allow: boolean; request: boolean },
@@ -154,7 +163,7 @@ export function egressLogActionOf(
   const state = line.request?.state;
   return may.request &&
     line.agent_id !== null &&
-    state !== "open" &&
+    (state !== "open" || line.asked === false) &&
     state !== "allowed"
     ? "request"
     : null;
@@ -222,13 +231,13 @@ export function createEgressLogReadService(deps: {
       }),
     ]);
     const { packageHosts } = routes;
-    return <Line extends Judged>({ agent_gone, ...line }: Line) => {
+    return <Line extends Judged>({ agent_gone, asked, ...line }: Line) => {
       const notice = egressLogNoticeOf(line, { routed, model, packageHosts });
       return {
         ...line,
         notice,
         action: egressLogActionOf(
-          { ...line, agent_gone, notice },
+          { ...line, agent_gone, asked, notice },
           { allow, request },
         ),
       };
@@ -272,7 +281,8 @@ export function createEgressLogReadService(deps: {
             caller,
             "egress_denial.read",
           )),
-        askerId: manages ? null : person.id,
+        readerId: person.id,
+        ownOnly: !manages,
       });
       if (refusals.length === 0) return { items: [] };
       return { items: refusals.map(await judge(caller, true)) };

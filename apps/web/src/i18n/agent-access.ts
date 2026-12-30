@@ -40,13 +40,15 @@ export const agentAccessKo = {
   "agentEgress.request.title": "{address} 허용을 요청할까요?",
   "agentEgress.request.body":
     "워크스페이스 오너가 요청을 보고 허용하거나 거절합니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
+  "agentEgress.request.joinBody":
+    "이미 올라간 요청에 함께합니다. 워크스페이스 오너가 허용하거나 거절하면 결과를 함께 알립니다.",
   "agentEgress.request.note": "메모 (선택)",
   "agentEgress.request.noteHint": "오너에게 보일 한 줄입니다.",
   "agentEgress.request.submit": "요청",
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
   "agentEgress.request.alreadyRequested":
-    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다.",
+    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다. 결과를 함께 알립니다.",
   "agentEgress.request.alreadyAllowed":
     "이미 허용됨: 워크스페이스 전체나 이 에이전트에 {address} 주소가 이미 허용되어 있습니다.",
   "agentEgress.error.not_denied":
@@ -127,13 +129,15 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.request.title": "Ask to allow {address}?",
   "agentEgress.request.body":
     "The workspace owners see the request and allow or decline it. If another agent already asked for the same address, this agent joins that request.",
+  "agentEgress.request.joinBody":
+    "You join the request already sent. When a workspace owner allows or declines it, you are told too.",
   "agentEgress.request.note": "Note (optional)",
   "agentEgress.request.noteHint": "One line the owners see.",
   "agentEgress.request.submit": "Ask",
   "agentEgress.request.pending": "Asking…",
   "agentEgress.request.sent": "Asked to allow {address}.",
   "agentEgress.request.alreadyRequested":
-    "Already requested: this agent has already asked for {address}.",
+    "Already requested: this agent has already asked for {address}. You are told the result too.",
   "agentEgress.request.alreadyAllowed":
     "Already allowed: {address} is already allowed for the whole workspace or for this agent.",
   "agentEgress.error.not_denied":
@@ -216,13 +220,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.request.title": "{address} の許可を申請しますか？",
   "agentEgress.request.body":
     "ワークスペースオーナーが申請を見て、許可または却下します。ほかのエージェントが同じアドレスをすでに申請していれば、その申請に加わります。",
+  "agentEgress.request.joinBody":
+    "すでに出ている申請に加わります。ワークスペースオーナーが許可または却下すると、結果をあわせて通知します。",
   "agentEgress.request.note": "メモ (任意)",
   "agentEgress.request.noteHint": "オーナーに表示される 1 行です。",
   "agentEgress.request.submit": "申請",
   "agentEgress.request.pending": "申請しています…",
   "agentEgress.request.sent": "{address} の許可を申請しました。",
   "agentEgress.request.alreadyRequested":
-    "申請済み: このエージェントは {address} をすでに申請しています。",
+    "申請済み: このエージェントは {address} をすでに申請しています。結果はあわせて通知します。",
   "agentEgress.request.alreadyAllowed":
     "許可済み: {address} はワークスペース全体かこのエージェントにすでに許可されています。",
   "agentEgress.error.not_denied":

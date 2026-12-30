@@ -122,7 +122,11 @@ export const egressLogDeniedSchema = lineSchema.extend({
   action: z.enum(["allow", "request"]).nullable(),
 });
 
-/** An address an ended turn of a session was refused, as it stands now. */
+/**
+ * An address an ended turn of a session was refused, as it stands now. Its
+ * `action` is `request` beside an open request too, for a reader who is not
+ * among those who asked: asking adds them to it.
+ */
 export const sessionRefusedAddressSchema = egressLogDeniedSchema
   .omit({
     result: true,

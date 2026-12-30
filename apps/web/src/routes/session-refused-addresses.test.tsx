@@ -188,6 +188,28 @@ describe("세션 화면: 답 아래의 막힌 주소", () => {
     ).toEqual({ host: "docs.example.com", port: 443 });
   });
 
+  test("다른 사람이 먼저 요청했으면 메모 없이 함께 요청한다", async () => {
+    const { api } = open(() => [line({ request: asked("open") })]);
+    const under = await section();
+    expect(within(under).getByText("요청함")).toBeTruthy();
+    const user = await setupUser();
+    await user.click(
+      within(under).getByRole("button", {
+        name: "docs.example.com:443 허용 요청",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryAllByRole("textbox")).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "요청" }));
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          ({ method, path }) => method === "POST" && path === ASKS,
+        ),
+      ).toBe(true),
+    );
+  });
+
   test("오너에게는 허용하기가 보인다", async () => {
     open(() => [line({ action: "allow", request: asked("open") })], "owner");
     const under = await section();

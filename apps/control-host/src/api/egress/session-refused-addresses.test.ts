@@ -278,10 +278,12 @@ describe("where asking for it stands", () => {
   test("asked by one, it is the one request both read of", async () => {
     await ask("asker");
     expect(await standing("asker")).toEqual(["open", null, null]);
-    expect(await standing("second", "2")).toEqual(["open", null, null]);
-    expect(await standing("manager")).toEqual(["open", null, null]);
+    // Whoever has not asked may, to be told the answer as well.
+    expect(await standing("second", "2")).toEqual(["open", null, "request"]);
+    expect(await standing("manager")).toEqual(["open", null, "request"]);
     expect(await standing("owner")).toEqual(["open", null, "allow"]);
     expect((await ask("second")).outcome).toBe("already_requested");
+    expect(await standing("second", "2")).toEqual(["open", null, null]);
     const { items } = await requests.list(people.owner, {
       state: "open",
       limit: 10,
