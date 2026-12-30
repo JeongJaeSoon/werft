@@ -33,7 +33,8 @@ const ownUnsent = ({ workspaceId, userId }: Owner) =>
 /**
  * Holds the files a message takes and gives their names in its order; null
  * when one is not its sender's to send, or a message has it already. With
- * `ofInputs`, the files wait with DM messages of theirs, not unsent.
+ * `ofInputs`, the files wait with DM messages of theirs, or are copies of
+ * ones that did.
  */
 export async function lockMessageFiles(
   tx: Database,
@@ -49,7 +50,7 @@ export async function lockMessageFiles(
       and(
         inArray(f.id, [...ids]),
         ownUnsent(owner),
-        ofInputs ? isNotNull(f.inputId) : isNull(f.inputId),
+        ofInputs ? undefined : isNull(f.inputId),
       ),
     )
     // In id order, so two messages naming the same files wait, not deadlock.
@@ -141,7 +142,7 @@ export async function filesOfInputs(
 export async function untakenFilesOf(
   db: Database,
   inputIds: readonly string[],
-): Promise<string[]> {
+): Promise<{ id: string; inputId: string }[]> {
   if (inputIds.length === 0) return [];
   const rows = await db
     .select({ id: f.id, inputId: f.inputId })
@@ -155,8 +156,11 @@ export async function untakenFilesOf(
     )
     .orderBy(asc(f.position));
   return inputIds
-    .flatMap((inputId) => rows.filter((row) => row.inputId === inputId))
-    .map(({ id }) => id)
+    .flatMap((inputId) =>
+      rows
+        .filter((row) => row.inputId === inputId)
+        .map(({ id }) => ({ id, inputId })),
+    )
     .slice(-MESSAGE_FILES_MAX);
 }
 
@@ -211,6 +215,17 @@ export async function withMessageFiles<T extends TurnRecord>(
   });
 }
 
+const storedFileOf = (
+  row: typeof f.$inferSelect,
+): Omit<StoredMessageFile, "turn"> => ({
+  id: row.id,
+  workspaceId: row.workspaceId,
+  name: row.name,
+  bytes: row.bytes,
+  sha256: row.sha256,
+  stored: row.storedAt !== null,
+});
+
 export function createPostgresMessageFiles(db: Database): MessageFileStore {
   return {
     async add(file) {
@@ -233,6 +248,24 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
       return found.length === ids.length ? found : null;
     },
 
+    async ofOwner({ workspaceId, userId }, ids) {
+      const rows = await db
+        .select()
+        .from(f)
+        .where(
+          and(
+            inArray(f.id, [...ids]),
+            eq(f.workspaceId, workspaceId),
+            eq(f.userId, userId),
+          ),
+        );
+      return ids.flatMap((id) =>
+        rows
+          .filter((row) => row.id === id)
+          .map((row) => ({ ...storedFileOf(row), sessionId: row.sessionId })),
+      );
+    },
+
     async ofSession(sessionId, fileId): Promise<StoredMessageFile | null> {
       const [row] = await db
         .select()
@@ -241,15 +274,7 @@ export function createPostgresMessageFiles(db: Database): MessageFileStore {
       // A session's file always names its turn (`message_files_turn_check`).
       return row?.turnSequence == null
         ? null
-        : {
-            id: row.id,
-            workspaceId: row.workspaceId,
-            name: row.name,
-            bytes: row.bytes,
-            sha256: row.sha256,
-            stored: row.storedAt !== null,
-            turn: row.turnSequence,
-          };
+        : { ...storedFileOf(row), turn: row.turnSequence };
     },
 
     async markStored(fileId) {

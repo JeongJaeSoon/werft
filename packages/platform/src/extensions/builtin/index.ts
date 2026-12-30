@@ -1,5 +1,6 @@
 export { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 export { LISTED_AT_ONCE, listedFrom, nextField } from "./listed.ts";
+export { namedAddressOf } from "./named-address.ts";
 export type {
   WerftMcpCall,
   WerftMcpPart,
@@ -80,6 +81,7 @@ export {
   threadPostPart,
 } from "./parts/thread-post.ts";
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
+export { addressReaderOf } from "./person-holds.ts";
 export {
   createWerftMcpServer,
   USER_INTERACTION_MARK,

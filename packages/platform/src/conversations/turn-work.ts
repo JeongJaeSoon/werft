@@ -2,7 +2,9 @@ import type {
   ConversationHandoffTool,
   ConversationRuntimeTurn,
 } from "@werft-ai/contracts";
+import type { AuthorizationPolicy } from "../access-control/index.ts";
 import {
+  addressReaderOf,
   findWorkTool,
   type StatusToolDeps,
   statusTool,
@@ -87,19 +89,49 @@ async function turnViewers(
     : [...(viewer === null ? [] : [viewer]), ...askers];
 }
 
+/** `aloneThere` of the people the turn answers. */
+const aloneAsker = (
+  audiences: Parameters<typeof aloneThere>[0],
+  { viewer, askers }: TurnReach,
+) =>
+  aloneThere(
+    audiences,
+    [viewer, ...askers].flatMap((person) => person?.userId ?? []),
+  );
+
+/** Every source the stored sets list. */
+const keysOf = (stored: readonly unknown[]): SourceKey[] =>
+  stored.flatMap((one) => {
+    const { direct, inherited } = sourceSetOf(one);
+    return [...direct, ...inherited];
+  });
+
+/** Lists them as read by the turn; false for one that can read no more. */
+const keepSources = async (
+  turns: Pick<ConversationReadToolStore, "addDirectSources">,
+  { turnId }: ConversationToolTurn,
+  keys: readonly SourceKey[],
+): Promise<boolean> =>
+  keys.length === 0 || (await turns.addDirectSources(turnId, keys, []));
+
 /** `get_status` in a conversation's turn: of the agent and its thread's task. */
 export function conversationStatusTool(
   deps: Omit<
     StatusToolDeps<{ turn: ConversationToolTurn; requestId: string }>,
-    "askOf"
+    "askOf" | "keepRead"
   > &
     TurnReadersDeps & {
       reads: Pick<WorkReadStore, "openTo">;
-      turns: Pick<ConversationReadToolStore, "threadTask" | "markInternalRead">;
+      turns: Pick<
+        ConversationReadToolStore,
+        "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
+      >;
     },
 ) {
   return statusTool<{ turn: ConversationToolTurn; requestId: string }>({
     ...deps,
+    keepRead: ({ turn }, sources) =>
+      keepSources(deps.turns, turn, keysOf(sources)),
     async askOf({ turn }) {
       const { workspaceId, agentId, topicId, turnId } = turn;
       const at = { workspaceId, agentId, topicId };
@@ -117,15 +149,10 @@ export function conversationStatusTool(
       // A channel shared later hears no more of what is told to members alone.
       if (!(await deps.turns.markInternalRead(turnId))) return null;
       const task = await deps.turns.threadTask({ turn, ...reach });
-      return {
+      const ask = {
         ...at,
         sessionId: task?.sessionId ?? null,
-        alone: aloneThere(
-          audiences,
-          [reach.viewer, ...reach.askers].flatMap(
-            (person) => person?.userId ?? [],
-          ),
-        ),
+        alone: aloneAsker(audiences, reach),
         outsiders: false,
         opens:
           task === null ||
@@ -139,6 +166,14 @@ export function conversationStatusTool(
             task.sessionId,
           )),
       };
+      // A wait's note was written by a turn that may have held the DM's notes.
+      if (
+        turn.place.kind === "dm" &&
+        (await deps.store.waits(ask)).some(({ note }) => note !== null)
+      ) {
+        await deps.turns.markNotesRead(turnId);
+      }
+      return ask;
     },
   });
 }
@@ -152,27 +187,18 @@ export function conversationWorkTool(
   deps: TurnReadersDeps & {
     turns: Pick<
       ConversationReadToolStore,
-      "threadTask" | "addDirectSources" | "markInternalRead"
+      "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
     >;
     finder: AgentWorkFinder;
     reads: Pick<WorkReadStore, "keepForTurn">;
-    authorization: PrivateChannelReader;
+    authorization: AuthorizationPolicy;
   },
 ) {
-  type Call = { turn: ConversationToolTurn };
-
-  async function keepSources(
-    { turnId }: ConversationToolTurn,
-    keys: readonly SourceKey[],
-  ): Promise<boolean> {
-    return (
-      keys.length === 0 || (await deps.turns.addDirectSources(turnId, keys, []))
-    );
-  }
+  type Call = { turn: ConversationToolTurn; requestId: string };
 
   return findWorkTool<Call, WorkPlace, StoredWork>({
     finder: deps.finder,
-    async placeOf({ turn }) {
+    async placeOf({ turn, requestId }) {
       const { workspaceId, agentId, conversationId, place } = turn;
       const outsiders = { readers: "outsiders", here: null } as const;
       const there = await turnReaders(deps, turn);
@@ -181,7 +207,9 @@ export function conversationWorkTool(
       if (outsidersRead(audiences)) {
         const task = await deps.turns.threadTask({ turn, ...reach });
         if (task === null) return outsiders;
-        if (!(await keepSources(turn, task.titleSources))) return null;
+        if (!(await keepSources(deps.turns, turn, task.titleSources))) {
+          return null;
+        }
         const { sessionId: id, title, status, ended } = task;
         return {
           readers: "outsiders",
@@ -198,20 +226,24 @@ export function conversationWorkTool(
           viewers: await turnViewers(deps.authorization, turn, reach),
           except: null,
           handsOnFrom: { conversationId, personUserId: person },
+          addressReader: await addressReaderOf(
+            deps.authorization,
+            { workspaceId, agentId },
+            aloneAsker(audiences, reach),
+            requestId,
+          ),
         },
       };
     },
     async keep({ turn }, _place, works) {
-      const keys = works.flatMap(({ sources }) =>
-        sources.flatMap((stored) => {
-          const { direct, inherited } = sourceSetOf(stored);
-          return [...direct, ...inherited];
-        }),
-      );
+      const keys = keysOf(works.flatMap(({ sources }) => sources));
+      if (works.some(({ staysPrivate }) => staysPrivate)) {
+        await deps.turns.markNotesRead(turn.turnId);
+      }
       return (
         (await deps.turns.markInternalRead(turn.turnId)) &&
         (await deps.reads.keepForTurn(turn.turnId, works)) &&
-        (await keepSources(turn, keys))
+        (await keepSources(deps.turns, turn, keys))
       );
     },
   });

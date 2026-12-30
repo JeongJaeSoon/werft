@@ -212,8 +212,9 @@ function resolveToolPolicy(
   // is refused.
   for (const server of BUILTIN_MCP_SERVER_NAMES) {
     const prefix = `${MCP_TOOL_PREFIX}${server}__`;
-    const builtinNamed = Object.keys(named).filter((tool) =>
-      tool.startsWith(prefix),
+    const builtinNamed = Object.keys(named).filter(
+      // Past one more `_` it is another server's, whose name ends in one.
+      (tool) => tool.startsWith(prefix) && !tool.startsWith(`${prefix}_`),
     );
     if (builtinNamed.length > 0) {
       return {

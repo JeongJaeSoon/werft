@@ -48,6 +48,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
   conversation_judgments: "keep",
+  conversation_topics: "keep",
   conversation_turn_sessions: "keep",
   executions: "purge",
   github_workflow_dispatches: "keep",

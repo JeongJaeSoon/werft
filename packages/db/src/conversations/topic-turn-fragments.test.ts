@@ -856,6 +856,7 @@ describe("topic turn fragments", () => {
                 sources: [],
                 overflow: false,
                 readInternal: false,
+                toldNotes: true,
                 toldWork: false,
               };
         },

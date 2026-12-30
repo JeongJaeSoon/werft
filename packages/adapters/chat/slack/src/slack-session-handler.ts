@@ -1340,9 +1340,10 @@ export function createSlackSessionHandler(
 
     /**
      * The mention or DM as a turn of its thread's topic, the person who
-     * wrote it its requester as the decision recorded them; a DM's topic is
-     * in that person's DM conversation, one topic per top-level DM. The
-     * thread shows "processing" until the Slack role's pass ends the turn.
+     * wrote it its requester as the decision recorded them. A DM in no
+     * thread is of that person's own talk, answered in the DM itself: a status
+     * there would open a thread under it. Any other thread shows "processing"
+     * until the Slack role's pass ends the turn.
      */
     const mentionTurn = async (
       botToken: string,
@@ -1351,13 +1352,9 @@ export function createSlackSessionHandler(
       slackSubject: MentionTurnRequest["surfaceSubject"],
       behind: Pick<MentionTurnRequest, "carried" | "written">,
     ): Promise<void> => {
-      if (requesterUserId === null) {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: "no_linked_person",
-        });
-        return;
-      }
+      const notMade = (reason: string) =>
+        deps.logger.info("Slack mention not made a turn", { ...ids, reason });
+      if (requesterUserId === null) return notMade("no_linked_person");
       await stillOurs();
       // A task may have taken the thread since it was read.
       if (found === null) {
@@ -1376,8 +1373,10 @@ export function createSlackSessionHandler(
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
+      const inTalk = dm && event.thread_ts === undefined;
       // Before a runtime can take the turn, so an ending never comes first.
       const processing = async () => {
+        if (inTalk) return;
         try {
           await deps.slack.setStatus(botToken, {
             channelId: event.channel,
@@ -1404,13 +1403,20 @@ export function createSlackSessionHandler(
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
           conversationId: conversation.id,
-          topicId: await deps.threadSessions.topicOf(
-            place,
-            claim.teamId,
-            threadTs,
-            agent,
-            conversation,
-          ),
+          topicId: inTalk
+            ? await deps.threadSessions.floorOf(
+                place,
+                claim.teamId,
+                agent,
+                conversation,
+              )
+            : await deps.threadSessions.topicOf(
+                place,
+                claim.teamId,
+                threadTs,
+                agent,
+                conversation,
+              ),
           installationId: agent.installationId,
           message: {
             teamId: claim.teamId,
@@ -1426,13 +1432,7 @@ export function createSlackSessionHandler(
         },
         processing,
       );
-      if (started.outcome !== "queued") {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: started.outcome,
-        });
-        return;
-      }
+      if (started.outcome !== "queued") return notMade(started.outcome);
       deps.logger.info("Slack mention made a conversation turn", {
         ...ids,
         turn_id: started.turnId,

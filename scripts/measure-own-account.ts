@@ -371,6 +371,7 @@ export const sceneStatusPart = (
       connections: async () => connections(),
       stopped: async () => [],
       stoppedOf: async () => null,
+      addressesTold: async () => new Map(),
       packages: async () => ({ enabled: true, minReleaseAgeDays: 0 }),
       addresses: async () => ({ entries: [], publicWebRead: false }),
       secrets: async () => [],
@@ -401,7 +402,11 @@ export function werftServer(scene: Scene, seen: Seen) {
       },
       slack: { app: true, identity: true, channels: [] },
       mcpServers: [
-        { name: attached ? "library" : "tracker", state: "connected" },
+        {
+          name: attached ? "library" : "tracker",
+          state: "connected",
+          toolsOff: [],
+        },
       ],
       skills: [],
       tools: toolsOf(scene),

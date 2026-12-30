@@ -35,5 +35,5 @@ export {
 } from "./time-display.ts";
 export { LINK_TOUCH_CLASS, TOUCH_CLASS, TOUCH_GAP } from "./touch.ts";
 export { useEnterSends } from "./use-enter-sends.ts";
-export { useMediaQuery } from "./use-media-query.ts";
+export { TALK_BESIDE_QUERY, useMediaQuery } from "./use-media-query.ts";
 export { useReducedMotion } from "./use-reduced-motion.ts";

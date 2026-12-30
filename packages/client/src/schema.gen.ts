@@ -3289,7 +3289,7 @@ export interface paths {
         };
         /**
          * Durable event replay and live stream (SSE)
-         * @description Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. An event of work that could not start names the kind of failure only (`code` or `resume_failed.code` on a `status` event, `reason` on `startup_failed` and `checkpoint_restore_failed`, where `worker_failed` is any end the worker put in its own words); the details are in the server log. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.
+         * @description Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. An event of work that could not start names the kind of failure only (`code` or `resume_failed.code` on a `status` event, `reason` on `startup_failed` and `checkpoint_restore_failed`, where `worker_failed` is any end the worker put in its own words); the details are in the server log. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `ended` when they expire on a turn that had no checkpoint to park on and the turn ends there, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. `archived_events_lost` stands in the place of `event_count` old events whose file the installation's file storage lost, and `turn_ids` names the turns they may have been of; the events around it are as they were. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.
          *
          *     Reconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay.
          *
@@ -5684,11 +5684,33 @@ export interface paths {
         put?: never;
         /**
          * Read a server's tools again with the caller's own connection
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: `tool_count` is all of it any answer gives. A server the caller has not connected answers 400.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: answers give its `tool_count`, and the names of the tools that changed or are off. The answer's `tool_changes` names the tools added, removed, or now marked as writing or as reading since the list before; it is absent on a connection's first reading, and all four lists are empty when nothing changed. A tool added is off until a person turns it on, whatever the server's default. So is one that now writes on a server that lets only reading tools through, and one that now reads stays off there. A list that could not be read to its end turns nothing off: the one before it stays, and `tool_changes` has `unfinished: true`. Changes are written to a `read_workspace_mcp_tools` receipt. The receipt has the numbers and not the names. A server the caller has not connected answers 400.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["refreshPersonalMcpTools"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/linked-accounts/mcp-servers/{id}/tools/turn-on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn on tools that are off in the caller's own list
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. `tools` names tools of `tools_off` with `can_turn_on: true`; the others stay off. The workspace's rules still hold: a tool they block answers 400 `tool_blocked`, and a name that is not off in the caller's own list 400 `tool_unknown`. Either changes nothing. A session gets the tools from its next turn. Writes a `set_workspace_mcp_tools` receipt on the caller's connection with how many were turned on.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["turnOnPersonalMcpTools"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5750,7 +5772,7 @@ export interface paths {
         put?: never;
         /**
          * Read a workspace MCP server's tools again
-         * @description Owners signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in `tools_skipped`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets `session_left_out: "server_too_large"`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets `session_left_out: "tools_unfinished"` until a read ends in time. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
+         * @description Owners signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in `tools_skipped`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets `session_left_out: "server_too_large"`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets `session_left_out: "tools_unfinished"` until a read ends in time. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean, or with `annotations` that is present and not an object (`hint` is then `annotations`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. The answer's `tool_changes` names the tools added, removed, or now marked as writing or as reading since the list before; it is absent on a connection's first reading, and all four lists are empty when nothing changed. A tool added is off until a person turns it on, whatever the server's default. So is one that now writes on a server that lets only reading tools through, and one that now reads stays off there. A list that could not be read to its end turns nothing off: the one before it stays, and `tool_changes` has `unfinished: true`. Changes are written to a `read_workspace_mcp_tools` receipt. A server not connected answers 400.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5771,7 +5793,7 @@ export interface paths {
         get?: never;
         /**
          * Set which of a workspace MCP server's tools agents may call
-         * @description Owners signed in to the console as a person; never an API key. `tool_default` is what a tool no owner chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every owner word for the tools last read, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 `tool_unknown`); of the words for tools the server no longer lists, a `block` stays and an `allow` goes, unless the workspace is not connected to the server or its list was not read to the end. Send what you last read as `expected_tool_default` and `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after, and in `dropped_allows` the tools whose `allow` went that way, which the server's `tool_allows_dropped` names before the save; `receipt_id` is null when nothing changed.
+         * @description Owners signed in to the console as a person; never an API key. `tool_default` is what a tool no owner chose for gets: `read_only` lets only the tools the server marks `readOnlyHint: true` (a tool that says nothing counts as one that writes), `allow_all` every tool. A server registered from this release starts `read_only`; one registered before keeps `allow_all`. `tool_choices` replaces every owner word for the tools last read, `allow` or `block` by tool name, and a word wins over the default; a tool the server lists later is off (its `off` says why) until a save gives it a word, `allow` to turn it on, and a save that gives it none leaves it off. Every name must be one of the tools last read (400 `tool_unknown`); of the words for tools the server no longer lists, a `block` stays and an `allow` goes, unless the workspace is not connected to the server or its list was not read to the end. Send what you last read as `expected_tool_default` and `expected_tool_choices`: if someone else saved since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A tool blocked now is refused at a running session's next `tools/call` (`tool_not_allowed`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a `set_workspace_mcp_tools` receipt with the default and the words before and after, and in `dropped_allows` the tools whose `allow` went that way, which the server's `tool_allows_dropped` names before the save; `receipt_id` is null when nothing changed.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6656,11 +6678,55 @@ export interface paths {
         };
         /**
          * One of the caller's own DM topics: its messages and turns
-         * @description One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's owners included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_settings`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an owner's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.
+         * @description One topic of the signed-in person's own DM with the agent: its newest `limit` messages (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. A topic that is not in the caller's own DM with this agent (another person's, another agent's, or none) answers 404 alike, a workspace's owners included. Each message has its `id` (the input; null only for a turn queued before inputs were kept), `source` (`web` or `slack`), `sent_at`, and `body`: a web message's text, or null with `body_state` `unavailable` once its kept text is gone; a Slack message's is not stored but read from the topic's Slack thread with the agent's app on each read (held in the API process's memory for 30 seconds, never on disk): its `body` is that text, or null with `body_state` `loading` (Slack was slow; read the topic again), `unavailable` (Slack could not be read, is rate limiting, or the topic has no Slack thread; `slack.url` opens it in Slack), `deleted` (gone from Slack) or `not_loaded` (the thread runs on past what one read of it goes through, four pages of 50 from the page's earliest Slack message; a smaller `limit`, or a `cursor`, asks of fewer at once). `slack` is its place in Slack with a `url` (a web message's once its mirror is posted); `mirror` is a web message's Slack mirror: `not_target` (no Slack account linked), `pending`, `unconfirmed` (it may or may not be in Slack; it can be sent again) or `posted`. `not_started`, on a web message no turn answered, says why: the refusal its turn start gave, kept with the message whatever the agent is now; for one whose start kept none (sent before refusals were kept), from the agent as it is now and the message's text, the first a web input's turn start would refuse it for, in that start's order:`agent_deleted`, `agent_archived`, `agent_paused`, `dm_off` (the agent's one-to-one conversations are off), `rollout_not_on`, `no_active_settings`, `connection_unavailable`, `too_long` (its text is past a turn's input), or, for such a one alone, `can_start` when nothing stops it now (sending it again under its `client_message_id` starts it); null otherwise. `turns` are its tries, first first: `attempt`, `state` (`waiting` in the queue, with `waiting.since` and `waiting.reason` `queued`; `running`; or `ended`), `started_at`, `ended_at`, `decision` (`reply`, `route_to_task`, `spawn_task`, `no_reply`; null without one), `end_reason` (`decided`; `deleted`, a message it read was deleted first; `budget` or `unknown_price_tokens`, a provider call refused; `model_call_limit`, `tool_call_limit` or `time_limit`; `not_taken`, no runtime took it in time; `lease_expired`, the runtime that took it went silent; `stopped`, an owner's stop or the rollout's lowering; `dm_turned_off`, the agent's one-to-one conversations were turned off before it started; `failed`; null while it waits or runs) and `answer`, a `reply` decision's text; `task_refused`, on a `spawn_task` decision that opened no session, says why: `no_right` (the person may not start the agent's sessions), `budget`, `stopped` (an emergency stop), `unclear` (the message does not say what to do, and there is no draft of it to start), `late` (over a day had passed since it was decided, or since its draft was started, so it is not started) or `failed`; `task_draft`, on a `spawn_task` decision whose session has not opened, is the draft of what to do where the message does not itself say it: its `text`, its `repository` by name (null for none) and its `state`, `open` (nothing starts until the person starts it with POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start) or `accepted` (its session is about to open, and `text` is what they accepted). `files`, on a web message sent with files, lists them; GET /v1/sessions/{id}/files/{file_id} gives one once a session has it. `topic.open` is true while a turn waits or runs: read again until it is false. A topic started in Slack that no conversation turn took has its first Slack message as a message with no turns, and `topic.task_session_id` as in the topic list. `dm_enabled` is the agent's one-to-one conversation setting as it is now (false for an agent deleted since): false, a new message would be refused, while the topic is still read. Waiting on a turn does not call Slack again unless a Slack message newer than the last read appears. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["readDmTopic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/dm/talk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's own DM with the agent as one talk
+         * @description What stands in the signed-in person's own DM with the agent itself, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. An item's `kind` is `message`, `answer` or `request`. A `message` has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `threads`: the threads it went to, the first first, each with who put it there (`placed_by`: `agent` or `person`; null where the message itself began the thread), empty for one answered in the DM. A message written inside a thread is not here; a conversation from before the DM was one talk is here as its first message, whose thread it is. An `answer` is what a thread's work answered a message of the DM with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; both name the thread's `topic_id`, the `session_id` and the `turn_id` in it, and what was asked inside the thread is only there. An answer's `text` is null when it has none or when what it answers was deleted in Slack. The work of a session the caller may not read is left out. `topic_id` is the talk that new messages go on, null until the first one: POST /v1/agents/{id}/dm/messages with `topic_id` null writes there. `in_slack` links the DM in Slack once it is known there. `hidden_topics`, `open`, `dm_enabled` and `rollout_on` are as in GET /v1/agents/{id}/dm/messages. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["readDmTalk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/dm/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The threads of the caller's own DM with the agent
+         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A thread an owner hid is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listDmThreads"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6686,7 +6752,7 @@ export interface paths {
         put?: never;
         /**
          * Write to the agent in the caller's own DM
-         * @description Writes a message from the signed-in person to the agent in their own DM: `topic_id` null opens a new topic, otherwise the message goes to that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing, null and the topic it opened counting as another `topic_id`. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
+         * @description Writes a message from the signed-in person to the agent in their own DM: with `topic_id` null in the DM itself, one talk that goes on, otherwise in that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing; null and the talk's own topic are the same one. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6713,6 +6779,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["resendDmMirror"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/dm/messages/{message_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a message of the caller's DM between its threads
+         * @description Moves one of the caller's own messages of GET /v1/agents/{id}/dm/talk out of the thread it is in (`from_topic_id`; null for one answered in the DM) and to where `to` says: another `thread` of the DM, a `new_thread`, or back to the `talk`. The thread it goes to gets the message in the caller's words, a web or a Slack one alike, as a new turn of its work; a new thread is a session of the caller's alone. In the thread it leaves, a turn that has not started is cancelled. One that has is stopped, and that thread's agent is asked, in the caller's language, to undo what it did for the message or to say what is left: the thread's `from_talk` in GET /v1/agents/{id}/dm/threads then says `moved` and names that turn as `undo_turn_id`. Back to the talk, nothing answers the message again. The answer names the thread it is in now, null for the talk. Asked again after it was done, it moves nothing: a message already where `to` says answers the same, and one that has left `from_topic_id` otherwise answers 409. A message that is not the caller's own in their DM with the agent, one written inside a thread, and a thread with no work the caller may see answer 404. Judged as writing to the DM and to the thread's session. A signed-in person only; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["moveDmMessage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8206,7 +8294,7 @@ export interface paths {
         put?: never;
         /**
          * Read a workspace MCP server's tools again as the agent
-         * @description Agent managers signed in to the console as a person; never an API key. Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. An agent not connected to the server answers 400.
+         * @description Agent managers signed in to the console as a person; never an API key. Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. The answer's `tool_changes` names the tools added, removed, or now marked as writing or as reading since the list before; it is absent on a connection's first reading, and all four lists are empty when nothing changed. A tool added is off until a person turns it on, whatever the server's default. So is one that now writes on a server that lets only reading tools through, and one that now reads stays off there. A list that could not be read to its end turns nothing off: the one before it stays, and `tool_changes` has `unfinished: true`. Changes are written to a `read_workspace_mcp_tools` receipt. The changes are in the server's `agent_connection`, and a workspace owner turns the tools on (PUT /v1/workspace/mcp-servers/{id}/tools). An agent not connected to the server answers 400.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10231,7 +10319,7 @@ export interface paths {
          *
          *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters but `q`, `session_id` and `conversation_id`. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none.
          *
-         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `details.reason_code` is `archived_calls_unreadable` when the same request may succeed later, and `archived_calls_lost`, with the `day` (UTC), when the storage lost the file for good. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10255,7 +10343,7 @@ export interface paths {
          * The median time a period's model calls took
          * @description The median time from sending a call to its end, to a tenth of a second, of the calls `GET /v1/usage/model-calls/summary` counts for the same query; null with none. It is a read of its own because it takes the longest.
          *
-         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `details.reason_code` is `archived_calls_unreadable` when the same request may succeed later, and `archived_calls_lost`, with the `day` (UTC), when the storage lost the file for good. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10281,7 +10369,7 @@ export interface paths {
          *
          *     `state` is the first of these that holds: `idle` with no call; `busy` when in one hour the provider turned a model away twice or more, and over one call in five; `recovered` when that model has succeeded five times since; `failing` when two or more calls, and over 10%, failed for another reason; `slow` when the median first response is three seconds or more; else `ok`. `call_count` and `failed_count` leave out the calls stopped by a person and those of an unknown end. `last_failed_at` and `succeeded_since`, how often the same model succeeded after it, are of the whole period.
          *
-         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. It changes nothing.
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `details.reason_code` is `archived_calls_unreadable` when the same request may succeed later, and `archived_calls_lost`, with the `day` (UTC), when the storage lost the file for good. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10375,9 +10463,9 @@ export interface paths {
          * List a period's model calls
          * @description The calls `GET /v1/usage/model-calls/summary` counts for the same query, one page at a time. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's owners is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than `limit` and still have a next one. `turn_call` is which call of its turn it is, from 1. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in.
+         *     `sort=recent` (the default) lists the latest to end first; `longest`, `slowest_first_response` and `most_tokens` leave out the calls without the figure they sort by. Read the next page with `next_cursor`, which is null on the last one; a cursor from another sort is 400. A page may hold fewer calls than `limit` and still have a next one. `turn_call` is which call of its turn it is, from 1, and null beside a `turn_sequence` when the file storage lost calls that may be of that turn. `tokens` is null unless a successful answer began. `place_label` is the session's title or the Slack channel's name as the caller may see it; `place_private` is there, with no label, for a private channel the caller is not in.
          *
-         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `sort=recent` takes any part of the time. It changes nothing.
+         *     Calls older than 30 days may have been moved to file storage. They answer as before, one day at a time: with any of them between `from` and `to`, a part longer than 24 hours is 400. When the file storage cannot be read the answer is 503, never a figure without them. `details.reason_code` is `archived_calls_unreadable` when the same request may succeed later, and `archived_calls_lost`, with the `day` (UTC), when the storage lost the file for good. `sort=recent` takes any part of the time. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -10399,7 +10487,7 @@ export interface paths {
         };
         /**
          * Get one model call
-         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC).`cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's owners and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none or the session's events are archived. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.
+         * @description One call, what it cost, and how it compares. `usual` is the medians of the calls that succeeded on the same connection and model in the last seven days, of those the caller may see: `answer_ms` is the time from the first response to the end. `near` is the calls just before and after it in its session, or in its conversation on the same day (UTC); its `call_count` is null when the file storage lost some of them, and its `position` when those may come before the call. `cost_usd` is null while the call is not settled or when nothing prices its model, and `cost_estimated` says that no report of its use came. `execution_id` and `trace_id`, the trace a monitoring tool would show, are for the workspace's owners and null for anyone else. `tools` is what the call asked for, in order, as `GET /v1/usage/tools/{name}/calls` lists them: found by the number the provider gave the answer, never by the time, so it is empty when the provider gave none, the session's events are archived, or the file storage lost calls about its time. A call the caller may not see answers 404, as one that does not exist does, and so does a call with no cost that was moved to file storage unless `from` and `to` name its day. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -11084,6 +11172,20 @@ export interface components {
             cursor?: string;
             /** @default 50 */
             limit: number;
+        };
+        ReadDmTalkQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListDmThreadsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: uuid */
+            topic_id?: string;
+            /** Format: uuid */
+            session_id?: string;
         };
         ListMemoryHarvestRefusalsQuery: {
             cursor?: string;
@@ -14008,8 +14110,8 @@ export interface components {
             } | null;
             /** @description Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field. */
             carry_on?: {
-                private_refused: ("terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "no_team" | "not_in_team") | null;
-                team_refused: ("terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "no_team" | "not_in_team") | null;
+                private_refused: ("terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "stays_private" | "no_team" | "not_in_team") | null;
+                team_refused: ("terminated" | "execution_revoked" | "source_deleted" | "awaiting_takeover" | "handed_work" | "preview" | "private_channel" | "nothing_said" | "not_private" | "stays_private" | "no_team" | "not_in_team") | null;
             };
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it, an owner of the workspace or a manager of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
@@ -14064,8 +14166,13 @@ export interface components {
                 asked: string | null;
                 /** @description Who wrote it, by their name when the session was carried on. */
                 asked_by: string | null;
-                /** @description What the agent said in answer; null when it said nothing. */
+                /** @description What the agent said in answer; null when it said nothing, or, with `answer_lost`, when what it said is not known. */
                 answered: string | null;
+                /**
+                 * @description Present when the installation's file storage lost records that all or part of the answer may have been in.
+                 * @constant
+                 */
+                answer_lost?: true;
                 /** Format: date-time */
                 said_at: string;
                 /** @description True when the Slack message the turn came from was deleted: its words are then null. */
@@ -14199,7 +14306,7 @@ export interface components {
              * @enum {string}
              */
             files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
-            /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+            /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
              * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -14443,7 +14550,7 @@ export interface components {
              * @enum {string}
              */
             files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
-            /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+            /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
             slack_late_answers?: string[];
             /**
              * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -15838,7 +15945,7 @@ export interface components {
                      * @enum {string}
                      */
                     files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
-                    /** @description The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
+                    /** @description The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field. */
                     slack_late_answers?: string[];
                     /**
                      * @description Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.
@@ -17514,7 +17621,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "recover_admin" | "bootstrap_admin" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "block_member" | "unblock_member" | "finish_disable_member" | "note_slack_deactivation" | "delete_departed_memory" | "revoke_mcp_token" | "confirm_mcp_token_revoked" | "create_agent" | "update_agent" | "save_agent_settings" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "keep_agent_api_keys" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_manager" | "remove_agent_manager" | "add_additional_team" | "remove_additional_team" | "assign_agent_manager" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "recheck_slack_app_delete" | "recreate_slack_app" | "install_slack_system_app" | "disconnect_slack_system_app" | "start_slack_app_approval" | "approve_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_new_agent_packages" | "set_github_setup_skipped" | "set_channel_reading" | "set_shared_channels" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "connect_monitoring" | "disconnect_monitoring" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "update_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "adjust_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "move_memory_file" | "move_memory_file_back" | "edit_memory_file" | "delete_memory_file_lines" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "hide_conversation" | "restore_conversation" | "refuse_hide_request" | "schedule_conversation_deletion" | "cancel_conversation_deletion" | "release_conversation_deletions" | "delete_conversation" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "edit_routine" | "run_routine" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "arm_wait" | "hand_off_work" | "cancel_wait" | "rearm_wait" | "interject_look_around" | "stop_archived_code_channel" | "archive_deleted_code_channel" | "allow_package" | "end_package_allowance" | "resolve_package_alert";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_owner" | "bootstrap_owner" | "recover_admin" | "bootstrap_admin" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "block_member" | "unblock_member" | "finish_disable_member" | "note_slack_deactivation" | "delete_departed_memory" | "revoke_mcp_token" | "confirm_mcp_token_revoked" | "create_agent" | "update_agent" | "save_agent_settings" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "keep_agent_api_keys" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_manager" | "remove_agent_manager" | "add_additional_team" | "remove_additional_team" | "assign_agent_manager" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "recheck_slack_app_delete" | "recreate_slack_app" | "install_slack_system_app" | "disconnect_slack_system_app" | "start_slack_app_approval" | "approve_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_new_agent_packages" | "set_github_setup_skipped" | "set_channel_reading" | "set_shared_channels" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "rename_workspace" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "connect_monitoring" | "disconnect_monitoring" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "update_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "read_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "adjust_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "move_memory_file" | "move_memory_file_back" | "edit_memory_file" | "delete_memory_file_lines" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "hide_conversation" | "restore_conversation" | "refuse_hide_request" | "schedule_conversation_deletion" | "cancel_conversation_deletion" | "release_conversation_deletions" | "delete_conversation" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "edit_routine" | "run_routine" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "arm_wait" | "hand_off_work" | "cancel_wait" | "rearm_wait" | "interject_look_around" | "stop_archived_code_channel" | "archive_deleted_code_channel" | "allow_package" | "end_package_allowance" | "resolve_package_alert";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -21696,8 +21803,8 @@ export interface components {
                 cache_read_share: number | null;
             };
             near: {
-                call_count: number;
-                position: number;
+                call_count: number | null;
+                position: number | null;
                 items: {
                     id: string;
                     /** Format: date-time */
@@ -24425,13 +24532,35 @@ export interface components {
                 read_only: boolean;
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
+                /** @enum {string} */
+                off?: "new" | "now_writes" | "now_reads";
                 /** @constant */
                 agent_account_only?: true;
+            }[];
+            /** @description Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none. */
+            unlisted_tools_off?: {
+                name: string;
+                /** @enum {string} */
+                reason: "new" | "now_writes" | "now_reads";
             }[];
             /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
             tool_allows_dropped?: string[];
             tools_skipped: number;
             tools_read_at: string | null;
+            tools_unread?: {
+                added: number;
+                now_writes: number;
+                now_reads: number;
+                removed: number;
+            };
+            tool_changes?: {
+                added: string[];
+                now_writes: string[];
+                now_reads: string[];
+                removed: string[];
+                /** @constant */
+                unfinished?: true;
+            };
             /** @enum {string} */
             session_left_out?: "server_too_large" | "tools_unfinished";
             tools_unlistable?: {
@@ -24525,13 +24654,35 @@ export interface components {
                     read_only: boolean;
                     choice: ("allow" | "block") | null;
                     allowed: boolean;
+                    /** @enum {string} */
+                    off?: "new" | "now_writes" | "now_reads";
                     /** @constant */
                     agent_account_only?: true;
+                }[];
+                /** @description Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none. */
+                unlisted_tools_off?: {
+                    name: string;
+                    /** @enum {string} */
+                    reason: "new" | "now_writes" | "now_reads";
                 }[];
                 /** @description The tools the server no longer lists whose `allow` the next save of its tool rules drops, by name; that save's receipt names them in `dropped_allows`. Absent when there is none. */
                 tool_allows_dropped?: string[];
                 tools_skipped: number;
                 tools_read_at: string | null;
+                tools_unread?: {
+                    added: number;
+                    now_writes: number;
+                    now_reads: number;
+                    removed: number;
+                };
+                tool_changes?: {
+                    added: string[];
+                    now_writes: string[];
+                    now_reads: string[];
+                    removed: string[];
+                    /** @constant */
+                    unfinished?: true;
+                };
                 /** @enum {string} */
                 session_left_out?: "server_too_large" | "tools_unfinished";
                 tools_unlistable?: {
@@ -24804,9 +24955,32 @@ export interface components {
             tool_count?: number | null;
             /** @enum {string} */
             unusable?: "layer_off" | "no_agent";
+            tools_unread?: {
+                added: number;
+                now_writes: number;
+                now_reads: number;
+                removed: number;
+            };
+            tool_changes?: {
+                added: string[];
+                now_writes: string[];
+                now_reads: string[];
+                removed: string[];
+                /** @constant */
+                unfinished?: true;
+            };
+            tools_off?: {
+                name: string;
+                /** @enum {string} */
+                reason: "new" | "now_writes" | "now_reads";
+                can_turn_on: boolean;
+            }[];
         };
         PersonalMcpConnectionList: {
             items: components["schemas"]["PersonalMcpConnection"][];
+        };
+        TurnOnPersonalMcpToolsRequest: {
+            tools: string[];
         };
         DisconnectPersonalMcpConnectionResponse: {
             connection: components["schemas"]["PersonalMcpConnection"];
@@ -24846,6 +25020,8 @@ export interface components {
                     name: string;
                     read_only: boolean;
                     workspace_allowed: boolean;
+                    /** @enum {string} */
+                    off?: "new" | "now_writes" | "now_reads";
                     agent_blocked: boolean;
                     /** @constant */
                     agent_account_only?: true;
@@ -24876,6 +25052,20 @@ export interface components {
                     };
                     sign_in_ready?: boolean;
                     tool_count?: number | null;
+                    tools_unread?: {
+                        added: number;
+                        now_writes: number;
+                        now_reads: number;
+                        removed: number;
+                    };
+                    tool_changes?: {
+                        added: string[];
+                        now_writes: string[];
+                        now_reads: string[];
+                        removed: string[];
+                        /** @constant */
+                        unfinished?: true;
+                    };
                 };
             }[];
         };
@@ -28342,8 +28532,10 @@ export interface components {
                         /** @constant */
                         in_conversation?: true;
                     } | null;
+                    /** @constant */
+                    slack_late?: true;
                     /** @enum {string} */
-                    task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "failed";
+                    task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "late" | "failed";
                     task_draft?: {
                         text: string;
                         repository: string | null;
@@ -28477,8 +28669,10 @@ export interface components {
                         /** @constant */
                         in_conversation?: true;
                     } | null;
+                    /** @constant */
+                    slack_late?: true;
                     /** @enum {string} */
-                    task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "failed";
+                    task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "late" | "failed";
                     task_draft?: {
                         text: string;
                         repository: string | null;
@@ -28490,6 +28684,214 @@ export interface components {
             next_cursor: string | null;
             dm_enabled: boolean;
             rollout_on?: boolean;
+        };
+        ReadDmTalkResponse: {
+            items: ({
+                id: string | null;
+                /** @enum {string} */
+                source: "web" | "slack";
+                /** Format: date-time */
+                sent_at: string;
+                body: string | null;
+                body_state: ("not_loaded" | "loading" | "unavailable" | "deleted") | null;
+                slack: {
+                    ts: string;
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                mirror: ("not_target" | "pending" | "unconfirmed" | "posted") | null;
+                not_started: {
+                    /** @enum {string} */
+                    reason: "agent_deleted" | "agent_archived" | "agent_paused" | "dm_off" | "rollout_not_on" | "no_active_settings" | "connection_unavailable" | "too_long" | "can_start";
+                } | null;
+                files?: components["schemas"]["UploadFileResponse"][];
+                turns: {
+                    /** Format: uuid */
+                    id: string;
+                    attempt: number | null;
+                    /** @enum {string} */
+                    state: "waiting" | "running" | "ended";
+                    waiting: {
+                        /** Format: date-time */
+                        since: string;
+                        /** @enum {string} */
+                        reason: "queued";
+                    } | null;
+                    /** Format: date-time */
+                    started_at: string;
+                    ended_at: string | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    /** @constant */
+                    budget_short?: true;
+                    /** @constant */
+                    budget_held?: true;
+                    refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
+                    answer: string | null;
+                    channels_read?: {
+                        history: {
+                            id: string;
+                            name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
+                            days: number;
+                        }[];
+                        search: {
+                            id: string;
+                            name: string | null;
+                            /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                            is_private?: boolean;
+                        }[];
+                        /** Format: date-time */
+                        found_at?: string;
+                        /** @constant */
+                        in_conversation?: true;
+                    } | null;
+                    /** @constant */
+                    slack_late?: true;
+                    /** @enum {string} */
+                    task_refused?: "no_right" | "budget" | "stopped" | "unclear" | "late" | "failed";
+                    task_draft?: {
+                        text: string;
+                        repository: string | null;
+                        /** @enum {string} */
+                        state: "open" | "accepted";
+                    };
+                }[];
+                /** @constant */
+                kind: "message";
+                /** Format: uuid */
+                topic_id: string;
+                threads: {
+                    /** Format: uuid */
+                    topic_id: string;
+                    placed_by: ("agent" | "person") | null;
+                }[];
+            } | {
+                /** @constant */
+                kind: "answer";
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: uuid */
+                session_id: string;
+                turn_id: string;
+                /** Format: date-time */
+                sent_at: string;
+                /** @enum {string} */
+                status: "completed" | "failed" | "interrupted" | "cancelled" | "outcome_unknown";
+                text: string | null;
+                sent_files?: {
+                    id: string;
+                    /** @description Where the agent made it, from the session's workspace. */
+                    path: string;
+                    bytes: number | null;
+                    /**
+                     * @description `ready`: `GET /v1/sessions/{id}/files/{file_id}` gives it as it was when the turn ended. `preparing`: not yet. `too_large`: over what the session keeps. `missing`: gone when the turn ended.
+                     * @enum {string}
+                     */
+                    state: "ready" | "preparing" | "too_large" | "missing";
+                }[];
+                /** @enum {string} */
+                files_withheld?: "session_request" | "later_request" | "copied_request" | "source_emptied";
+                /** @constant */
+                slack_late?: true;
+            } | {
+                /** @constant */
+                kind: "request";
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: uuid */
+                session_id: string;
+                turn_id: string;
+                /** Format: date-time */
+                sent_at: string;
+                request_id: string;
+                /** @enum {string} */
+                asks: "permission" | "question";
+                open: boolean;
+            })[];
+            next_cursor: string | null;
+            topic_id: string | null;
+            in_slack: {
+                /** Format: uri */
+                url: string;
+            } | null;
+            hidden_topics: {
+                /** Format: uuid */
+                topic_id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                hidden_at: string;
+                requested_at: string | null;
+                deletion: ("deleting" | "deleted") | null;
+                in_slack: boolean;
+            }[];
+            open: boolean;
+            dm_enabled: boolean;
+            rollout_on: boolean;
+        };
+        ListDmThreadsResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: date-time */
+                last_activity_at: string;
+                first_message: {
+                    /** @enum {string} */
+                    source: "web" | "slack";
+                    preview: string | null;
+                    body_state: ("not_loaded" | "loading" | "unavailable" | "deleted") | null;
+                } | null;
+                open: boolean;
+                slack_thread: {
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                /** @enum {string} */
+                group: "waiting" | "working" | "resting";
+                session: {
+                    /** Format: uuid */
+                    id: string;
+                    /**
+                     * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.
+                     * @default null
+                     */
+                    title: string | null;
+                    /**
+                     * @description While `admission_state` is `active`, what the session's turns say: running with one in flight, else queued with one waiting, else failed when the last turn that ran failed, else idle. A turn a person stopped leaves the session idle; how it ended is on the turn. A session whose model left its connection reads failed though input waits. needs_input is derived when read: a running session or turn with at least one pending request a client can still answer (open, unexpired, raised by the attempt that holds the turn), or an idle session whose turn was parked on requests still open (`input_wait.state: parked`). It returns to running as soon as none is left, whether by an answer, the worker settling the request, expiry or the attempt losing the session, with no change to updated_at. The event stream reports both edges as status events: needs_input right after the question that opened the wait, and the status read here once the wait ends — at the answer or settlement that ended it, or within one reconciler pass when nothing was written (expiry, a lost attempt).
+                     * @enum {string}
+                     */
+                    status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                    /** @enum {string} */
+                    admission_state: "active" | "pausing" | "paused" | "resuming" | "stopping" | "stopped" | "recovery_required" | "closing" | "closed";
+                    /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an owner emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an owner raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
+                    pause_reason: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
+                    /**
+                     * @description True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an owner emergency-stopped the agent in its Slack channel (`emergency_stopped`) or hid its conversation, brought back since (`conversation_hidden`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.
+                     * @default false
+                     */
+                    last_turn_cut_off: boolean;
+                    /** @description True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. The console shows it as failed rather than finished. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field. */
+                    closed_unfinished: boolean;
+                    awaiting: ("permission" | "question")[];
+                } | null;
+                from_talk: {
+                    turn_id: string;
+                    /** Format: uuid */
+                    message_id: string;
+                    moved: boolean;
+                    undo_turn_id: string | null;
+                }[];
+            }[];
+            next_cursor: string | null;
         };
         PostDmMessageRequest: {
             topic_id: string | null;
@@ -28514,6 +28916,26 @@ export interface components {
         ResendDmMirrorResponse: {
             /** @constant */
             mirror: "pending";
+        };
+        MoveDmMessageRequest: {
+            from_topic_id: string | null;
+            to: {
+                /** @constant */
+                kind: "thread";
+                /** Format: uuid */
+                topic_id: string;
+            } | {
+                /** @constant */
+                kind: "new_thread";
+            } | {
+                /** @constant */
+                kind: "talk";
+            };
+        };
+        MoveDmMessageResponse: {
+            topic_id: string | null;
+            /** @constant */
+            undo_not_asked?: true;
         };
         StartDmTaskDraftRequest: {
             /** @description At most 32768 bytes of UTF-8 */
@@ -52841,7 +53263,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. `details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.
+             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:write`, checked before the body or the resource is read. `details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `stays_private` (the session began from its person's one-to-one conversation and is theirs alone), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.
              *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's settings decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `pushed_ref_refused` (an agent has pushed to the branch or merged into it), `run_ref_unprovable`, `not_own_pull_request` (a close, as the session's own, of a pull request this session did not open)) is 403, and so is `agent_deleted` (the session's agent was deleted, so nothing is written to GitHub from it); one an owner fixes outside the agent's settings (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
@@ -69107,7 +69529,24 @@ export interface operations {
                      *         "access_expires_at": "2026-11-15T02:00:00.000Z"
                      *       },
                      *       "bearer_last4": null,
-                     *       "tool_count": 12
+                     *       "tool_count": 12,
+                     *       "tool_changes": {
+                     *         "added": [
+                     *           "export_issues"
+                     *         ],
+                     *         "now_writes": [],
+                     *         "now_reads": [],
+                     *         "removed": [
+                     *           "old_search"
+                     *         ]
+                     *       },
+                     *       "tools_off": [
+                     *         {
+                     *           "name": "export_issues",
+                     *           "reason": "new",
+                     *           "can_turn_on": true
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["PersonalMcpConnection"];
@@ -69184,6 +69623,171 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    turnOnPersonalMcpTools: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The MCP server's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "tools": [
+                 *         "export_issues"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["TurnOnPersonalMcpToolsRequest"];
+            };
+        };
+        responses: {
+            /** @description Turned on; the server with the caller's connection. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                     *       "name": "tracker",
+                     *       "accepted_auth_kinds": [
+                     *         "oauth",
+                     *         "bearer"
+                     *       ],
+                     *       "connection": {
+                     *         "state": "active",
+                     *         "auth_kind": "oauth",
+                     *         "reauth_reason": null,
+                     *         "connected_at": "2026-11-15T01:00:00.000Z",
+                     *         "granted_scope": "read:issues",
+                     *         "access_expires_at": "2026-11-15T02:00:00.000Z"
+                     *       },
+                     *       "bearer_last4": null,
+                     *       "tool_count": 12
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PersonalMcpConnection"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
@@ -76894,6 +77498,300 @@ export interface operations {
             };
         };
     };
+    readDmTalk: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's own DM, oldest first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "kind": "message",
+                     *           "id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "topic_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *           "threads": [
+                     *             {
+                     *               "topic_id": "019a0000-0000-7000-8000-0000000000d2",
+                     *               "placed_by": "agent"
+                     *             }
+                     *           ],
+                     *           "source": "web",
+                     *           "sent_at": "2026-12-07T05:02:00.000Z",
+                     *           "body": "Compare the staging and production settings.",
+                     *           "body_state": null,
+                     *           "slack": null,
+                     *           "mirror": "not_target",
+                     *           "not_started": null,
+                     *           "turns": []
+                     *         },
+                     *         {
+                     *           "kind": "answer",
+                     *           "id": "019a0000-0000-4000-8000-0000000000a1",
+                     *           "topic_id": "019a0000-0000-7000-8000-0000000000d2",
+                     *           "session_id": "019a0000-0000-7000-8000-0000000000f1",
+                     *           "turn_id": "1",
+                     *           "sent_at": "2026-12-07T05:09:00.000Z",
+                     *           "status": "completed",
+                     *           "text": "Two settings differ: …"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "topic_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *       "in_slack": null,
+                     *       "hidden_topics": [],
+                     *       "open": false,
+                     *       "dm_enabled": true,
+                     *       "rollout_on": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReadDmTalkResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listDmThreads: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                topic_id?: string;
+                session_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's own DM's threads. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-0000000000d2",
+                     *           "started_at": "2026-12-07T05:02:00.000Z",
+                     *           "last_activity_at": "2026-12-07T05:09:00.000Z",
+                     *           "first_message": {
+                     *             "source": "web",
+                     *             "preview": "Compare the staging and production settings.",
+                     *             "body_state": null
+                     *           },
+                     *           "open": false,
+                     *           "slack_thread": null,
+                     *           "group": "resting",
+                     *           "session": {
+                     *             "id": "019a0000-0000-7000-8000-0000000000f1",
+                     *             "title": "Staging and production settings",
+                     *             "status": "idle",
+                     *             "admission_state": "active",
+                     *             "pause_reason": null,
+                     *             "awaiting": [],
+                     *             "last_turn_cut_off": false,
+                     *             "closed_unfinished": false
+                     *           },
+                     *           "from_talk": [
+                     *             {
+                     *               "turn_id": "1",
+                     *               "message_id": "019a0000-0000-7000-8000-0000000000e1",
+                     *               "moved": false,
+                     *               "undo_turn_id": null
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListDmThreadsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listDmMessages: {
         parameters: {
             query?: {
@@ -77312,6 +78210,178 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    moveDmMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+                /** @description The message's `id`, as POST /v1/agents/{id}/dm/messages or a topic's read gives it. */
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "from_topic_id": "019a0000-0000-7000-8000-0000000000d3",
+                 *       "to": {
+                 *         "kind": "thread",
+                 *         "topic_id": "019a0000-0000-7000-8000-0000000000d2"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["MoveDmMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The message is there now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "topic_id": "019a0000-0000-7000-8000-0000000000d2"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MoveDmMessageResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off), `agent_budget_zero` (its monthly budget is 0; a message may still go back to the talk) or `no_active_settings` (it has no settings in use). Nothing is moved.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here `details.reason_code` is `message_moved` (the message is no longer where `from_topic_id` says: read the talk again), `message_not_settled` (the agent is still working out where it goes) or `message_unreadable` (its text could not be read, from Slack for one written there).
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "AGENT_NOT_RUNNABLE" | "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

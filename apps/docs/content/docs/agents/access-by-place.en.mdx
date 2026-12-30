@@ -3,7 +3,7 @@ title: "Connections and memory by place"
 description: Pick where work was asked for and see which MCP connections and memory the agent uses, where its answer goes, and who sees it.
 ---
 
-This page shows people who give an agent work, and the agent's managers, what the agent uses in each place and who sees the answer. How to connect and turn things on is in [Permissions](/agents/permissions) and [Memory](/agents/memory).
+This page shows people who give an agent work, and the agent's managers, what the agent uses in each place and who sees the answer. How to connect and turn things on is in [Connect MCP servers](/agents/mcp-servers) and [Memory](/agents/memory).
 
 On this page, people **on the agent's side** are the people of its responsible team and additional teams, its managers, and workspace owners.
 
@@ -44,11 +44,11 @@ Connections are used in the order written. When one account has no connection to
 
 <AccessTable name="places" />
 
-- **The agent's account** is used in web sessions and DMs only while whoever started it and everyone who had a say in the current run are on the agent's side. If even one is not, the workspace's connection is used. In a channel it follows [that channel's switch](/agents/permissions#workspace-mcp-agent-account).
-- **Your own account** is used in a session only you see, while you are the only one who spoke in the current run. The other conditions are in [Your own account](/agents/permissions#workspace-mcp-personal-account). In a channel's thread [you are asked first](#own-account).
+- **The agent's account** is used in web sessions and DMs only while whoever started it and everyone who had a say in the current run are on the agent's side. If even one is not, the workspace's connection is used. In a channel it follows [that channel's switch](/agents/mcp-servers#workspace-mcp-agent-account).
+- **Your own account** is used in a session only you see, while you are the only one who spoke in the current run. The other conditions are in [Your own account](/agents/mcp-servers#workspace-mcp-personal-account). In a channel's thread [you are asked first](#own-account).
 - **An answer posted to a channel** is seen in Slack by everyone in that channel, guests and people from other organizations included. The table's last column is who sees it in Werft on the web.
 - **A private channel with a guest or another organization**: its sessions are seen in Werft only by people who are in the channel now, as with a private channel of members only.
-- **Guests and people from other organizations** [cannot call an agent](/integrations/slack#guest-use) in Slack. Even when a member asked, work that took in what they wrote or answered uses no MCP connection until the run doing it ends. After that, turns the agent carries on by itself still use none, and once a member with no such limit asks next, connections are used again. The exact conditions are in [where calls are refused](/agents/permissions#신원-경계와-외부-slack-차단).
+- **Guests and people from other organizations** [cannot call an agent](/integrations/slack#guest-use) in Slack. Even when a member asked, work that took in what they wrote or answered uses no MCP connection until the run doing it ends. After that, turns the agent carries on by itself still use none, and once a member with no such limit asks next, connections are used again. The exact conditions are in [where calls are refused](/agents/mcp-servers#identity-boundary).
 - **That channel (outside)** is a separate folder of that channel, used only while someone from outside the company is there. Once they have all left, the folder used before is used again. A private channel or group DM with someone from outside the company also reads and writes only this folder.
 - **A routine that posts to a private channel** follows the private channel's rows.
 - **A group DM with members only** reads and writes memory as a private channel with members only does.
@@ -62,9 +62,9 @@ Connections are used in the order written. When one account has no connection to
 
 - A session that continues a channel's thread with your own account does not hand work to other agents.
 - How writing to GitHub is judged is in [Permission mode](/agents/permissions#permission-mode). The people who change the setting are those who turn repositories on and off on the agent's GitHub page.
-- Downloads from [public package registries](/agents/network-access#package-registries) have a setting of their own.
-- [Public web reading](/agents/network-access#public-web-read) is off by default.
-- Owners [register](/agents/network-access#api-connections) the workspace's secret values; the agent's managers and owners register the agent's.
+- Downloads from [public package registries](/agents/web-reading#package-registries) have a setting of their own.
+- [Public web reading](/agents/web-reading#public-web-read) is off by default.
+- Owners [register](/agents/secrets#api-connections) the workspace's secret values; the agent's managers and owners register the agent's.
 
 ## When several apply at once [#overlaps]
 
@@ -74,7 +74,7 @@ When the places an answer goes to are all the same place, memory is written ther
 
 ## Using your account in a channel, step by step [#own-account]
 
-This is what happens when work asked for in a channel's thread needs your own account. The buttons and exceptions are in [Using your account in a channel thread](/agents/permissions#slack-account-card).
+This is what happens when work asked for in a channel's thread needs your own account. The buttons and exceptions are in [Using your account in a channel thread](/agents/mcp-servers#slack-account-card).
 
 <Flow>
 
@@ -97,6 +97,6 @@ This is what happens when work asked for in a channel's thread needs your own ac
 
 ## Read next
 
-- [Permissions](/agents/permissions): register MCP servers and connect the agent's account and your own
+- [Connect MCP servers](/agents/mcp-servers): register MCP servers and connect the agent's account and your own
 - [Memory](/agents/memory): manage memory folders and files
 - [Roles and permissions](/roles-and-permissions#session-acts): what someone who sees a session can do

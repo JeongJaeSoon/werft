@@ -53,8 +53,9 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { sessionAddressesTold } from "./conversations/told-addresses.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
-import { createWebTasksWith } from "./conversations/web-tasks.ts";
+import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
 import { createWorkReadStoreWith } from "./conversations/work-reads.ts";
 import { storePendingRecords } from "./deletion-records.ts";
 import {
@@ -321,6 +322,7 @@ export {
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
+export { createPostgresDmTalkReadStore } from "./conversations/dm-talk-reads.ts";
 export { createPostgresWorkStore } from "./conversations/find-work.ts";
 export { followUpChain } from "./conversations/follow-up-chain.ts";
 export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
@@ -357,6 +359,7 @@ export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
+export { createPostgresTalkFoldStore } from "./conversations/topic-summaries.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";
 export { slackIdOfWaitAsker };
 export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
@@ -434,6 +437,7 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./monitoring/index.ts";
+export { oneRead } from "./one-read.ts";
 export * from "./queries.ts";
 export {
   createPostgresLookAroundStops,
@@ -1036,9 +1040,9 @@ export const createPostgresMemoryStore = (
     merge,
   );
 
-/** A web message's tasks, judging the DM's readers by the same. */
-export const createPostgresWebTasks = (db: Database) =>
-  createWebTasksWith(db, slackSessionPlaceParticipation);
+/** What a DM's turns held, judging the DM's readers by the same. */
+export const createPostgresTalkToldStore = (db: Database) =>
+  createTalkToldStoreWith(db, slackSessionPlaceParticipation);
 
 /** What an agent was told of its other work, by the same Slack channels. */
 export const createPostgresWorkReadStore = (db: Database) =>
@@ -1223,8 +1227,10 @@ export const createPostgresPendingRequests = (db: Database) =>
   });
 
 /** What `get_status` reads of a session. */
-export const sessionStatusReads = (db: Database) =>
-  sessionStatusReadsWith(db, sessionSources);
+export const sessionStatusReads = (db: Database) => ({
+  ...sessionStatusReadsWith(db, sessionSources),
+  addressesTold: sessionAddressesTold(db),
+});
 
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>
@@ -1349,6 +1355,7 @@ export type {
   ArchivedObjectSource,
   ArchiveObjectStore,
 } from "./sessions/archive-objects.ts";
+export { LOST_VERSION } from "./sessions/archive-objects.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
@@ -1411,6 +1418,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export { createPostgresDmMoveStore } from "./surface/dm-moves.ts";
 export { nameEarlierNotices } from "./surface/earlier-notices.ts";
 export {
   EDITED_TEXT_RETENTION_MS,
@@ -1446,38 +1454,7 @@ export {
 } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
 export { createPostgresSharedChannelReader } from "./surface/shared-channel-use.ts";
-export * from "./surface/slack-app-approvals.ts";
-export * from "./surface/slack-app-close.ts";
-export { createPostgresStarterQuestions } from "./surface/slack-app-questions.ts";
-export * from "./surface/slack-apps.ts";
-export {
-  purgeSlackCardTokens,
-  slackCardToken,
-} from "./surface/slack-card-token.ts";
-export * from "./surface/slack-channel-members.ts";
-export * from "./surface/slack-channel-notices.ts";
-export * from "./surface/slack-config-tokens.ts";
-export * from "./surface/slack-emoji-asks.ts";
-export {
-  createPostgresSlackFinishTells,
-  type SlackFinishTell,
-} from "./surface/slack-finish-tells.ts";
-export { createPostgresSlackHomePlaces } from "./surface/slack-home-places.ts";
-export * from "./surface/slack-inbound-events.ts";
-export * from "./surface/slack-install-states.ts";
-export * from "./surface/slack-installations.ts";
-export { createPostgresMemberCheckStore } from "./surface/slack-member-checks.ts";
-export * from "./surface/slack-outbox.ts";
-export * from "./surface/slack-people-kinds.ts";
-export * from "./surface/slack-post-author-sweep.ts";
-export * from "./surface/slack-post-authors.ts";
-export * from "./surface/slack-request-marks.ts";
-export * from "./surface/slack-sent-files.ts";
-export * from "./surface/slack-settings.ts";
-export * from "./surface/slack-source-marks.ts";
-export * from "./surface/slack-system-app.ts";
-export * from "./surface/slack-thread-conversation.ts";
-export * from "./surface/slack-uninstall-purge.ts";
+export * from "./surface/slack-exports.ts";
 export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/surface-guest-pause.ts";
@@ -1488,6 +1465,7 @@ export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/thread-posts.ts";
 export * from "./surface/unjoined-bindings.ts";
 export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
+export * from "./surface/web-tasks.ts";
 export * from "./surface/welcome-due.ts";
 export { createWithheldFilesReader } from "./surface/withheld-files.ts";
 export * from "./usage/agent-usage.ts";

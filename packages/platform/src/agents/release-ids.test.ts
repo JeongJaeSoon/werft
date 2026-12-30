@@ -475,7 +475,10 @@ describe("resolveReleaseContent", () => {
         "mcp__werft__anything belongs to the built-in werft server, which every session has and no policy changes",
       );
     }
-    expect(withPerTool({ mcp__werft_docs__x: "deny" }).ok).toBe(true);
+    for (const tool of ["mcp__werft_docs__x", "mcp__werft___x"]) {
+      expect(withPerTool({ [tool]: "deny" }).ok).toBe(true);
+    }
+    expect(withPerTool({ mcp__github___x: "allow" }).ok).toBe(true);
   });
 
   test("a policy naming both built-in servers' tools is refused for github first, with its own reason", () => {

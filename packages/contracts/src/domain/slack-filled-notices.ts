@@ -2,7 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import { SLACK_NOTICE_MESSAGES, slackNoticeText } from "./slack-notices.ts";
 
 /** An address as code, so Slack makes no link of a host the session chose. */
-const addressCode = ({ host, port }: { host: string; port: number }) =>
+export const addressCode = ({ host, port }: { host: string; port: number }) =>
   `\`${host.includes(":") ? `[${host}]` : host}:${port}\``;
 
 /** One of the lines about asking for an address, the address filled in. */

@@ -41,13 +41,13 @@ import { slackCutLine, withCutLine } from "./slack-cut-line.ts";
 import { slackDmFoot } from "./slack-dm-foot.ts";
 import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
-  slackOutboxFoot,
   slackOutboxGuard,
   slackOutboxPresentation,
   slackOutboxText,
@@ -270,9 +270,14 @@ async function guardedRow(
     /** The body as it goes out, its line and the text that carries both. */
     words(
       kind: SurfaceOutboxClaim["kind"],
-      body: SurfaceOutboxBody,
+      said: SurfaceOutboxBody,
       aiLabel?: SurfaceAiLabel,
     ) {
+      const quote = said.tells === undefined ? said.foot?.quote : undefined;
+      const body =
+        quote === undefined
+          ? said
+          : { ...said, text: `> ${quote}\n\n${said.text}` };
       const foot = slackOutboxFoot(body, guard);
       const reserve = slackAiLabelSuffix(
         body.locale,
@@ -388,7 +393,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     text: string,
     iconUrl: string | null,
     guard: SlackTextGuard,
-    postedAs: SurfaceOutboxPostedAs | null,
+    postedAs: (SurfaceOutboxPostedAs & { alsoInTalk?: true }) | null,
     label: SurfaceAiLabel | undefined,
     channelId = claim.channelId,
   ) => {
@@ -396,6 +401,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       channelId,
       threadTs: claim.threadTs,
       text,
+      ...(postedAs?.alsoInTalk && { broadcast: true as const }),
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {

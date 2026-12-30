@@ -21,7 +21,11 @@ import { person as newPerson, teamPerson } from "@werft-ai/db/testing/people";
 import { TEST_MODEL, testSpecSource } from "@werft-ai/db/testing/spec-pins";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { type FollowUpRecord, SecretKey } from "@werft-ai/platform";
+import {
+  createTopicSessionChecks,
+  type FollowUpRecord,
+  SecretKey,
+} from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   slackConversationTasks,
@@ -139,6 +143,18 @@ export async function wokenTurnWorld(
     posts += 1;
     return `1700000000.${String(100 + posts).padStart(6, "0")}`;
   };
+
+  /** Hands a turn out, each to a runtime that has run none before it. */
+  const sessions = createTopicSessionChecks({
+    contexts: schema.createPostgresTopicTurnContexts(db, () =>
+      Promise.resolve("internal"),
+    ),
+    turns: schema.createPostgresConversationReadToolStore(db),
+    instructions: () => Promise.resolve(""),
+    progress: () => Promise.resolve({ threadOnly: false, unseen: [] }),
+    outsidersRead: () => Promise.resolve(false),
+    keepTold: schema.createPostgresTalkToldStore(db).keepTold,
+  });
 
   /** What Slack answers the tasks, when a test has them ask it. */
   const slackAnswers = {
@@ -284,6 +300,7 @@ export async function wokenTurnWorld(
         leaseId: leased.lease_id,
         runtimeId,
       };
+      await sessions.handOut(leased, runtimeId, true);
       await tools(held);
       let result: ConversationTurnResult;
       if ("outcome" in end) {

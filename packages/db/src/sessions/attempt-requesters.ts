@@ -24,6 +24,7 @@ import {
   userKindNow,
 } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
@@ -628,7 +629,8 @@ export const goesOnFrom = sql<number[]>`ARRAY(
  * by itself, counts that turn too with all it was delivered with.
  */
 function countedSequences(
-  sessionId: string,
+  // Of an `asked` outside this, never with `quoted`, whose turns are `asked` too.
+  sessionId: string | SQL,
   named: SQL,
   again: boolean,
   quoted: QuotedWork | null = null,
@@ -703,6 +705,49 @@ function countedSequences(
     SELECT counted.sequence FROM counted WHERE counted.counts)`;
 }
 
+/** The turns a request's counts with, and whether another than `person` answered one. */
+const countedOfRequest = readEach(
+  (
+    db,
+    asked: [
+      ownerId: string,
+      sessionId: string,
+      requestId: string,
+      person: string,
+    ][],
+  ) =>
+    rowsOfEach<AskedTurn & { answeredByOther: boolean }>(
+      db,
+      {
+        owner_id: ["text", asked.map(([owner]) => owner)],
+        session_id: ["uuid", asked.map(([, session]) => session)],
+        request_id: ["text", asked.map(([, , request]) => request)],
+        person: ["text", asked.map(([, , , person]) => person)],
+      },
+      sql`SELECT ${turns.requesterKind} AS "requesterKind",
+          ${turns.requesterId} AS "requesterId",
+          ${turns.requesterAuth} AS "requesterAuth",
+          EXISTS (
+            SELECT 1 FROM pending_requests answered
+            WHERE answered.session_id = ${turns.sessionId}
+              AND answered.turn_id = ${turns.id}
+              AND answered.kind = 'question'
+              AND answered.answered_at IS NOT NULL
+              AND lower(answered.answered_by->>'actor_user_id')
+                IS DISTINCT FROM asked.person) AS "answeredByOther"
+        FROM ${turns} JOIN ${sessions} ON ${sessions.id} = ${turns.sessionId}
+        WHERE ${sessions.ownerId} = asked.owner_id
+          AND ${sessions.id} = asked.session_id
+          AND ${countedSequences(
+            sql`asked.session_id`,
+            sql`own.id = (SELECT request.turn_id FROM pending_requests request
+              WHERE request.session_id = own.session_id
+                AND request.request_id = asked.request_id)`,
+            false,
+          )}`,
+    ),
+);
+
 /**
  * Whether the turn a request was asked in, with the turns whose input it
  * carries, is this one person's work: each asked for by them, and no question
@@ -717,35 +762,13 @@ export async function requestAskedOnlyBy(
 ): Promise<boolean> {
   if (!UUID.test(sessionId) || !UUID.test(userId)) return false;
   const person = userId.toLowerCase();
-  const rows = await db
-    .select({
-      requesterKind: turns.requesterKind,
-      requesterId: turns.requesterId,
-      requesterAuth: turns.requesterAuth,
-      answeredByOther: sql<boolean>`EXISTS (
-        SELECT 1 FROM pending_requests answered
-        WHERE answered.session_id = ${turns.sessionId}
-          AND answered.turn_id = ${turns.id}
-          AND answered.kind = 'question'
-          AND answered.answered_at IS NOT NULL
-          AND lower(answered.answered_by->>'actor_user_id')
-            IS DISTINCT FROM ${person})`,
-    })
-    .from(turns)
-    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
-    .where(
-      and(
-        eq(sessions.ownerId, ownerId),
-        eq(sessions.id, sessionId.toLowerCase()),
-        countedSequences(
-          sessionId.toLowerCase(),
-          sql`own.id = (SELECT request.turn_id FROM pending_requests request
-            WHERE request.session_id = own.session_id
-              AND request.request_id = ${requestId})`,
-          false,
-        ),
-      ),
-    );
+  const rows = await countedOfRequest(
+    db,
+    ownerId,
+    sessionId,
+    requestId,
+    person,
+  );
   let theirs = false;
   for (const turn of rows) {
     if (turn.answeredByOther) return false;

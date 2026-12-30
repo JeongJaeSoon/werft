@@ -4,6 +4,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { StatusAsk } from "../extensions/ports/status-store.ts";
 import type { MemoryAudience } from "../memory/index.ts";
 import type { StoredWork, WorkPlace } from "../sessions/ports/work-store.ts";
@@ -55,6 +56,10 @@ const work: StoredWork = {
   reason: null,
   request: null,
   answer: null,
+  firstAnswer: null,
+  firstAnswerNotPosted: false,
+  answerNotPosted: false,
+  addressRequests: [],
   pullRequests: [],
   link: null,
   sources: [
@@ -65,6 +70,7 @@ const work: StoredWork = {
     null,
   ],
   channels: ["C2"],
+  staysPrivate: false,
 };
 
 function world(
@@ -74,9 +80,13 @@ function world(
     askers?: ConversationTurnAskers | Error;
     member?: ChannelMembership;
     threadTask?: ConversationThreadTask;
+    /** The person asked of manages the agent. */
+    manages?: boolean;
     ended?: "mark" | "keep" | "sources";
+    found?: StoredWork[];
   } = {},
 ) {
+  const notesRead: string[] = [];
   const places: WorkPlace[] = [];
   const settled: unknown[] = [];
   const kept: { ids: string[]; sources: SourceKey[] } = {
@@ -87,6 +97,9 @@ function world(
     turns: {
       threadTask: async () => over.threadTask ?? null,
       markInternalRead: async () => over.ended !== "mark",
+      async markNotesRead(turnId) {
+        notesRead.push(turnId);
+      },
       async addDirectSources(_turnId, keys) {
         kept.sources.push(...keys);
         return over.ended !== "sources";
@@ -107,7 +120,7 @@ function world(
     finder: {
       async search(place) {
         places.push(place);
-        return { works: [work], more: false };
+        return { works: over.found ?? [work], more: false };
       },
       read: async () => null,
     },
@@ -129,14 +142,19 @@ function world(
         agentIds: ["agent"],
         conversationIds: ["private-1"],
       }),
+      authorize: async ({ action }: { action: string }) => ({
+        outcome:
+          over.manages && action === "egress_request.create" ? "allow" : "deny",
+      }),
     } as never,
   });
   return {
+    notesRead,
     places,
     settled,
     kept,
     async told() {
-      const answer = await tool.call({}, { turn });
+      const answer = await tool.call({}, { turn, requestId: "r" });
       return { ...answer.structuredContent, isError: answer.isError };
     },
   };
@@ -166,6 +184,7 @@ describe("conversationWorkTool", () => {
           conversationId: turn.conversationId,
           personUserId: null,
         },
+        addressReader: null,
       },
     ]);
     // Who reads there is asked again before it is judged.
@@ -202,6 +221,31 @@ describe("conversationWorkTool", () => {
         personUserId: userId,
       },
     });
+  });
+
+  test("[보안] the addresses refused are for the one person who asked and alone reads, by whether they manage the agent", async () => {
+    const dm = turnOf({ place: { kind: "dm", personUserId: userId } });
+    const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
+    const readerOf = async (
+      turn: ConversationToolTurn,
+      over: Parameters<typeof world>[1],
+    ) => {
+      const w = world(turn, over);
+      await w.told();
+      return w.places[0]?.addressReader;
+    };
+    for (const manages of [true, false]) {
+      expect(await readerOf(dm, { audiences: alone, manages })).toEqual({
+        userId,
+        manages,
+      });
+      // Whoever asks, others read it in a channel too.
+      expect(await readerOf(turnOf(), { manages })).toBeNull();
+    }
+    const askers = { kind: "members", userIds: [other] } as const;
+    expect(
+      await readerOf(turnOf(), { audiences: alone, askers, manages: true }),
+    ).toBeNull();
   });
 
   test("[보안] nothing is looked for where someone may see none: a shut door, words of someone unknown, someone from outside", async () => {
@@ -270,6 +314,21 @@ describe("conversationWorkTool", () => {
       expect(told).not.toHaveProperty("works");
     }
   });
+
+  test("[보안] a DM's turn told of work that stays its person's is taken to know the notes", async () => {
+    const turn = turnOf({ place: { kind: "dm", personUserId: userId } });
+    const audiences: MemoryAudience[] = [
+      { kind: "person", userId, teamId: null },
+    ];
+    for (const [found, notesRead] of [
+      [[work], []],
+      [[work, { ...work, staysPrivate: true }], [turn.turnId]],
+    ] as const) {
+      const w = world(turn, { audiences, found: [...found] });
+      await w.told();
+      expect(w.notesRead).toEqual([...notesRead]);
+    }
+  });
 });
 
 describe("conversationStatusTool", () => {
@@ -283,8 +342,15 @@ describe("conversationStatusTool", () => {
       ended?: boolean;
       task?: null;
       open?: boolean;
+      /** The note of the one thing it waits for; absent, it waits for none. */
+      note?: string | null;
+      about?: string;
+      /** False for a turn that can read no more. */
+      keeps?: boolean;
     } = {},
   ) {
+    const kept: SourceKey[] = [];
+    const notesRead: string[] = [];
     const asked: StatusAsk[] = [];
     const places: unknown[] = [];
     const door = async () => over.member ?? "member";
@@ -301,13 +367,41 @@ describe("conversationStatusTool", () => {
       store: {
         waits: async (ask: StatusAsk) => {
           asked.push(ask);
-          return [];
+          return over.note === undefined
+            ? []
+            : [{ for: "time", note: over.note, since: AT, until: AT }];
         },
+        stopped: async () => [
+          {
+            error: agentError("ADDRESS_NOT_ALLOWED", {
+              fill: { host: "told.example" },
+            }),
+            at: AT,
+            still: true,
+            names: { addresses: ["told.example:443"], text: "told.example" },
+          },
+        ],
+        addressesTold: async () =>
+          new Map([["told.example:443", work.sources[0]]]),
+        session: async () => ({
+          status: "idle",
+          admission: "active",
+          pauseReason: null,
+          startedAt: AT,
+          lastActiveAt: AT,
+        }),
       } as never,
       turns: {
+        async addDirectSources(_turnId, keys) {
+          kept.push(...keys);
+          return over.keeps ?? true;
+        },
         threadTask: async () =>
           over.task === null ? null : ({ sessionId: "task-1" } as never),
         markInternalRead: async () => over.ended !== true,
+        markNotesRead: async (turnId) => {
+          notesRead.push(turnId);
+        },
       },
       people: createTurnPeople({
         store: { askersOf: async () => over.askers ?? { kind: "none" } },
@@ -324,10 +418,17 @@ describe("conversationStatusTool", () => {
       readers: { settle: async () => {} },
     });
     const { structuredContent, isError } = await tool.call(
-      { about: "waits" },
+      { about: over.about ?? "waits" },
       { turn, requestId: "r" },
     );
-    return { ask: asked[0], places, told: structuredContent, isError };
+    return {
+      kept,
+      ask: asked[0],
+      notesRead,
+      places,
+      told: structuredContent,
+      isError,
+    };
   }
   const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
   const inDm = () => turnOf({ place: { kind: "dm", personUserId: userId } });
@@ -407,5 +508,33 @@ describe("conversationStatusTool", () => {
   test("[보안] a turn that can no longer keep what it read is told nothing", async () => {
     const { ask, isError } = await askedIn(turnOf(), { ended: true });
     expect([ask, isError]).toEqual([undefined, true]);
+  });
+
+  test("[보안] the posts an address it is told rests on are kept as read, and else it is told none", async () => {
+    const about = "session";
+    const { kept, told } = await askedIn(turnOf(), { about });
+    expect(kept).toEqual([placeSource(SAID)]);
+    expect(JSON.stringify(told)).toContain("told.example");
+    const late = await askedIn(turnOf(), { about, keeps: false });
+    expect([late.isError, late.told]).toEqual([true, undefined]);
+    // Of one it is not told, there is nothing to keep.
+    const shut = await askedIn(turnOf(), { about, open: false });
+    expect(shut.kept).toEqual([]);
+    expect(JSON.stringify(shut.told)).not.toContain("told.example");
+  });
+
+  test("[보안] a DM's turn told what a wait was noted with is taken to know the notes", async () => {
+    const turn = inDm();
+    const read = async (note?: string | null, of = turn) =>
+      (
+        await askedIn(of, {
+          audiences: alone,
+          ...(note !== undefined && { note }),
+        })
+      ).notesRead;
+    expect(await read("ask about May again")).toEqual([turn.turnId]);
+    expect(await read(null)).toEqual([]);
+    expect(await read()).toEqual([]);
+    expect(await read("ask about May again", turnOf())).toEqual([]);
   });
 });

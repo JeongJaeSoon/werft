@@ -294,7 +294,7 @@ export const turnSummarySchema = z.object({
   }),
   slack_late_answers: z.array(z.string().min(1)).min(1).optional().meta({
     description:
-      "The answers the agent gave on its own after the turn ended (`after_turn`) that were not posted to the Slack thread, as a day had passed since each was given: the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
+      "The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
   thread_posts_stopped: z.literal(true).optional().meta({
     description:

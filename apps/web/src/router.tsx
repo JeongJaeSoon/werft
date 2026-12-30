@@ -133,8 +133,8 @@ import {
   type SessionCleanupsSearch,
   sessionCleanupsSearch,
 } from "./routes/session-cleanups.tsx";
+import { SessionDetailScreen } from "./routes/session-detail-screen.tsx";
 import {
-  SessionDetailScreen,
   type SessionSearch,
   type SessionsSearch,
   sessionSearch,

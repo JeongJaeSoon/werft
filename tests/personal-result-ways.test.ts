@@ -149,6 +149,10 @@ const FIGURES = "no words";
 
 const READER_WAYS: Record<string, string> = {
   "checkpoints/checkpoint-store.ts": ITSELF,
+  "conversations/dm-talk-reads.ts": SEEN,
+  // The threads its person sees, told to that person's DM.
+  "conversations/talk-messages.ts": SEEN,
+  "handoffs/handoff-ends.ts": "the session that handed the work over",
   "conversations/find-work.ts": SEEN,
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
@@ -188,6 +192,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/turn-timing.ts": FIGURES,
   "sessions/worker-unit-of-work.ts": ITSELF,
   "surface/bot-talk-facts.ts": ITSELF,
+  // Which event the answer was, and nothing in it.
+  "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
 };
@@ -306,7 +312,7 @@ test("each file that reads what a session said is listed with whom it is read fo
       ({ path, text }) =>
         /^(?:[\w-]+\/)+?src\//.test(path) &&
         !/\/(?:testing|node_modules|dist)\//.test(path) &&
-        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\blastTextOfTurn\(/.test(
+        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\bfinalAnswers\(|\blastTextOfTurn\(/.test(
           text,
         ),
     )

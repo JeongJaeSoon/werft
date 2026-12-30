@@ -138,7 +138,8 @@ const laterTurn = (
       JOIN conversation_turns tt ON tt.topic_id = tp.id
       WHERE tp.agent_id = ${row}.agent_id
         AND tp.slack_channel_id = ${row}.channel_id
-        AND tp.slack_thread_ts = ${row}.thread_ts
+        AND (tp.slack_thread_ts = ${row}.thread_ts
+          OR (tp.floor AND ${row}.thread_ts = ''))
         AND tt.created_at > ${row}.created_at) END`;
 
 // Whether what row `row` says was said: it is up, or, for a direct message's

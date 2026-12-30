@@ -237,7 +237,7 @@ export function awaitingOfSession(db: Database) {
 
 /** What a session's row says it is doing, given the kinds of request it waits on. */
 export function sessionStanding(
-  row: typeof sessions.$inferSelect,
+  row: Pick<typeof sessions.$inferSelect, "status" | "pauseReason">,
   awaiting: NonNullable<SessionSummary["awaiting"]>,
 ) {
   const status = publicStatus(row.status, awaiting.length > 0);
@@ -426,6 +426,13 @@ export function answerableInParkedTurn(
       ),
     );
 }
+
+/**
+ * The same, for any parked turn of the session. `sessionId` names no column of
+ * a `sessions` row: this statement has one of its own.
+ */
+export const answerableParked = (db: Database, sessionId: SQL) =>
+  answerableInParkedTurn(db, sql`${pendingRequests.turnId}`, sessionId);
 
 /**
  * What a client can answer now, for a statement that joins the request's

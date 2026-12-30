@@ -25,8 +25,10 @@ interface Said {
   readonly id: string;
   /** Null for the agent's. */
   readonly by: string | null;
-  /** Null where the Slack message it came from was deleted. */
+  /** Null where the Slack message it came from was deleted, or `lost`. */
   readonly text: string | null;
+  /** Stands where all or part of an answer may have been lost. */
+  readonly lost?: true;
   readonly at: string;
 }
 
@@ -45,6 +47,17 @@ function saidIn(
       ...(turn.answered === null
         ? []
         : [{ id: `${index}:answered`, by: null, text: turn.answered, at }]),
+      ...(turn.answer_lost
+        ? [
+            {
+              id: `${index}:lost`,
+              by: null,
+              text: null,
+              lost: true as const,
+              at,
+            },
+          ]
+        : []),
     ];
   });
 }
@@ -74,7 +87,7 @@ function CarriedWords({
   );
   return (
     <ChatList aria-label={label}>
-      {said.map(({ id, by, text, at }) => {
+      {said.map(({ id, by, text, lost, at }) => {
         const look = looks.get(id);
         return (
           <li key={id} data-gap={look?.gap}>
@@ -102,7 +115,9 @@ function CarriedWords({
             >
               {text === null ? (
                 <span className="text-muted-foreground">
-                  {t("session.sourceDeleted")}
+                  {t(
+                    lost ? "session.carry.answerLost" : "session.sourceDeleted",
+                  )}
                 </span>
               ) : by === null ? (
                 <Markdown
@@ -200,7 +215,7 @@ export function CarriedConversation({
             </span>{" "}
             {said ? (
               <span className="whitespace-nowrap md:shrink-0">
-                {`· ${t("session.carry.count", { count: said.length })}`}
+                {`· ${t("session.carry.count", { count: said.filter(({ lost }) => !lost).length })}`}
               </span>
             ) : null}
           </span>

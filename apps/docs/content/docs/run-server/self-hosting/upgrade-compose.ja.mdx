@@ -36,7 +36,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-バンドルから checkout へ初回移行するときや LocalStack 定義が変わるときはコンテナが再作成される場合があります。`postgres` は `postgres-data` ボリュームが残りますが、メモリ上の LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）は再作成で bucket が空になるため、`upgrade` が writer を止めて未回収 checkpoint オブジェクトと、移したセッション記録・モデル呼び出しのファイルを状態ディレクトリの `upgrade-objects` へ退避し、再作成後に書き戻して re-pin します。空き容量不足で失敗した場合は何も再作成せず既存 release を再開します（`backup --stop` を取り直してください）。LocalStack bucket がすでに空なら `upgrade` は停止するため、`reseed` で復元する（[ローカル試験のよくある問題](/run-server/self-hosting/try-locally#자주-막히는-곳)）か `start` で checkpoint を放棄して進めます。移したセッション記録とモデル呼び出しは `start` では放棄されないため、`reseed` でのみ戻せます。AWS S3（`TEST_OPS_OBJECT_STORE=s3`）設置では不要です。
+バンドルから checkout へ初回移行するときや LocalStack 定義が変わるときはコンテナが再作成される場合があります。`postgres` は `postgres-data` ボリュームが残りますが、メモリ上の LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）は再作成で bucket が空になるため、`upgrade` が writer を止めて未回収 checkpoint オブジェクトと、移したセッション記録・モデル呼び出しのファイルを状態ディレクトリの `upgrade-objects` へ退避し、再作成後に書き戻して re-pin します。空き容量不足で失敗した場合は何も再作成せず既存 release を再開します（`backup --stop` を取り直してください）。LocalStack bucket がすでに空なら `upgrade` は停止し、バックアップから戻すコマンドを表示します。再起動の直前に `backup --stop` で取ったバックアップなら、`reseed` ですべて戻せます（[ローカル試験のよくある問題](/run-server/self-hosting/try-locally#자주-막히는-곳)）。ほかのバックアップなら、`stop` と `start` で checkpoint を放棄してから、`repin-moved-calls <backup-dir>` で移したセッション記録とモデル呼び出しを戻します。バックアップがなければ、`start` で checkpoint を放棄して進めます。移したファイルは `start` では放棄されず、`upgrade` が失ったものの一覧を表示して確認を求めます。AWS S3（`TEST_OPS_OBJECT_STORE=s3`）設置では不要です。
 
 ### 2. control-host → egress proxy → worker の順序 [#2-control-host--egress-proxy--worker-순서]
 
@@ -375,7 +375,7 @@ MCP サーバーをエージェントのアカウントだけで接続してい�
 2. コンソールで、移した日のモデル呼び出しが開けるかを確認します。このまま前のリリースを使い続けることもできます。
 3. もう一度アップグレードするには、同じ checkout で `v0.8.0` の release ファイルを指定して `upgrade` を実行します。
 
-内容が違うファイルや存在しないファイルが 1 つでもあれば、その名前を表示し、何も変更しません。そのファイルはこのコマンドでは元に戻せません。その後、前のリリースの `upgrade` が LocalStack をもう一度作り直すと同じことが起きるため、1 からやり直します。
+内容が違うファイルや存在しないファイルが 1 つでもあれば、その名前を表示し、何も変更しません。`v0.8.0` のこのコマンドでは、そのファイルは元に戻せません。`v0.8.0` より後のリリースでは、`repin-moved-calls <backup-dir>` がないファイルをバックアップから戻します。その後、前のリリースの `upgrade` が LocalStack をもう一度作り直すと同じことが起きるため、1 からやり直します。
 
 ##### `v0.6.21` にロールバックすると空に見えるもの [#moved-calls-v0621]
 

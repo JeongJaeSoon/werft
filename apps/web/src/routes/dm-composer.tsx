@@ -1,20 +1,22 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link as RouterLink, useRouter } from "@tanstack/react-router";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
-import type { PostDmMessageResponse } from "@werft-ai/contracts";
+import type { AgentListItem } from "@werft-ai/contracts";
 import { useAttachments, useWerft } from "@werft-ai/react";
+import { requestKeys } from "@werft-ai/react/blocks";
 import {
   Composer,
   filesUnavailable,
   useAttaching,
 } from "@werft-ai/react/components";
 import { Button, Link, Text } from "@werft-ai/ui";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { linkedAccountsQuery, queryKeysOf, scopedKey } from "../api/queries.ts";
 import { KEY_SERVICE_UNUSABLE } from "../api/retry.ts";
 import { DM_TEXT_MAX } from "../auth/limits.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { retryWaitMs, type SendFailure, sendFailure } from "./dm-state.ts";
+import { talkChanged } from "./dm-talk-data.ts";
 
 type SendState =
   | { readonly kind: "idle" }
@@ -30,11 +32,6 @@ type SendState =
 
 interface Draft {
   readonly text: string;
-  /**
-   * Where the text goes, set as its writing began (`topic: null` starts a
-   * topic), so a topic opened elsewhere meanwhile does not take it.
-   */
-  readonly into: { readonly topic: string | null } | null;
   readonly state: SendState;
   /**
    * The key a send that may have been kept went out under: the same text and
@@ -44,7 +41,6 @@ interface Draft {
   readonly kept: {
     readonly body: string;
     readonly files: string;
-    readonly topic: string | null;
     readonly id: string;
   } | null;
   /** After a 429 nothing goes out until this time (epoch ms). */
@@ -53,13 +49,12 @@ interface Draft {
 
 const EMPTY: Draft = {
   text: "",
-  into: null,
   state: { kind: "idle" },
   kept: null,
   waitUntil: null,
 };
 
-// One draft per caller, agent and place, kept in memory so leaving a topic
+// One draft per caller, agent and place, kept in memory so leaving a thread
 // and coming back finds it as it was.
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
@@ -87,8 +82,8 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
 }
 
 /**
- * Writes to the agent in the caller's own DM: into `topicId`, or a new topic
- * when it is null. While the agent takes no one-to-one conversations (`off`)
+ * Writes to the agent in the caller's own DM: into the thread `topicId`, or
+ * the talk itself when it is null. While the agent takes no one-to-one conversations (`off`)
  * a notice stands in its place; text written before it turned off stays
  * shown in the closed field. While its rollout is not on (`notOn`) the field
  * is closed under a line that says what sending would do, not the line a
@@ -97,34 +92,36 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
  * (`stopped`) the field is closed too, and the page's banner says why.
  */
 export function DmComposer({
-  agentId,
-  place,
+  agent,
   topicId,
+  over = null,
+  joined = false,
   off,
   notOn,
   budgetZero,
   stopped,
 }: {
-  readonly agentId: string;
-  /** Whose draft it is: the whole conversation's, a new topic's, or one topic's by id. */
-  readonly place: "stream" | "new" | (string & {});
+  readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly topicId: string | null;
+  /** Stands over the box; with `joined` the two are one card. */
+  readonly over?: ReactNode;
+  readonly joined?: boolean;
   readonly off: boolean;
   readonly notOn: boolean;
   readonly budgetZero: boolean;
   readonly stopped: boolean;
 }) {
   const { t, locale } = useI18n();
+  const agentId = agent.id;
   const { client, messages } = useWerft();
-  const attachments = useAttachments(`dm:${agentId}:${place}`);
+  const attachments = useAttachments(`dm:${agentId}:${topicId ?? "talk"}`);
   const attaching = useAttaching(attachments);
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const key = JSON.stringify(scopedKey(client, "dm-draft", agentId, place));
+  const key = JSON.stringify(
+    scopedKey(client, "dm-draft", agentId, topicId ?? "talk"),
+  );
   const draft = useSyncExternalStore(subscribe, () => drafts.get(key) ?? EMPTY);
   const { text, state } = draft;
-  const setState = (next: SendState) =>
-    updateDraft(key, (current) => ({ ...current, state: next }));
   const waiting = draft.waitUntil !== null && Date.now() < draft.waitUntil;
   useEffect(() => {
     if (draft.waitUntil === null) return;
@@ -145,82 +142,49 @@ export function DmComposer({
     [key],
   );
   // A refused send's line goes once the reads show its cause is over.
-  const [closed, setClosed] = useState({ off, budgetZero });
-  if (closed.off !== off || closed.budgetZero !== budgetZero) {
-    setClosed({ off, budgetZero });
-    if (
-      state.kind === "failed" &&
-      ((state.failure === "dmOff" && !off) ||
-        (state.failure === "budgetZero" && !budgetZero))
-    ) {
-      setState({ kind: "idle" });
-    }
-  }
+  useEffect(() => {
+    updateDraft(key, (current) =>
+      current.state.kind === "failed" &&
+      ((current.state.failure === "dmOff" && !off) ||
+        (current.state.failure === "budgetZero" && !budgetZero))
+        ? { ...current, state: { kind: "idle" } }
+        : current,
+    );
+  }, [key, off, budgetZero]);
 
   const send = async (body: string, fileIds: readonly string[]) => {
-    const { kept, into } = drafts.get(key) ?? EMPTY;
-    const topic = into === null ? topicId : into.topic;
+    const { kept } = drafts.get(key) ?? EMPTY;
     const files = fileIds.join();
     const id =
-      kept?.body === body && kept.files === files && kept.topic === topic
+      kept?.body === body && kept.files === files
         ? kept.id
         : crypto.randomUUID();
     updateDraft(key, (current) => ({
       ...current,
-      kept: { body, files, topic, id },
+      kept: { body, files, id },
       state: { kind: "sending" },
     }));
     try {
-      const sent = (await unwrap(
+      await unwrap(
         client.POST("/v1/agents/{id}/dm/messages", {
           params: { path: { id: agentId } },
           body: {
-            topic_id: topic,
+            topic_id: topicId,
             client_message_id: id,
             body,
             ...(fileIds.length > 0 ? { file_ids: [...fileIds] } : {}),
           },
         }),
-      )) as PostDmMessageResponse;
+      );
       attachments.sent(fileIds);
-      updateDraft(key, (current) => {
-        const more = current.text.trim() !== body;
-        return {
-          text: more ? current.text : "",
-          // What was typed on while it was sent goes after it.
-          into: more ? { topic: sent.topic_id } : null,
-          state: { kind: "sent" },
-          kept: null,
-          waitUntil: null,
-        };
-      });
-      void queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "dm-topics", agentId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "dm-topic", agentId, sent.topic_id),
-      });
-      const stream = queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "dm-messages", agentId),
-      });
-      if (place === "new") {
-        // Read first, so the conversation shown next ends in the new topic
-        // and the message after this one goes into it.
-        await stream;
-        // The caller may have gone elsewhere meanwhile.
-        const here = router.state.matches.at(-1);
-        if (
-          here?.routeId === "/authed/dm/$agentId" &&
-          here.params.agentId === agentId &&
-          here.search.new === true
-        ) {
-          void router.navigate({
-            to: "/dm/$agentId",
-            params: { agentId },
-            replace: true,
-          });
-        }
-      }
+      updateDraft(key, (current) => ({
+        // What was typed on while it was sent stays.
+        text: current.text.trim() === body ? "" : current.text,
+        state: { kind: "sent" },
+        kept: null,
+        waitUntil: null,
+      }));
+      void talkChanged(queryClient, client, agentId);
     } catch (error) {
       if (filesUnavailable(error)) attachments.lost(fileIds);
       const failure = sendFailure(error);
@@ -235,12 +199,7 @@ export function DmComposer({
       }));
       if (failure === "dmOff") {
         // The agent's setting changed: the reads show it is off.
-        void queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "dm-messages", agentId),
-        });
-        void queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "dm-topic", agentId),
-        });
+        void talkChanged(queryClient, client, agentId);
       }
       if (failure === "dmOff" || failure === "budgetZero") {
         void queryClient.invalidateQueries({
@@ -254,9 +213,19 @@ export function DmComposer({
   const failed = state.kind === "failed" ? state : null;
   const shut = off || notOn || budgetZero || stopped;
   if (off && text === "" && attaching.now.files.length === 0)
-    return <DmOffNotice />;
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        {over}
+        <DmOffNotice />
+      </div>
+    );
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-slot="dm-composer">
+    // biome-ignore lint/a11y/noStaticElementInteractions: the keys only move between the controls in it
+    <div
+      className="flex min-w-0 flex-col gap-2"
+      data-slot="chat-foot"
+      onKeyDown={requestKeys}
+    >
       {off ? (
         <DmOffNotice />
       ) : notOn ? (
@@ -270,71 +239,54 @@ export function DmComposer({
       ) : (
         <SlackUnlinked />
       )}
-      {place === "new" && !shut ? (
-        <Text
-          variant="meta"
-          data-slot="dm-new"
-          className="flex flex-wrap items-center gap-x-3"
-        >
-          {t("dm.composer.newTopic")}
-          <Link asChild underline="always">
-            <RouterLink
-              to="/dm/$agentId"
-              params={{ agentId }}
-              replace={true}
-              activeOptions={{ includeSearch: true, exact: true }}
-            >
-              {t("dm.composer.newTopicCancel")}
-            </RouterLink>
-          </Link>
-        </Text>
-      ) : null}
-      <Composer
-        disabled={shut || waiting}
-        withheld={
-          text.trim().length > DM_TEXT_MAX
-            ? t("dm.composer.tooLong", {
-                max: DM_TEXT_MAX.toLocaleString(locale),
-              })
-            : undefined
-        }
-        placeholder={t("dm.composer.placeholder")}
-        messages={{
-          label: t("dm.composer.label"),
-          send: t("dm.composer.send"),
-          keys: t("dm.composer.hint"),
-          queued: t("dm.composer.label"),
-        }}
-        value={text}
-        onValueChange={(next) =>
-          updateDraft(key, (current) => {
-            const written =
-              typeof next === "function" ? next(current.text) : next;
-            return {
+      <div className="flex min-w-0 flex-col">
+        {over}
+        <Composer
+          disabled={shut || waiting}
+          withheld={
+            text.trim().length > DM_TEXT_MAX
+              ? t("dm.composer.tooLong", {
+                  max: DM_TEXT_MAX.toLocaleString(locale),
+                })
+              : undefined
+          }
+          joined={joined}
+          placeholder={
+            topicId === null
+              ? t("dm.composer.placeholder", { name: agent.name })
+              : t("dm.talk.composer.thread")
+          }
+          messages={{
+            label: t("dm.composer.label"),
+            send: t("dm.composer.send"),
+            keys: t("dm.composer.hint"),
+            queued: t("dm.composer.label"),
+          }}
+          value={text}
+          onValueChange={(next) =>
+            updateDraft(key, (current) => ({
               ...current,
-              text: written,
-              into:
-                written === "" ? null : (current.into ?? { topic: topicId }),
+              text: typeof next === "function" ? next(current.text) : next,
               state:
                 current.state.kind === "sent"
                   ? { kind: "idle" }
                   : current.state,
-            };
-          })
-        }
-        onSend={send}
-        attaching={attaching}
-        pending={state.kind === "sending"}
-        error={
-          waiting
-            ? t("dm.composer.wait")
-            : failed
-              ? filesUnavailable(failed.error)
-                ? messages["attach.lost"]
-                : t(failureKey(failed.failure, failed.error))
-              : undefined
-        }
-      />
+            }))
+          }
+          onSend={send}
+          attaching={attaching}
+          pending={state.kind === "sending"}
+          error={
+            waiting
+              ? t("dm.composer.wait")
+              : failed
+                ? filesUnavailable(failed.error)
+                  ? messages["attach.lost"]
+                  : t(failureKey(failed.failure, failed.error))
+                : undefined
+          }
+        />
+      </div>
       {stopped && !off ? (
         <Text variant="meta" data-dm="stopped">
           {t("dm.composer.stopped")}

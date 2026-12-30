@@ -11,10 +11,10 @@ import {
   VisibleText,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { scopedKey } from "../api/queries.ts";
 import { useSentPress } from "../components/sent-press.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import type { Outcome } from "./dm-state.ts";
+import { talkChanged } from "./dm-talk-data.ts";
 
 /**
  * What the agent took a message to ask, for its person to start as it is or
@@ -54,13 +54,7 @@ export function TaskDraft({
           : "error.UNKNOWN";
       if (refused(t(why))) setFailed(why);
     }
-    await Promise.all(
-      ["dm-topic", "dm-messages"].map((read) =>
-        queryClient.invalidateQueries({
-          queryKey: scopedKey(client, read, agentId),
-        }),
-      ),
-    );
+    await talkChanged(queryClient, client, agentId);
     setBusy(false);
   };
   const open = draft.state === "open";

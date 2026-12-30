@@ -77,6 +77,10 @@ function routerOf(options: {
         calls.push(["findOrCreateThreadTopic", conversationId, thread]);
         return { id: "topic-1" } as never;
       },
+      findOrCreateFloorTopic: async (conversationId, place) => {
+        calls.push(["findOrCreateFloorTopic", conversationId, place]);
+        return "floor-1" as never;
+      },
     },
   });
   return { router, calls };
@@ -383,6 +387,37 @@ describe("the thread session router", () => {
       "conv-1",
       { teamId: "T1", channelId: "C1", threadTs: "1.0" },
     ]);
+  });
+});
+
+describe("a person's own talk with the agent", () => {
+  const agent = { workspaceId: "ws", agentId: "agent" };
+
+  test("is found in their DM's conversation, noted where Slack showed the message", async () => {
+    const { router, calls } = routerOf({});
+    const topic = await router.floorOf(
+      { dm: true, personUserId: "user-1", channelId: "D1" },
+      "T1",
+      agent,
+    );
+    expect(topic).toBe("floor-1" as never);
+    expect(calls[1]).toEqual([
+      "findOrCreateFloorTopic",
+      "conv-1",
+      { teamId: "T1", channelId: "D1" },
+    ]);
+  });
+
+  test("a channel has none", async () => {
+    const { router, calls } = routerOf({});
+    await expect(
+      router.floorOf(
+        { dm: false, personUserId: null, channelId: "C1" },
+        "T1",
+        agent,
+      ),
+    ).rejects.toThrow("Only a DM");
+    expect(calls.map(([call]) => call)).not.toContain("findOrCreateFloorTopic");
   });
 });
 

@@ -167,7 +167,7 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 | `team` | Creator and whoever is in the teams of `team_ids` now |
 | `private_channel` | Current private Slack channel members who can use the agent |
 
-A `workspace` session the responsible team sees belongs to the team that was responsible when it was shared. After the agent changes teams, that team keeps seeing it and the new one does not ([When the responsible team changes](/agents/permissions#change-team)).
+A `workspace` session the responsible team sees belongs to the team that was responsible when it was shared. After the agent changes teams, that team keeps seeing it and the new one does not ([When the responsible team changes](/agents/managers#change-team)).
 
 Send `share_scope` (`private` or `workspace`) when creating a session to open it with that scope; omitted, it is `workspace`. Only a value sent from a web sign-in is remembered as that person's next default (`session_defaults.share_scope` in `GET /v1/auth/me`). A value sent with an API key and a later scope change leave it as it was, and the server never fills a remembered value into a request that omits it.
 

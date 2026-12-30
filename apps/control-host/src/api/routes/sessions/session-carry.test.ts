@@ -30,10 +30,12 @@ import {
   type Database,
   deletedSources,
   events,
+  LOST_VERSION,
   memberTeamMembers,
   memberTeams,
   memoryFolders,
   sessionCarriedTurns,
+  sessionEventArchives,
   sessionShares,
   sessions,
   turns,
@@ -196,6 +198,30 @@ const ask = (id: SessionId, message: string) =>
     idempotencyKey: randomUUID(),
     body: { message, mode: "enqueue" },
   });
+
+/** The file storage lost the file every event of a session so far is in. */
+async function lose(id: SessionId) {
+  const moved = await db
+    .delete(events)
+    .where(eq(events.sessionId, id))
+    .returning();
+  const ids = moved.map((event) => Number(event.id));
+  const last = new Date(
+    Math.max(...moved.map(({ createdAt }) => createdAt.getTime())),
+  );
+  await db.insert(sessionEventArchives).values({
+    sessionId: id,
+    fromId: Math.min(...ids),
+    throughId: Math.max(...ids),
+    objectKey: "gone",
+    versionId: LOST_VERSION,
+    sha256: "0".repeat(64),
+    eventCount: ids.length,
+    bytes: 1,
+    lastCreatedAt: last,
+    lastOccurredAt: last,
+  });
+}
 
 /** One more thing asked of a session, and what the agent said to it. */
 async function saidIn(id: SessionId, asked: string, result: string) {
@@ -376,6 +402,43 @@ describe("what goes along", () => {
     );
     await restart(first as SessionId);
     expect(await wouldTake(world.asker, first)).toEqual([]);
+  });
+});
+
+describe("a turn whose answer may have been in a lost file", () => {
+  test("is told apart from one not answered: before, after, and carried on again", async () => {
+    await lose(source);
+    await ask(source, "Anything else?");
+    const last = await endLastTurn(db, source, "completed");
+    await db.delete(events).where(eq(events.turnId, last));
+
+    const told = await wouldTake(outsider, source);
+    const id = await carriedOn(await carry(outsider));
+    for (const items of [told, await carriedTurns(outsider, id)]) {
+      expect(
+        items.map((item) => [item.asked, item.answered, item.answer_lost]),
+      ).toEqual([
+        [ASKED, null, true],
+        ["Anything else?", null, undefined],
+      ]);
+    }
+
+    const gateway = testWorkerGateway(db, testCatalog());
+    const { worker } = await claimLaunch(db, gateway, id);
+    const { input } = await gateway.nextInput(worker.principal, worker.scope);
+    const lines = (input?.message ?? "")
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as { from: string; text: string });
+    expect(lines.map(({ from }) => from)).toEqual([
+      "person",
+      "platform",
+      "person",
+    ]);
+    expect(lines[1]?.text).toContain("lost records");
+
+    const again = await wouldTake(outsider, id);
+    expect(again[0]).toMatchObject({ asked: ASKED, answer_lost: true });
   });
 });
 

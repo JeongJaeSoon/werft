@@ -36,6 +36,7 @@ import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
+import { dmTalkJa } from "./dm-talk.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -51,6 +52,7 @@ import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
 import { managingTeamChangeJa } from "./managing-team-change.ts";
+import { mcpToolChangesJa } from "./mcp-tool-changes.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
@@ -516,10 +518,12 @@ export const ja: Record<MessageKey, string> = {
   ...flowJa,
   ...linkedJa,
   ...personalMcpJa,
+  ...mcpToolChangesJa,
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...dmTalkJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,

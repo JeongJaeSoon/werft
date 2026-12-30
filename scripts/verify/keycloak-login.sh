@@ -163,7 +163,8 @@ ok
 step=kc-enable
 B open "$PAGE/$PID" >/dev/null || fail "open the provider"
 click "켜기"
-expect_text main "켰습니다."
+# What a press came to is said over the page's foot, outside main, for 4 s.
+expect_text '[data-slot=toast]' "켰습니다."
 click "규칙 바꾸기"
 type_in '[name="allowed_domains"]' acme.example
 click "저장"

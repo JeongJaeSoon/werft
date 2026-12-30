@@ -3,6 +3,13 @@ export {
   queueAchievementJudgment,
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export {
+  addressRequestOf,
+  addressRequestsOf,
+  refusedInTurns,
+  type StoredAddressRequest,
+  toldInTurns,
+} from "./address-requests.ts";
 export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,
@@ -14,6 +21,7 @@ export {
   type ArchivedObjectSource,
   type ArchiveObjectStore,
   createArchiveCache,
+  LOST_VERSION,
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";
@@ -24,6 +32,8 @@ export {
 } from "./asked-slack-scopes.ts";
 export {
   askedPost,
+  doneForMessage,
+  doneWithMessage,
   otherWorkSince,
   workGoing,
   workStopped,
@@ -120,6 +130,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
   HandedInput,
@@ -193,9 +204,13 @@ export {
   actionableOfSession,
   actionableOfTurn,
   answerableInParkedTurn,
+  answerableParked,
   answerableRequest,
   awaitingInputAt,
+  awaitingOfSession,
   sessionNeedsInput,
+  sessionStanding,
+  takesAnswers,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -275,6 +290,9 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  kindOfRequest,
+  privateChannelOf,
+  publicChannelOf,
   repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,
@@ -320,6 +338,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -341,6 +360,7 @@ export {
   lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
+  turnAskedUnderKey,
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
@@ -364,6 +384,7 @@ export {
   standaloneSession,
   syncTaskClosing,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "./session-parent-commands.ts";
 export {
@@ -403,7 +424,10 @@ export {
   handedInVain,
   heldWithTurn,
   sessionRests,
+  takenOut,
   takesSetAside,
+  undoing,
+  wordsAfterStop,
 } from "./session-rest.ts";
 export {
   idleSince,
@@ -503,6 +527,7 @@ export {
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
+  finalAnswers,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,

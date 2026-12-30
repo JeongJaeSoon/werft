@@ -293,11 +293,14 @@ describe("나만 보는 세션", () => {
     expect(go.getAttribute("href")).toBe(`/sessions/${SESSION_ID}/carry`);
   });
 
-  test("담당 팀에 속하지 않으면 팀 세션으로 가는 길이 없다", async () => {
+  test.each([
+    ["담당 팀에 속하지 않으면", "not_in_team"],
+    ["1:1 대화에서 연 세션이라 나만 보면", "stays_private"],
+  ])("%s 팀 세션으로 가는 길이 없다", async (_, team_refused) => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       await routes(
-        { carry_on: { private_refused: null, team_refused: "not_in_team" } },
+        { carry_on: { private_refused: null, team_refused } },
         { scope: "private" },
       ),
     );
@@ -348,6 +351,30 @@ describe("이어 하는 새 세션", () => {
     expect(posts(api).map((call) => call.body)).toEqual([
       { message: "이어서 봐 줘", share_scope: "private" },
     ]);
+  });
+
+  test("답을 잃은 턴은 그렇게 말하고, 답하지 않은 턴에는 그런 말이 없으며, 메시지로 세지 않는다", async () => {
+    const lost = "이 답의 전부나 일부가 들었을 수 있는 파일을 잃었습니다";
+    const items = [
+      { ...turn, answered: null, answer_lost: true },
+      { ...turn, asked: "둘째 부탁", answered: null },
+    ];
+    renderAt(`/sessions/${SESSION_ID}/carry`, {
+      ...(await routes(viewer)),
+      [`GET ${PATH}/carry`]: () => json(200, { items }),
+    });
+    const said = await screen.findByText(new RegExp(lost));
+    const lines = [...(said.closest("ol, ul")?.children ?? [])].map(
+      ({ textContent }) => textContent ?? "",
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines.map((line) => line.includes(lost))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(lines[2]).toContain("둘째 부탁");
+    expect(document.body.textContent).toContain("메시지 2개");
   });
 
   test("에이전트 설정을 볼 수 없는 사람도 화면이 한 번 열린 뒤 그대로 있고, 글을 써서 새 세션을 연다", async () => {

@@ -973,8 +973,11 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
       engagement: "ids and times",
       conversation_turn: "an earlier turn of its topic, gone on from",
       open_proposal: "an earlier turn of its topic, gone on from",
+      talk_summary: "a DM's talk: none of a DM is open",
+      talk_message: "a DM's talk: none of a DM is open",
+      talk_thread: "a DM's talk: none of a DM is open",
     };
-    expect(Object.keys(from)).toHaveLength(5);
+    expect(Object.keys(from)).toHaveLength(8);
   });
 
   test("a row ties a session or a turn to another by only these columns", async () => {
@@ -1013,6 +1016,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "control_intents.target_turn_id",
         "conversation_calls.conversation_turn_id",
         "conversation_engagements.conversation_turn_id",
+        // A sign-in, no work session.
+        "conversation_inputs.web_session_id",
         "conversation_judgments.work_session_id",
         "handoff_lines.giver_session_id",
         "handoff_lines.giver_turn_id",

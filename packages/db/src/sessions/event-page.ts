@@ -1,9 +1,15 @@
+import { SessionServiceError } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { parseTurnSequence } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { events, turns } from "../schema.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { archivedRows } from "./session-event-archives.ts";
+import {
+  type ArchivedEventCache,
+  type archiveChunksAfter,
+  archivedRows,
+  chunkMayHoldTurn,
+} from "./session-event-archives.ts";
 
 // Exported so a test can EXPLAIN it: the work per page must stay bounded
 // by `limit` however long the session history is. The byte total is the
@@ -106,10 +112,40 @@ export async function pageTurnRowId(
   return turn?.id ?? null;
 }
 
-/** An archived line is the page's when no turn is asked for or it is that turn's. */
-export function lineOfPageTurn(line: string, turnRowId: number | undefined) {
-  return (
-    turnRowId === undefined ||
-    Number((JSON.parse(line) as { turn_id: unknown }).turn_id) === turnRowId
-  );
+/** The lines of a page that archived chunks hold, oldest first, up to `limit`. */
+export async function archivedPageLines(
+  db: Database,
+  sessionId: string,
+  chunks: Awaited<ReturnType<typeof archiveChunksAfter>>,
+  archive: () => ArchivedEventCache,
+  after: number,
+  limit: number,
+  turnRowId: number | undefined,
+): Promise<string[]> {
+  const page: string[] = [];
+  for (const chunk of chunks) {
+    if (page.length >= limit) break;
+    if (chunk.lostLine !== null) {
+      if (turnRowId === undefined) page.push(chunk.lostLine);
+      else if (await chunkMayHoldTurn(db, sessionId, chunk, turnRowId))
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "The file storage lost the events of this turn that were moved to it. They cannot be brought back.",
+          undefined,
+          { reason_code: "archived_events_lost" },
+        );
+      continue;
+    }
+    for (const { id, line } of await archive().lines(chunk)) {
+      if (
+        id > after &&
+        page.length < limit &&
+        (turnRowId === undefined ||
+          Number((JSON.parse(line) as { turn_id: unknown }).turn_id) ===
+            turnRowId)
+      )
+        page.push(line);
+    }
+  }
+  return page;
 }

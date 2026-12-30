@@ -125,7 +125,9 @@ export function ChatMessage({
           {author}
         </span>
         {time ? <span className="flex-none tabular-nums">{time}</span> : null}
-        {headed && place ? <span className="min-w-0">{place}</span> : null}
+        {headed && place ? (
+          <span className="flex min-w-0 self-center">{place}</span>
+        ) : null}
         {headed && source ? <span className={SHOWN}>{source}</span> : null}
       </header>
       {files && !filesAlone ? (

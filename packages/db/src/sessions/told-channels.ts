@@ -7,13 +7,16 @@ import { turnStopped } from "./turn-stopped.ts";
  * Keeps that the attempt's running turn is told what was said in `channels`,
  * null when which is not known: from then on its words go only where those
  * could be read, as of a session started with such words. Its own channel's
- * are nothing new there. The turn's row; null, and nothing kept, once it is
- * over.
+ * are nothing new there. Told what `staysPrivate`, the session does too. The
+ * turn's row; null, and nothing kept, once it is over.
  */
 export async function tellRunningSession(
   tx: Database,
   { sessionId, attemptId }: { sessionId: string; attemptId: string },
-  channels: readonly string[] | null,
+  {
+    channels,
+    staysPrivate,
+  }: { channels: readonly string[] | null; staysPrivate: boolean },
   channelOf: (conversationId: string) => Promise<string | null>,
 ): Promise<number | null> {
   const [session] = await tx
@@ -32,6 +35,12 @@ export async function tellRunningSession(
       ),
     );
   if (!session || !turn || (await turnStopped(tx, session, turn))) return null;
+  if (staysPrivate && !session.staysPrivate) {
+    await tx
+      .update(sessions)
+      .set({ staysPrivate: true })
+      .where(eq(sessions.id, sessionId));
+  }
   const own =
     session.parentConversationId === null
       ? null

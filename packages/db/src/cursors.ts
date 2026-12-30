@@ -93,6 +93,25 @@ export function decodeMicrosCursor(value: string): MicrosCursor {
   );
 }
 
+// A DM's threads page on (group, when, id), the group as its place in order.
+export type RankedCursor = MicrosCursor & { rank: number };
+
+export function encodeRankedCursor(cursor: RankedCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeRankedCursor(value: string): RankedCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.rank === "number" &&
+    [0, 1, 2].includes(parsed.rank) &&
+    typeof parsed.us === "string" &&
+    /^\d{1,20}$/.test(parsed.us) &&
+    uuidSchema.safeParse(parsed.id).success
+      ? { rank: parsed.rank, us: parsed.us, id: parsed.id as string }
+      : undefined,
+  );
+}
+
 // The audit log pages two tables on (at, kind, id), newest first. `at` is
 // the UTC text the reader renders, microseconds included.
 export type AuditCursor = {

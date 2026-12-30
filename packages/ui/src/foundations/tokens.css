@@ -357,6 +357,8 @@
       28%,
       var(--werft-layout-detail-panel-width)
     );
+    /* A talk's threads beside it, as the layout's grid column. */
+    --werft-layout-talk-threads-width: clamp(23.75rem, 36%, 30rem);
     /* A chat bubble's and an approval card's widest line, and the search dialog. */
     --werft-layout-message-width: 42.5rem;
     --werft-layout-command-width: 35rem;
