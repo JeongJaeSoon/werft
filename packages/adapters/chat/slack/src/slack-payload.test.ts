@@ -646,6 +646,8 @@ describe("Slack payload fixtures: cards", () => {
                 serverName: "linear",
                 threadTs: "1700.0001",
                 kind,
+                asked: "Sum up this week's issues",
+                movedOn: true,
                 connectUrl: "https://app.example/linked-accounts",
               }),
             ]),

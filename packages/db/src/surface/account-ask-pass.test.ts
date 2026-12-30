@@ -1219,13 +1219,48 @@ describe("work that stopped for want of an account", () => {
       expect(more).toEqual([]);
       expect(line).toMatchObject({
         slack_user_id: "U0MINJI",
-        connects: can ? { account, again: true } : null,
+        connects: can ? { account, again: true, server: "linear" } : null,
       });
       const goesOn = "다시 연결하면 이 일을 이어서 해요.";
       if (can) expect(line?.text).toContain(goesOn);
       else expect(line?.text).not.toContain(goesOn);
       // Whoever connects it, the work goes on.
       expect(await states()).toEqual([{ state: "waiting", account }]);
+    },
+  );
+
+  test.each([
+    ["a manager named on the agent", true],
+    ["a member", false],
+  ])(
+    "an agent's account nobody ever connected is told to %s who asked, with the way to connect it only where they can",
+    async (_name, can) => {
+      await run(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [WORKSPACE, MINJI],
+      );
+      if (can) {
+        await run(
+          "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+          [WORKSPACE, AGENT, MINJI],
+        );
+      }
+      const of = await threadSession();
+      await agentAccountIn();
+      await takes("{agent}");
+      await needs().waitFor({ ...of, server: "linear" });
+      expect(await lines()).toEqual([
+        expect.objectContaining({
+          kind: "notice",
+          slack_user_id: "U0MINJI",
+          text: can
+            ? "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요."
+            : expect.stringContaining("관리자"),
+          connects: can
+            ? { account: "agent", again: false, server: "linear" }
+            : null,
+        }),
+      ]);
     },
   );
 
@@ -2467,6 +2502,56 @@ describe("a question that waits for its person to connect the account", () => {
         )
       ).rows,
     ).toEqual([{ state: "open", offered: ["review", "decline"], a_day: true }]);
+  });
+
+  test("tells what the work was asked with, and whether the talk went on since", async () => {
+    const id = await waiting();
+    await connect();
+    const told = async () => {
+      const { asked, movedOn } = await dueOne();
+      return { asked, movedOn };
+    };
+    const ASKED = "what is on my calendar?";
+    expect(await told()).toEqual({ asked: ASKED, movedOn: false });
+    // The platform's own turn of the same work is no talk.
+    await run(
+      `INSERT INTO turns (session_id, sequence, asked_sequence, message, status, ended_at)
+       SELECT session_id, 2, 1, 'go on', 'completed', now() FROM mcp_account_asks WHERE id = $1`,
+      [id],
+    );
+    expect(await told()).toEqual({ asked: ASKED, movedOn: false });
+    await run("UPDATE turns SET asked_sequence = NULL WHERE sequence = 2");
+    expect(await told()).toEqual({ asked: ASKED, movedOn: true });
+    await run("DELETE FROM turns WHERE sequence = 2");
+    const topic = crypto.randomUUID();
+    for (const [seq, ts] of [
+      [1, "1700000000.000200"],
+      [2, "1700000000.000250"],
+    ]) {
+      expect((await told()).movedOn).toBe(false);
+      await run(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, 'T0ACME', 'C0ROOM', $5, 'user', $6, 1)`,
+        [WORKSPACE, AGENT, topic, seq, ts, JUN],
+      );
+    }
+    expect(await told()).toEqual({ asked: ASKED, movedOn: true });
+    await run("DELETE FROM conversation_inputs");
+  });
+
+  test("[보안] tells nothing of what the work was asked with once its post is deleted", async () => {
+    await waiting();
+    await connect();
+    await run(
+      `UPDATE turns SET sources = '{"direct":[{"team_id":"T0ACME","channel_id":"C0ROOM","ts":"1700000000.000200"}],"inherited":[]}'`,
+    );
+    expect((await dueOne()).asked).toBe("what is on my calendar?");
+    await run(
+      "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'C0ROOM', '1700000000.000200', now())",
+      [WORKSPACE],
+    );
+    expect((await dueOne()).asked).toBeNull();
+    await run("DELETE FROM deleted_sources");
   });
 
   test("is over a day after it was asked", async () => {

@@ -42,6 +42,10 @@ export type AccountAskDue = AccountAskPlace & {
    * use it is left to ask.
    */
   connectedSince: boolean;
+  /** What the work was asked with; null once a post it came from is deleted. */
+  asked: string | null;
+  /** Someone wrote to the agent in the thread since. */
+  movedOn: boolean;
 };
 
 /** What decides which card is shown, or none, read as it is decided. */

@@ -39,6 +39,8 @@ describe("the card a turn's requester alone sees", () => {
     serverName: "Linear",
     threadTs: "1700.0001",
     kind: "open" as McpAskCardKind,
+    asked: null,
+    movedOn: false,
     connectUrl: "https://app.example/settings/linked-accounts",
   };
   const said = (kind: McpAskCardKind, locale: "ko" | "en" | "ja" = "ko") => {
@@ -51,6 +53,23 @@ describe("the card a turn's requester alone sees", () => {
         .map((element) => JSON.parse(element.value ?? "")),
     };
   };
+
+  test("tells what was asked in one line, cut where it is long, with nothing in it that Slack reads", () => {
+    const lines = (over: Partial<Parameters<typeof slackMcpAskCard>[0]>) =>
+      slackMcpAskCard({ ...base, ...over }).text.split("\n");
+    expect(lines({ asked: "이번 주\n<!channel> 이슈" })[1]).toBe(
+      "부탁한 일: 이번 주 &lt;!channel&gt; 이슈",
+    );
+    expect(lines({ asked: "가".repeat(200) })[1]).toBe(
+      `부탁한 일: ${"가".repeat(79)}…`,
+    );
+    expect(lines({ movedOn: true })[1]).toBe("앞에 부탁한 일을 이어서 합니다.");
+    expect(lines({})).toHaveLength(2);
+    // Nothing starts by connecting.
+    expect(
+      lines({ kind: "connect", asked: "이슈", movedOn: true }),
+    ).toHaveLength(2);
+  });
 
   test.each([
     [
