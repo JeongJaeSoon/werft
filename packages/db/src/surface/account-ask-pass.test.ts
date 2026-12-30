@@ -18,6 +18,7 @@ import {
   callerFor,
   createConnectionWaitPass,
   type McpRefusedResult,
+  messageOrigin,
   readMessageOrigin,
   type SessionInputOrigin,
   SessionServiceError,
@@ -56,6 +57,7 @@ import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
+import { judgedTurnsOf } from "./withheld-files.ts";
 
 // A turn asked in a channel's thread that needs its person's own account
 // leaves a need; the need becomes a question to that person alone, once the
@@ -2038,6 +2040,84 @@ describe("work that stopped for want of an account", () => {
       );
       return of;
     }
+
+    test("[보안] what goes on by a connection, each time, goes with a deleted request that the work before it was told of", async () => {
+      const [TOLD, ASKED, LATER] = [300, 400, 500].map(
+        (n) => `1700000000.000${n}`,
+      ) as [string, string, string];
+      const of = await runnable();
+      const asks = async (ts: string) => {
+        const principal = await person(MINJI);
+        const { outcome } = await createPostgresSessionUnitOfWork(
+          db,
+        ).appendInputAtomic({
+          principal,
+          callerSubject: principal.subject,
+          sessionId: of.sessionId,
+          idempotencyKey: ts,
+          payloadHash: "p",
+          message: "and this",
+          limits: { storageLimitBytes: 1e15 },
+          channel: "slack",
+          origin: messageOrigin({
+            team_id: "T0ACME",
+            channel_id: "D0MINJI",
+            ts,
+            thread_ts: null,
+            permalink: null,
+          }),
+        } as unknown as Parameters<
+          ReturnType<
+            typeof createPostgresSessionUnitOfWork
+          >["appendInputAtomic"]
+        >[0]);
+        expect(outcome).toBe("accepted");
+      };
+      /** Turn `turn` stops for want of the account, which is then connected. */
+      const stopsAndGoesOn = async (turn: number) => {
+        await stop(of, "user", turn);
+        await ended(of);
+        await run("DELETE FROM workspace_mcp_connections");
+        await connect();
+        expect(await goOnWith({})).toEqual({ wentOn: 1 });
+      };
+      // The third is told of the second, whose work was not saved.
+      await asks(TOLD);
+      await run("UPDATE turns SET delivery_started_at = now()");
+      await asks(ASKED);
+      await run(
+        "UPDATE turns SET quoted_after = 1, quoted_through = 2 WHERE sequence = 3",
+      );
+      await stopsAndGoesOn(3);
+      await stopsAndGoesOn(4);
+      await ended(of);
+      await asks(LATER);
+      expect((await turns()).map(({ sequence }) => sequence)).toEqual([
+        2, 3, 4, 5, 6,
+      ]);
+      const goneWith = async (ts: string) => {
+        await run(
+          "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'D0MINJI', $2, now())",
+          [WORKSPACE, ts],
+        );
+        const judged = await judgedTurnsOf(db, of.sessionId);
+        await run("DELETE FROM deleted_sources");
+        return [...judged.turns].sort();
+      };
+      const each = async () => [
+        await goneWith(TOLD),
+        await goneWith(ASKED),
+        await goneWith(LATER),
+        await goneWith("1700000000.000900"),
+      ];
+      const expected = [[2, 3, 4, 5], [3, 4, 5], [6], []];
+      expect(await each()).toEqual(expected);
+      // Nothing of the wait or of how its message was taken is needed for it.
+      await client.exec(
+        "DELETE FROM mcp_connection_waits; DELETE FROM idempotency_keys; DELETE FROM receipts",
+      );
+      expect(await each()).toEqual(expected);
+    });
 
     test("that waits for nothing else stops it, and no connection goes on with it", async () => {
       const of = await runnable();

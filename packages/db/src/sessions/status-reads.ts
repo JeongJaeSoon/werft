@@ -20,6 +20,7 @@ import {
   turns,
 } from "../schema.ts";
 import { placedFor } from "./egress-bundle-match.ts";
+import { sourceKept } from "./pending-requests.ts";
 import { answerable, takesAnswers } from "./pending-status.ts";
 
 // What a session's agent reads of the session's own standing.
@@ -87,9 +88,13 @@ function whatOf(payload: unknown): string {
   return String(tool ?? asked ?? "a request");
 }
 
-/** The requests of the session a person can answer now, the oldest first. */
+/**
+ * The requests of the session a person can answer now, the oldest first: those
+ * the people's own list has, and none of a turn whose message was deleted.
+ */
 async function openApprovals(
   db: Database,
+  sources: Parameters<typeof sourceKept>[0],
   sessionId: string,
 ): Promise<StatusApproval[]> {
   const rows = await db
@@ -108,6 +113,7 @@ async function openApprovals(
         eq(pendingRequests.sessionId, sessionId),
         answerable(DB_NOW),
         takesAnswers(),
+        sourceKept(sources),
       ),
     )
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
@@ -179,13 +185,16 @@ const placedAddresses = (
     )
     .orderBy(egressBundleEntries.host, egressBundleEntries.port);
 
-export const sessionStatusReads = (db: Database) => ({
+export const sessionStatusReads = (
+  db: Database,
+  sources: Parameters<typeof sourceKept>[0],
+) => ({
   /** The latest things stopped in the session, the newest first. */
   told: (sessionId: string) => toldWhere(db, sessionId),
   toldById: (sessionId: string, id: string) => toldById(db, sessionId, id),
   deniedPorts: (sessionId: string, hosts: readonly string[]) =>
     deniedPorts(db, sessionId, hosts),
-  openApprovals: (sessionId: string) => openApprovals(db, sessionId),
+  openApprovals: (sessionId: string) => openApprovals(db, sources, sessionId),
   standing: (sessionId: string) => standingNow(db, sessionId),
   /** Every address placed for the agent, or for its whole workspace. */
   addresses: (agent: { workspaceId: string; agentId: string }) =>

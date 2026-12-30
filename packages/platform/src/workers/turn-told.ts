@@ -8,6 +8,18 @@ type TurnTold = Pick<
   "files" | "clock_note" | "memory_access" | "memory_folder"
 >;
 
+/** What is settled before a turn is handed out: a failure leaves it in line. */
+export async function readyForTurn(
+  deps: {
+    memory?: { settleReaders(sessionId: SessionId): Promise<unknown> };
+    sessionFiles?: WorkerSessionFiles;
+  },
+  sessionId: string,
+): Promise<void> {
+  await deps.memory?.settleReaders(sessionId as SessionId);
+  await deps.sessionFiles?.noteStored(sessionId as SessionId);
+}
+
 /**
  * What a turn is handed beside its message: its files, the time now, and what
  * it may do with the agent's memory.

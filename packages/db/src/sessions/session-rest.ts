@@ -202,9 +202,12 @@ export const waitsOut = (t: SQL) => sql`EXISTS (
             OR ${ofRoutine(sql.raw("c"))} OR ${allowed(sql.raw("c"))}
             OR ${undoing(sql.raw("c"))} END))`;
 
-/** Whether no hold stands once the queued turn `t` is handed out. */
-export const leavesNoRest = (t: SQL) => sql`
-  NOT EXISTS (SELECT 1 ${standingHolds(sql`${t}.session_id`)}
+/**
+ * Whether no hold stands once the queued turn `t` is handed out; with `before`,
+ * of one that was handed out then.
+ */
+export const leavesNoRest = (t: SQL, before?: SQL) => sql`
+  NOT EXISTS (SELECT 1 ${standingHolds(sql`${t}.session_id`, before)}
     AND NOT ${saidSince(t, sql.raw("d"))})`;
 
 /**
