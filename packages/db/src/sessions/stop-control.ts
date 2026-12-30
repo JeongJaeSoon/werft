@@ -32,6 +32,7 @@ import type { SessionStopParticipation } from "./emergency-stop.ts";
 import type {
   AccountWaitsParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
 } from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -145,6 +146,7 @@ export function createPostgresSessionStops(
     ContinuationSources &
     ContextRestartParticipation &
     AccountWaitsParticipation &
+    RemindersParticipation &
     HandingSessionParticipation & {
       /** Takes the session's open waits back for a person; how many. */
       waitsTakenBack(
@@ -161,6 +163,7 @@ export function createPostgresSessionStops(
     typeof participation.contextRestarted !== "function" ||
     typeof participation.handingSessionStopped !== "function" ||
     typeof participation.accountWaitsStopped !== "function" ||
+    typeof participation.remindersStopped !== "function" ||
     typeof participation.waitsTakenBack !== "function" ||
     typeof participation.waitsOpen !== "function"
   ) {
@@ -457,6 +460,7 @@ export function createPostgresSessionStops(
             target: [sessionStops.sessionId, sessionStops.idempotencyKey],
             set: did,
           });
+        await participation.remindersStopped(tx, sessionId);
         if (input.archived !== undefined) {
           if (
             running !== undefined &&

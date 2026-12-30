@@ -78,6 +78,7 @@ const REASON_LABEL = {
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
   restarted: "agent.followUps.reason.restarted",
+  work_stopped: "agent.followUps.reason.work_stopped",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 // The states the server turns off.
@@ -172,15 +173,18 @@ export const watchTitle = (t: Translate, watch: Watch): string =>
     ? waitTitle(t, watch.wait)
     : (watch.follow_up.note ?? t("agent.followUps.look"));
 
+/** Whether it is looked at again at its time, with nothing in between. */
+export const comesDue = ({ state, work_stopped }: FollowUp): boolean =>
+  state === "pending" && !work_stopped;
+
 export function followUpState(
   t: Translate,
   followUp: FollowUp,
 ): { readonly dot: StatusDotStatus; readonly label: string } {
+  const state = followUp.work_stopped ? "held" : followUp.state;
   return {
-    dot: followUp.state === "pending" ? "run" : "idle",
-    label: t(
-      labelOf(STATE_LABEL, followUp.state) ?? "agent.followUps.state.unknown",
-    ),
+    dot: comesDue(followUp) ? "run" : "idle",
+    label: t(labelOf(STATE_LABEL, state) ?? "agent.followUps.state.unknown"),
   };
 }
 
@@ -195,6 +199,8 @@ export function followUpSince(
   locale: Locale,
   followUp: FollowUp,
 ): readonly string[] {
+  // `held_at` is when it came due, not when the work was stopped.
+  if (followUp.work_stopped) return [t(REASON_LABEL.work_stopped)];
   const reason =
     followUp.end_reason && labelOf(REASON_LABEL, followUp.end_reason);
   const since = followUp.ended_at

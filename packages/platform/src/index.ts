@@ -270,6 +270,7 @@ export {
   followUpHold,
 } from "./conversations/follow-up-rules.ts";
 export * from "./conversations/follow-up-tool.ts";
+export * from "./conversations/held-replies.ts";
 export * from "./conversations/scheduled-work-tool.ts";
 export * from "./conversations/starter-questions.ts";
 export * from "./conversations/follow-up-turns.ts";

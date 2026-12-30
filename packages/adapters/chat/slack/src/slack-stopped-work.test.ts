@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
-import type { StoppedWork } from "@werft-ai/platform";
 import {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
+  type StoppedWork,
+  withoutHeldReplies,
+} from "@werft-ai/platform";
+import {
   heldOf,
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
@@ -518,6 +521,44 @@ describe("a turn's text with the replies a stop left unheard (94S-2520)", () => 
       text: "carry on",
       kept: 0,
     });
+  });
+
+  test.each([
+    ["a stop's", undefined],
+    ["a bot talk's", { more: false }],
+    ["a bot talk's cut short", { more: true }],
+  ])(
+    "%s replies come off again, and what the person wrote is left as it was",
+    (_, botTalk) => {
+      const quoted = withHeldReplies("carry on", held, botTalk).text;
+      for (const written of [
+        "carry on",
+        "two\n\nparagraphs\n",
+        // A person may paste what an earlier turn was told.
+        `look at this:\n${quoted}\nwhat was it?`,
+        quoted,
+      ]) {
+        const { text, kept } = withHeldReplies(written, held, botTalk);
+        expect(kept).toBe(2);
+        expect(withoutHeldReplies(text)).toBe(written);
+      }
+      const none = [
+        { ts: "2.0", body: "가".repeat(MESSAGE_MAX_BYTES), slackUserId: "U1" },
+      ];
+      expect(
+        withoutHeldReplies(withHeldReplies("carry on", none, botTalk).text),
+      ).toBe("carry on");
+    },
+  );
+
+  test("a message that carries none stays whole", () => {
+    for (const written of [
+      "carry on",
+      `why does it say "${HELD_REPLY_REFERENCE_LINE}"?`,
+      `${HELD_REPLY_REFERENCE_LINE}\n<<<DATA`,
+    ]) {
+      expect(withoutHeldReplies(written)).toBe(written);
+    }
   });
 
   test("none held, or none that fits: the post alone", () => {

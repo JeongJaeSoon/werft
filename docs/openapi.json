@@ -84122,7 +84122,8 @@
                         "waits_for_person",
                         "server_down",
                         "thread_quiet",
-                        "restarted"
+                        "restarted",
+                        "work_stopped"
                       ]
                     },
                     {
@@ -84163,6 +84164,10 @@
                       "type": "null"
                     }
                   ]
+                },
+                "work_stopped": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "asked_by": {
                   "oneOf": [
@@ -84359,7 +84364,8 @@
                       "waits_for_person",
                       "server_down",
                       "thread_quiet",
-                      "restarted"
+                      "restarted",
+                      "work_stopped"
                     ]
                   },
                   {
@@ -84400,6 +84406,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "work_stopped": {
+                "type": "boolean",
+                "const": true
               },
               "asked_by": {
                 "oneOf": [
@@ -84624,7 +84634,8 @@
                                 "waits_for_person",
                                 "server_down",
                                 "thread_quiet",
-                                "restarted"
+                                "restarted",
+                                "work_stopped"
                               ]
                             },
                             {
@@ -84665,6 +84676,10 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "work_stopped": {
+                          "type": "boolean",
+                          "const": true
                         },
                         "asked_by": {
                           "oneOf": [

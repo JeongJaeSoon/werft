@@ -7,7 +7,7 @@ import {
   slackUnheardReasonOf,
 } from "@werft-ai/contracts";
 import type {
-  FollowUpHoldReason,
+  FollowUpChainHold,
   FollowUpSetRefusal,
 } from "@werft-ai/contracts/follow-ups";
 import { plain } from "../repeat-run.ts";
@@ -116,7 +116,7 @@ export function followUpHold(
     now: number;
   },
   rearm: typeof WOKEN_TURN_REARM = WOKEN_TURN_REARM,
-): FollowUpHoldReason | null {
+): FollowUpChainHold | null {
   if (input.armedBy === "person") return null;
   if (followUpChainWaits(input.thread, rearm)) return "waits_for_person";
   if (followUpThreadQuiet(input.lastPersonAt, input.now)) return "thread_quiet";
@@ -181,6 +181,8 @@ export type FollowUpTry = {
   state: "running" | "decided" | "no_decision";
   /** Its row still waits in the line. */
   queued: boolean;
+  /** It decided what is not in its thread, or done, yet. */
+  underWay?: true;
   /** Why it ended with no decision, the turn's word or else the line's. */
   endReason: string | null;
 };
@@ -208,7 +210,10 @@ export function followUpNext(
   const again = (attempt: number): FollowUpNext =>
     inTime ? { do: "queue", attempt } : { do: "server_down" };
   if (last === null) return now < dueAt ? { do: "wait" } : again(1);
-  if (last.state === "decided") return { do: "woken" };
+  if (last.state === "decided") {
+    // Until then a stop of its thread's work may still take it back.
+    return { do: last.underWay ? "wait" : "woken" };
+  }
   if (last.state === "running" && last.queued) return { do: "wait" };
   return TIMED_OUT.has(last.endReason ?? "not_taken")
     ? again(last.attempt + 1)

@@ -24,6 +24,7 @@ import {
 import {
   allWatchesQuery,
   askerText,
+  comesDue,
   followUpSince,
   lineOf,
   useAskedByMe,
@@ -41,7 +42,7 @@ const NONE: readonly Watch[] = [];
 /** When a line goes on, or since when it stopped or ended, and why. */
 function whenOf(t: Translate, locale: Locale, watch: Watch): readonly string[] {
   if (watch.type === "follow_up") {
-    return watch.follow_up.state === "pending"
+    return comesDue(watch.follow_up)
       ? [
           t("agent.followUps.nextCheck", {
             time: formatTableDateTime(watch.follow_up.due_at, locale),
@@ -197,7 +198,7 @@ function useWatchCard(
         const { dot, label } = watchState(t, watch);
         const { slack_thread } = lineOf(watch);
         const next =
-          watch.type === "follow_up" && watch.follow_up.state === "pending"
+          watch.type === "follow_up" && comesDue(watch.follow_up)
             ? `${t("agent.followUps.nextReminder")} ${formatTableDateTime(watch.follow_up.due_at, locale)}`
             : whenOf(t, locale, watch).join(" · ");
         const button = turnOff.button(watch, manages);

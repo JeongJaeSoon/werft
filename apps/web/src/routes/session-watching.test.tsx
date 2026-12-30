@@ -117,6 +117,37 @@ describe("what a session watches", () => {
     ).toBe("/my-sessions?tab=watching");
   });
 
+  test.each([
+    ["not due yet", {}],
+    [
+      "due while it was stopped",
+      {
+        state: "held",
+        end_reason: "work_stopped",
+        held_at: "2026-12-17T00:00:00.000Z",
+      },
+    ],
+  ] as const)(
+    "a follow-up whose work was stopped, %s, says it goes with the next message, and can be turned off",
+    async (_, over) => {
+      renderAt(
+        PATH,
+        routes(
+          watchServer([followUp({ ...over, work_stopped: true }, SESSION.id)]),
+        ),
+      );
+      const [card] = within(await cards()).getAllByRole("article");
+      const words = card?.textContent ?? "";
+      expect(words).toContain("멈춤다시 말하면 그 말과 함께 전합니다");
+      expect(words).toContain("PR 리뷰가 달렸는지 본다");
+      expect(words).not.toContain("지켜보는 중");
+      expect(words).not.toContain("다음 리마인드");
+      expect(
+        within(card as HTMLElement).getAllByRole("button", { name: /끄기/ }),
+      ).toHaveLength(1);
+    },
+  );
+
   test("turning a follow-up off asks first and ends it; without the right there is no button", async () => {
     const mine = followUp({}, SESSION.id);
     const theirs = followUp(

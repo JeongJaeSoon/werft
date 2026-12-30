@@ -224,12 +224,14 @@ export const leavesNoRest = (t: SQL, before?: SQL) => sql`
  * Whether what turn `sequence` of `session` hung on outside is held: someone
  * who may stop that turn and no more stopped it, and since then nobody spoke
  * but people who neither did that, nor asked for the turn, nor may control the
- * session. The session itself rests on no such stop.
+ * session. The session itself rests on no such stop. With `word`, once that
+ * queued turn is handed out.
  */
 export const heldWithTurn = (
   db: Database,
   session: SQL,
   sequence: SQL,
+  word?: SQL,
 ) => sql<boolean>`EXISTS (
   SELECT 1 FROM (
     SELECT st.session_id, st.created_at AS held_at, st.held_by,
@@ -242,7 +244,8 @@ export const heldWithTurn = (
     AND NOT EXISTS (
       SELECT 1 FROM turns lt
       WHERE lt.session_id = d.session_id
-        AND lt.delivery_started_at > d.held_at
+        AND (lt.delivery_started_at > d.held_at
+          ${word === undefined ? sql`` : sql`OR lt.id = ${word}.id`})
         AND (NOT ${handedInVain(sql.raw("lt"))} OR ${leftToNext(sql.raw("lt"))})
         AND ${saidSince(sql.raw("lt"), sql.raw("d"))}
         AND EXISTS (
@@ -255,6 +258,22 @@ export const heldWithTurn = (
               OR (stopped.requester_kind = 'user'
                 AND writer.id::text = stopped.requester_id)
               OR ${controlledByWriter(db, sql`d.session_id`, sql`writer.id`)}))))`;
+
+/**
+ * Whether what the agent set for later in `session` waits for a person's next
+ * words, and starts nothing when it comes due: the session rests, or the stop
+ * was of the turn alone that set it, one of `setBy` (SQL: the sequences). With
+ * `word`, once that queued turn is handed out: what waits no more goes with it.
+ */
+export const waitsForWord = (
+  db: Database,
+  session: SQL,
+  setBy: SQL,
+  word?: SQL,
+) => sql<boolean>`(
+  ${word === undefined ? sessionRests(session) : sql`NOT (${leavesNoRest(word)})`}
+  OR EXISTS (SELECT 1 FROM (${setBy}) set_by (sequence)
+    WHERE ${heldWithTurn(db, session, sql`set_by.sequence`, word)}))`;
 
 /** Whether anything ever held the session: with nothing, no rest is judged. */
 export async function everHeld(

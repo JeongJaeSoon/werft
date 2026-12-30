@@ -760,6 +760,9 @@ export function createPostgresPendingRequests(
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("a denial needs the part of the work handed on");
   }
+  if (typeof sources.remindersStopped !== "function") {
+    throw new Error("a denial needs the part of the thread's reminders");
+  }
   if (typeof sources.withheldTurns !== "function") {
     throw new Error("the requests need which turns' files are withheld");
   }

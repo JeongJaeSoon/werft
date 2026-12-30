@@ -165,6 +165,7 @@ export async function sessionLifecycle(client: PGlite) {
     contextRestarted: async () => {},
     handingSessionStopped: async () => false,
     accountWaitsStopped: async () => 0,
+    remindersStopped: async () => {},
     waitsTakenBack: async () => 0,
     waitsOpen: async () => 0,
     stoppedOutside: async (_tx: Database, stop: OutsideStop) => {

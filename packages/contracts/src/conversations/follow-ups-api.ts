@@ -38,6 +38,12 @@ export const followUpItemSchema = z
     ended_at: timestampSchema.nullable(),
     /** When it was held; null unless `held`. */
     held_at: timestampSchema.nullable(),
+    /**
+     * Open, while a person's stop or refusal holds the work of its thread: it
+     * starts no turn, and is told with their next message once it is due. Left
+     * out otherwise.
+     */
+    work_stopped: z.literal(true).optional(),
     /** The person who asked first; only a Werft user is named. */
     asked_by: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("user"), user_id: userIdSchema }).strict(),

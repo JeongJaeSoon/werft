@@ -28,6 +28,7 @@ import {
 import {
   type allWatchesQuery,
   askerText,
+  comesDue,
   followUpSince,
   lineOf,
   useAskerNames,
@@ -151,7 +152,7 @@ function WatchItems({
               <span>
                 {watch.type === "wait" ? (
                   waitWhen(t, locale, watch.wait)
-                ) : watch.follow_up.state === "pending" ? (
+                ) : comesDue(watch.follow_up) ? (
                   <>
                     {t("agent.followUps.nextReminder")}{" "}
                     <b className="font-medium whitespace-nowrap text-foreground">

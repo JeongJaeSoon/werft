@@ -13,6 +13,7 @@ import type {
   UserId,
 } from "@werft-ai/contracts";
 import type {
+  FollowUpChainHold,
   FollowUpEndReason,
   FollowUpHoldReason,
   FollowUpState,
@@ -69,7 +70,7 @@ export type FollowUpArmInput = {
   afterMinutes: number;
   note: string;
   /** Kept for a person from the start, for this reason, and never due; null to wake. */
-  hold: FollowUpHoldReason | null;
+  hold: FollowUpChainHold | null;
   /** The lease the setting turn's runtime asks under. */
   holder: {
     runtimeId: ConversationRuntimeId;
@@ -246,9 +247,11 @@ export type FollowUpWake =
       reason: FollowUpDropReason;
       line: FollowUpLine | null;
     }
-  // Its chain of woken turns waits for a person: open still, and wakes no
+  // Its chain of woken turns waits for a person, or its thread's work was
+  // stopped, which its thread hears nothing of: open still, and wakes no
   // turn. With `dryRun`, as it would be held.
-  | { outcome: "held"; reason: FollowUpHoldReason; line: FollowUpLine | null }
+  | { outcome: "held"; reason: FollowUpChainHold; line: FollowUpLine | null }
+  | { outcome: "held"; reason: "work_stopped"; line: null }
   // Every condition held and nothing was to be written.
   | { outcome: "would_wake" }
   // The turn and its permit are written, or a turn its writer left unqueued
@@ -267,6 +270,11 @@ export type FollowUpListed = FollowUpRecord & {
   thread: { teamId: string; channelId: string; ts: string } | null;
   /** The newest session of its thread; null when it has none. */
   sessionId: SessionId | null;
+  /**
+   * Open, while a person's stop or refusal holds the work of its thread: it
+   * wakes no turn, and is told with their next words once it is due.
+   */
+  workStopped: boolean;
 };
 
 /**

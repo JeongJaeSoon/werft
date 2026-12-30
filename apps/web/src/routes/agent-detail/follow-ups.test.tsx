@@ -614,6 +614,17 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(row.textContent).not.toContain("다음 리마인드");
   });
 
+  test("a follow-up whose work was stopped says it goes with the next message, not when it is next", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() => page([followUp({ work_stopped: true })])),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain("멈춤");
+    expect(row.textContent).toContain("다시 말하면 그 말과 함께 전합니다");
+    expect(row.textContent).not.toContain("다음 리마인드");
+  });
+
   test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
     const theirs = { kind: "user", user_id: OTHER_ID } as const;
     renderAt(TAB, {
