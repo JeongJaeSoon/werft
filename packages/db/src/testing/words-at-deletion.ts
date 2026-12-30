@@ -226,6 +226,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
   package_versions: "registry name version",
+  // What GitHub's Dependabot says of the repository.
+  repository_dependabot_alerts: "repository_id packages",
   // What public registries and the repository's default branch hold.
   repository_lockfiles: "repository_id commit_sha versions checked_sha256",
   repository_vulnerable_packages:

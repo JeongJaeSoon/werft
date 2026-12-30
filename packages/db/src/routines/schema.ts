@@ -149,6 +149,11 @@ export const routines = pgTable(
     updatesRepositoryId: text("updates_repository_id").references(
       () => catalogRepositories.id,
     ),
+    // Whether its runs are told of what Dependabot found too. True only once
+    // an owner saved it having been told that its channel then reads of it.
+    includesDependabotAlerts: boolean("includes_dependabot_alerts")
+      .notNull()
+      .default(false),
     state: text().$type<RoutineState>().notNull(),
     pausedReason: text("paused_reason").$type<StoredPausedReason>(),
     // When a share of its channel last paused it: why it is paused, until it

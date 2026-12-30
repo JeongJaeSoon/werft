@@ -15,6 +15,7 @@ import {
   packageAllowances,
   packageUpdateSessions,
   packageVersions,
+  repositoryDependabotAlerts,
   repositoryLockfiles,
   repositoryVulnerablePackages,
   sessionPackageNotices,
@@ -131,6 +132,17 @@ const COLUMNS = {
       severity: "critical or high",
       fixed: "a public package's version",
       advisories: "public",
+    },
+  },
+  repository_dependabot_alerts: {
+    table: repositoryDependabotAlerts,
+    columns: {
+      workspaceId: "whose agents or sessions use the repository",
+      repositoryId: "of the catalog",
+      state: "one of DependabotAlertsState",
+      packages: "of the repository, for the workspace's owners",
+      triedAt: "time",
+      answeredAt: "time",
     },
   },
   package_update_sessions: {
