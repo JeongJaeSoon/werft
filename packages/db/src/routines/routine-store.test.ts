@@ -1652,7 +1652,7 @@ describe("routine store", () => {
     ]);
   });
 
-  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed and none of the words", async () => {
+  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed, when it ran before and runs since, and none of the words", async () => {
     const routine = await created({ nextRunAt: 1_900_000_000_000 });
     const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
       store.saveAudited(
@@ -1685,12 +1685,20 @@ describe("routine store", () => {
     expect(await store.find(world.workspaceId, routine.id)).toEqual(
       (timed as { routine: RoutineRecord }).routine,
     );
-    expect(
-      (await receiptsOf(routine.id)).map((one) => JSON.stringify(one)).sort(),
-    ).toEqual([
-      '{"operation":"edit_routine","result":{"changed":["name","instructions"]}}',
-      '{"operation":"edit_routine","result":{"changed":["schedule"]}}',
-    ]);
+    const receipts = await receiptsOf(routine.id);
+    expect(receipts).toHaveLength(2);
+    expect(receipts).toContainEqual({
+      operation: "edit_routine",
+      result: { changed: ["name", "instructions"] },
+    });
+    expect(receipts).toContainEqual({
+      operation: "edit_routine",
+      result: {
+        changed: ["schedule"],
+        before: { schedule: routine.schedule, time_zone: routine.timeZone },
+        after: { schedule: times.schedule, time_zone: "UTC" },
+      },
+    });
   });
 
   test("a run a person starts opens beside the next time, on or paused, once: with one open or a block it is refused with a failed receipt and no run", async () => {

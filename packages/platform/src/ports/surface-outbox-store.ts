@@ -1063,6 +1063,8 @@ export type SurfaceCardRendered =
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
+  // A routine's card: which of what it has shown.
+  | `card:${number}:${"open" | "done"}`
   // A reply's line of whom the work waits for, or that it names nobody.
   | `foot:${string}`;
 

@@ -209,7 +209,12 @@ export type RoutineRunPage = {
 };
 
 /** Who changed a routine, for the receipt the change writes with it. */
-export type RoutineAudit = { principal: Principal; receiptId: string };
+export type RoutineAudit = {
+  principal: Principal;
+  receiptId: string;
+  /** Asked of an agent in words: how it was done, for the receipt. */
+  asked?: Record<string, string>;
+};
 
 export type RoutineCreateAudit = RoutineAudit & {
   idempotencyKey: string;

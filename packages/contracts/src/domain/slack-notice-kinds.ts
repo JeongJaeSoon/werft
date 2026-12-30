@@ -373,6 +373,16 @@ export const SLACK_NOTICE_KINDS = {
   routineRunTokenMax: turn("stopped"),
   // The overnight digest is a card; its notice is only the row's name.
   "routine.digest": log("note"),
+  // A card too, drawn again from its row whenever it changes.
+  "routine.card": log("your_turn"),
+  routineCardNoRight: own("not_done"),
+  routineCardNotInChannel: own("not_done"),
+  routineCardChanged: own("not_done"),
+  routineCardOver: own("note"),
+  routineCardRunning: own("not_done"),
+  routineCardTimePast: own("not_done"),
+  routineCardUnlinked: own("your_turn"),
+  routineCardUnavailable: own("not_done"),
   "routine.not_done": turn("your_turn"),
   "routine.not_continued": own("not_done"),
   routineServerDown: log("not_done"),

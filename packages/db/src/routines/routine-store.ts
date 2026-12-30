@@ -21,6 +21,7 @@ import {
   type LookAroundStopStore,
   nextFailStreak,
   type Principal,
+  type RoutineAudit,
   type RoutineCreateInput,
   type RoutineRecord,
   type RoutineRunRead,
@@ -444,6 +445,27 @@ const receiptTarget = (routine: RoutineRecord) => ({
   resource: { kind: "routine", id: routine.id },
   workspace_id: routine.workspaceId,
 });
+
+const askedOf = ({ asked }: Pick<RoutineAudit, "asked">) =>
+  asked === undefined ? {} : { asked };
+
+/**
+ * When it ran before an edit and runs since, of one that changed that. Its name
+ * and instructions are named as changed and never quoted: they are people's
+ * words, and a receipt outlives those.
+ */
+function changedValues(
+  before: RoutineRecord,
+  after: RoutineRecord,
+  changed: readonly string[],
+) {
+  if (!changed.includes("schedule")) return {};
+  const values = ({ schedule, timeZone }: RoutineRecord) => ({
+    schedule,
+    time_zone: timeZone,
+  });
+  return { before: values(before), after: values(after) };
+}
 
 export function createPostgresRoutineStore(db: Database): RoutineStore {
   return {
@@ -1093,6 +1115,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               ...(routine.updatesRepositoryId !== null && {
                 updates_repository_id: routine.updatesRepositoryId,
               }),
+              ...askedOf(audit),
             },
           }),
           { ...scope, payloadHash: audit.payloadHash },
@@ -1143,7 +1166,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           operation: MOVE_OPERATIONS[move.to],
           resource: { kind: "routine", id: routine.id },
           workspaceId,
-          result: { state_before: before.state, state_after: routine.state },
+          result: {
+            state_before: before.state,
+            state_after: routine.state,
+            ...askedOf(audit),
+          },
         });
         return { routine, receiptId };
       }),
@@ -1240,7 +1267,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           workspaceId,
           result:
             audit.operation === "edit_routine"
-              ? { changed }
+              ? {
+                  changed,
+                  ...changedValues(before, routineOf(row), changed),
+                  ...askedOf(audit),
+                }
               : { changed: changed.length > 0 },
         });
         return { routine: routineOf(row), receiptId };
@@ -1270,7 +1301,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (block !== null) {
           await writeFailedReceipt(tx, audit.principal, {
             ...receipt,
-            result: { reason_code: block },
+            result: { reason_code: block, ...askedOf(audit) },
             error: {
               code: "AGENT_NOT_RUNNABLE",
               message: "No run of the routine opened",
@@ -1286,7 +1317,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             ${way.marks === undefined ? null : JSON.stringify(way.marks)}::jsonb)`);
         await writeSucceededReceipt(tx, audit.principal, {
           ...receipt,
-          result: { run_id: runId },
+          result: { run_id: runId, ...askedOf(audit) },
         });
         return { runId };
       }),

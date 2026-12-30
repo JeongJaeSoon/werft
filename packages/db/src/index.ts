@@ -1448,6 +1448,7 @@ export { createPostgresPostRemovalStore } from "./surface/post-removals.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export { createPostgresRoutineCardStore } from "./surface/routine-cards.ts";
 export {
   routineContinueKey,
   routineDigestKey,
