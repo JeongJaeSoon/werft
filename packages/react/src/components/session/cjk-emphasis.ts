@@ -38,9 +38,9 @@ const tokenize: Tokenize = function (this, effects, ok, nok) {
       if (sequence !== undefined) {
         const lone = sequence.end.offset - sequence.start.offset === 1;
         if (is(MARK, previous) && is(CJK, next)) {
-          const opener = events.findLast(
-            ([, token]) => token._open && inWord.has(token),
-          )?.[1];
+          const opener = events
+            .filter(([, token]) => token._open && inWord.has(token))
+            .at(-1)?.[1];
           sequence._close ||= !lone || (opener && !inWord.get(opener));
         }
         if (is(CJK, previous) && is(MARK, next)) {
