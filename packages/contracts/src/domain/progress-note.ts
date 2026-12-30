@@ -2,6 +2,8 @@
 export const PROGRESS_TEXT_MAX = 600;
 /** The longest name of one step: it shares a line with its number. */
 export const PROGRESS_STEP_TITLE_MAX = 120;
+/** The most steps a note may have: the list Slack draws holds no more. */
+export const PROGRESS_STEPS_MAX = 50;
 /** The longest name of what the work is blocked on: it shares one line. */
 export const PROGRESS_BLOCKED_ON_MAX = 40;
 

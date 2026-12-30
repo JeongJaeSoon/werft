@@ -3,6 +3,7 @@ import {
   PROGRESS_BLOCKED_ON_MAX,
   PROGRESS_STEP_STATE_VALUES,
   PROGRESS_STEP_TITLE_MAX,
+  PROGRESS_STEPS_MAX,
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
   WERFT_PROGRESS_TOOL,
@@ -48,6 +49,9 @@ const input = z.strictObject({
       }),
     )
     .min(1)
+    .refine((steps) => steps.length <= PROGRESS_STEPS_MAX, {
+      message: `At most ${PROGRESS_STEPS_MAX} steps: join those that belong together`,
+    })
     .describe(
       'The job in order, as those waiting would list it. Each title is short plain text for a person without the code open, such as "Find why payments run twice".',
     ),
@@ -64,6 +68,13 @@ const input = z.strictObject({
     'Only while something other than a person\'s answer keeps you from going on: the name of that thing in a few words, such as "staging connection". Leave it out once you can go on.',
   ),
 });
+
+/** A title as the plain text of one line: no list shows code or bold as such. */
+const plainTitle = (title: string) =>
+  title
+    .replace(/`|\*\*/g, "")
+    .replace(/\s+/g, " ")
+    .trim() || title;
 
 /**
  * The arguments with the `now` or `plan` of an earlier release as their one
@@ -88,7 +99,11 @@ export function progressPart(store: ProgressNoteStore): WerftMcpPart {
     name: WERFT_PROGRESS_TOOL,
     description: DESCRIPTION,
     input,
-    async call({ steps, ...said }, call) {
+    async call({ steps: listed, ...said }, call) {
+      const steps = listed.map(({ title, state }) => ({
+        title: plainTitle(title),
+        state,
+      }));
       const written = await store.write(
         call,
         maskAnswer({

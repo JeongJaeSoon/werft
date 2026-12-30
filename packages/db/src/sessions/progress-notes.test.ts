@@ -103,6 +103,29 @@ test("the steps come back as they were written, and an earlier release reads the
   expect(read?.steps).toBeUndefined();
 });
 
+test("a kept note holds nothing the outbox's jsonb refuses, whichever step it was in", async () => {
+  const [nul, half] = [String.fromCharCode(0), String.fromCharCode(0xd83d)];
+  for (const state of ["done", "now", "left"] as const) {
+    for (const odd of [nul, half]) {
+      const call = await runningTurn();
+      const said = `Read${odd} it`;
+      const steps = [
+        { title: said, state },
+        { title: "Fix 👍", state: "left" as const },
+      ];
+      expect(
+        await write(call, { ...NOTE, steps, now: said, learned: said }),
+      ).toBe(true);
+      const kept = await progressNoteOf(db, call.sessionId);
+      expect(kept?.steps?.map(({ title }) => title)).toEqual([
+        "Read\ufffd it",
+        "Fix 👍",
+      ]);
+      await client.query("SELECT $1::jsonb", [JSON.stringify(kept)]);
+    }
+  }
+});
+
 test("a secret in a note is not kept, and a note that could not be checked leaves the last one", async () => {
   const call = await runningTurn();
   const pat = fakeSecret("github-pat");

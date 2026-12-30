@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   PROGRESS_STEP_TITLE_MAX,
+  PROGRESS_STEPS_MAX,
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
   WERFT_PROGRESS_TOOL,
@@ -59,6 +60,43 @@ describe(WERFT_PROGRESS_TOOL, () => {
       [[{ title: "Retry three times.", state: "now" }], null],
       [[{ title: "checking staging", state: "now" }], "It retries once."],
     ]);
+  });
+
+  test("a title is plain text on one line, and is hidden as it then reads", async () => {
+    const { value } = fakeSecrets()[0] as { value: string };
+    const { write, written } = world();
+    const titles = [
+      "Run\n  `bun test`\tagain",
+      "**Fix** the __init__ file",
+      "```",
+      `Use ${value.slice(0, 8)}\`${value.slice(8)}`,
+    ];
+    await write({ steps: titles.map((title) => ({ title, state: "done" })) });
+    const shown = written[0]?.[1].steps?.map(({ title }) => title) ?? [];
+    expect(shown.slice(0, 3)).toEqual([
+      "Run bun test again",
+      "Fix the __init__ file",
+      "```",
+    ]);
+    expect(shown[3]?.includes(value)).toBe(false);
+  });
+
+  test("a list longer than Slack draws is refused, saying what to do", async () => {
+    const { write, written } = world();
+    const list = (length: number) => ({
+      steps: Array.from({ length }, (_, n) => ({
+        title: `Step ${n}`,
+        state: "left",
+      })),
+    });
+    const refused = await write(list(PROGRESS_STEPS_MAX + 1));
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain(
+      "At most 50 steps: join those that belong together",
+    );
+    expect(written).toEqual([]);
+    await write(list(PROGRESS_STEPS_MAX));
+    expect(written[0]?.[1].steps).toHaveLength(PROGRESS_STEPS_MAX);
   });
 
   test("[보안] no part keeps what looks like a secret", async () => {

@@ -1,6 +1,6 @@
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import type { ProgressNoteStore } from "@werft-ai/platform";
-import { maskForReader } from "@werft-ai/system";
+import { maskForReader, storable } from "@werft-ai/system";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionProgressNotes as notes, turns } from "../schema.ts";
@@ -40,7 +40,11 @@ export function createPostgresProgressNoteStore(
         if (turn === undefined) return false;
         // Throws for a note that could not be checked, which leaves the last
         // one: the agent is told and writes it again.
-        const { steps, ...words } = maskForReader(note);
+        const { steps, ...words } = maskForReader(
+          // The steps are stored as JSON, whose escapes hide from this write
+          // the characters the outbox's jsonb would refuse.
+          JSON.parse(JSON.stringify(note), storable) as ProgressNoteText,
+        );
         const said =
           steps === undefined
             ? words
