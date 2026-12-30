@@ -1,23 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { parseSettingsDocument, SecretKey } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema.ts";
-import {
-  providerConnections,
-  pushRequests,
-  receipts,
-  workspaces,
-} from "./schema.ts";
+import { providerConnections, workspaces } from "./schema.ts";
 import { writeSecretInTx } from "./secrets/secret-values.ts";
-import { createPostgresInstallationSettingsStore } from "./sessions/installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -264,91 +257,5 @@ integration("only stored credentials", () => {
       conflicts: [],
       needs_value: ["connection:imported"],
     });
-  });
-
-  // What v0.6 left on a repository whose App key it moved to a stored value.
-  test("setting the key a repository's binding was carried over from moves its push requests, and a late writer's rows are moved as they come", async () => {
-    const id = `carried-${randomUUID().slice(0, 8)}`;
-    const [from, to, other] = ["from", "to", "other"].map(
-      (name) => `sha256:${name}-${id}`,
-    ) as [string, string, string];
-    await pool.query(
-      `INSERT INTO catalog_repositories (id, owner, name, url, branch, auth_kind, auth, credential_source, source, carried_binding)
-       VALUES ($1, 'acme', $1, 'https://git.example.invalid/acme/' || $1 || '.git', 'main', 'github_app_explicit', $2, 'stored', 'import', $3)`,
-      [
-        id,
-        JSON.stringify({
-          kind: "github_app",
-          app_id: 7,
-          installation_id: 70,
-          stored: `repository:${id}`,
-        }),
-        JSON.stringify({ from, to }),
-      ],
-    );
-    // As a row is written, or as one from before the binding was carried.
-    const push = async (binding: string, triggers: "on" | "off") => {
-      const [pushId, sessionId, receiptId] = [
-        randomUUID(),
-        randomUUID(),
-        randomUUID(),
-      ];
-      await db.insert(receipts).values({
-        id: receiptId,
-        ownerId: "owner",
-        operation: "create_push_request",
-        targetRef: { session_id: sessionId },
-      });
-      await db.transaction(async (tx) => {
-        await tx.execute("SET LOCAL session_replication_role = replica");
-        await tx.insert(schema.sessions).values({
-          id: sessionId,
-          ownerId: "owner",
-          repoUrl: `https://git.example.invalid/acme/${id}.git`,
-          branch: "main",
-          repositoryId: id,
-          checkpointRevision: 1,
-        });
-        if (triggers === "on") {
-          await tx.execute("SET LOCAL session_replication_role = DEFAULT");
-        }
-        await tx.insert(pushRequests).values({
-          id: pushId,
-          ownerId: "owner",
-          sessionId,
-          repositoryId: id,
-          checkpointRevision: 1,
-          gitCommit: "a".repeat(40),
-          targetBranch: `agent/${sessionId}`,
-          state: "requested",
-          requestedBy: { kind: "user", id: "u" },
-          requestReceiptId: receiptId,
-          repositoryBinding: binding,
-        });
-      });
-      return pushId;
-    };
-    const bindingOf = async (pushId: string) =>
-      (
-        await db
-          .select({ binding: pushRequests.repositoryBinding })
-          .from(pushRequests)
-          .where(eq(pushRequests.id, pushId))
-      )[0]?.binding;
-    const early = await push(from, "off");
-    const elsewhere = await push(other, "on");
-    expect(await bindingOf(early)).toBe(from);
-    expect(await bindingOf(await push(from, "on"))).toBe(to);
-
-    const appKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
-      .privateKey.export({ type: "pkcs8", format: "pem" })
-      .toString();
-    await createPostgresInstallationSettingsStore(db, KEY).putStoredValue(
-      { kind: "repository", id },
-      appKey,
-      null,
-    );
-    expect(await bindingOf(early)).toBe(to);
-    expect(await bindingOf(elsewhere)).toBe(other);
   });
 });

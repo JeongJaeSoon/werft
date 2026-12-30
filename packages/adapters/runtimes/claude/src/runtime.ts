@@ -6,6 +6,8 @@ import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import {
   type HookCallback,
   type Options,
+  type PostToolUseFailureHookInput,
+  type PostToolUseHookInput,
   type Query,
   query,
   type SpawnedProcess,
@@ -16,7 +18,9 @@ import {
   dependsOnFolder,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
+  EndedCommand,
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
@@ -55,6 +59,7 @@ import {
   runtimeEnvironment,
   validateRuntimeConfig,
 } from "./profile.ts";
+import { PROGRESS_TOOL, ProgressReminder } from "./progress-reminder.ts";
 import { askThrough, relayedToolDescriptions } from "./remote-mcp.ts";
 import {
   mountsHere,
@@ -195,14 +200,26 @@ const ENGINE_LANGUAGE_NAMES = {
 
 // Not a person's refusal: the platform could not record that the
 // checkpoint this turn waits on no longer holds once the tool runs.
-const ADMISSION_GUARD_REFUSED =
-  "The platform could not record that this tool is starting, so it was not run. This is not a user decision.";
+const ADMISSION_GUARD_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "That it was starting could not be recorded" },
+    next: "retry_later",
+  }),
+);
 
-const SKILL_SET_UNCONFIRMED =
-  "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+const SKILL_SET_UNCONFIRMED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the engine's skills are not those of the session" },
+  }),
+);
 
-export const RULES_NOT_LOADED =
-  "This session could not start: the permission rules that guard it could not be loaded, so no tool runs in it. This is not a user decision, and another tool or another try will be refused too. Tell the user, in the language you answer in, that the session could not start and that they should let their manager know.";
+export const RULES_NOT_LOADED = agentErrorJson(
+  agentError("SESSION_NOT_GUARDED", {
+    fill: { why: "the permission rules that guard it could not be loaded" },
+  }),
+);
+
+const TOOL_NOT_GIVEN = agentErrorJson(agentError("TOOL_NOT_GIVEN"));
 
 export function refusedFileNote(
   call: { tool_name: string; tool_use_id: string },
@@ -402,6 +419,22 @@ export function isWebFetchPreflightFailure(
   return tool === "WebFetch" && WEB_FETCH_PREFLIGHT_FAILURE.test(error);
 }
 
+/** What the engine says of a shell call that ended, whichever way it did. */
+function endedCommand(
+  input: PostToolUseHookInput | PostToolUseFailureHookInput,
+): EndedCommand {
+  const { stdout, stderr } = recordOf(
+    input.hook_event_name === "PostToolUse" ? input.tool_response : undefined,
+  );
+  const said =
+    input.hook_event_name === "PostToolUse" ? [stdout, stderr] : [input.error];
+  return {
+    command: String(recordOf(input.tool_input).command ?? ""),
+    output: said.filter((text) => typeof text === "string").join("\n"),
+    tookMs: input.duration_ms ?? 0,
+  };
+}
+
 const MONITOR_TOOL = "Monitor";
 /**
  * Every field of the engine's Monitor input that names what it watches.
@@ -409,8 +442,12 @@ const MONITOR_TOOL = "Monitor";
  * egress proxy like Bash. Any other source the engine opens itself.
  */
 export const MONITOR_SOURCE_FIELDS = ["command", "ws"] as const;
-export const MONITOR_SOURCE_REFUSED =
-  "Monitor watches a command's output only; other sources are not allowed here";
+export const MONITOR_SOURCE_REFUSED = agentErrorJson(
+  agentError("CALL_NOT_RUN", {
+    fill: { why: "Monitor watches only a command's output here" },
+    next: "fix_call",
+  }),
+);
 
 export function monitorSourceAllowed(input: Record<string, unknown>): boolean {
   return (
@@ -520,6 +557,7 @@ export function buildSdkOptions(
   // The engine runs PostToolUse or PostToolUseFailure for every call that ran
   // and none for one a rule refused.
   const notByRule = new Set<string>();
+  const progress = new ProgressReminder();
   const settle: HookCallback = async (input) => {
     if (!("tool_use_id" in input)) return {};
     notByRule.add(input.tool_use_id);
@@ -535,6 +573,12 @@ export function buildSdkOptions(
     ) {
       hooks.wakeupScheduled?.(input.tool_use_id, input.tool_response);
     }
+    if (
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === PROGRESS_TOOL
+    ) {
+      progress.noteWritten();
+    }
     if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
@@ -543,30 +587,23 @@ export function buildSdkOptions(
       isWebFetchPreflightFailure(input.tool_name, input.error)
         ? WEB_FETCH_PREFLIGHT_NOTE
         : undefined;
-    if (note === undefined) {
-      if (preflight === undefined) return {};
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PostToolUseFailure" as const,
-          additionalContext: preflight,
-        },
-      };
-    }
-    if (
-      input.hook_event_name !== "PostToolUse" &&
-      input.hook_event_name !== "PostToolUseFailure"
-    ) {
-      hooks.noteSettled?.(input.tool_use_id, false);
-      return {};
-    }
-    hooks.noteSettled?.(input.tool_use_id, true);
+    const ran =
+      input.hook_event_name === "PostToolUse" ||
+      input.hook_event_name === "PostToolUseFailure";
+    if (note !== undefined) hooks.noteSettled?.(input.tool_use_id, ran);
+    if (!ran) return {};
+    const under = [
+      note === undefined ? undefined : approverNote(note),
+      preflight,
+      input.tool_name === "Bash"
+        ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
+        : undefined,
+    ].filter((text) => text !== undefined);
+    if (under.length === 0) return {};
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name,
-        additionalContext:
-          preflight === undefined
-            ? approverNote(note)
-            : `${approverNote(note)}\n\n${preflight}`,
+        additionalContext: under.join("\n\n"),
       },
     };
   };
@@ -579,6 +616,7 @@ export function buildSdkOptions(
   ledger.onResult(() => {
     grants.turnEnded({ unprompted: ledger.endedUnprompted() });
     untold.clear();
+    progress.turnEnded();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
   if (config.classifierApproval === true) {
@@ -626,15 +664,17 @@ export function buildSdkOptions(
     // of it only then: until then the call waits on a person.
     ledger.refusalWaiting(input.tool_use_id, input.agent_id);
     const folder = folderOf(input.cwd);
-    const decision = await hooks.onPermission({
-      ...(folder === undefined ? {} : { folder }),
-      input: toolInput,
-      requestId: `permission-denied:${input.tool_use_id}`,
-      signal,
-      tool,
-      toolUseId: input.tool_use_id,
-      classifier,
-    });
+    const decision = await progress.waiting(
+      hooks.onPermission({
+        ...(folder === undefined ? {} : { folder }),
+        input: toolInput,
+        requestId: `permission-denied:${input.tool_use_id}`,
+        signal,
+        tool,
+        toolUseId: input.tool_use_id,
+        classifier,
+      }),
+    );
     if (decision.behavior === "deny" && decision.interrupt === true) {
       // Set aside for a park, not refused by anyone. The refusal is held
       // until the interrupt that comes beside it aborts this hook, so the
@@ -706,6 +746,12 @@ export function buildSdkOptions(
     for (const call of input.tool_calls) notByRule.delete(call.tool_use_id);
     if (blocked.length > 0) told.push(blockedNote(blocked));
     if (allowed.length > 0) told.unshift(allowedNote(allowed));
+    // The note is the main thread's to write.
+    const old =
+      input.agent_id === undefined && servedTools.has(PROGRESS_TOOL)
+        ? progress.due()
+        : undefined;
+    if (old !== undefined) told.push(old);
     if (told.length === 0) return {};
     return {
       hookSpecificOutput: {
@@ -736,7 +782,7 @@ export function buildSdkOptions(
         };
       };
       if (!permittedTools.has(tool)) {
-        return deny("Tool is outside the server allowlist", "not_permitted");
+        return deny(TOOL_NOT_GIVEN, "not_permitted");
       }
       // The call PreToolUse handed a person's allow to, after auto mode
       // refused the same call.
@@ -784,21 +830,23 @@ export function buildSdkOptions(
               : undefined;
         const limit = classifier && classifierLimitOf(classifier.reason);
         const folder = folders.get(options.toolUseID);
-        const decision = await hooks.onPermission({
-          ...(folder === undefined ? {} : { folder }),
-          input: toolInput,
-          requestId: options.requestId,
-          signal: options.signal,
-          tool,
-          toolUseId: options.toolUseID,
-          ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
-          ...(classifier === undefined ? {} : { classifier }),
-          ...(limit === undefined ? {} : { classifierLimit: limit }),
-          ...(granted === ELSEWHERE || heldAsk(options)
-            ? { held: true as const }
-            : {}),
-          ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
-        });
+        const decision = await progress.waiting(
+          hooks.onPermission({
+            ...(folder === undefined ? {} : { folder }),
+            input: toolInput,
+            requestId: options.requestId,
+            signal: options.signal,
+            tool,
+            toolUseId: options.toolUseID,
+            ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
+            ...(classifier === undefined ? {} : { classifier }),
+            ...(limit === undefined ? {} : { classifierLimit: limit }),
+            ...(granted === ELSEWHERE || heldAsk(options)
+              ? { held: true as const }
+              : {}),
+            ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
+          }),
+        );
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
           // Handed out only for a call whose key is this one.
@@ -887,10 +935,7 @@ export function buildSdkOptions(
                 "tool_name" in input &&
                 !permittedTools.has(input.tool_name)
               ) {
-                return deny(
-                  "Tool is outside the server allowlist",
-                  "not_permitted",
-                );
+                return deny(TOOL_NOT_GIVEN, "not_permitted");
               }
               if (
                 toolName === MONITOR_TOOL &&
@@ -936,6 +981,7 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
+              progress.toolStarted();
               const folder = folderOf(input.cwd);
               if (folder !== undefined) folders.set(input.tool_use_id, folder);
               // A person allowed this call once after auto mode refused it:

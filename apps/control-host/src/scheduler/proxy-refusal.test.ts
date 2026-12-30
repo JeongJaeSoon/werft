@@ -1,11 +1,26 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { proxyRefusalNotice } from "./proxy-refusal.ts";
 
-const see =
-  "See https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/upgrade-compose/#the-release-that-moves-the-worker-gateway-to-port-3200";
+const link =
+  "https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/upgrade-compose/#2-control-host--egress-proxy--worker-%EC%88%9C%EC%84%9C";
+const see = `See ${link}`;
 
 describe("proxyRefusalNotice", () => {
-  test("words each proxy refusal as before and points at the gateway port upgrade", () => {
+  test("points at a heading the upgrade page has", () => {
+    const page = readFileSync(
+      join(
+        import.meta.dir,
+        "../../../docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx",
+      ),
+      "utf8",
+    );
+    const anchor = decodeURIComponent(new URL(link).hash.slice(1));
+    expect(page).toContain(` [#${anchor}]\n`);
+  });
+
+  test("words each proxy refusal and points at the upgrade order", () => {
     expect(
       proxyRefusalNotice({ kind: "not_allowlisted", said: "HTTP 403" }),
     ).toBe(

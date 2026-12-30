@@ -237,7 +237,7 @@ describe("handing work on", () => {
   ] as const)("%s is no agent to hand to", async (_, agentId) => {
     const answer = await handOff({ agent_id: agentId() });
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain("no agent with that id");
+    expect(answer.text).toContain('"code":"not_found"');
     expect(await handedOn()).toEqual([]);
   });
 
@@ -248,7 +248,7 @@ describe("handing work on", () => {
     await makeReceiverPrivate(db, world);
     const listed = await call(HANDOFF_AGENTS_TOOL);
     expect(listed.text).not.toContain(world.receiver.agentId);
-    expect((await handOff()).text).toContain("no agent with that id");
+    expect((await handOff()).text).toContain('"code":"not_found"');
     expect(await handedOn()).toEqual([]);
   });
 
@@ -267,7 +267,7 @@ describe("handing work on", () => {
         deletedBy: idOf(world.asker),
       })
       .where(eq(agents.id, world.receiver.agentId as AgentId));
-    expect((await handOff()).text).toContain("no agent with that id");
+    expect((await handOff()).text).toContain('"code":"not_found"');
   });
 
   test("a person who lost their place here has nothing handed on for them", async () => {
@@ -277,7 +277,7 @@ describe("handing work on", () => {
       .where(eq(users.id, idOf(world.asker)));
     const answer = await handOff();
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain("may not start work here now");
+    expect(answer.text).toContain('"code":"asker_may_not_start"');
     expect(await handedOn()).toEqual([]);
   });
 
@@ -324,14 +324,14 @@ test("[보안] the receiver's worker is handed what the person's own session wit
 });
 
 describe("which turn hands work on", () => {
-  const refusedAs = async (says: string) => {
+  const refusedAs = async (code: string) => {
     for (const answer of [await handOff(), await call(HANDOFF_AGENTS_TOOL)]) {
       expect(answer.isError).toBe(true);
-      expect(answer.text).toContain(says);
+      expect(answer.text).toContain(`"code":"${code}"`);
     }
     expect(await handedOn()).toEqual([]);
   };
-  const NOT_A_PERSONS = "no person asked for this work";
+  const NOT_A_PERSONS = "no_person_asked";
 
   test.each([
     ["a routine's", "routine", { method: "routine" }],
@@ -365,9 +365,9 @@ describe("which turn hands work on", () => {
 
   test("one a wait or a follow-up woke does not, though a person began it", async () => {
     await asRequester("agent", woken("wait", "user"));
-    await refusedAs("not a person");
+    await refusedAs("started_by_a_wait");
     await asRequester("agent", woken("follow_up", "user"));
-    await refusedAs("not a person");
+    await refusedAs("started_by_a_wait");
     await asRequester("agent", woken("wait", "routine"));
     await refusedAs(NOT_A_PERSONS);
   });
@@ -449,7 +449,7 @@ describe("which turn hands work on", () => {
     "one that answers in a channel %s does not",
     async (_, channel) => {
       await answersIn(channel());
-      await refusedAs("another organization may read");
+      await refusedAs("shared_channel");
     },
   );
 
@@ -463,7 +463,7 @@ describe("which turn hands work on", () => {
       payloadHash: randomUUID(),
       targetTurnId: "1",
     });
-    await refusedAs("a person is stopping it");
+    await refusedAs("turn_over");
   });
 
   test("one whose session was started over does not", async () => {
@@ -474,13 +474,13 @@ describe("which turn hands work on", () => {
       idempotencyKey: randomUUID(),
       restart: true,
     });
-    await refusedAs("a person is stopping it");
+    await refusedAs("turn_over");
   });
 
   test("one that is over does not", async () => {
     await call(READ_HANDOFFS_TOOL);
     await giverDone();
-    await refusedAs("no turn is running here");
+    await refusedAs("turn_over");
   });
 });
 
@@ -537,7 +537,7 @@ test("the same said and answered three times waits for the person to write", asy
   // Woken by the third answer: no person wrote since the first turn.
   const answer = await handOff();
   expect(answer.isError).toBe(true);
-  expect(answer.text).toContain("Tell the person what is missing");
+  expect(answer.text).toContain('"code":"handoff_circles"');
   await giverDone();
   await nextTurn({
     requesterAuth: { method: "web_session", web_session_id: randomUUID() },

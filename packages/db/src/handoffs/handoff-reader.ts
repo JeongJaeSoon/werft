@@ -22,7 +22,7 @@ import {
   type SessionSourceParticipation,
   sessionCleanedUp,
 } from "../sessions/index.ts";
-import type { HandoffRow } from "./handoff-rows.ts";
+import { endReasonOf, type HandoffRow } from "./handoff-rows.ts";
 
 type ReceiverSession = NonNullable<HandoffView["receiver"]["session"]>;
 
@@ -110,7 +110,7 @@ function viewOf(
   return {
     id: handoff.id,
     state: handoff.state,
-    end_reason: handoff.endReason,
+    end_reason: endReasonOf(handoff),
     readable,
     title: readable ? handoff.title : null,
     giver: {

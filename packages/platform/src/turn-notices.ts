@@ -24,7 +24,7 @@ export function turnNotices(
 ): TurnNotice[] {
   const stand = (name: TurnNotice["name"]): TurnNotice["standing"] => {
     const standing = noticeStandingOf(RULE_OF[name], holds);
-    return standing === "muted" ? "over" : standing;
+    return standing === "went_on" || standing === "up" ? standing : "over";
   };
   const notices: TurnNotice[] = [];
   if (turn.status === "failed" && isCutOffTurnReason(turn.terminal_reason)) {

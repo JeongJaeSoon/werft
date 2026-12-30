@@ -1,4 +1,5 @@
 import {
+  type AccountNoticeItem,
   ANSWERABLE_PENDING_REQUESTS_MAX,
   answerTextRefusal,
   type EndingNoticeItem,
@@ -67,8 +68,11 @@ export function createPendingRequestService(deps: {
   stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
   /** The closed sessions whose unconfirmed work the caller is told of. */
   endingNotices?: { list(caller: Caller): Promise<EndingNoticeItem[]> };
+  /** What Slack asked the caller about an account. */
+  accountNotices?: { list(caller: Caller): Promise<AccountNoticeItem[]> };
 }) {
-  const { authorization, store, stoppedWaits, endingNotices } = deps;
+  const { authorization, store, stoppedWaits, endingNotices, accountNotices } =
+    deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
   // As `actor` is offered it: an allow for the whole session is more to give
@@ -244,6 +248,9 @@ export function createPendingRequestService(deps: {
         }),
         ...(endingNotices && {
           session_endings: await endingNotices.list(actor),
+        }),
+        ...(accountNotices && {
+          account_notices: await accountNotices.list(actor),
         }),
       };
     },

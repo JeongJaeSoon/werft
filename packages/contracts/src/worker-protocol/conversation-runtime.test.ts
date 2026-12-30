@@ -416,7 +416,6 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "beats_at_once",
       "memory_folders",
       "telemetry",
-      "left_out_tools",
       "engine_telemetry",
       "later_field",
     ]);
@@ -640,7 +639,6 @@ describe("the repository read tools a conversation turn carries", () => {
       "beats_at_once",
       "memory_folders",
       "telemetry",
-      "left_out_tools",
       "engine_telemetry",
     ]);
   });
@@ -762,7 +760,7 @@ describe("a read tool call", () => {
     conversationReadToolRequestSchema.safeParse({ ...lease(), ...body })
       .success;
 
-  test("one of the five read tools takes no argument, as a runtime before repository reads sends it", () => {
+  test("a read tool takes no argument, nor do the two an older runtime still names", () => {
     for (const tool of [
       "read_thread",
       "read_channel_summary",

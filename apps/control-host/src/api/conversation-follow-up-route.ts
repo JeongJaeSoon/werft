@@ -2,10 +2,13 @@ import {
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_RUNTIME_ROUTES,
   type ConversationRuntimeId,
+  type ConversationToolKind,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
+  conversationRefusalError,
   scheduledWorkToolArgsSchema,
 } from "@werft-ai/contracts";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import { conversationWaitToolArgsSchema } from "@werft-ai/contracts/conversation-waits";
 import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import {
@@ -38,10 +41,29 @@ type Runtime = {
   caller(context: Context<ApiEnvironment>): {
     token?: NonNullable<Parameters<FollowUpTool["call"]>[0]["token"]>;
   };
+  /** Where a refusal's screens are; null, the way there in words. */
+  consoleOrigin: string | null;
 };
 
 // A control host built without a tool sets none with it.
 const NO_TOOL = { outcome: "refused", reason: "tool_not_allowed" } as const;
+
+/** A tool's answer as it is sent: a refusal with what the model is told of it. */
+export function toldAnswer<Answered extends { outcome: string }>(
+  kind: ConversationToolKind,
+  answered: Answered,
+  consoleOrigin: string | null,
+): Answered & { error?: AgentError } {
+  if (!("reason" in answered) || typeof answered.reason !== "string") {
+    return answered;
+  }
+  const error = conversationRefusalError(
+    kind,
+    { ...answered, reason: answered.reason },
+    { consoleOrigin },
+  );
+  return { ...answered, error };
+}
 
 /** The status of a call whose turn is not, or no longer, its caller's. */
 function turnRefused(
@@ -63,7 +85,12 @@ function turnRefused(
   }
 }
 
-type ToolRoute = "/follow-up-tool" | "/wait-tool" | "/scheduled-work-tool";
+const KIND_OF_ROUTE = {
+  "/follow-up-tool": "follow_up",
+  "/wait-tool": "wait",
+  "/scheduled-work-tool": "scheduled_work",
+} as const satisfies Record<string, ConversationToolKind>;
+type ToolRoute = keyof typeof KIND_OF_ROUTE;
 type ToolCall = {
   runtimeId: ConversationRuntimeId;
   turnId: ConversationTurnId;
@@ -95,7 +122,11 @@ function registerToolRoute<Args>(
       const { request, response } = CONVERSATION_RUNTIME_ROUTES[path];
       const body = await parseJsonBody(context, request.extend({ args }));
       await runtime.ownProcess(context, body.runtime_id);
-      if (tool === undefined) return jsonWithSchema(context, response, NO_TOOL);
+      const told = <Answered extends { outcome: string }>(answer: Answered) =>
+        toldAnswer(KIND_OF_ROUTE[path], answer, runtime.consoleOrigin);
+      if (tool === undefined) {
+        return jsonWithSchema(context, response, told(NO_TOOL));
+      }
       const answered = await tool.call({
         runtimeId: body.runtime_id,
         ...runtime.caller(context),
@@ -110,7 +141,7 @@ function registerToolRoute<Args>(
         case "lease_expired":
           throw turnRefused(answered.outcome);
         default:
-          return jsonWithSchema(context, response, answered);
+          return jsonWithSchema(context, response, told(answered));
       }
     },
   );
@@ -142,8 +173,10 @@ export function registerHandoffToolRoute(
         CONVERSATION_RUNTIME_ROUTES["/handoff-tool"];
       const body = await parseJsonBody(context, request);
       await runtime.ownProcess(context, body.runtime_id);
+      const told = <Answered extends { outcome: string }>(answer: Answered) =>
+        toldAnswer("handoff", answer, runtime.consoleOrigin);
       if (handoffs === undefined) {
-        return jsonWithSchema(context, response, NO_TOOL);
+        return jsonWithSchema(context, response, told(NO_TOOL));
       }
       const answered = await handoffs.call({
         runtimeId: body.runtime_id,
@@ -160,7 +193,7 @@ export function registerHandoffToolRoute(
         case "lease_expired":
           throw turnRefused(answered.outcome);
         default:
-          return jsonWithSchema(context, response, answered);
+          return jsonWithSchema(context, response, told(answered));
       }
     },
   );

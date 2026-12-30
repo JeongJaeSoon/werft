@@ -416,26 +416,6 @@ describe("a card redrawn", () => {
     expectGuarded(said(card));
   });
 
-  test("a push card closed without a push", () => {
-    const card = slackSettledCard(
-      promptCard({
-        kind: "push",
-        repositoryId: "repo-1",
-        repositoryName: `acme/web @channel ${ELSE}`,
-        targetBranch: "agent/x",
-        gitCommit: "a".repeat(40),
-        state: "rejected",
-        endedUnsent: false,
-        decidedByUserId: null,
-      }),
-      guard,
-    );
-    if (card === null) throw new Error("a rejected push settles");
-    const text = said(card);
-    expect(text).not.toContain("@channel");
-    expect(text).not.toContain(ELSE);
-  });
-
   test("the settle pass guards in the claim's conversation scope", async () => {
     const claim = (id: string): SurfaceCardClaim => ({
       id,

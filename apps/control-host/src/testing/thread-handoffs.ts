@@ -15,12 +15,15 @@ import { followUpHeld } from "@werft-ai/db/testing/follow-ups";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   type ChannelReadStanding,
+  conversationWorkTool,
   createAgentService,
   createConversationHandoffTools,
+  createTurnPeople,
   HAND_OFF_TOOL,
 } from "@werft-ai/platform";
 import { asc, eq } from "drizzle-orm";
 import { slackHandoffWakes } from "../slack/handoff-wakes.ts";
+import { wireWorkFinding } from "../wiring/agent-status.ts";
 import { TEST_RUNTIMES, testCatalog } from "./catalog.ts";
 import {
   callTool as callSessionTool,
@@ -62,8 +65,26 @@ export async function threadHandoffs(w: WokenTurnWorld) {
     } as Omit<ChannelReadStanding, "found">,
   };
 
+  const turns = schema.createPostgresConversationReadToolStore(db);
+  const door = {
+    membership: async () => now.membership,
+    slackMembership: async () => now.membership,
+  };
   const tools = createConversationHandoffTools({
-    turns: schema.createPostgresConversationReadToolStore(db),
+    turns,
+    others: [
+      conversationWorkTool({
+        ...wireWorkFinding({
+          db,
+          events: schema.createPostgresSessionReader(db),
+          consoleOrigin: null,
+          readers: { settle: async () => {} },
+          authorization: databasePolicy(db),
+        }).deps,
+        turns,
+        people: createTurnPeople({ store: turns, door }),
+      }),
+    ],
     handing: schema.createPostgresConversationHandingStore(db),
     handoffs: storeOf(db),
     agents: createAgentService({
@@ -145,10 +166,7 @@ export async function threadHandoffs(w: WokenTurnWorld) {
         db,
         secretKey: w.secretKey,
         catalog: w.catalog,
-        door: {
-          membership: async () => now.membership,
-          slackMembership: async () => now.membership,
-        } as never,
+        door: door as never,
         sharingOf: async () => now.sharing,
         logger: w.logger,
         claimMs: MINUTE,

@@ -29,7 +29,10 @@ import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { messageGoesOnFromSave } from "./cut-turn-wait.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
-import type { HandingSessionParticipation } from "./handed-participation.ts";
+import type {
+  AccountWaitsParticipation,
+  HandingSessionParticipation,
+} from "./handed-participation.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -140,6 +143,7 @@ export function createPostgresSessionStops(
   participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
     ContinuationSources &
     ContextRestartParticipation &
+    AccountWaitsParticipation &
     HandingSessionParticipation & {
       /** Takes the session's open waits back for a person; how many. */
       waitsTakenBack(
@@ -155,6 +159,7 @@ export function createPostgresSessionStops(
     typeof participation?.queuedInputCancelled !== "function" ||
     typeof participation.contextRestarted !== "function" ||
     typeof participation.handingSessionStopped !== "function" ||
+    typeof participation.accountWaitsStopped !== "function" ||
     typeof participation.waitsTakenBack !== "function" ||
     typeof participation.waitsOpen !== "function"
   ) {
@@ -270,6 +275,10 @@ export function createPostgresSessionStops(
           });
         }
         const ownInputOf = writer.turnOnly();
+        const accounts = await participation.accountWaitsStopped(tx, {
+          sessionId,
+          askedBy: ownInputOf,
+        });
         // Its work stays stopped until the word it waits for (session-rest.ts).
         const holds =
           ownInputOf === null && !input.restart && input.archived === undefined;
@@ -409,7 +418,7 @@ export function createPostgresSessionStops(
             : heldBy !== null && !restedBefore
               ? await participation.waitsOpen(tx, sessionId)
               : 0;
-        const waits = Number(handedOnStopped) + given + outside;
+        const waits = Number(handedOnStopped) + given + outside + accounts;
         const result = {
           cancelled,
           waits,

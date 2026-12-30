@@ -48,9 +48,9 @@
 | `workspaces` | `access-control` | Musterrolle |
 | `agent_pull_request_settings` | `action` | Kiel |
 | `pull_requests` | `action` | Kiel |
-| `push_follow_ups` | `action` | Kiel |
-| `push_intents` | `action` | Kiel |
-| `push_requests` | `action` | Kiel |
+| `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
+| `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
+| `push_requests` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `session_pushes` | `action` | Kiel. 세션의 push가 보낸 브랜치와 태그 하나에 한 줄. 보내기 전에 적고, 답을 받지 못한 것은 나중에 GitHub에 물어 끝을 적는다. 그래도 모르면 사람이 끝낸다. 그 commit에서 PR을 열러 보낸 때도 여기에 적는다 |
 | `agent_activation_events` | `agents` | Kollegium |
 | `agent_releases` | `agents` | Kollegium |
@@ -77,6 +77,7 @@
 | `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각, digest를 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
+| `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받은 자기 작업의 id와 그 작업의 말이 오간 채널만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
@@ -103,6 +104,7 @@
 | `extension_attachments` | `extensions` | Takelage |
 | `extension_bundles` | `extensions` | Takelage |
 | `mcp_account_asks` | `extensions` | Takelage. 턴을 부른 사람에게만 Slack으로 묻는 MCP 계정 물음 한 건. 버튼 값은 이 줄의 id만 싣는다. 그 턴이나 서버가 지워지면 같이 지워진다 |
+| `mcp_connection_waits` | `extensions` | Takelage. 계정이 없거나 풀려 멈춘 턴 하나가 그 계정을 기다리는 일. 24시간 안에 연결되면 한 번만 이어서 한다. 세션이나 서버가 지워지면 같이 지워진다 |
 | `retired_catalog_mcp` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드는 이 표를 고치지 않고 읽기만 한다 |
 | `skill_default_installs` | `extensions` | Takelage |
 | `skill_git_sources` | `extensions` | Takelage |
@@ -244,6 +246,7 @@
 | `sessions` | `sessions` | Kiel |
 | `settings_generation` | `sessions` | Kiel |
 | `storage_usage` | `sessions` | Kiel. trigger가 쓴다(turn 접수의 저장 한도) |
+| `told_errors` | `sessions` | Kiel. Werft가 막은 것을 에이전트에게 말한 그대로 담는다(`sessions/told-errors.ts`). 셸 명령의 결과와 `get_status`가 읽는다 |
 | `tool_call_audits` | `sessions` | Kiel |
 | `tool_call_days` | `sessions` | Kiel |
 | `tool_call_outcomes` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |

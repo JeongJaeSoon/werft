@@ -12,7 +12,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { agentAccountOn } from "./surface-binding-record.ts";
+import { agentAccountOn } from "./channel-agent-account.ts";
 
 /**
  * What calls the server with `subject`'s connection now: the agents it is on

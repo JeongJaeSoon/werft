@@ -63,8 +63,9 @@ async function enqueueEndingDm(
           tells: notice.tells,
           text: [
             notice.text(locale),
-            ...notice.urls.map((url) => `${CHECK_ON_GITHUB[locale]}: ${url}`),
+            ...notice.urls.map((url) => `[${CHECK_ON_GITHUB[locale]}](${url})`),
           ].join("\n"),
+          ...(notice.urls.length > 0 && { own_links: notice.urls }),
           locale,
           approver_as: notice.as,
           ...(notice.memberOf === undefined
@@ -156,6 +157,12 @@ async function tellAtSave(
     tells: "save.waits",
     text: (locale) =>
       waitsAtSaveNoticeText(locale, { savedAt, work, named: inside }),
+    // Where the text links none of them, nor does the row name them.
+    links: inside
+      ? work.flatMap((item) =>
+          item.kind === "push" && item.url !== null ? [item.url] : [],
+        )
+      : [],
     dedupeKey: (_workspaceId, linkId) => waitsAtSaveDedupeKey(endingId, linkId),
   });
   return true;

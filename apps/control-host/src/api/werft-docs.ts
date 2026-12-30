@@ -21,6 +21,14 @@ export const WERFT_DOCS_DIR = join(
 export function installedWerftDocs(
   dir: string = WERFT_DOCS_DIR,
 ): Parameters<typeof docsPart>[1] {
+  if (dir !== WERFT_DOCS_DIR) return docsIn(dir);
+  installed ??= docsIn(dir);
+  return installed;
+}
+
+let installed: Parameters<typeof docsPart>[1] | undefined;
+
+function docsIn(dir: string): Parameters<typeof docsPart>[1] {
   const files = readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((path) => path.endsWith(".mdx"))
     .sort()

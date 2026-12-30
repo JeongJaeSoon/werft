@@ -7,7 +7,9 @@ import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
 import type { Reply } from "../credential-replies.ts";
+import { packageUnchecked } from "../credential-told.ts";
 import type { ProxyLogger } from "../logger.ts";
+import type { Told } from "../told-report.ts";
 import type { DefaultBranchVersions } from "./default-branch.ts";
 import {
   createPackageJudge,
@@ -21,17 +23,18 @@ import {
   askWholeDocument,
   cutoffOf,
   etagOf,
-  heldReply,
   type Listing,
   lockfileNote,
   MAX_PACKUMENT_BYTES,
-  maliciousReply,
+  maliciousError,
   npmListing,
+  packageRefusal,
   packumentPathOf,
   type ReleaseTimes,
   routeTarballs,
   tarballsFor,
   timeOf,
+  tooNewError,
 } from "./package-age.ts";
 import {
   AGED_REGISTRIES,
@@ -76,6 +79,8 @@ export type RegistryAt = { upstream: URL; at: Dialable; grant: EgressGrant };
 export type PackageSession = {
   onRefused(hold: Unowned<PackageHold>): void;
   onInstalled(install: Unowned<PackageInstall>): void;
+  /** Settled once the versions left out of a listing are kept as told. */
+  onWithheld(told: readonly Told[]): Promise<void>;
   defaultBranch(): Promise<DefaultBranchVersions | null>;
   /** Another registry of the route, asked for as the request's own was. */
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
@@ -97,8 +102,6 @@ type Judged = Exclude<Verdict, { kind: "take" }>;
 /** A package's name to record: a Go module's in one case, however asked. */
 const packageNameOf = ({ registry, name }: AgedRead) =>
   registry === "go" ? packageNameKey("Go", name) : name;
-
-const UNCHECKED = "the registry's package document could not be checked";
 
 /**
  * A registry's answers as the worker gets them: no version known to be
@@ -207,7 +210,10 @@ export function createPackageReads(
       });
       return reply(
         403,
-        "the packages route cannot tell which version this path reads",
+        packageUnchecked(
+          "which version this path reads cannot be told",
+          "fix_call",
+        ),
         "packages",
       );
     }
@@ -222,7 +228,9 @@ export function createPackageReads(
           gem === null
             ? reply(
                 502,
-                "the registry's index could not tell which gem this file is",
+                packageUnchecked(
+                  "the registry's index could not tell which gem this file is",
+                ),
                 "packages",
               )
             : judging(gem, about);
@@ -408,7 +416,12 @@ export function createPackageReads(
       package: read.name,
       too_large: tooLarge,
     });
-    return reply(502, UNCHECKED, "packages");
+    const why = "the registry's document of it could not be read";
+    return reply(
+      502,
+      packageUnchecked(why, "retry_later", read.name),
+      "packages",
+    );
   }
 
   function refuse(
@@ -427,7 +440,7 @@ export function createPackageReads(
         advisory_id: why.id,
       });
       session.onRefused({ ...about, advisoryId: why.id });
-      return maliciousReply({ registry, name, version }, why);
+      return packageRefusal(maliciousError({ name, version }, why), registry);
     }
     if (why.at === undefined || wait === null) {
       logger.warn("Credential route release age unknown", {
@@ -437,7 +450,11 @@ export function createPackageReads(
       return reply(
         // PyPI's index was read, and gives this file no time.
         registry === "pypi" ? 403 : 502,
-        `the release age of ${name}@${version} could not be confirmed`,
+        packageUnchecked(
+          "when it was published could not be confirmed",
+          "retry_later",
+          `${name}@${version}`,
+        ),
         "packages",
       );
     }
@@ -449,14 +466,14 @@ export function createPackageReads(
       min_release_age_days: wait.days,
     });
     session.onRefused({ ...about, publishedAt, minReleaseAgeDays: wait.days });
-    return heldReply(
+    const told = tooNewError(
       name,
       version ?? "",
       why.at,
       wait.days,
-      registry,
       `${lockfileNote(why.lockfile)}${note}`,
     );
+    return packageRefusal(told, registry);
   }
 
   /**
@@ -487,7 +504,11 @@ export function createPackageReads(
         return {
           refused: reply(
             403,
-            `PyPI's index of ${read.name} does not list this file`,
+            packageUnchecked(
+              "PyPI's index of it does not list this file",
+              "fix_call",
+              read.name,
+            ),
             "packages",
           ),
         };
@@ -591,11 +612,27 @@ export function createPackageReads(
     return releases;
   }
 
-  function logWithheld(
-    { read, judge, fields }: Context,
+  /**
+   * Told as well as logged: a client that asked for one of them says only
+   * that there is no such version.
+   */
+  async function tellWithheld(
+    { read, judge, fields, session }: Context,
     held: ReadonlyMap<string, Judged>,
-  ): void {
+  ): Promise<void> {
     if (held.size === 0) return;
+    const { name } = read;
+    const days = judge.wait?.days ?? 0;
+    const told = [...held].map(([version, why]) => {
+      const at = (why.kind === "young" ? why.at : undefined) ?? 0;
+      const error =
+        why.kind === "malicious"
+          ? maliciousError({ name, version }, why)
+          : tooNewError(name, version, at, days, lockfileNote(why.lockfile));
+      return { at, error, names: [name, version] };
+    });
+    // The newest are the ones that are asked for by their number.
+    told.sort((a, b) => b.at - a.at);
     const malicious = [...held].filter(([, why]) => why.kind === "malicious");
     logger.info("Credential route releases withheld", {
       ...fields,
@@ -605,6 +642,9 @@ export function createPackageReads(
       versions: [...held.keys()].slice(0, 20),
       ...(malicious.length === 0 ? {} : { malicious: malicious.length }),
     });
+    await session.onWithheld(
+      told.slice(0, 20).map(({ error, names }) => ({ error, names })),
+    );
   }
 
   /**
@@ -644,7 +684,7 @@ export function createPackageReads(
       if (parsed !== null) {
         releaseTimes.remember(read.registry, read.name, parsed.releases);
       }
-      logWithheld(context, held);
+      await tellWithheld(context, held);
       if (tarballs !== undefined && routeTarballs(doc, tarballs)) {
         out = JSON.stringify(doc);
       }
@@ -698,7 +738,7 @@ export function createPackageReads(
       const bad = judge.malicious(version);
       if (bad !== null) held.set(version, bad);
     }
-    logWithheld(context, held);
+    await tellWithheld(context, held);
     // The go command learns retractions from the go.mod of the version it
     // calls latest: with that version held back, its retractions are applied
     // here instead. One that cannot be read leaves the list as the judgment
@@ -772,7 +812,7 @@ export function createPackageReads(
       // go asks `@latest` when the list it got is empty: say how to go on.
       const note =
         read.version === null
-          ? `; a version that has waited is still taken when named, as in go get ${read.name}@<version>`
+          ? ` A version that has waited is still taken when named, as in go get ${read.name}@<version>.`
           : "";
       refused =
         verdict.kind === "take"
@@ -815,7 +855,11 @@ export function createPackageReads(
       });
       return reply(
         403,
-        `the packages route reads PyPI's release ages from its JSON index alone (Accept: ${PYPI_JSON})`,
+        packageUnchecked(
+          `release dates are read from PyPI's JSON index alone (Accept: ${PYPI_JSON})`,
+          "fix_call",
+          read.name,
+        ),
         "packages",
       );
     }
@@ -833,7 +877,7 @@ export function createPackageReads(
         else if (verdict.kind === "malicious" || verdict.at !== undefined)
           held.set(file.version, verdict);
       }
-      logWithheld(context, held);
+      await tellWithheld(context, held);
       return index.only(keeps);
     });
   }
@@ -858,7 +902,7 @@ export function createPackageReads(
     });
     return reply(
       502,
-      "the registry's answer could not be pointed at the packages route",
+      packageUnchecked("the registry's answer could not be read"),
       "packages",
     );
   }

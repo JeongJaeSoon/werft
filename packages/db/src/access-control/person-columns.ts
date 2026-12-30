@@ -108,6 +108,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     requester_user_id: "asked",
     requester_slack_user_id: "asked",
   },
+  mcp_connection_waits: { requester_user_id: "ends" },
   // What is left to tell the service of a connection that is gone.
   mcp_token_revocations: {
     member_user_id: "record",

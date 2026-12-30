@@ -67,23 +67,3 @@ export async function stoppedThreadPostsLine(
       .map(({ text }) => dataBlock(truncatePost(text, POST_TOLD_LENGTH))),
   ].join("\n");
 }
-
-/**
- * Whether the post of `dedupeKey` was kept from its thread by an emergency
- * stop in a turn before `turnId`, which may then post its text anew.
- */
-export async function stoppedInEarlierTurn(
-  tx: Database,
-  dedupeKey: string,
-  turnId: string | null,
-): Promise<boolean> {
-  if (turnId === null) return false;
-  const kept = rowsOf(
-    await tx.execute(sql`
-      SELECT 1 FROM slack_outbox o
-      WHERE o.dedupe_key = ${dedupeKey}
-        AND o.sources_turn < ${Number(turnId)}
-        AND ${keptByStop(sql.raw("o"))}`),
-  );
-  return kept.length > 0;
-}

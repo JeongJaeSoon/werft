@@ -6,7 +6,9 @@ import type { Pressed, PressHost } from "./slack-press-host.ts";
 /**
  * What one person alone was shown becomes what is `said` (mrkdwn), or goes
  * when that is null. Slack changes such a message only at the address its
- * press came with; one it does not change stays, and it is told beside it.
+ * press came with; one it does not change stays, and it is told beside it. Its
+ * copy in their direct messages is drawn from its row instead, as any press or
+ * pass would, so a late one never brings an earlier state back.
  */
 export type CloseCard = (
   pressed: Pressed,
@@ -15,7 +17,7 @@ export type CloseCard = (
 ) => Promise<void>;
 
 export function createCloseCard(
-  host: Pick<PressHost, "tell" | "failed">,
+  host: Pick<PressHost, "tell" | "failed" | "settle">,
   deps: {
     /** Answers at a press's own address; without it no card is changed. */
     answerPress: ReturnType<typeof createSlackPressAnswer> | undefined;
@@ -24,6 +26,11 @@ export function createCloseCard(
   },
 ): CloseCard {
   return async (pressed, responseUrl, said) => {
+    const { askedIn } = pressed;
+    if (askedIn !== undefined) {
+      const { threadTs: ts } = pressed;
+      return host.settle({ ...pressed, channelId: askedIn }, ts);
+    }
     try {
       if (await deps.channelLeft(pressed)) return;
       if (deps.answerPress !== undefined && responseUrl !== undefined) {
