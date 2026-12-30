@@ -1,7 +1,6 @@
 import {
   type ConversationTurnId,
   DEFAULT_USER_LOCALE,
-  formatSurfaceRef,
   type SlackNotice,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
@@ -207,6 +206,7 @@ import { slackDeactivatedAccountStep } from "./deactivated-accounts.ts";
 import { earlierNoticeNames } from "./earlier-notices.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackHandoffWakes } from "./handoff-wakes.ts";
+import { linkToldInDm } from "./link-told-in-dm.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
 import { slackMemberNoticeStep } from "./member-notices.ts";
@@ -708,7 +708,6 @@ export function slackConversationTasks(deps: {
         notice,
       ),
   };
-  const notices = createOutboxSlackNoticeSink(deps.outbox);
   const reads = wireTaskReads({
     db,
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
@@ -728,30 +727,7 @@ export function slackConversationTasks(deps: {
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     ...reads,
-    // The receive path's own notice for a DM from an unlinked person: the
-    // same once key, so a thread told it already is not told again.
-    async tellLinkInDm(
-      task: PendingConversationTask,
-      notice: SlackNotice,
-      reason: string,
-    ) {
-      const slackUserId = task.subject?.slackUserId;
-      if (slackUserId === undefined || task.thread.appId === null) return;
-      await notices.record({
-        workspaceId: task.workspaceId,
-        agentId: task.agentId,
-        installationId: task.thread.installationId,
-        slackAppId: task.thread.appId,
-        teamId: task.thread.teamId,
-        channelId: task.thread.channelId,
-        threadTs: task.thread.threadTs,
-        slackUserId,
-        reason,
-        notice,
-        unasked: true,
-        onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
-      });
-    },
+    tellLinkInDm: linkToldInDm(createOutboxSlackNoticeSink(deps.outbox)),
   };
   const routes = {
     ...shared,
