@@ -54,14 +54,11 @@ import {
   workspaces,
 } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
-import {
-  insertBuiltinAchievementTypes,
-  secretOwnerWorkspace,
-} from "../sessions/index.ts";
+import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { companyAccountOff } from "./company-accounts.ts";
+import { workspaceToJoin } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -1261,17 +1258,10 @@ export async function signInWithExternalIdentity(
         role: invite.role as MembershipRole,
       };
     } else {
-      // One workspace per installation: JIT joins the oldest. An address the
-      // provider does not vouch for joins nothing by itself.
+      // An address the provider does not vouch for joins nothing by itself.
       const jitRole = input.ownsEmail ? input.jitRole : null;
-      const workspaceId = jitRole && (await secretOwnerWorkspace(tx));
-      if (
-        !workspaceId ||
-        !jitRole ||
-        (await companyAccountOff(tx, { address: email }))
-      ) {
-        return { outcome: "rejected" };
-      }
+      const workspaceId = jitRole && (await workspaceToJoin(tx, email));
+      if (!workspaceId || !jitRole) return { outcome: "rejected" };
       admission = { via: "jit", workspaceId, role: jitRole };
     }
     await tx.insert(users).values({

@@ -1,9 +1,19 @@
-import { and, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   loginDirectories,
   loginDirectoryPeople,
   loginProviders,
+  workspaces,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 
@@ -59,6 +69,23 @@ export async function companyAccountOff(
     ),
   ).limit(1);
   return provider ? { id: provider.id, name: provider.name } : null;
+}
+
+/**
+ * The workspace whoever signs in with the address joins with no invite: the
+ * oldest, as an installation has one. Null when their company account is off.
+ */
+export async function workspaceToJoin(
+  tx: Database,
+  address: string,
+): Promise<string | null> {
+  if (await companyAccountOff(tx, { address })) return null;
+  const [workspace] = await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
+    .limit(1);
+  return workspace?.id ?? null;
 }
 
 /** By user id, the name of the provider `companyAccountOff` answers. */
