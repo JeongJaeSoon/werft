@@ -6,6 +6,7 @@ import type { ConversationId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import {
   type Caller,
   type ConversationToolTurn,
@@ -271,10 +272,22 @@ describe("stop_work in a conversation", () => {
       parentConversationId: conversationId as ConversationId,
       ...(scope === "workspace" ? {} : { shareScope: scope }),
     });
+    const [session] = await w.db
+      .select({ ownerId: schema.sessions.ownerId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId as SessionId));
     await w.db
-      .update(schema.sessionShares)
-      .set({ scope })
-      .where(eq(schema.sessionShares.sessionId, sessionId as SessionId));
+      .insert(schema.sessionShares)
+      .values({
+        sessionId,
+        ownerId: session?.ownerId ?? "",
+        workspaceId: w.world.workspaceId,
+        scope,
+      } as never)
+      .onConflictDoUpdate({
+        target: schema.sessionShares.sessionId,
+        set: { scope },
+      });
     await runs(w.db, sessionId);
     return sessionId;
   }
@@ -331,19 +344,51 @@ describe("stop_work in a conversation", () => {
   }, 60_000);
 
   test("[보안] one begun in another conversation, and one there is not, are answered alike", async () => {
+    // Another public channel, whose work they see.
+    if (turn.place.kind !== "channel") throw new Error("no channel");
     const { id: elsewhere } = await schema
       .createPostgresConversationStore(w.db)
       .findOrCreateConversation({
         kind: "channel",
         workspaceId: w.world.workspaceId,
         agentId: w.world.agentId,
-        teamId: "T1",
+        teamId: turn.place.teamId,
         channelId: "C0ELSEWHERE",
       });
+    await w.client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, listen,
+         ceiling_actions, ceiling_disclosure, status)
+       SELECT gen_random_uuid(), workspace_id, agent_id, surface,
+         installation_id, 'C0ELSEWHERE', 'public_channel', mode, listen,
+         ceiling_actions, ceiling_disclosure, status
+       FROM surface_bindings WHERE agent_id = $1 LIMIT 1`,
+      [w.world.agentId],
+    );
     const other = await began("workspace", elsewhere);
     expect(await stop(maker, other)).toEqual({ refused: "not_found" });
     expect(await stop(maker, randomUUID())).toEqual({ refused: "not_found" });
     expect(await interruptsOf(w.db, other)).toBe(0);
+    // It is theirs to stop where they began it.
+    expect(
+      await stop(maker, other, {
+        turn: { conversationId: elsewhere as never },
+      }),
+    ).toBe("stopped");
+  }, 60_000);
+
+  test("[보안] one its thread no longer shows, or that was hidden, is not stopped there though it is the person's own", async () => {
+    const kept = await began("private");
+    expect(await stop(maker, kept)).toEqual({ refused: "not_found" });
+    expect(await interruptsOf(w.db, kept)).toBe(0);
+    const hidden = await began("workspace");
+    await seedSessionCleanup(w.db, {
+      sessionId: hidden,
+      workspaceId: w.world.workspaceId,
+      state: "deleted",
+    });
+    expect(await stop(maker, hidden)).toEqual({ refused: "not_found" });
+    expect(await interruptsOf(w.db, hidden)).toBe(0);
   }, 60_000);
 
   test("[보안] an agent's own turn, other people's words and someone Werft does not know stop nothing", async () => {
