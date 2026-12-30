@@ -128,6 +128,14 @@ In a workspace with the Slack app installed, when your company deactivates a Sla
 - A blocked owner cannot get in with a password either. If no other owner can lift the block, the server operator creates a reset token with the [recovery command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and setting a new password with it ends the block. Blocking cancels every reset token the person had, so create it after the block.
 - A disabled member does not return on their own when the Slack account is active again. An owner re-enables them. Someone an owner re-enabled or unblocked is not turned off again for the same deactivation.
 
+### Members whose company account was deactivated [#company-deactivated]
+
+Once the primary owner turns on [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) for a login provider, a person whose account your company deactivates there is disabled in Werft too. The same things end and stay as when an owner clicks **Disable**. The member's row says which provider it was, and so does the audit log. Owners get a Slack DM, one for all if there are several people.
+
+- They come back by themselves when the company reactivates the account. Someone who was an owner comes back as a member. They make their personal API keys and personal connections again. Someone an owner disabled, or who was disabled because of Slack, does not come back this way.
+- While the company account is deactivated, an owner's **Re-enable** does nothing and the screen says why. An invite or another login method does not let them in either. If they must get in, turn automatic deactivation off.
+- For the primary owner, the last owner who can log in, and whoever holds the emergency login, only the login and personal API keys are blocked, as when [a Slack account is deactivated](#slack-deactivated), and they are disabled once another owner takes their place. One thing differs: another owner cannot lift it with **Lift login block**. It ends when the company account is reactivated.
+
 ### Revoke a member's personal API key
 
 When a member's personal API key has leaked, you can revoke that one key. Their web sign-in and other keys keep working.
@@ -177,7 +185,7 @@ Creating the first owner or recovering an owner makes that person the primary ow
 - Once 90 days have passed since a person was disabled, what agents remember for that person alone, their view marks and their profile photo are deleted. The photo of a person who is live in another workspace stays. If you re-enable them before that, all of it stays. For people disabled before this rule existed, the 90 days count from the day you upgrade.
 - When you upgrade from an earlier version, sessions that were frozen but are not "Only me" are released on the reconciler's next pass. Turns the departed person had asked for there stop.
 - The console has no screen to suspend or restore a whole account right now. Suspend and activate on the console **Members** screen only affect membership in this workspace.
-- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](/api-keys#credential-lifetimes) bounds how long their sign-in lasts. If you deactivate their Slack account, they are disabled here too, [within 1 hour at the latest](#slack-deactivated).
+- Deactivating a person in your company SSO disables them here only with [automatic deactivation](#company-deactivated) on. Without it, disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](/api-keys#credential-lifetimes) bounds how long their sign-in lasts. If you deactivate their Slack account, they are disabled here too, [within 1 hour at the latest](#slack-deactivated).
 
 ## Assign roles and permissions
 

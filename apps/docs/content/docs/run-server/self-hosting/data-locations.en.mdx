@@ -34,6 +34,7 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D19 | Google profile photo (PNG, JPEG, or WebP, one per person, up to `256` KiB) | PostgreSQL `user_photos` | The photo as is | When that Google account is unlinked, at the next sign-in after the photo is removed at Google, or 90 days after the member is disabled (not for a person live in another workspace). Turning the provider off does not delete it |
 | D20 | Skills and extension bundles, uploaded or taken from a GitHub repository (the files of every version) | bucket `workspaces/<id>/bundles/` | None. Files as they are. A version in which the check before storing finds what looks like a secret is not stored | Never deleted. Archiving a version keeps it |
 | D21 | Files uploaded in the web console to attach to messages | bucket `uploads/<workspace id>/`. Once in a session, a copy is under `sessions/<id>/` | None. Files as they are | Checkpoint GC deletes files not sent within `24` hours and files a session has its copy of. The purge job, which runs once a day, deletes those whose conversation or session was deleted. The copy is as D9. A bucket without object protection keeps them |
+| D22 | Accounts a login provider told of (name, email, active or not). Over SCIM everyone it sent, for Google only deactivated members | PostgreSQL `login_directory_people` | None. As they are | When the login provider is deleted. Turning [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) off does not delete them |
 
 After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
 
@@ -96,6 +97,7 @@ The primary owner is one of the workspace owners. Only the [primary owner](/role
 | D19 | internal | screen | screen | screen | screen | same as owner | none | direct |
 | D20 | internal | none | none | none | screen | same as owner | none | direct |
 | D21 | internal | once in a session: screen, public API | once in a session: screen, public API | once in a session: screen in scope | once in a session: screen in scope | same as owner | once in a session: read in scope | direct |
+| D22 | internal | none | none | none | screen, only the names of deactivated members | same as owner | only with that provider's SCIM token | direct |
 
 The `screen` for blocked addresses is the workspace and agent lists in [Allowed addresses](/agents/network-access). An operator who also holds `PLATFORM_SECRET_KEY` can decrypt the ciphertext.
 

@@ -130,6 +130,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | api, reconciler, 정리 작업 | object store(S3) endpoint | 보통 `443` | checkpoint를 쓸 때. IAM 역할을 쓸 때 AWS SDK가 부르는 주소는 확인 못 함 |
 | 나감 | scheduler | Kubernetes API 또는 Docker socket | 클러스터 설정 | 항상 |
 | 나감 | api | SSO의 OIDC issuer(discovery, key, token) | 보통 `443` | SSO를 설정했을 때 |
+| 나감 | api | `admin.googleapis.com`, `oauth2.googleapis.com`(사람마다 비활성화되었는지. 읽기만 한다) | `443` | Google 로그인 서비스의 [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation)를 연결했을 때. 1시간마다 |
 | 나감 | 서버 | `github.com`, `api.github.com`(App token 발급, 계정 연결, 패키지 token 확인, GitHub 도구와 push) | `443` | GitHub App이나 GitHub token을 등록했을 때 |
 | 나감 | api | `raw.githubusercontent.com`(악성으로 알려진 패키지의 목록. 받기만 하고 설치의 정보는 보내지 않는다. 주소는 [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)로 바꾼다) | `443` | 6시간마다. 실패하면 30분 뒤 |
 | 나감 | api, slack | `slack.com` | `443` | Slack 앱을 설치했을 때 |
@@ -143,6 +144,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 나감 | egress proxy | 위 네 갈래의 대상과 DNS | 대상의 포트 | 에이전트가 쓰는 만큼 |
 | 들어옴 | GitHub | api의 webhook 주소 | 입구의 포트 | GitHub App을 등록했을 때 |
 | 들어옴 | Slack | api의 events·interactions 주소(Socket Mode를 쓰지 않는다) | 입구의 포트 | Slack 앱을 설치했을 때 |
+| 들어옴 | SCIM을 보내는 로그인 서비스 | api의 `/v1/scim/v2/` 아래 | 입구의 포트 | SCIM 공급자의 [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation)를 켰을 때 |
 | 들어옴 | 사용자 브라우저와 API client | api(`3000`) | 입구의 포트 | 항상 |
 
 egress proxy의 보안 그룹은 에이전트(세션)의 바깥 통신이 지나는 자리다. 이미지 받기는 지나지 않는다. NetworkPolicy가 꺼져 있거나 CNI가 적용하지 않으면 worker가 proxy를 거치도록 강제하는 것이 없다. 여기를 좁히면 위 갈래에서 등록한 주소도 그 규칙 안에 있어야 닿는다. Helm chart의 NetworkPolicy는 egress proxy에서 DB와 metrics 포트를 뺀 모든 TCP와 DNS를 열고(`networkPolicy.egressProxy`로 더 좁힌다), slack Pod는 DNS, `443`, DB 포트만 열며, api·scheduler·reconciler의 나가는 길은 좁히지 않는다.

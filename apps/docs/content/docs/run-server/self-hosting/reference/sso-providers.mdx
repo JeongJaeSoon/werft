@@ -239,6 +239,7 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `refresh_login_provider_discovery` | 설정 문서 다시 읽기 |
 | `test_login_provider` | 테스트 로그인 통과 |
 | `enable_login_provider`, `disable_login_provider` | 켜기, 끄기(끊은 세션 수) |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation) 켜기(토큰을 새로 만들거나 Google 관리자로 연결한 것 포함), 이미 비활성화된 사람을 확인하고 켜기, 끄기. 토큰의 값은 남기지 않는다 |
 | `set_password_login` | 비밀번호 로그인 열기·닫기 |
 | `set_emergency_admin` | 비상 로그인 담당(이전 설정) 바꾸기. 지금은 남지 않으며 앞 판의 기록에만 있다 |
 | `set_credential_lifetimes` | 로그인과 API key의 최대 수명 바꾸기 |

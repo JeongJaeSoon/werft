@@ -248,6 +248,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `refresh_login_provider_discovery` | 設定ドキュメントの読み直し |
 | `test_login_provider` | テストログインの合格 |
 | `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [自動無効化](/run-server/self-hosting/sso#auto-deactivation)をオンにする（新しいトークンの作成や Google 管理者としての接続を含む）、すでに無効な人を確認してオンにする、オフにする。トークンの値は残しません |
 | `set_password_login` | パスワードログインを開く・閉じる |
 | `set_emergency_admin` | 緊急ログイン担当（以前の設定）の変更。今は記録されず、以前のバージョンの記録にだけあります |
 | `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |

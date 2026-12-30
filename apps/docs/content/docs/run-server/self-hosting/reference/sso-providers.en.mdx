@@ -248,6 +248,7 @@ Changes to providers and sign-in settings are recorded in the database's `receip
 | `refresh_login_provider_discovery` | Reading the configuration document again |
 | `test_login_provider` | A test sign-in that passed |
 | `enable_login_provider`, `disable_login_provider` | Turning on, turning off (with the number of sessions ended) |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | Turning [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) on (including a new token or a Google administrator's connection), agreeing to who is already deactivated, turning it off. The token's value is not recorded |
 | `set_password_login` | Opening or closing password sign-in |
 | `set_emergency_admin` | Changing the emergency login holder (earlier setting). No longer written; only records of earlier versions have it |
 | `set_credential_lifetimes` | Changing the maximum lifetime of sign-ins and API keys |
