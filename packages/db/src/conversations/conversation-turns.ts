@@ -498,7 +498,8 @@ export async function lockedTurnReadDeleted(
   if (turn === undefined) return null;
   const { sources } = turn;
   const workspaceId = turn.workspace_id;
-  const cutOf = sourceSetOf(sources).overflow
+  const { overflow } = sourceSetOf(sources);
+  const cutOf = overflow
     ? rowsOf<{ team_id: string; channel_id: string }>(
         await tx.execute(sql`
           SELECT team_id, channel_id FROM (
@@ -541,18 +542,25 @@ export async function lockedTurnReadDeleted(
     sources,
     throughTurn: null,
   });
-  if (named !== null || cutOf.length === 0) {
+  if (named !== null || !overflow) {
     return { deleted: named !== null, sources };
   }
   const since = rowsOf(
     await tx.execute(sql`
       SELECT 1 FROM deleted_sources
       WHERE workspace_id = ${workspaceId}::uuid
-        AND ((team_id, channel_id) IN (${sql.join(
-          cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
-          sql`, `,
-        )})
-          -- What a work it was told of came from can be of any channel.
+        AND (${
+          cutOf.length === 0
+            ? sql`false`
+            : sql`(team_id, channel_id) IN (${sql.join(
+                cutOf.map(
+                  (of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`,
+                ),
+                sql`, `,
+              )})`
+        }
+          -- What a work it was told of came from can be of any channel, for
+          -- a turn that knows of none too.
           OR EXISTS (SELECT 1 FROM agent_work_reads w
             WHERE w.turn_id = ${turnId}::uuid))
         AND marked_at >= ${turn.created_at}::timestamptz

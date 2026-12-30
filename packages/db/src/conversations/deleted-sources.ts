@@ -559,10 +559,21 @@ const carriedOnFrom = (sessionId: SQL): SQL =>
     UNION SELECT wc.from_session_id FROM went
     JOIN session_carried_turns wc ON wc.session_id = went.id)`;
 
-/** Whether the deleted message `pd` was only posted after `at`, null for never. */
+/**
+ * Whether what the deleted message `pd` says was only there after `at`, null
+ * for never. Words typed on the web are read before Slack has their post, so
+ * the time of that post tells nothing; nor does one's whose record went with
+ * its conversation, which may have been such.
+ */
 const postedAfter = (at: SQL): SQL =>
-  sql`coalesce(CASE WHEN pd.ts ~ '^[0-9]{1,12}[.]'
-    THEN to_timestamp(split_part(pd.ts, '.', 1)::bigint) > ${at} END, false)`;
+  sql`(coalesce(CASE WHEN pd.ts ~ '^[0-9]{1,12}[.]'
+      THEN to_timestamp(split_part(pd.ts, '.', 1)::bigint) > ${at} END, false)
+    AND pd.reason <> 'admin_deleted'
+    AND NOT EXISTS (SELECT 1 FROM conversation_inputs typed
+      WHERE typed.workspace_id = pd.workspace_id
+        AND typed.slack_team_id = pd.team_id
+        AND typed.slack_channel_id = pd.channel_id
+        AND typed.slack_ts = pd.ts AND typed.client_message_id IS NOT NULL))`;
 
 /**
  * Whether a message that the turn can have come from may be gone, though no

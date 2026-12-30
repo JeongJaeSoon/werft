@@ -934,6 +934,61 @@ describe("an agent finds its own work", () => {
       expect(await answerOf(of[1] as string)).toBeNull();
       expect(await answerOf(other)).toBe("As that work said.");
     });
+
+    const secondsAgo = (seconds: number) =>
+      `${Math.floor(Date.now() / 1000) - seconds}.000100`;
+
+    test("[보안] is told no more, nor an answer told of it sent, once words typed on the web are deleted in Slack, whenever they were posted there", async () => {
+      const cut = await cutWork();
+      const answer = await toldOf([cut]);
+      const tells = async () => [await answerOf(cut), await stopped(answer)];
+      const inputOf = async (ts: string, web: boolean) => {
+        await client.query(
+          `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, requester_kind, requester_id, seq, slack_team_id, slack_channel_id, slack_ts, client_message_id, slack_mirror, conversation_turn_id, body_sha256, turn_id)
+           VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), 'user', $3, 1, $4, 'D0FAR', $5, $6, $7,
+             CASE WHEN $8 THEN gen_random_uuid() END, CASE WHEN $8 THEN decode(repeat('00', 32), 'hex') END, CASE WHEN $8 THEN NULL ELSE 1 END)`,
+          [
+            ws,
+            agentId,
+            asker,
+            TEAM,
+            ts,
+            ...(web ? [`typed-${randomUUID()}`, "pending"] : [null, null]),
+            web,
+          ],
+        );
+        await goneUnlisted(0, ts);
+      };
+      // Said in Slack once the work had ended.
+      await inputOf(secondsAgo(30), false);
+      expect(await tells()).toEqual([ANSWER, false]);
+      await inputOf(secondsAgo(20), true);
+      expect(await tells()).toEqual([null, true]);
+    });
+
+    test("[보안] is told no more once a conversation was deleted whole, for which of its posts were typed on the web is no longer known", async () => {
+      const cut = await cutWork();
+      await goneUnlisted(0, secondsAgo(30));
+      expect(await answerOf(cut)).toBe(ANSWER);
+      await client.query("UPDATE deleted_sources SET reason = 'admin_deleted'");
+      expect(await answerOf(cut)).toBeNull();
+    });
+
+    test("[보안] an answer told of work still going is held to what was posted since its last ended turn", async () => {
+      const going = await cutWork();
+      await db.insert(schema.turns).values({
+        sessionId: going,
+        sequence: 2,
+        message: "and then",
+        status: "running",
+        attemptId: `att_${randomUUID()}`,
+        sources: sourcesOf(many(), [], CUT),
+      } as never);
+      const answer = await toldOf([going]);
+      expect(await stopped(answer)).toBe(false);
+      await goneUnlisted(0, secondsAgo(60));
+      expect(await stopped(answer)).toBe(true);
+    });
   });
 
   test("[보안] work that waits for a person says so wherever it is told of, and what it asks only where its words are told", async () => {

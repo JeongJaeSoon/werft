@@ -58,13 +58,16 @@ describe("what an agent was told of its other work", () => {
 
   afterAll(() => client.close());
 
-  async function conversationTurn(state: "running" | "no_decision") {
+  async function conversationTurn(
+    state: "running" | "no_decision",
+    talk = conversationId,
+  ) {
     const id = randomUUID() as ConversationTurnId;
     await db.insert(schema.conversationTurns).values({
       id,
       workspaceId: ws,
       agentId,
-      conversationId,
+      conversationId: talk,
       topicId: randomUUID(),
       origin: "m2",
       state,
@@ -142,8 +145,21 @@ describe("what an agent was told of its other work", () => {
   });
 
   test("[보안] a turn whose list of sources was cut is held to the deletes of every channel once it was told of a work, and else to those it read", async () => {
-    const heldTo = async (works: StoredWork[], deletedIn: string) => {
-      const turnId = await conversationTurn("running");
+    // A talk on the web alone, of someone with no Slack account linked.
+    const webTalk = randomUUID();
+    await db.insert(schema.conversations).values({
+      id: webTalk,
+      workspaceId: ws,
+      agentId,
+      kind: "dm",
+      personUserId: asker,
+    } as never);
+    const heldTo = async (
+      works: StoredWork[],
+      deletedIn: string,
+      talk = conversationId,
+    ) => {
+      const turnId = await conversationTurn("running", talk);
       await db
         .update(schema.conversationTurns)
         .set({ sources: { direct: [], inherited: [], overflow: true } })
@@ -166,6 +182,10 @@ describe("what an agent was told of its other work", () => {
     expect(await heldTo([told(null) as StoredWork], "C2")).toBe(true);
     expect(await heldTo([], "C2")).toBe(false);
     expect(await heldTo([], OWN)).toBe(true);
+    expect(await heldTo([told(["C1"]) as StoredWork], "C2", webTalk)).toBe(
+      true,
+    );
+    expect(await heldTo([], "C2", webTalk)).toBe(false);
   });
 
   test("[보안] a turn that ended keeps none, and says so", async () => {
