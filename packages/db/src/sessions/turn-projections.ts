@@ -482,6 +482,7 @@ type TurnNotes = {
   [N in
     | keyof typeof turnNoteColumns
     | "egressOffered"
+    | "egressPageOpens"
     | "egressWithheld"]: Exclude<SurfaceUnansweredTurn[N], undefined>;
 };
 
@@ -493,6 +494,7 @@ export function withoutNullNotes<Rest>({
   mcpRefusals,
   egressDenied,
   egressOffered,
+  egressPageOpens,
   egressWithheld,
   ...rest
 }: Rest & TurnNotes) {
@@ -504,6 +506,9 @@ export function withoutNullNotes<Rest>({
     ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressOffered === null ? {} : { egressOffered }),
+    ...(egressPageOpens === null || egressDenied === null
+      ? {}
+      : { egressPageOpens }),
     ...(egressWithheld === null || egressDenied === null
       ? {}
       : { egressWithheld }),

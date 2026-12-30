@@ -361,8 +361,7 @@ else
   # them until stage 4 replaces it. A later one takes the write; the value is
   # the placeholder the seed stored, so the connection's key stays as it was.
   # The cookie goes on stdin, not in a process listing.
-  expected=403
-  [ ! -f "$old/packages/db/migrations/0417_merge_owner_into_admin.sql" ] || expected=200
+  expected="$(bun tests/compat/upgrade-order.ts owner-write "$old/packages/db/migrations")"
   answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
     curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
       -H 'content-type: application/json' -H 'x-requested-with: werft-web' \

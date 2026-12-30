@@ -3,6 +3,7 @@
  * change it. Imports no package at run time: the egress proxy's image copies
  * this file and those `agent-error.ts` imports beside it.
  */
+import type { AgentWhere } from "./agent-screens.ts";
 
 export const AGENT_NEXT_VALUES = [
   /** Change the call and make it again. */
@@ -21,6 +22,8 @@ export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
 /** Who can change it, by what they are to the agent or the installation. */
 export const AGENT_WHO = {
   workspace_owner: "a workspace owner",
+  address_opener:
+    "Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else. Can send the owner a request: the person who asked for this work, most often the one you are answering, only if they are a member of the workspace (in Korean 멤버, in Japanese メンバー): a guest or someone from another organization cannot, and asks a manager to. Also a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Tell the person all of this, and that it takes a member",
   agent_manager: "a manager of this agent or a workspace owner",
   agent_team:
     "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
@@ -32,55 +35,6 @@ export const AGENT_WHO = {
   operator: "the server's operator",
 } as const;
 export type AgentWho = keyof typeof AGENT_WHO;
-
-/**
- * The console's screens an error points to: the address below the console's
- * own, `{agent}` being the agent's id, and the way there in words, for a place
- * that does not know the console's address.
- */
-export const AGENT_WHERE = {
-  agent_budget: {
-    path: "/agents/{agent}?tab=budget",
-    menu: "Agents > this agent > Budget",
-  },
-  agent_github: {
-    path: "/agents/{agent}?tab=github",
-    menu: "Agents > this agent > GitHub",
-  },
-  agent_mcp: {
-    path: "/agents/{agent}?tab=mcp",
-    menu: "Agents > this agent > MCP servers",
-  },
-  agent_network: {
-    path: "/agents/{agent}?tab=network",
-    menu: "Agents > this agent > Website access",
-  },
-  agent_secrets: {
-    path: "/agents/{agent}?tab=secrets",
-    menu: "Agents > this agent > Secrets",
-  },
-  workspace_github: {
-    path: "/settings/workspace/integrations/github",
-    menu: "Settings > Connections & tools > App integrations > GitHub",
-  },
-  workspace_limits: {
-    path: "/settings/workspace/limits",
-    menu: "Settings > System > Session rules",
-  },
-  workspace_mcp: {
-    path: "/settings/workspace/mcp-servers",
-    menu: "Settings > Connections & tools > MCP servers",
-  },
-  workspace_models: {
-    path: "/settings/workspace/model-connections",
-    menu: "Settings > System > AI models",
-  },
-  workspace_network: {
-    path: "/settings/workspace/network-access",
-    menu: "Settings > System > Website access",
-  },
-} as const;
-export type AgentWhere = keyof typeof AGENT_WHERE;
 
 /** Who stopped it, for a metric or a screen. The agent reads it in `message`. */
 export type ErrorActor = "werft" | "github" | "service" | "person";
@@ -457,7 +411,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not let this session connect to {host}: the address is not on this agent's allowed list. The site was not reached.",
     next: ["ask_person"],
-    who: "workspace_owner",
+    who: "address_opener",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -477,7 +431,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not let this session connect to {host}: only some methods or paths are allowed there, and Werft could not check this connection's requests against them.",
     next: ["ask_person"],
-    who: "workspace_owner",
+    who: "address_opener",
     where: "workspace_network",
     actor: "werft",
   }),
@@ -563,7 +517,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     message:
       "Werft did not send this {method} request to {host}: the address is allowed for this agent, but not with this method or path.",
     next: ["ask_person", "fix_call"],
-    who: "workspace_owner",
+    who: "address_opener",
     where: "workspace_network",
     actor: "werft",
   }),

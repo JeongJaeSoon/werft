@@ -463,7 +463,8 @@ async function ask(request: string): Promise<string> {
 }
 
 const refusal = (error: AgentError) => {
-  const body = `${agentErrorJson(error)}\n`;
+  // As the sockets here read it: a character a byte.
+  const body = Buffer.from(`${agentErrorJson(error)}\n`).toString("latin1");
   return `HTTP/1.1 403 Forbidden\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
 };
 const host = "api.example.com";

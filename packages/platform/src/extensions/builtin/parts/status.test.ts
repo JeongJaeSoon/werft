@@ -618,9 +618,11 @@ describe("[보안] who is told what of an agent's standing", () => {
     const page = (tab: string, name: string) => ({
       setup: {
         path: `/agents/${AGENT}?tab=${tab}`,
-        menu: expect.stringMatching(
-          new RegExp(`Agents > this agent > ${name}$`),
-        ),
+        menu: {
+          en: `Manage agents > this agent > ${name}`,
+          ko: expect.stringContaining("에이전트 관리 > 이 에이전트 > "),
+          ja: expect.stringContaining("エージェント管理 > このエージェント > "),
+        },
       },
     });
     expect(parts).toMatchObject({

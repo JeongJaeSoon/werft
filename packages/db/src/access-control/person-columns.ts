@@ -73,6 +73,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   },
   credential_bindings: { bound_by: "record" },
   egress_allow_request_agents: { requested_by_user_id: "ends" },
+  egress_allow_request_co_askers: { user_id: "ends" },
   egress_allow_requests: { decided_by_user_id: "record" },
   egress_bundle_entries: { created_by_user_id: "record" },
   egress_bundles: { created_by_user_id: "record" },

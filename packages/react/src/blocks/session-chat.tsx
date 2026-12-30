@@ -7,24 +7,18 @@ import {
   eventText,
   eventToolCall,
   eventToolResult,
-  githubActionFailureOf,
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
-  isUnattendedRefusal,
   presentTurnEvent,
   pullRequestFoundOf,
-  replacedBaseOf,
   type SessionDetail,
   type SettledRequest,
-  stashLeftOutOf,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   type UnconfirmedWork,
-  unrestoredPathsOf,
-  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -74,6 +68,7 @@ import { OwnAccountLines } from "./own-account-lines.tsx";
 import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
+  isSaidInChat,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -311,6 +306,12 @@ export type ChatItem =
       readonly id: string;
       readonly at: string;
       readonly settled: SettledRequest;
+    }
+  | {
+      readonly kind: "underAnswer";
+      readonly id: string;
+      readonly at: string;
+      readonly children: ReactNode;
     };
 
 /**
@@ -334,6 +335,7 @@ export function chatItems(
   >[] = [],
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
+  underAnswers?: SessionChatProps["underAnswers"],
 ): ChatItem[] {
   const events = wholeAnswers(frames);
   // A frame marked withheld withholds its whole turn, its instruction and
@@ -550,20 +552,9 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (
-        unrestoredPathsOf(payload.data) !== null ||
-        stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null ||
-        unsavedWorkOf(payload.data) !== null ||
-        pullRequestFoundOf(payload.data) !== null ||
-        inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null ||
-        isUnattendedRefusal(payload.data)
-      ) {
+      } else if (isSaidInChat(payload.data)) {
         // The open request says it itself, with the time to answer by.
         if (inputWaitNoticeStage(payload.data) === "parked") continue;
-        // What a restore left out or a save missed is gone from disk; the
-        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,
@@ -771,6 +762,16 @@ export function chatItems(
     ) {
       items[answer] = { ...reply, ownAccounts: turn.own_accounts_unused };
     }
+    const under = underAnswers?.get(turn.turn_id);
+    if (under !== undefined) {
+      items.push({
+        kind: "underAnswer",
+        id: `under:${turn.turn_id}`,
+        // The turn's end is told by another clock than its events.
+        at: reply?.at ?? turn.ended_at ?? turn.created_at,
+        children: under,
+      });
+    }
     if (turn.thread_posts_stopped && !withheldTurns.has(turn.turn_id)) {
       items.push({
         kind: "notice",
@@ -879,6 +880,8 @@ export interface SessionChatProps {
   readonly noApproverAction?: () => ReactNode;
   /** The card of a refused address the agent offers to ask for. */
   readonly addressAsk?: ((ask: AddressAsk) => ReactNode) | undefined;
+  /** What the host puts under an answer, by the turn's id. */
+  readonly underAnswers?: ReadonlyMap<string, ReactNode> | undefined;
   /** The cut-off turn the host says itself was cut off, over the message box. */
   readonly cutTold?: string | undefined;
   /** When a closed session ended: its last line says so. */
@@ -1064,7 +1067,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "handedFiles", "unsentFiles", "settled"]);
+>(["tools", "handedFiles", "unsentFiles", "settled", "underAnswer"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1095,7 +1098,7 @@ function spokenLine(
       own: isOwn(item.turn, reader),
       at: item.at,
     };
-  if (item.kind === "handedFiles")
+  if (item.kind === "handedFiles" || item.kind === "underAnswer")
     return { id, speaker: "agent", words: false, at: item.at };
   if (item.kind === "reply" && !isTurnFailure(item))
     return { id, speaker: "agent", words: true, at: item.at };
@@ -1138,6 +1141,7 @@ export function SessionChat({
   onWake,
   noApproverAction,
   addressAsk,
+  underAnswers,
   finishedAt,
   unconfirmed = [],
   finishedNote,
@@ -1195,8 +1199,9 @@ export function SessionChat({
           })),
         ],
         ended,
+        underAnswers,
       ),
-    [events, turns, formatMessage, reminders, settled, ended],
+    [events, turns, formatMessage, reminders, settled, ended, underAnswers],
   );
   // A thread is looked at again after its session ended too: those lines
   // follow the one that says it did.
@@ -1379,6 +1384,8 @@ export function SessionChat({
               <HandedFileCards files={item.files} sessionId={sessionId} />
             ) : item.kind === "unsentFiles" ? (
               <UnsentFiles files={item.files} />
+            ) : item.kind === "underAnswer" ? (
+              item.children
             ) : item.kind === "reminded" ? (
               <RemindedLine item={item} when={when(item.at)} />
             ) : item.kind === "settled" ? (

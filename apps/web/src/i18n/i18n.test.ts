@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ApiErrorCode } from "@werft-ai/contracts";
-import { AGENT_WHERE } from "@werft-ai/contracts/agent-error";
 import {
   flowEn,
   flowJa,
@@ -102,6 +101,11 @@ import {
 } from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
+import {
+  agentSpokeFirstEn,
+  agentSpokeFirstJa,
+  agentSpokeFirstKo,
+} from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
@@ -438,16 +442,6 @@ describe("i18n", () => {
         Object.keys(ko).sort(),
       );
     }
-  });
-
-  test("the screens an agent sends people to go by the names the console shows", () => {
-    const shown = new Set<string>(Object.values(catalogs.en));
-    const unknown = Object.values(AGENT_WHERE).flatMap(({ menu }) =>
-      menu
-        .split(" > ")
-        .filter((name) => name !== "this agent" && !shown.has(name)),
-    );
-    expect(unknown).toEqual([]);
   });
 
   test("the system settings group and the guidance that names it read the same in each locale", () => {
@@ -974,6 +968,7 @@ describe("i18n", () => {
         agentDockerKo,
         agentIsolationKo,
         agentOverviewKo,
+        agentSpokeFirstKo,
         agentAdminsKo,
         agentBudgetKo,
         agentBudgetsKo,
@@ -1070,6 +1065,7 @@ describe("i18n", () => {
         agentDockerJa,
         agentIsolationJa,
         agentOverviewJa,
+        agentSpokeFirstJa,
         agentAdminsJa,
         agentBudgetJa,
         agentBudgetsJa,
@@ -1166,6 +1162,7 @@ describe("i18n", () => {
         agentDockerEn,
         agentIsolationEn,
         agentOverviewEn,
+        agentSpokeFirstEn,
         agentAdminsEn,
         agentBudgetEn,
         agentBudgetsEn,

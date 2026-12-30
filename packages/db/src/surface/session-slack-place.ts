@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { sessionPageOpens } from "../access-control/index.ts";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -90,9 +91,10 @@ export async function nameableThread(
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
  * addresses are never to be named there, `egressOffered` the ones a card of
- * the asker's already names, `endsWait` when the turn is the result of a wait.
+ * the asker's already names, `egressPageOpens` when the person called may open
+ * the session on the web, `endsWait` when the turn is the result of a wait.
  */
-export const slackTurnNoteColumns = {
+export const slackTurnNoteColumns = (db: Database) => ({
   endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressOffered: sql<{ host: string; port: number }[] | null>`(
@@ -102,8 +104,14 @@ export const slackTurnNoteColumns = {
       AND ao.slack_user_id = ${linkedAccounts.externalUserId}
       AND ao.created_at >= ${turns.createdAt}
       AND ao.status IN ('pending', 'sending', 'sent'))`,
+  egressPageOpens: sql<true | null>`CASE WHEN ${sessionPageOpens(db, {
+    workspaceId: sql`${sessionLinks.workspaceId}`,
+    userId: sql`${linkedAccounts.userId}`,
+    sessionId: sql`${turns.sessionId}`,
+    channelId: sql`${sessionLinks.channelId}`,
+  })} THEN true END`,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
-};
+});
 
 /**
  * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who

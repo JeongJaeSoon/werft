@@ -13,6 +13,7 @@ import {
   createPostgresJudgmentReviewStore,
   createPostgresMessageFiles,
   createPostgresSessionRestartStore,
+  createPostgresSpokeFirstStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
@@ -37,6 +38,7 @@ import {
   createDirectMessageWriteService,
   createJudgmentReviewService,
   createSessionRestartService,
+  createSpokeFirstService,
   createThreadPostTexts,
   createWatchService,
   type DmMoves,
@@ -55,6 +57,7 @@ import { registerConversationTurnRoutes } from "./routes/surface/conversation-tu
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
+import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -121,6 +124,10 @@ export function conversationConsoleRoutes(deps: {
   const judgments = createJudgmentReviewService({
     authorization,
     store: createPostgresJudgmentReviewStore(db),
+  });
+  const spokeFirst = createSpokeFirstService({
+    authorization,
+    store: createPostgresSpokeFirstStore(db),
   });
   const turnList = createConversationTurnListService({
     authorization,
@@ -193,6 +200,7 @@ export function conversationConsoleRoutes(deps: {
       registerConversationFollowUpRoutes(router, followUps);
       registerConversationHidingRoutes(router, hiding);
       registerSlackJudgmentRoutes(router, judgments);
+      registerSpokeFirstRoutes(router, spokeFirst);
       registerWatchRoutes(
         router,
         watches,

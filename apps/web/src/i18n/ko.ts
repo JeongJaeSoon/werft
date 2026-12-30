@@ -25,6 +25,7 @@ import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSettingsHistoryKo } from "./agent-settings-history.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackKo } from "./agent-slack.ts";
+import { agentSpokeFirstKo } from "./agent-spoke-first.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditExportKo } from "./audit-export.ts";
@@ -509,6 +510,7 @@ export const ko = {
   ...agentPackagesKo,
   ...settingsTransferKo,
   ...agentOverviewKo,
+  ...agentSpokeFirstKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
   ...agentBudgetsKo,

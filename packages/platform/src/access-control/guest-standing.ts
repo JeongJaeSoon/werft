@@ -1,4 +1,5 @@
 import {
+  type AuthorizationAction,
   type AuthorizationReason,
   type AuthorizationSurface,
   relationHolds,
@@ -8,6 +9,7 @@ import type {
   LinkedSurfaceKind,
   LinkedSurfaceKindCheckable,
 } from "../surface/ports/linked-surface-people.ts";
+import { MEMBERS_ONLY_ACTIONS } from "./action-rules.ts";
 import type { IdentityReading, SlackGuestSetting } from "./policy.ts";
 
 /** A person held to the workspace's guest setting now. */
@@ -60,6 +62,16 @@ export type OutsiderStanding = {
   /** What they are cannot be told now, an owner the setting lets by too. */
   untold?: true;
 };
+
+/** Whether `action` is members' alone, and who asks is known to be none. */
+export async function closedToOutsiders(
+  action: AuthorizationAction,
+  standing: () => Promise<OutsiderStanding>,
+): Promise<boolean> {
+  if (!MEMBERS_ONLY_ACTIONS.has(action)) return false;
+  const { guest, externalUserId } = await standing();
+  return guest?.reason === "guest_disabled" || externalUserId !== undefined;
+}
 
 /**
  * What the person behind a caller is told to be, themselves or a personal

@@ -443,6 +443,19 @@ describe("main-run-issue.sh", () => {
       ["ci-k8s-netpol-failure", "CLOSED"],
     ]);
   });
+
+  test("the other scheduled runs share one issue, apart from the push runs'", () => {
+    const nightly = (id: number, workflow: string, conclusion: string) =>
+      finish(id, workflow, conclusion, [[conclusion, "job"]], {}, "schedule");
+    nightly(1, "property daily", "failure");
+    nightly(2, "Package retention (dry run)", "failure");
+    nightly(3, "property daily", "success");
+    expect(issues().map((one) => [one.label, one.state])).toEqual([
+      ["ci-scheduled-failure", "OPEN"],
+    ]);
+    nightly(4, "Package retention (dry run)", "success");
+    expect(issues()[0]?.state).toBe("CLOSED");
+  });
 });
 
 describe("daily-suite-failures.sh", () => {

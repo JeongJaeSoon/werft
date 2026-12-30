@@ -116,6 +116,8 @@ test("[보안] each kind of line asks its own permission, and both without a fil
           listed.push(result);
           return { items: [], nextCursor: null };
         },
+        sessionAgent: () => Promise.reject(new Error("no session's")),
+        refusalsOfSession: () => Promise.reject(new Error("no session's")),
       },
       routes: {
         routed: () => Promise.reject(new Error("no refused line to ask of")),
