@@ -56,6 +56,8 @@ type StepWords = {
   past(count: number): string;
   /** Once nothing is under way. */
   done(count: number, of: number): string;
+  /** Over work that finished with steps its note never said were done. */
+  finished: string;
 };
 
 const STEP_WORDS: Readonly<Record<UserLocale, StepWords>> = {
@@ -64,6 +66,7 @@ const STEP_WORDS: Readonly<Record<UserLocale, StepWords>> = {
     past: (count) => `끝난 단계 ${count}개`,
     done: (count, of) =>
       count === of ? `${of}단계를 모두 끝냄` : `${of}단계 중 ${count}개 끝냄`,
+    finished: "끝난 단계",
   },
   ja: {
     at: (step, of) => `手順 ${of}件中 ${step}件目`,
@@ -72,12 +75,14 @@ const STEP_WORDS: Readonly<Record<UserLocale, StepWords>> = {
       count === of
         ? `手順 ${of}件をすべて終えました`
         : `手順 ${of}件中 ${count}件を終えました`,
+    finished: "終わった手順",
   },
   en: {
     at: (step, of) => `Step ${step} of ${of}`,
     past: (count) => `Steps done: ${count}`,
     done: (count, of) =>
       count === of ? `All ${of} steps done` : `${count} of ${of} steps done`,
+    finished: "Steps done",
   },
 };
 
@@ -287,7 +292,14 @@ function stepsShown(
   }
   return steps.length === 1 || done.length === 0
     ? null
-    : { line: words.done(done.length, steps.length), steps, done };
+    : {
+        line:
+          FINISHED.has(stage) && done.length < steps.length
+            ? words.finished
+            : words.done(done.length, steps.length),
+        steps,
+        done,
+      };
 }
 
 /** What stands under the steps, each part under its heading. */
@@ -307,9 +319,9 @@ function shownStage(state: string): string {
   return detail === undefined ? "done" : "ended";
 }
 
+const FINISHED = new Set(["idle", "done"]);
 const ENDED = new Set([
-  "idle",
-  "done",
+  ...FINISHED,
   "stopped",
   "denied",
   "halted",

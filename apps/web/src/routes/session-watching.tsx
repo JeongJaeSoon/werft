@@ -157,7 +157,8 @@ export function useSessionWatching(id: string): SessionWatching {
     [all, named, t, locale],
   );
   const card = useWatchCard(id, open ?? NONE, ended ?? NONE, names);
-  return { ...lines, card };
+  const waits = (open ?? NONE).some(({ type }) => type === "wait");
+  return { ...lines, waits, card };
 }
 
 /** What the session still watches, or gave up as it closed, at the end of its chat. */

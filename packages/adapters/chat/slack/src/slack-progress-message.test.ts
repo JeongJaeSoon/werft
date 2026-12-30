@@ -264,7 +264,8 @@ describe("a thread's progress message", () => {
     test("keeps the steps done, what changed and what was found, nothing moving and no button", async () => {
       const call = await ended(WORKING);
       expect(call.blocks).toEqual([
-        plan("4단계 중 2개 끝냄", DONE),
+        // Finished, it does not count what its note never said was done.
+        plan(said.startsWith("마침") ? "끝난 단계" : "4단계 중 2개 끝냄", DONE),
         section(`*바꾼 것*\n${WORKING.changed}`),
         section(`*알아낸 것*\n${WORKING.learned}`),
         divider,
@@ -324,17 +325,33 @@ describe("a thread's progress message", () => {
   });
 
   test.each([
-    ["ko", "2단계 중 1번째 · Fix", "끝난 단계 1개", "2단계를 모두 끝냄"],
+    [
+      "ko",
+      "2단계 중 1번째 · Fix",
+      "끝난 단계 1개",
+      "2단계를 모두 끝냄",
+      "끝난 단계",
+      "2단계 중 1개 끝냄",
+    ],
     [
       "ja",
       "手順 2件中 1件目 · Fix",
       "終わった手順 1件",
       "手順 2件をすべて終えました",
+      "終わった手順",
+      "手順 2件中 1件を終えました",
     ],
-    ["en", "Step 1 of 2 · Fix", "Steps done: 1", "All 2 steps done"],
+    [
+      "en",
+      "Step 1 of 2 · Fix",
+      "Steps done: 1",
+      "All 2 steps done",
+      "Steps done",
+      "1 of 2 steps done",
+    ],
   ] as const)(
     "%s counts the steps in its own words",
-    (locale, at, past, all) => {
+    (locale, at, past, all, finished, some) => {
       const titles = (state: string, ...states: ProgressStep["state"][]) => {
         const steps = states.map((state) => ({ title: "Fix", state }));
         const { blocks } = slackOutboxPresentation({
@@ -351,6 +368,10 @@ describe("a thread's progress message", () => {
       expect(titles("running:1", "left", "left")).toEqual([at]);
       expect(titles("needs_input:1:question", "done", "now")).toEqual([past]);
       expect(titles("idle:1", "done", "done")).toEqual([all]);
+      expect(titles("idle:1", "done", "now")).toEqual([finished]);
+      for (const broken of ["idle:1:cut", `stopped:1:${NOW}`]) {
+        expect(titles(broken, "done", "now")).toEqual([some]);
+      }
     },
   );
 
