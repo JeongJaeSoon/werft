@@ -25,6 +25,7 @@ import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { slackCutLine } from "./slack-cut-line.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
+import { slackGoogleFileBlock } from "./slack-google-file.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
@@ -131,8 +132,9 @@ function outboxEscaper(
 }
 
 /**
- * The reply as Slack blocks when it holds a table that fits a table block, or
- * charts: the text around them in sections, each of them, then the link. Null
+ * The reply as Slack blocks when it holds a table that fits a table block,
+ * charts or a link to a Google file on a line of its own, which is a button:
+ * the text around them in sections, each of them, then the link. Null
  * when the reply has none or too many blocks; the plain text then carries
  * each table as one line per row.
  */
@@ -159,6 +161,12 @@ export function slackReplyBlocks(
       const chart = slackChartBlock(part.chart, guard);
       if (chart === null) return null;
       blocks.push(chart);
+      continue;
+    }
+    if ("google" in part) {
+      if (guard(part.google.url) !== part.google.url) return null;
+      const locale = body.locale ?? DEFAULT_USER_LOCALE;
+      blocks.push(slackGoogleFileBlock(part.google, locale));
       continue;
     }
     // The text after a table opens with the break that closed the table.

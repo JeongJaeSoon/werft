@@ -17,6 +17,7 @@ import {
   type McpRefusalCap,
   type McpRefusedResult,
   mcpToolKind,
+  type SessionMcpServersReader,
   type SessionPlaceOf,
   type SessionToolsPlace,
   type SessionWorkspaceMcp,
@@ -455,8 +456,21 @@ export function createPostgresWorkspaceMcpEgressStore(
     db: Database,
     refused: { sessionId: string; turn: number; result: McpRefusedResult },
   ) => Promise<McpRefusal | null>,
-): WorkspaceMcpEgressStore {
+): WorkspaceMcpEgressStore & SessionMcpServersReader {
   return {
+    async sessionServers(sessionId) {
+      const [session] = await db
+        .select({
+          agentReleaseId: sessions.agentReleaseId,
+          workspaceId: sessions.workspaceId,
+          workspaceMcpStart: sessions.workspaceMcpStart,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .limit(1);
+      return session === undefined ? [] : sessionWorkspaceMcpOf(db, session);
+    },
+
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
       const [session] = await db
         .select({

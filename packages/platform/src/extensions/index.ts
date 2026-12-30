@@ -5,6 +5,7 @@
 export {
   addressAskPart,
   addressReaderOf,
+  type DocumentPlaceReader,
   type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,
@@ -53,6 +54,7 @@ export {
   MCP_TOOL_METHODS,
   type McpCallRule,
 } from "./mcp/call-decision.ts";
+export { type DocumentAccount, documentPlaceOf } from "./mcp/document-place.ts";
 export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   mcpAddressInFile,

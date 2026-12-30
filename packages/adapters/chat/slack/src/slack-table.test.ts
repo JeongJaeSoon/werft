@@ -108,6 +108,47 @@ describe("slackReplyBlocks", () => {
     expect(JSON.stringify(blocks.at(-1))).toContain("https://console.test");
   });
 
+  test("a Google file's link on its own line is a button in Werft's words, under the table", () => {
+    const url = `https://docs.google.com/spreadsheets/d/${crypto.randomUUID()}/edit?gid=0#gid=0`;
+    const text = (label: string, to: string) =>
+      `수주가 늘었습니다.\n\n${table(1, 2)}\n\n[${label}](${to})\n\n영업팀 24명이 볼 수 있습니다.`;
+    const shown = slackReplyBlocks(
+      { text: text("승인하기", url), locale: "ko" },
+      (said) => said,
+    ) as { type: string; elements?: { text: { text: string } }[] }[];
+    expect(shown.map((block) => block.type)).toEqual([
+      "section",
+      "table",
+      "actions",
+      "section",
+    ]);
+    expect(shown[2]?.elements).toEqual([
+      expect.objectContaining({
+        type: "button",
+        url,
+        text: expect.objectContaining({ text: "구글 시트 열기" }),
+      }),
+    ]);
+    // Any other address keeps its link, which shows where it goes.
+    for (const other of [
+      "https://docs.google.com.example.com/spreadsheets/d/a",
+      "https://docs.google.com/forms/d/a",
+      "http://docs.google.com/spreadsheets/d/a",
+      "https://docs.google.com/spreadsheets/d/a>b",
+    ]) {
+      const blocks = JSON.stringify(
+        slackReplyBlocks({ text: text("a", other) }),
+      );
+      expect(blocks).not.toContain('"actions"');
+    }
+    expect(
+      slackReplyBlocks({ text: text("a", url) }, (said) =>
+        said.replace(/gid=0/g, "***"),
+      ),
+    ).toBeNull();
+    expect(markdownToSlackMrkdwn(text("a", url))).toContain(url);
+  });
+
   test("is null over the table limit, so the text carries the row list", () => {
     const over = { text: table(SLACK_TABLE_MAX.rows, 2) };
     expect(slackReplyBlocks(over)).toBeNull();

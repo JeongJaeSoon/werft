@@ -23,6 +23,10 @@ export {
 } from "./parts/code-channel.ts";
 export { docsPart, docsSearchTool } from "./parts/docs.ts";
 export {
+  type DocumentPlaceReader,
+  documentPlacePart,
+} from "./parts/document-place.ts";
+export {
   FIND_WORK_TOOL,
   type FindWorkPlace,
   type FoundWork,

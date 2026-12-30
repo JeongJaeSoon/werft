@@ -154,6 +154,20 @@ describe("a server that asks before it runs a call", () => {
     expect(fake.files.size).toBe(0);
   });
 
+  test("where nobody is there to ask, another way stays open: no person said no", async () => {
+    const { call, fake } = await google(() => ({
+      refused: agentError("ROUTINE_ASKS_NO_ONE", {
+        fill: { rule: "Finish the rest." },
+      }),
+    }));
+    const text = JSON.stringify(
+      (await call("create_file", { title: "a" })).content,
+    );
+    expect(text).toContain("No person decided it");
+    expect(text).not.toContain("another way");
+    expect(fake.files.size).toBe(0);
+  });
+
   test("a call the engine gives no id for is asked of nobody", async () => {
     const { asks, call, fake } = await google(() => ({
       choice: "ALLOW_ONCE",

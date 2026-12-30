@@ -252,6 +252,11 @@ export type WorkspaceMcpCallRecord = {
 };
 
 /** The reads behind a workspace server's grant, and its receipts. */
+/** The workspace servers a session started with, by name and address. */
+export interface SessionMcpServersReader {
+  sessionServers(sessionId: string): Promise<{ name: string; url: string }[]>;
+}
+
 export interface WorkspaceMcpEgressStore {
   /**
    * Null when the session's snapshot names no workspace server called

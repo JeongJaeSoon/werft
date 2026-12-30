@@ -207,6 +207,7 @@ beforeEach(async () => {
     { version: WERFT_VERSION },
     {
       ...wireWerftMcpStores(db),
+      documentPlaces: { serverOf: async () => null, placeOf: async () => null },
       authorization,
       lookAroundProposals: createPostgresLookAroundProposals(db, {
         openForMs: async () => 86_400_000,

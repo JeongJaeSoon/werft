@@ -53,6 +53,7 @@ test("a session has only these tools of Werft's own", () => {
     "answer_handoff_confirmed",
     "ask_handoff_question",
     "decline_handoff",
+    "document_place",
     "find_work",
     "get_status",
     "hand_off_work",

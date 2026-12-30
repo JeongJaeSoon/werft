@@ -314,6 +314,22 @@ export type SlackTable = { rows: string[][] };
 
 type LiftedTable = { table: SlackTable } | { chart: SlackChart };
 
+export const GOOGLE_FILE_KINDS = [
+  "spreadsheets",
+  "presentation",
+  "document",
+] as const;
+export type GoogleFileLink = {
+  kind: (typeof GOOGLE_FILE_KINDS)[number];
+  url: string;
+};
+type Lifted = LiftedTable | { google: GoogleFileLink };
+
+/** A line that is a link to a file of Google's and nothing else. */
+const GOOGLE_FILE_LINE = new RegExp(
+  `^\\[[^\\]]+\\]\\((https://docs\\.google\\.com/(${GOOGLE_FILE_KINDS.join("|")})/d/[A-Za-z0-9_-]+(?:[/?#][A-Za-z0-9_\\-./?=&#%]*)?)\\)$`,
+);
+
 function fitsTableBlock(rows: readonly string[][]): boolean {
   const columns = rows[0]?.length ?? 0;
   return (
@@ -342,7 +358,7 @@ const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 function convertLines(
   text: string,
   kept: Kept,
-  lifted: LiftedTable[] | null,
+  lifted: Lifted[] | null,
 ): string {
   const lines = text.split("\n");
   const output: string[] = [];
@@ -404,6 +420,19 @@ function convertLines(
       continue;
     }
 
+    const google = lifted === null ? null : GOOGLE_FILE_LINE.exec(line.trim());
+    if (lifted !== null && google !== null) {
+      const [, url, kind] = google as unknown as [
+        string,
+        string,
+        GoogleFileLink["kind"],
+      ];
+      lifted.push({ google: { kind, url } });
+      output.push(`${TABLE_OPEN}${lifted.length - 1}${TABLE_CLOSE}`);
+      indents = [];
+      continue;
+    }
+
     const asked = CHART_MARK.exec(line);
     if (asked !== null) {
       line = line.replace(CHART_MARK, "").trimEnd();
@@ -457,7 +486,7 @@ function convertLines(
   return output.join("\n");
 }
 
-function convert(markdown: string, lifted: LiftedTable[] | null): string {
+function convert(markdown: string, lifted: Lifted[] | null): string {
   const kept = keeper();
   const spans = keepDoubleBacktickSpans(markdown, kept);
   const masked = mapCodeAndText(
@@ -486,16 +515,17 @@ export function markdownToSlackMrkdwn(markdown: string): string {
   return hasReserved(markdown) ? markdown : convert(markdown, null);
 }
 
-export type SlackPart = { text: string } | LiftedTable;
+export type SlackPart = { text: string } | Lifted;
 
 /**
- * The same conversion with the first table that fits a Slack table block, and
- * those asked for as charts, lifted out of the text, so the text around them
- * and each of them can be sent as separate blocks. Null when there is none.
+ * The same conversion with the first table that fits a Slack table block,
+ * those asked for as charts, and links to Google files on lines of their own
+ * lifted out of the text, so the text around them and each of them can be
+ * sent as separate blocks. Null when there is none.
  */
 export function markdownToSlackParts(markdown: string): SlackPart[] | null {
   if (hasReserved(markdown)) return null;
-  const lifted: LiftedTable[] = [];
+  const lifted: Lifted[] = [];
   const pieces = convert(markdown, lifted).split(TABLE_MARK);
   if (lifted.length === 0) return null;
   // Split on a mark that holds its number: text, number, text, and so on.

@@ -1597,7 +1597,7 @@ const agentStatus = wireAgentStatus({
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
   werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access, consoleOrigin },
+    { ...slackReads, slack: slackBotApi, access, consoleOrigin, workspaceMcp },
     installationConfig,
     github,
     tools,

@@ -113,6 +113,7 @@ const TOOL_WAYS: Record<string, string> = {
   search_docs: "reads",
   get_status: "reads",
   find_work: "reads",
+  document_place: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
   thread_files: "reads",

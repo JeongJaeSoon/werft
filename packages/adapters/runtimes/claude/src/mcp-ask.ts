@@ -194,14 +194,24 @@ function confirmOf(
   return parsed.success ? parsed.data : null;
 }
 
-/** Beside a no that stands: calling again would put it to a person again. */
+/**
+ * Beside a no that stands: calling again would put it to a person again. Not
+ * where nobody was there to say one: another way is open then.
+ */
 const AFTER_NO =
   "Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
 
+const NOBODY_THERE = agentError("ROUTINE_ASKS_NO_ONE", {
+  fill: { rule: "" },
+}).code;
+
 const told = (refused: AgentError) =>
-  [agentErrorJson(refused), ...(refused.next === "stop" ? [AFTER_NO] : [])].map(
-    (text) => ({ type: "text" as const, text }),
-  );
+  [
+    agentErrorJson(refused),
+    ...(refused.next === "stop" && refused.code !== NOBODY_THERE
+      ? [AFTER_NO]
+      : []),
+  ].map((text) => ({ type: "text" as const, text }));
 
 /**
  * A tool call to a server that asks: what it asks is put to a person, and the

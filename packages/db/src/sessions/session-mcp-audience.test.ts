@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
+  createDocumentPlaces,
   type TextAuthor,
   UNKNOWN_AUTHOR,
   unnamedInsideAuthor,
@@ -295,6 +297,57 @@ describe("the agent's own connection", () => {
     await connect(`user:${randomUUID()}`, 6);
     expect((await state()).agentConnection).toBeNull();
   });
+});
+
+test("a new spreadsheet goes to the folder of the account the channel uses, and stays a file once the channel is private", async () => {
+  const { url } = GOOGLE_DRIVE_MCP;
+  const tools = ["mcp__tracker__create_file"];
+  await db
+    .update(workspaceMcpServers)
+    .set({ url, tools: [{ name: "create_file", description: null }] });
+  await db
+    .update(sessions)
+    .set({
+      workspaceMcpStart: {
+        servers: [{ id: serverId, name: "tracker", url, tools }],
+      },
+    })
+    .where(eq(sessions.id, world.sessionId));
+  const places = createDocumentPlaces({
+    store: createPostgresWorkspaceMcpEgressStore(db),
+    tools: async () => ({ refused: null, shared: false }),
+    folderOf: async (_workspace, server, subject) => ({
+      id: `${server === serverId ? "" : "another "}${subject.kind}`,
+      name: "Sales",
+      shared_drive: true,
+      writable: true,
+      readers: null,
+    }),
+  });
+  const place = async () =>
+    (
+      await places.placeOf(
+        { sessionId: world.sessionId, attemptId: attempt },
+        "not_said",
+      )
+    )?.place;
+  await setChannel({ surfaceKind: "public_channel" });
+  expect(await place()).toMatchObject({
+    in: "folder",
+    folder: { id: "workspace" },
+  });
+  await setChannel({ surfaceKind: "private_channel" });
+  expect(await place()).toEqual({ in: "file", why: "nothing_said" });
+  await setChannel({ surfaceKind: "public_channel" });
+  await db
+    .update(workspaceMcpConnections)
+    .set({ state: "needs_reauth", reauthReason: "invalid_grant" })
+    .where(eq(workspaceMcpConnections.serverId, serverId));
+  expect(await place()).toEqual({
+    in: "file",
+    why: { signInAgain: "workspace" },
+  });
+  expect(await places.serverOf(randomUUID())).toBeNull();
 });
 
 describe("a session's channels", () => {

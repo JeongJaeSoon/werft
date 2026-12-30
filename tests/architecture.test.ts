@@ -5066,6 +5066,8 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-arm.ts",
       "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
+      // Lends nothing: names a folder only where a call would be served.
+      "packages/platform/src/workers/mcp-egress/document-places.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
     expect(await callers("turnRequesterKindOf")).toEqual([
