@@ -11,6 +11,8 @@ import {
   type ConversationToolTurn,
   placeSource,
   type SessionViewer,
+  type SourceKey,
+  type SourcePlace,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -257,6 +259,44 @@ describe("the thread's task of a By The Way turn", () => {
     }
   });
 
+  test("[보안] a made title is told while every post it rests on stands, those before its turn too", async () => {
+    const [asked, before] = ["8.1", "8.2"].map((at) =>
+      placeSource({ teamId: TEAM, channelId: CHANNEL, ts: at }),
+    ) as [SourceKey, SourceKey];
+    const ts = newThread();
+    const id = await session();
+    await link(id, ts);
+    await db
+      .update(sessions)
+      .set({ titleSource: "derived" })
+      .where(eq(sessions.id, id));
+    await db.insert(schema.turns).values({
+      sessionId: id,
+      sequence: 1,
+      message: "the ask",
+      status: "queued",
+      sources: storedSourceSet({
+        direct: [asked],
+        inherited: [before],
+        overflow: false,
+      }),
+    });
+    expect(await taskIn(turnIn(ts), null)).toMatchObject({
+      title: "deploy the docs",
+      titleSources: [asked, before],
+    });
+    await db.insert(deletedSources).values({
+      workspaceId: ws,
+      ...(before.place as SourcePlace),
+      deletedAt: new Date(),
+    });
+    expect(await taskIn(turnIn(ts), null)).toMatchObject({
+      sessionId: id,
+      title: null,
+      titleSources: [],
+    });
+  });
+
   test("the open link is read before a newer closed one; among closed ones, the newest", async () => {
     const ts = newThread();
     const open = await session({ title: "open" });
@@ -430,7 +470,7 @@ describe("the thread's task of a By The Way turn", () => {
     expect((await taskIn(turnIn(ts), viewer))?.sessionId).toBe(id);
   });
 
-  test("which of a task's turns had their answer or failure deleted from Slack, of the turns asked for", async () => {
+  test("a task's turns whose answer or failure Slack did not delete are told, of the turns asked for", async () => {
     const appRowId = randomUUID();
     await db.insert(slackApps).values({
       id: appRowId,
@@ -472,9 +512,25 @@ describe("the thread's task of a By The Way turn", () => {
     await reply(4, "it failed", "failure_notice");
     await reply(5, "about the turn", "channel_notice");
     await reply(6, "left up");
-    const deletedOf = (turnIds: string[], sessionId = id) =>
-      createPostgresWorkStore(db).deletedReplyTurns({ sessionId, turnIds });
-    expect(await deletedOf(["3", "4", "5", "6"])).toEqual([]);
+    await db.insert(schema.turns).values(
+      [3, 4, 5, 6].map((sequence) => ({
+        sessionId: id,
+        sequence,
+        message: "the ask",
+        status: "completed" as const,
+      })),
+    );
+    const toldOf = async (turnIds: string[], sessionId = id) =>
+      [
+        ...(
+          await createPostgresWorkStore(db).turnSources({
+            workspaceId: ws,
+            sessionId,
+            turnIds,
+          })
+        ).keys(),
+      ].sort();
+    expect(await toldOf(["3", "4", "5", "6"])).toEqual(["3", "4", "5", "6"]);
     for (const turn of [3, 4, 5]) {
       await db.insert(deletedSources).values({
         workspaceId: ws,
@@ -484,9 +540,9 @@ describe("the thread's task of a By The Way turn", () => {
         deletedAt: new Date(),
       });
     }
-    expect((await deletedOf(["3", "4", "5", "6"])).sort()).toEqual(["3", "4"]);
-    expect(await deletedOf(["4", "6"])).toEqual(["4"]);
-    expect(await deletedOf([])).toEqual([]);
-    expect(await deletedOf(["3"], await session())).toEqual([]);
+    expect(await toldOf(["3", "4", "5", "6"])).toEqual(["5", "6"]);
+    expect(await toldOf(["4", "6"])).toEqual(["6"]);
+    expect(await toldOf([])).toEqual([]);
+    expect(await toldOf(["6"], await session())).toEqual([]);
   });
 });

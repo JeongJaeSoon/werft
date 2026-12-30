@@ -13,6 +13,7 @@ import {
   type PostSessionAnswerRequest,
   type RegisterPendingRequest,
   type SessionId,
+  THREAD_POST_REQUEST_TOOL,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
 import {
@@ -23,6 +24,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresWorkStore } from "./conversations/find-work.ts";
 import {
   createPostgresPendingRequests,
   createPostgresWorkerPendingStore,
@@ -31,6 +33,7 @@ import {
 import * as schema from "./schema.ts";
 import {
   agentHandoffs,
+  agentReleases,
   checkpoints,
   pendingRequests,
   queueMessages,
@@ -273,6 +276,186 @@ test("a denial stops the running turn: its worker is handed the stop and no answ
     state: "answered",
     decision: "deny",
   });
+});
+
+/** Asks to post its answer, `text`, which a person may keep to themselves. */
+async function asksToPost(worker: Worker, text: string) {
+  const requestId = `req_${randomUUID()}`;
+  await gateway.registerPending(worker.principal, {
+    ...worker.scope,
+    turn_id: worker.turnId,
+    request_id: requestId,
+    input_hash: "a".repeat(64),
+    request: {
+      kind: "permission",
+      tool: THREAD_POST_REQUEST_TOOL,
+      input: { text },
+    },
+  });
+  return requestId;
+}
+
+/** The session's work, as the agent finds it asked by its person alone. */
+const workOf = async ({ sessionId }: Worker) => {
+  const [{ agentId } = { agentId: "" }] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, sessionId));
+  const userId = owner.actor?.userId ?? "";
+  return await createPostgresWorkStore(db as never).read(
+    {
+      workspaceId: owner.ownerId,
+      agentId,
+      audiences: [{ kind: "person", userId, teamId: null }],
+      viewers: [
+        { userId, apiKeyId: null, agentIds: [agentId], privateChannels: [] },
+      ],
+      except: null,
+      handsOnFrom: null,
+      addressReader: null,
+    },
+    sessionId,
+    1,
+  );
+};
+
+/** How it stands and its answer. */
+const found = async (worker: Worker) => {
+  const work = await workOf(worker);
+  return (
+    work && {
+      state: work.state,
+      reason: work.reason,
+      answer: work.answer,
+      answerNotPosted: work.answerNotPosted,
+    }
+  );
+};
+
+test("work is stopped by a call its person denied, and finished by a post of its answer they kept to themselves", async () => {
+  const text = "The time limit is 5 minutes.";
+  const [stopped, answered] = [await running(), await running()];
+  await answers(stopped, await asks(stopped), "deny");
+  await answers(answered, await asksToPost(answered, text), "deny");
+  for (const worker of [stopped, answered]) await ends(worker);
+  expect(await found(stopped)).toEqual({
+    state: "stopped",
+    reason: "a_person_denied_a_tool_call",
+    answer: null,
+    answerNotPosted: false,
+  });
+  expect(await found(answered)).toEqual({
+    state: "finished",
+    reason: null,
+    answer: text,
+    answerNotPosted: true,
+  });
+  // Its answer goes with any message it rests on, one before its turn too.
+  const key = { team_id: "T0DENIED", channel_id: "C0DENIED", ts: "100.1" };
+  await db
+    .update(turns)
+    .set({ sources: { direct: [], inherited: [key] } })
+    .where(eq(turns.sessionId, answered.sessionId));
+  expect(await found(answered)).toMatchObject({ answer: text });
+  await db.insert(schema.deletedSources).values({
+    workspaceId: owner.ownerId,
+    teamId: key.team_id,
+    channelId: key.channel_id,
+    ts: key.ts,
+    deletedAt: new Date(),
+  });
+  expect(await found(answered)).toMatchObject({ answer: null });
+});
+
+test("work whose worker left stands the same once its request was denied, and is under way only while one can be answered", async () => {
+  const [call, post, cut] = [await running(), await running(), await running()];
+  const asked = new Map([
+    [call, await asks(call)],
+    [post, await asksToPost(post, "It is 5 minutes.")],
+    [cut, await asks(cut)],
+  ]);
+  for (const [worker, requestId] of asked) {
+    await park(worker, [requestId]);
+    expect(await found(worker)).toMatchObject({
+      state: "in_progress",
+      reason: null,
+    });
+    if (worker !== cut) await answers(worker, requestId, "deny");
+  }
+  expect(await found(call)).toEqual({
+    state: "stopped",
+    reason: "a_person_denied_a_tool_call",
+    answer: null,
+    answerNotPosted: false,
+  });
+  expect(await found(post)).toEqual({
+    state: "finished",
+    reason: null,
+    answer: "It is 5 minutes.",
+    answerNotPosted: true,
+  });
+  // No one can answer once the message the work began with was deleted.
+  await db
+    .update(sessions)
+    .set({ sourceDeletedAt: new Date() })
+    .where(eq(sessions.id, cut.sessionId));
+  expect(await found(cut)).toMatchObject({ state: "stopped", reason: null });
+});
+
+test("[보안] an answer kept to its person has its own turn's sources, and is the first one once another came", async () => {
+  const worker = await running();
+  await answers(worker, await asksToPost(worker, "It is 5 minutes."), "deny");
+  await ends(worker);
+  const key = (ts: string) => ({ team_id: "T0KEPT", channel_id: "C0KEPT", ts });
+  const rests = (sequence: number, ts: string) =>
+    db
+      .update(turns)
+      .set({ sources: { direct: [key(ts)], inherited: [] } })
+      .where(
+        and(
+          eq(turns.sessionId, worker.sessionId),
+          eq(turns.sequence, sequence),
+        ),
+      );
+  await rests(1, "1.1");
+  /** Each answer, whether it was kept back, and every post told as read. */
+  const told = async () => {
+    const work = await workOf(worker);
+    return [
+      [work?.firstAnswer, work?.firstAnswerNotPosted],
+      [work?.answer, work?.answerNotPosted],
+      (work?.sources as { direct: { ts: string }[] }[]).flatMap(({ direct }) =>
+        direct.map(({ ts }) => ts),
+      ),
+    ];
+  };
+  const none = [null, false];
+  const first = ["It is 5 minutes.", true];
+  expect(await told()).toEqual([none, first, ["1.1", "1.1"]]);
+
+  await sendInput(db, owner, worker.sessionId, "and the other?");
+  const next = await takesTurn(worker);
+  await rests(2, "2.1");
+  expect(await told()).toEqual([first, none, ["1.1", "1.1"]]);
+
+  await answers(next, await asksToPost(next, "The other is 9."), "deny");
+  const ended = (sequence: number, status: "interrupted" | "completed") =>
+    db
+      .update(turns)
+      .set({ status })
+      .where(
+        and(
+          eq(turns.sessionId, worker.sessionId),
+          eq(turns.sequence, sequence),
+        ),
+      );
+  await ended(2, "interrupted");
+  const last = ["The other is 9.", true];
+  expect(await told()).toEqual([first, last, ["1.1", "1.1", "2.1"]]);
+  // Not with those of the last one that was posted, either.
+  await ended(1, "completed");
+  expect((await told()).slice(1)).toEqual([last, ["1.1", "2.1"]]);
 });
 
 test("a call auto mode refused stops the turn the same when a person refuses it too", async () => {
