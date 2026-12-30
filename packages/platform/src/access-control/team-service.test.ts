@@ -3,6 +3,7 @@ import {
   type AuthorizationAction,
   type Principal,
   scopesForRole,
+  type TeamView,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
@@ -1040,12 +1041,16 @@ describe("naming the channel a team's agents announce themselves in", () => {
 
 describe("every answer names a team's managing channel as its reader may see it", () => {
   const ID = "C0123ABCD";
+  const OPEN_ID = "C0456EFGH";
   const OPEN = { name: "ops", is_private: false };
   const PRIVATE = { name: "deals", is_private: true };
   const HIDDEN = { name: null, is_private: true };
   const UNKNOWN = { name: null, is_private: null };
 
-  /** Every answer that carries the team, read by one owner. */
+  /**
+   * Every answer that carries the team, read by one owner: the list has it
+   * after one of a public channel and one of none.
+   */
   async function answers(channels?: ManagingChannels) {
     const { store } = recordingStore();
     const team = { ...TEAM_ROW, managingSlackChannelId: ID };
@@ -1059,9 +1064,13 @@ describe("every answer names a team's managing channel as its reader may see it"
         removeMember: async () => ({ outcome: "removed", team }),
         setMemberRole: async () => ({ outcome: "changed", team }),
         list: async () => ({
-          items: [LISTED_ROW, { ...LISTED_ROW, managingSlackChannelId: ID }],
+          items: [
+            { ...LISTED_ROW, managingSlackChannelId: OPEN_ID },
+            LISTED_ROW,
+            { ...LISTED_ROW, managingSlackChannelId: ID },
+          ],
           nextCursor: null,
-          total: 2,
+          total: 3,
         }),
         get: async () => ({ ...team, members: PEOPLE, hasAssignment: true }),
       },
@@ -1077,13 +1086,19 @@ describe("every answer names a team's managing channel as its reader may see it"
       teams.removeTeamMember(who, TEAM, person),
       teams.setTeamMemberRole(who, TEAM, person, { role: "member" }),
     ]);
-    return [
-      (await teams.listTeams(who, PAGE)).items[1],
+    const [open, none, listed] = (await teams.listTeams(who, PAGE)).items;
+    const read = [
+      listed,
       await teams.getTeam(who, TEAM),
       await teams.getTeam(caller("member"), TEAM),
       ...changes.map((change) => change.team),
     ];
+    return { read, beside: [open, none].map(told) };
   }
+  const told = (team?: TeamView) => [
+    team?.managing_slack_channel,
+    team?.managing_slack_channel_id,
+  ];
 
   for (const [what, channel, id] of [
     ["a public channel", OPEN, ID],
@@ -1092,25 +1107,35 @@ describe("every answer names a team's managing channel as its reader may see it"
     ["a channel Slack could say nothing of", null, undefined],
   ] as const) {
     test(what, async () => {
-      const read = await answers(async (_caller, ids) =>
-        ids.map(() => channel),
+      const { read, beside } = await answers(async (_caller, ids) =>
+        ids.map((asked) => (asked === OPEN_ID ? OPEN : channel)),
       );
-      expect(
-        read.map((team) => [
-          team?.managing_slack_channel,
-          team?.managing_slack_channel_id,
-        ]),
-      ).toEqual(read.map(() => [channel ?? UNKNOWN, id]));
+      expect(read.map(told)).toEqual(read.map(() => [channel ?? UNKNOWN, id]));
       if (id === undefined) expect(JSON.stringify(read)).not.toContain(ID);
+      expect(beside).toEqual([
+        [OPEN, OPEN_ID],
+        [null, null],
+      ]);
     });
   }
 
   test("with nothing to ask, the channel is told of as unknown", async () => {
-    const read = await answers();
+    const { read } = await answers();
     expect(read.map((team) => team?.managing_slack_channel)).toEqual(
       read.map(() => UNKNOWN),
     );
     expect(JSON.stringify(read)).not.toContain(ID);
+  });
+
+  test("the list alone waits only so long for Slack", async () => {
+    const waits: [asked: number, waitMs: number | undefined][] = [];
+    await answers(async (_caller, ids, waitMs) => {
+      waits.push([ids.length, waitMs]);
+      return ids.map(() => OPEN);
+    });
+    expect(waits.filter(([, waitMs]) => waitMs !== undefined)).toEqual([
+      [2, 2_000],
+    ]);
   });
 });
 

@@ -110,12 +110,17 @@ function accepted<R extends { outcome: string }>(
 
 /**
  * Managing channels as the caller may see them now, in order: no name for a
- * private one they are not in, null for one Slack could say nothing of.
+ * private one they are not in, null for one Slack could say nothing of, within
+ * `waitMs` when it is given.
  */
 export type ManagingChannels = (
   caller: Caller,
   channelIds: readonly string[],
+  waitMs?: number,
 ) => Promise<readonly (SlackStartChannel | null)[]>;
+
+/** How long the list of teams waits for Slack to name their channels. */
+const LIST_CHANNELS_WAIT_MS = 2_000;
 
 /** The team but for its managing channel, which not everyone may be told. */
 function teamView(team: Team): TeamView {
@@ -198,10 +203,13 @@ export function createTeamService(deps: {
     caller: Caller,
     teams: readonly T[],
     view: (team: T) => V,
+    waitMs?: number,
   ): Promise<V[]> {
     const ids = teams.flatMap((team) => team.managingSlackChannelId ?? []);
     const answers =
-      ids.length === 0 ? [] : ((await deps.channels?.(caller, ids)) ?? []);
+      ids.length === 0
+        ? []
+        : ((await deps.channels?.(caller, ids, waitMs)) ?? []);
     return teams.map((team) => {
       const id = team.managingSlackChannelId;
       if (id === null)
@@ -302,7 +310,12 @@ export function createTeamService(deps: {
       });
       const page = await store.list(caller.ownerId, query);
       return {
-        items: await told(caller, page.items, teamListItemView),
+        items: await told(
+          caller,
+          page.items,
+          teamListItemView,
+          LIST_CHANNELS_WAIT_MS,
+        ),
         next_cursor: page.nextCursor,
         total: page.total,
       };

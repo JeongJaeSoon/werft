@@ -156,7 +156,7 @@ export function wireAuthorization(deps: {
         store: createPostgresTeamStore(db),
         // Asked with an agent that is in the channel, where there is one: no
         // other can say what a private channel is.
-        async channels(caller, channelIds) {
+        async channels(caller, channelIds, waitMs) {
           const bound = await agentsBoundTo(db, caller.ownerId, channelIds);
           const other = channelIds.every((id) => bound.has(id))
             ? null
@@ -167,6 +167,7 @@ export function wireAuthorization(deps: {
               const agentId = bound.get(channelId) ?? other?.agentId;
               return agentId ? { agentId, channelId } : null;
             }),
+            waitMs,
           );
         },
       }),

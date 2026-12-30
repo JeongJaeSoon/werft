@@ -45,10 +45,17 @@ export function conversationChannels(
   namer: SessionStartChannels,
 ): ConversationChannels {
   const { answersOf } = startChannelReads(namer);
-  return async (caller, places) =>
-    (await answersOf(caller, places)).map((answer) =>
+  return async (caller, places, waitMs) =>
+    (await answersOf(caller, places, waitMs)).map((answer) =>
       answer?.unconfirmed ? null : answer,
     );
+}
+
+/** `work`, given up on after `ms`; it goes on, for the next who asks. */
+function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => late.reject(new Error("late")), ms);
+  return Promise.race([work, late.promise]).finally(() => clearTimeout(timer));
 }
 
 /** As `conversationChannels`, for the many channels a search goes through. */
@@ -86,6 +93,7 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
   async function answersOf(
     actor: Caller,
     places: readonly (StartPlace | null | undefined)[],
+    waitMs?: number,
   ): Promise<(StartChannelAnswer | null)[]> {
     if (namer === undefined) return places.map(() => null);
     const viewerUserId = nameViewerOf(actor);
@@ -97,18 +105,19 @@ export function startChannelReads(namer: SessionStartChannels | undefined) {
         const key = `${place.agentId}/${place.channelId}`;
         let answer = asked.get(key);
         if (answer === undefined) {
-          answer = read
-            .named({
-              workspaceId: actor.ownerId,
-              agentId: place.agentId,
-              channelId: place.channelId,
-              viewerUserId,
-            })
-            .catch(() => ({
+          const named = read.named({
+            workspaceId: actor.ownerId,
+            agentId: place.agentId,
+            channelId: place.channelId,
+            viewerUserId,
+          });
+          answer = (waitMs === undefined ? named : within(named, waitMs)).catch(
+            () => ({
               name: null,
               is_private: true,
               unconfirmed: true as const,
-            }));
+            }),
+          );
           asked.set(key, answer);
         }
         return answer;

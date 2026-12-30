@@ -4,11 +4,12 @@ import type { Caller } from "./policy.ts";
 /**
  * The channels at `places` as the caller may see them now: no name for a
  * private one they are not in, and null for no place or one Slack could not
- * say anything of.
+ * say anything of, within `waitMs` when it is given.
  */
 export type ConversationChannels = (
   caller: Caller,
   places: readonly ({ agentId: string; channelId: string } | null)[],
+  waitMs?: number,
 ) => Promise<(SlackStartChannel | null)[]>;
 
 /**
