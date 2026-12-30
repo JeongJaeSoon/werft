@@ -525,6 +525,15 @@ describe("a session in a repository cloned without old contents", () => {
     expect(await state()).toEqual(before);
   });
 
+  test("is saved with its branch moved back to a commit whose files it never read", async () => {
+    const first = await new Worker().start();
+    await inWorkspace("reset", "--quiet", "--soft", "HEAD~2");
+    expect(await missing()).toHaveLength(4);
+
+    // The server reads the changes against those files.
+    await savedAndOpened(first);
+  });
+
   test.each<[string, () => Promise<unknown>]>([
     ["is renamed", () => inWorkspace("remote", "rename", "origin", "up")],
     [

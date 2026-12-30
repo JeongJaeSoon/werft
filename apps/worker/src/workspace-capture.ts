@@ -352,7 +352,7 @@ const SNAPSHOT_IDENTITY = {
  * limit — the bundle stands alone instead.
  *
  * Contents of old files that the workspace was cloned without and the bundle
- * has to hold are downloaded from `origin` into the scratch repository
+ * has to hold come from the repository of `origin` into the scratch one
  * (`MissingContents`), and the capture fails when they cannot be.
  *
  * A workspace whose state this cannot represent exactly is refused, never

@@ -65,7 +65,7 @@ When GitHub says a repository is 200 MB or larger, a new session starts with its
 - **When everything is downloaded first**: The whole history is downloaded when the repository is smaller than 200 MB, or when GitHub does not tell its size within 3 seconds. That includes repositories that are not on GitHub. It is also downloaded for a session restored from a checkpoint, and for a repository attached during a session.
 - **Reading a lot of history**: Werft tells the agent a command that downloads the remaining contents at once. The agent can run it before `git blame` or `git log -p`.
 - **When old contents cannot be downloaded**: If the connection is lost or access to the repository is taken away, the command fails. Werft tells the agent not to answer from incomplete contents and to say why. Each request for old contents is checked against the session's repository access and allowed addresses.
-- **Saving and resuming**: These work as in any other session. If old contents that a checkpoint needs cannot be downloaded, saving fails and the previous checkpoint stays as it was.
+- **Saving and resuming**: These work as in any other session. If a checkpoint needs old contents that are not there, Werft downloads them from the repository the session started on, even when the agent renamed a remote or changed its address. If that repository cannot give them, saving fails, and Werft says why and what you can do. The previous checkpoint stays as it was.
 
 ## Start without a repository [#without-repository]
 
