@@ -1555,6 +1555,15 @@ describe("credentials and receipts", () => {
     const notInstalled = harness({ author: fakeConnection("author") });
     expect(await notInstalled.gate.dependabotAlertsRead(read)).toBeNull();
     expect(notInstalled.author?.issued).toEqual([]);
+    const { gate: noneReaches } = harness({
+      registered: { author: [registered(CONNECTION_A, 101, false).entry] },
+      pins: memoryPins().pins,
+    });
+    expect(await noneReaches.dependabotAlertsRead(read)).toBeNull();
+    // Other reads fail as they did: to them no answer is not nothing to read.
+    await expect(noneReaches.lockfileRead(read)).rejects.toBeInstanceOf(
+      GitHubUnavailableError,
+    );
   });
 
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {

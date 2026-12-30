@@ -401,16 +401,16 @@ describe("a routine that updates a repository is told", () => {
     await took("own", PUBLIC);
     await told();
     const other = await packagesWorld(db);
-    await db.insert(repositoryDependabotAlerts).values([
-      { ...key, triedAt: new Date() },
-      {
-        workspaceId: other.workspaceId,
-        repositoryId,
-        triedAt: new Date(),
-        state: "read",
-        packages: [{ ...found, name: "theirs" }],
-      },
-    ]);
+    const triedAt = new Date();
+    await db.insert(repositoryDependabotAlerts).values({
+      workspaceId: other.workspaceId,
+      repositoryId,
+      triedAt,
+      state: "read",
+      packages: [{ ...found, name: "theirs" }],
+    });
+    expect(await now()).toMatchObject({ alerts: [] });
+    await db.insert(repositoryDependabotAlerts).values({ ...key, triedAt });
     await findings.saveDependabotAlerts(key, "read", [found]);
     expect(await now()).toMatchObject({
       alerts: [found],

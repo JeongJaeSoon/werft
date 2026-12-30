@@ -40,6 +40,7 @@ import {
   slackApps,
   slackMemberNotices,
 } from "../schema.ts";
+import { deletedBy } from "../soft-delete.ts";
 import {
   registerSlackInstallation,
   verifySlackInstallation,
@@ -580,18 +581,27 @@ describe("the Dependabot alerts of repositories", () => {
     );
     expect(claimed).not.toContainEqual(key(unused));
     expect(await claim()).toEqual([]);
+    const rows = repositoryDependabotAlerts;
+    await findings.saveDependabotAlerts(key(bySession), "off");
+    expect(await db.$count(rows, eq(rows.state, "off"))).toBe(1);
 
     // Gone from the catalog, or no longer used, nothing of it is kept.
     await db
       .update(catalogRepositories)
       .set({ removedAt: new Date() })
       .where(eq(catalogRepositories.id, bySession));
-    await db
-      .update(agents)
-      .set({ githubEnabled: false })
-      .where(eq(agents.id, world.agentId));
-    await store.askDependabotReads(world.workspaceId);
-    expect(await db.$count(repositoryDependabotAlerts)).toBe(0);
+    for (const gone of [
+      { githubEnabled: false },
+      {
+        githubEnabled: true,
+        status: "archived" as const,
+        ...deletedBy(world.ownerUserId),
+      },
+    ]) {
+      await db.update(agents).set(gone).where(eq(agents.id, world.agentId));
+      await store.askDependabotReads(world.workspaceId);
+      expect(await db.$count(repositoryDependabotAlerts)).toBe(0);
+    }
   });
 
   test("bring the row of a repository no session took packages in, in its own workspace alone", async () => {
@@ -615,13 +625,19 @@ describe("the Dependabot alerts of repositories", () => {
         viewer: other.viewer,
       }),
     ).toMatchObject({ repositories: [], dependabot: { reading: true } });
-    expect(await store.claimUpdate(world.workspaceId, repositoryId)).toBe(true);
-    expect(await store.claimUpdate(world.workspaceId, repositoryId)).toBe(
-      false,
-    );
+    const start = (workspaceId = world.workspaceId, of = repositoryId) =>
+      store.claimUpdate(workspaceId, of);
+    expect([
+      await start(world.workspaceId, "not-listed"),
+      await start(),
+      await start(),
+      await start(other.workspaceId),
+    ]).toEqual([false, true, false, true]);
   });
 
   test("say nothing of a repository that only a session not seen used", async () => {
+    // What another workspace's agents use says nothing of this one's.
+    await agentUses(repositoryId, await packagesWorld(db));
     await take(await session(false), "their-lib");
     await lockfiles(["their-lib"]);
     await claim();
