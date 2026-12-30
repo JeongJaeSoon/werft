@@ -136,6 +136,16 @@ export type HandoffBack = HandoffReturnRef & {
   sources: unknown;
 };
 
+/**
+ * One made beside those that come back: still going, or over. The giver was
+ * told of one over, but for one `to_tell`, whose result waits for the rest.
+ */
+export type HandoffBeside = {
+  id: HandoffId;
+  title: string | null;
+  is: "going_on" | "to_tell" | "done" | "not_done";
+};
+
 /** What wakes the turn's giver now, of all the handoffs that turn made. */
 export type HandoffReturns = {
   workspaceId: string;
@@ -146,8 +156,8 @@ export type HandoffReturns = {
   asker: HandoffAsker;
   /** At least one. */
   back: HandoffBack[];
-  /** How many of that turn's handoffs still go on, those in `back` aside. */
-  goingOn: number;
+  /** That turn's other handoffs. */
+  others: HandoffBeside[];
   /** They have waited so long that no more tries are made. */
   late: boolean;
 };

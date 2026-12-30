@@ -988,7 +988,9 @@ describe("telling the giver what came back", () => {
     await asks(sales, "Gross or net?");
     expect(
       await storeOf(db).returnsToTell({ limit: 9, lateAfterMs: 60_000 }),
-    ).toMatchObject([{ back: [{ id: sales }], goingOn: 1 }]);
+    ).toMatchObject([
+      { back: [{ id: sales }], others: [{ id: costs, is: "going_on" }] },
+    ]);
     await pass();
     await pass();
     expect((await giverTurns()).map(({ message }) => message)).toEqual([
@@ -1005,9 +1007,39 @@ describe("telling the giver what came back", () => {
     const [, , declined, ...rest] = await giverTurns();
     expect(rest).toEqual([]);
     expect(declined?.message).toContain("| I cannot open the books.");
-    expect(declined?.message).toContain("or wait for an answer (1)");
+    expect(declined?.message).toContain("still to come (1)");
     expect(declined?.message).not.toContain("Gross or net?");
   });
+
+  test.each([
+    ["the first", 0],
+    ["the second", 1],
+  ])(
+    "stopped while the other works: %s, and which is over is told with each",
+    async (_, at) => {
+      const titles = ["The sales", "The costs"];
+      const ids = [
+        await handIn(db, world, { title: titles[0] as string }),
+        await handIn(db, world, { title: titles[1] as string }),
+      ];
+      const [stopped, done] = [ids[at], ids[1 - at]] as [HandoffId, HandoffId];
+      await giverDone();
+      await pass();
+      await storeOf(db).end(stopped, "stopped");
+      await pass();
+      const first = (await giverTurns()).at(-1)?.message;
+      expect(first).toContain(`Handoff ${stopped}, "${titles[at]}", to `);
+      expect(first).toContain(`- "${titles[1 - at]}": still going.`);
+      await giverDone();
+      await finish(done, "It is 1,204.");
+      await pass();
+      await pass();
+      const last = (await giverTurns()).at(-1)?.message;
+      expect(last).toContain(`Handoff ${done}, "${titles[1 - at]}", to `);
+      expect(last).toContain(`- "${titles[at]}": not done, as you were told`);
+      expect(last).toContain("All of it is over");
+    },
+  );
 
   test("one held for a person says so once", async () => {
     const id = await handIn(db, world);

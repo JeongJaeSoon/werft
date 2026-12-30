@@ -304,9 +304,18 @@ export async function returnsOfTurns(
         giverAgentId: first.handoff.giverAgentId,
         asker: askerOf(first.handoff),
         back: back.map(backOf),
-        goingOn: ofTurn.filter(
-          ({ handoff }) => handoff.state !== "ended" && !ids.has(handoff.id),
-        ).length,
+        others: ofTurn
+          .filter(({ handoff }) => !ids.has(handoff.id))
+          .map((one) => {
+            const { id, title, state, endReason } = one.handoff;
+            const over = endReason === "done" ? "done" : "not_done";
+            return {
+              id,
+              title,
+              is:
+                state !== "ended" ? "going_on" : isTold(one) ? over : "to_tell",
+            };
+          }),
         late: back.some((one) => (cameAt(one)?.getTime() ?? 0) < lateBefore),
       },
     ];

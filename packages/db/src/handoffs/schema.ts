@@ -173,7 +173,6 @@ export const agentHandoffs = pgTable(
       sql`${table.title} IS NULL OR char_length(${table.title}) BETWEEN 1 AND ${sql.raw(String(HANDOFF_TITLE_MAX))}`,
     ),
     check("agent_handoffs_open_tries_check", sql`${table.openTries} >= 0`),
-    check("agent_handoffs_answer_tries_check", sql`${table.answerTries} >= 0`),
     // Between opening and its end the work has a session; an end may come
     // before one ever opened.
     check(
