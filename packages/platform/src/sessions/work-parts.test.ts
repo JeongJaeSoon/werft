@@ -130,7 +130,7 @@ describe("find_work in a session", () => {
           },
           reads: { ...readsOf({}), updateNotSaved: async () => updateNotSaved },
           readers,
-          authorization: {},
+          authorization: {} as never,
         }),
         {},
       );

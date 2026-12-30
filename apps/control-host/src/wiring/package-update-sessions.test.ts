@@ -259,6 +259,7 @@ async function findsWork(sessionId: string) {
       ],
       except: sessionId,
       handsOnFrom: null,
+      addressReader: null,
     },
     {
       words: [],
