@@ -455,6 +455,53 @@ describe("what a notice says", () => {
     expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
   });
 
+  test("the owners are told whom the company turned off, and where to undo it", () => {
+    const facts = {
+      provider_id: "p-1",
+      provider_name: "Hanbit SSO",
+      disabled: ["Kim", "Lee"],
+      blocked: [] as string[],
+      unmatched: [] as string[],
+      invites: 1,
+      agents: ["Docs"],
+    };
+    const of = (over: Partial<typeof facts>, locale: "ko" | "en" | "ja") =>
+      message(
+        { kind: "company_accounts_off", facts: { ...facts, ...over } },
+        locale,
+      ).text;
+    expect(of({}, "ko")).toBe(
+      "멤버를 비활성화했습니다\nHanbit SSO에서 계정이 비활성화되어 Werft에서도 비활성화했습니다: Kim, Lee. 되돌리려면 Hanbit SSO에서 다시 활성화하세요. 관리자가 없어진 에이전트: Docs. 비활성화된 사람이 보낸 초대 1개가 취소되었습니다.",
+    );
+    expect(of({}, "en")).toContain("To undo it, reactivate them in Hanbit SSO");
+    expect(of({}, "ja")).toContain("Kim、Lee。");
+    const none = { disabled: [], agents: [], invites: 0 };
+    const primary = { ...none, blocked: ["Park"] };
+    expect(of(primary, "ko")).toContain("오너의 로그인을 막았습니다");
+    expect(of(primary, "ko")).toContain("서버 운영자에게 다른 오너를");
+    expect(of({ ...none, unmatched: ["kim@example.invalid"] }, "ko")).toContain(
+      "아무도 비활성화하지 않았습니다: kim@example.invalid.",
+    );
+    const many = Array.from({ length: 12 }, (_, i) => `P${i}`);
+    expect(of({ disabled: many }, "en")).toContain("P9 and 2 more.");
+  });
+
+  test("the owners are told a provider's accounts are not read, and since when", () => {
+    const notice: MemberNotice = {
+      kind: "company_accounts_unread",
+      facts: {
+        provider_id: "p-1",
+        provider_name: "Google",
+        since: "2026-12-29T09:04:00.000Z",
+      },
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const { text, blocks } = message(notice, locale);
+      expect(text).toContain("<!date^1798535040^");
+      expect(JSON.stringify(blocks)).toContain("/settings/workspace/login/p-1");
+    }
+  });
+
   test("one queued before the roles were renamed still says whom to ask", () => {
     const queued = (restored_by: string) =>
       message(

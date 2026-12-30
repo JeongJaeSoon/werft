@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/platform";
 import { ACCESS_WORDS } from "./slack-access-notice.ts";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
+import { COMPANY_WORDS } from "./slack-company-notice.ts";
 import {
   SlackApiError,
   type SlackBotSender,
@@ -165,6 +166,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "member_access_ended":
           return ACCESS_WORDS.ko(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.ko(notice);
         case "test":
           return {
             title: "시험 알림입니다",
@@ -269,6 +273,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         }
         case "member_access_ended":
           return ACCESS_WORDS.en(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.en(notice);
         case "test":
           return {
             title: "This is a test notice",
@@ -368,6 +375,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "member_access_ended":
           return ACCESS_WORDS.ja(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.ja(notice);
         case "test":
           return {
             title: "テスト通知です",
