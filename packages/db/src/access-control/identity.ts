@@ -62,7 +62,6 @@ import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
   emergencyLoginOf,
-  type LockedLoginSettings,
   liftBlockAsSystem,
   lockLoginSettings,
   moveEmergencyLogin,
@@ -76,6 +75,8 @@ import {
 } from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
+  livePasswordReset,
+  operatorLinkOpenTo,
   recordPrimaryOwnerReset,
   resetVerdictOn,
 } from "./password-reset-verdict.ts";
@@ -538,22 +539,6 @@ export async function issueOperatorPasswordReset(
   });
 }
 
-/**
- * Whether the operator's link sets this owner's password now. While passwords
- * are closed, an owner who is not the primary owner only confirms it is them
- * with one. Setting it lifts a block, which would let a blocked one sign in
- * through their provider again, so another owner unblocks them first. Ask with
- * their user row locked.
- */
-const operatorLinkOpenTo = async (
-  tx: Database,
-  settings: LockedLoginSettings,
-  person: { userId: string; workspaceId: string },
-): Promise<boolean> =>
-  settings.passwordLogin === "on" ||
-  (await isPrimaryOwner(tx, person.userId, person.workspaceId)) ||
-  !(await signInBlocked(tx, person.userId));
-
 export type OperatorPasswordLink = {
   id: string;
   tokenHash: Uint8Array;
@@ -596,21 +581,6 @@ export async function writeOperatorPasswordLink(
   });
   return row.expiresAt;
 }
-
-const livePasswordReset = (tokenHash: Uint8Array) =>
-  and(
-    eq(passwordResets.tokenHash, tokenHash),
-    isNull(passwordResets.usedAt),
-    isNull(passwordResets.revokedAt),
-    gt(passwordResets.expiresAt, DB_NOW),
-  );
-
-/** Whom the link is for is judged as it is spent, not here. */
-export const passwordResetIsLive = async (
-  db: Database,
-  tokenHash: Uint8Array,
-): Promise<boolean> =>
-  (await db.$count(passwordResets, livePasswordReset(tokenHash))) > 0;
 
 /**
  * Spends the link, sets the password and ends every live session of the

@@ -1,7 +1,45 @@
 import { parseRequestId, type WorkspaceRole } from "@werft-ai/contracts";
 import { managesMembers, passwordResetVerdict } from "@werft-ai/platform";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { passwordResets } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
+import type { LockedLoginSettings } from "./login-settings.ts";
+import { signInBlocked } from "./member-blocks.ts";
+import { isPrimaryOwner } from "./people-locks.ts";
+
+/** The link with this hash, while it can still be used. */
+export const livePasswordReset = (tokenHash: Uint8Array) =>
+  and(
+    eq(passwordResets.tokenHash, tokenHash),
+    isNull(passwordResets.usedAt),
+    isNull(passwordResets.revokedAt),
+    gt(passwordResets.expiresAt, DB_NOW),
+  );
+
+/** Whom the link is for is judged as it is spent, not here. */
+export const passwordResetIsLive = async (
+  db: Database,
+  tokenHash: Uint8Array,
+): Promise<boolean> =>
+  (await db.$count(passwordResets, livePasswordReset(tokenHash))) > 0;
+
+/**
+ * Whether the operator's link sets this owner's password now. While passwords
+ * are closed, an owner who is not the primary owner only confirms it is them
+ * with one. Setting it lifts a block, which would let a blocked one sign in
+ * through their provider again, so another owner unblocks them first. Ask with
+ * their user row locked.
+ */
+export const operatorLinkOpenTo = async (
+  tx: Database,
+  settings: LockedLoginSettings,
+  person: { userId: string; workspaceId: string },
+): Promise<boolean> =>
+  settings.passwordLogin === "on" ||
+  (await isPrimaryOwner(tx, person.userId, person.workspaceId)) ||
+  !(await signInBlocked(tx, person.userId));
 
 /**
  * passwordResetVerdict on live membership rows of the issuer and the target:

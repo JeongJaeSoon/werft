@@ -20,9 +20,6 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
   type PermissionSource,
-  passwordResetCheckRequestSchema,
-  passwordResetRequestSchema,
-  passwordResetResponseSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   type ReauthAction,
@@ -95,6 +92,7 @@ import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { passwordSignIn, reauthenticate } from "./current-password.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import { registerPasswordResetRoutes } from "./password-reset.ts";
 import {
   type BookedDeletionsRead,
   type ReleasedDeletionsRead,
@@ -215,13 +213,6 @@ function invalidSetupLink(): SessionServiceError {
   return new SessionServiceError(
     "UNAUTHORIZED",
     "Setup link is unknown, expired or already used",
-  );
-}
-
-function invalidPasswordReset(): SessionServiceError {
-  return new SessionServiceError(
-    "UNAUTHORIZED",
-    "Password reset link is invalid or has expired",
   );
 }
 
@@ -359,60 +350,7 @@ export function registerPublicAuthRoutes(
     );
   });
 
-  apiRoute(
-    router,
-    "checkPasswordReset",
-    ingestThenStopClock,
-    async (context) => {
-      await passwords.admitTokenRequest(passwords.clientOf(context));
-      const { token } = await parseJsonBody(
-        context,
-        passwordResetCheckRequestSchema,
-      );
-      const live = await storageMapped(() =>
-        deps.identity.passwordResetIsLive(hashWebSessionToken(token)),
-      );
-      if (!live) throw invalidPasswordReset();
-      return context.body(null, 204);
-    },
-  );
-
-  apiRoute(router, "resetPassword", ingestThenStopClock, async (context) => {
-    await passwords.admitTokenRequest(passwords.clientOf(context));
-    const body = await parseJsonBody(context, passwordResetRequestSchema);
-    const receiptId = randomUUID();
-    const reset = await passwords.hashing(() =>
-      signInByPassword.resetPassword(
-        {
-          tokenHash: hashWebSessionToken(body.token),
-          receiptId,
-          requestId: context.get("requestId"),
-        },
-        body.password,
-      ),
-    );
-    if (!reset) {
-      deps.logger?.info("Password reset refused: link invalid or expired");
-      throw invalidPasswordReset();
-    }
-    if (reset.outcome === "withdrawn") {
-      deps.logger?.info("Password reset refused: link withdrawn");
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one, or from the operator's recovery command.",
-        undefined,
-        { reason_code: "reset_link_withdrawn" },
-      );
-    }
-    deps.logger?.info("Password reset completed", {
-      user_id: reset.userId,
-      workspace_id: reset.workspaceId,
-    });
-    return jsonWithSchema(context, passwordResetResponseSchema, {
-      user_id: reset.userId,
-      receipt_id: receiptId,
-    });
-  });
+  registerPasswordResetRoutes(router, deps);
 
   apiRoute(router, "login", ingestThenStopClock, async (context) => {
     const violation = browserRequestViolation(context);

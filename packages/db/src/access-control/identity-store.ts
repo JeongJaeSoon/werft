@@ -20,7 +20,6 @@ import {
   findUserForLogin,
   issuePasswordReset,
   issueSetupLink,
-  passwordResetIsLive,
   setUserLocale,
   setupLinkIsLive,
   signInWithExternalIdentity,
@@ -35,6 +34,7 @@ import {
 } from "./login-sessions.ts";
 import { findLiveMembership } from "./member-blocks.ts";
 import { newAdminsToldTo } from "./new-admins.ts";
+import { passwordResetIsLive } from "./password-reset-verdict.ts";
 import {
   noticesEndedByOthers,
   primaryOwnerGivenBy,

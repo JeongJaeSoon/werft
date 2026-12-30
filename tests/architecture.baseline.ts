@@ -570,7 +570,6 @@ export const baseline: Baseline = {
     "packages/adapters/execution/local-docker/src/backend.ts": 2011,
     "packages/adapters/forge/github/src/forge-github.ts": 2040,
     "packages/contracts/src/worker-protocol/index.ts": 1963,
-    "packages/db/src/access-control/identity.ts": 1640,
     "packages/db/src/extensions/bundles/extension-bundles.ts": 1589,
     "packages/db/src/extensions/skills/skill-repositories.ts": 1839,
     "packages/db/src/sessions/postgres-unit-of-work.ts": 2578,

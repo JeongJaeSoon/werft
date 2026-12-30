@@ -20,8 +20,8 @@ import {
   consumePasswordReset,
   issueOperatorPasswordReset,
   issuePasswordReset,
-  passwordResetIsLive,
 } from "./identity.ts";
+import { passwordResetIsLive } from "./password-reset-verdict.ts";
 
 let client: PGlite;
 let db: Database;
