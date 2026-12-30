@@ -301,8 +301,8 @@ describe("compatibilityProblems", () => {
     const read = z.array(z.unknown().transform((value) => String(value)));
     const between = (was: z.ZodType, now: z.ZodType) =>
       compatibilityProblems(
-        describeProtocol(tree(was) as never, z),
-        describeProtocol(tree(now) as never, z, "output"),
+        describeProtocol(tree(was) as never, z as never),
+        describeProtocol(tree(now) as never, z as never, "output"),
       );
 
     test("an unchanged transform is no difference", () => {
