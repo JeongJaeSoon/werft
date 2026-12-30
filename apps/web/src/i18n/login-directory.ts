@@ -81,7 +81,7 @@ export const loginDirectoryKo = {
     "{provider} 연결에서는 새 계정으로 로그인한 사람이 같은 사람인지 확인할 수 없어 로그인하지 못할 수 있습니다.",
   "members.companyAccount.unsureHow": "매핑 고치는 법",
   "members.companyAccount.again":
-    "창을 연 뒤 이 사람의 회사 계정이 바뀌어 아직 활성화하지 않았습니다. 아래 내용을 다시 확인하세요.",
+    "창을 연 뒤 이 사람의 회사 계정이 바뀌어 아직 활성화하지 않았습니다. 바뀐 내용을 다시 확인하세요.",
   "members.companyAccount.ok": "확인",
   "members.companyAccount.kept":
     "{name} 님의 회사 계정이 비활성화되었습니다. 로그인은 끊었지만 프라이머리 오너여서 역할은 남아 있습니다. 서버 운영자가 다른 오너에게 넘기면 비활성화됩니다.",
@@ -166,7 +166,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
     "The {provider} connection cannot tell if whoever logs in with the new account is the same person, so they may not be able to log in.",
   "members.companyAccount.unsureHow": "How to fix the mapping",
   "members.companyAccount.again":
-    "Their company account changed after this was opened, so they are not re-enabled yet. Check what is below again.",
+    "Their company account changed after this was opened, so they are not re-enabled yet. Check what has changed.",
   "members.companyAccount.why":
     "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account and this comes back by itself.",
   "members.companyAccount.off":
@@ -253,7 +253,7 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
     "{provider} の接続では、新しいアカウントでログインした人が同じ人か確認できないため、ログインできないことがあります。",
   "members.companyAccount.unsureHow": "マッピングの直し方",
   "members.companyAccount.again":
-    "この画面を開いたあとに会社アカウントが変わったため、まだ再有効化していません。下の内容をもう一度確認してください。",
+    "この画面を開いたあとに会社アカウントが変わったため、まだ再有効化していません。変わった内容をもう一度確認してください。",
   "members.companyAccount.why":
     "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。会社アカウントを有効にすると、ここも自動で元に戻ります。",
   "members.companyAccount.off":

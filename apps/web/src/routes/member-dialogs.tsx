@@ -77,11 +77,15 @@ export function MemberActionDialog({
         if (asked) onConfirm(asked);
       }}
       fallbackFocus={fallbackFocus}
-    />
+    >
+      {asked?.again ? (
+        <RefusalNote>{t("members.companyAccount.again")}</RefusalNote>
+      ) : null}
+    </ConfirmDialog>
   );
 }
 
-function Consequence({ member, to, again }: AskedOfMember) {
+function Consequence({ member, to }: AskedOfMember) {
   const { t } = useI18n();
   switch (to) {
     case "owner":
@@ -106,17 +110,7 @@ function Consequence({ member, to, again }: AskedOfMember) {
         </>
       );
     case "enable":
-      return (
-        <>
-          {again ? (
-            <span role="alert" className="mb-3 block text-foreground">
-              {t("members.companyAccount.again")}
-            </span>
-          ) : null}
-          <Returning member={member} />
-          <Unsure member={member} />
-        </>
-      );
+      return <Returning member={member} />;
   }
 }
 
@@ -125,7 +119,7 @@ function Unsure({ member }: { readonly member: MemberRow }) {
   const { t, locale } = useI18n();
   const provider = member.company_account?.unsure_at;
   return provider ? (
-    <span className="mt-3 block text-foreground [overflow-wrap:anywhere]">
+    <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
       {t("members.companyAccount.unsure", { provider })}{" "}
       <TextLink
         underline="always"
@@ -206,6 +200,8 @@ function Returning({ member }: { readonly member: MemberRow }) {
                 : roleLabel(t, member.role as WorkspaceRole),
             })}
       </Line>
+      {/* Up here, clear of the note that stands over the confirm button. */}
+      <Unsure member={member} />
       {teams === undefined ? null : (
         <Line>
           {teams === ""

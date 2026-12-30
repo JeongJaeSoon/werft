@@ -837,9 +837,11 @@ describe("멤버 화면", () => {
       await waitFor(() => {
         expect(dialog.textContent?.includes(AS_MEMBER)).toBe(true);
       });
-      expect(within(dialog).getByRole("alert").textContent).toContain(
+      expect((await refusalNote()).textContent).toContain(
         "아직 활성화하지 않았습니다",
       );
+      expect(refusedFrom()?.textContent).toBe("다시 활성화");
+      expect(within(dialog).queryByRole("alert")).toBeNull();
       await confirm();
       const sent = () => api.calls.filter((call) => call.method === "POST");
       await waitFor(() => expect(sent()).toHaveLength(2));
