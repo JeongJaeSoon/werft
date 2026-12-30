@@ -13,10 +13,15 @@ export const toldFirstColumns = {
   // The talk before the message that began its session, apart from `message`
   // so that nobody who reads that is shown it. Null for none.
   talkBefore: jsonb("talk_before").$type<TalkGiven>(),
-  // The turn right before, which its worker's lost lease cut off, as the
-  // first delivery of this turn judged it: its input went in front of this
-  // turn's, or, with a skip reason, was left out. A redelivery reads it
-  // and decides the same. Null when no cut-off turn came right before.
+  // The Slack message of the turn as it was last edited, of one whose input no
+  // engine had by then. The turn itself runs `message`. Null for none.
+  editedMessage: text("edited_message"),
+  // The turn right before, which its worker's lost lease cut off or which was
+  // stopped before an engine had it, as the first delivery of this turn judged
+  // it: its input went in front of this turn's, or, with a skip reason, was
+  // left out. A redelivery reads it and decides the same. Null when no such
+  // turn came right before. A turn that never ran is given it by the turn
+  // after it.
   prependedTurn: integer("prepended_turn"),
   prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
   // The work that was not saved and whose requests this turn was told with

@@ -115,7 +115,8 @@ export async function emptyJoinedSlackTurns(
           AND t.session_id IN (SELECT session_id FROM joined)
         FOR UPDATE OF t),
       emptied AS (
-        UPDATE turns SET message = '', talk_before = NULL FROM held
+        UPDATE turns SET message = '', edited_message = NULL,
+          talk_before = NULL FROM held
         WHERE turns.id = held.id AND held.status NOT IN ('queued', 'running')
         RETURNING held.bytes),
       freed AS (
