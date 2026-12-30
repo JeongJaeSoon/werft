@@ -392,6 +392,7 @@ describe("GET /v1/members", () => {
             unblock: { allowed: false, reason: "unchanged" },
           },
           blocked_at: null,
+          company_account: { ended_by: null, off_at: null },
           token_revocations: [],
           assigned_agents: [
             {

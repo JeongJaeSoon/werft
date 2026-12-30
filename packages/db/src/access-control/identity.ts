@@ -54,7 +54,10 @@ import {
   workspaces,
 } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
-import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
+import {
+  insertBuiltinAchievementTypes,
+  secretOwnerWorkspace,
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
@@ -1261,25 +1264,15 @@ export async function signInWithExternalIdentity(
       // One workspace per installation: JIT joins the oldest. An address the
       // provider does not vouch for joins nothing by itself.
       const jitRole = input.ownsEmail ? input.jitRole : null;
-      const [workspace] = jitRole
-        ? await tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
-            .limit(1)
-        : [];
+      const workspaceId = jitRole && (await secretOwnerWorkspace(tx));
       if (
-        !workspace ||
+        !workspaceId ||
         !jitRole ||
         (await companyAccountOff(tx, { address: email }))
       ) {
         return { outcome: "rejected" };
       }
-      admission = {
-        via: "jit",
-        workspaceId: workspace.id,
-        role: jitRole,
-      };
+      admission = { via: "jit", workspaceId, role: jitRole };
     }
     await tx.insert(users).values({
       id: input.newUserId,
