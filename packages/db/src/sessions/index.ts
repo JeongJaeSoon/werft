@@ -419,7 +419,6 @@ export {
   taskCloseReason,
   titleSources,
   toldSession,
-  workClosedToGuests,
   workspaceOfSession,
 } from "./session-projections.ts";
 export {
@@ -596,6 +595,10 @@ export {
 } from "./unconfirmed-authors.ts";
 export {
   goesOnFromUpdate,
+  holdsUpdateWords,
+  readOfUpdate,
+  turnToldOfUpdate,
+  updatesToldTurn,
   updateWorkClosedToGuests,
 } from "./update-work.ts";
 export {

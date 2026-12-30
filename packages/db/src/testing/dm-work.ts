@@ -24,7 +24,7 @@ import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
-import { worksReadBy } from "../conversations/work-reads.ts";
+import { updatesToldTo, worksReadBy } from "../conversations/work-reads.ts";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresTalkToldStore,
@@ -58,10 +58,19 @@ export const NOTHING_READ = {
 const worksRead = (db: Database) => ({
   standing: async (turnId: ConversationTurnId) => {
     const works = await worksReadBy(db, turnId);
-    const channels = works === null ? [] : works.channels;
+    const updates = await updatesToldTo(db, turnId);
+    const channels =
+      works?.channels === null || updates?.channels === null
+        ? null
+        : [
+            ...new Set([
+              ...(works?.channels ?? []),
+              ...(updates?.channels ?? []),
+            ]),
+          ];
     return {
       open: true,
-      elsewhere: works?.closed === true || channels?.length !== 0,
+      elsewhere: updates !== null || channels?.length !== 0,
       channels,
       found: null,
     };

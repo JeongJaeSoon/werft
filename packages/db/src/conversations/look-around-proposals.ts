@@ -48,7 +48,11 @@ import {
   turns,
 } from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
+import {
+  closedTaskReasonOf,
+  latestTurnSources,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
@@ -423,13 +427,16 @@ export function createPostgresLookAroundProposals(
 }
 
 /**
- * Whether the run `rr` of the routine `r` watched a channel other than the
- * routine's own: what it says is kept from guests, and goes up in the agent's
- * home channel alone.
+ * Whether what the run `rr` of the routine `r` says is kept from guests, and
+ * goes up in the agent's home channel alone: it watched a channel other than
+ * the routine's own, or was told what a package update closed to guests says.
  */
-export const watchedOtherChannels = sql`EXISTS (
+// A function, as `lookAroundPlace` is: the module of the judgment it asks may
+// be read before that one is.
+export const keptFromGuests = () => sql`(EXISTS (
   SELECT 1 FROM look_around_channels lc
-  WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)`;
+  WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)
+  OR ${updateWorkClosedToGuests(sql`rr.session_id`)})`;
 
 /** The channels the run `rr` read, by id and name, in id order. */
 export const lookedAtChannels = sql`(
@@ -473,7 +480,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
         'look_around_post:' || p.routine_run_id::text)
       AND o.status IN ('failed', 'voided_by_delete')
       AND coalesce(o.error_code, '') <> 'missing_ts'
-      AND (${watchedOtherChannels} OR coalesce(o.error_code, '') NOT IN (
+      AND (${keptFromGuests()} OR coalesce(o.error_code, '') NOT IN (
         ${LOOK_AROUND_CHANNEL_SHARED_CODE},
         ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE}))`);
   await db.execute(sql`
@@ -485,7 +492,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
       AND p.expires_at > now()
       AND rr.id = p.routine_run_id AND rr.state <> 'open'
       AND r.id = rr.routine_id
-      AND ${watchedOtherChannels} AND ${liveHome} IS NULL
+      AND ${keptFromGuests()} AND ${liveHome} IS NULL
       AND NOT EXISTS (SELECT 1 FROM slack_outbox o
         WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
           'look_around_post:' || p.routine_run_id::text))`);
@@ -511,7 +518,7 @@ export const lookAroundProposalsIn = (
         WHERE o.dedupe_key = 'look_around_proposal:' || p.id::text),
       (SELECT o.channel_id FROM slack_outbox o
         WHERE o.dedupe_key = 'look_around_post:' || rr.id::text),
-      CASE WHEN ${watchedOtherChannels} THEN ${homeOf()} END,
+      CASE WHEN ${keptFromGuests()} THEN ${homeOf()} END,
       r.channel_id)
     ${madeBy("p.opened_at", upTo)})`;
 
@@ -540,7 +547,7 @@ export async function withdrawStoppedLookArounds(
   const goesUpThere =
     channelId === undefined
       ? sql``
-      : sql`AND ${channelId} = CASE WHEN ${watchedOtherChannels}
+      : sql`AND ${channelId} = CASE WHEN ${keptFromGuests()}
           THEN coalesce((SELECT post.channel_id FROM slack_outbox post
             WHERE post.dedupe_key =
               'look_around_post:' || p.routine_run_id::text), ${liveHome})
@@ -566,11 +573,11 @@ export async function withdrawStoppedLookArounds(
  * none either, but for one that never went up: its place is its routine's
  * channel, with no card.
  */
-export const lookAroundPlace = sql`(
+export const lookAroundPlace = () => sql`(
   SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
     i.id AS installation_id, i.team_id, c.channel_id, card.slack_ts AS card_ts,
     card.thread_ts AS card_thread_ts, c.id AS conversation_id,
-    ${watchedOtherChannels} AS closed_to_guests,
+    ${keptFromGuests()} AS closed_to_guests,
     ${lookedAtChannels} AS looked_at
   FROM routine_runs rr
   JOIN routines r ON r.id = rr.routine_id
@@ -681,6 +688,7 @@ export async function lookAroundStartable(
     closed_to_guests: boolean;
     run_purged: boolean;
     looked_at: { id: string }[];
+    told_in: string[] | null;
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
   }>(
@@ -693,10 +701,14 @@ export async function lookAroundStartable(
           JOIN session_cleanups k ON k.session_id = rr.session_id
           WHERE rr.id = p.routine_run_id
             AND k.state IN ('purging', 'purged')) AS run_purged,
+        (SELECT CASE WHEN ${updateWorkClosedToGuests(sql`rr.session_id`)}
+            THEN ran.told_channel_ids ELSE '{}' END
+          FROM routine_runs rr LEFT JOIN sessions ran ON ran.id = rr.session_id
+          WHERE rr.id = p.routine_run_id) AS told_in,
         b.id AS binding_id,
         b.surface_kind
       FROM task_proposals p
-      JOIN LATERAL ${lookAroundPlace} l ON true
+      JOIN LATERAL ${lookAroundPlace()} l ON true
       JOIN agents a ON a.id = p.agent_id
       LEFT JOIN LATERAL (
         SELECT sb.id, sb.surface_kind FROM surface_bindings sb
@@ -724,7 +736,15 @@ export async function lookAroundStartable(
       withdrawnReason: row.withdrawn_reason,
       closedToGuests: row.closed_to_guests,
       runPurged: row.run_purged,
-      channels: row.looked_at.map(({ id }) => id),
+      channels:
+        row.told_in === null
+          ? null
+          : [
+              ...new Set([
+                ...row.looked_at.map(({ id }) => id),
+                ...row.told_in,
+              ]),
+            ],
       read: await lookAroundRead(db, row.routine_run_id),
     },
     draft: row.draft,

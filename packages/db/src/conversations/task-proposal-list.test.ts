@@ -305,6 +305,31 @@ describe("open task proposals across agents", () => {
     ).toEqual([]);
   });
 
+  test("[보안] one of a turn that holds what a package update closed to guests says is no guest's to list or skip; one told of other work is", async () => {
+    const w = await world();
+    const userId = await w.person("owner");
+    const member = w.viewerOf(userId);
+    const guest = {
+      ...member,
+      guest: { publicIn: [w.conversationId], dms: true },
+    };
+    const [update, other] = [await w.propose(), await w.propose()];
+    for (const [{ turnId }, ofUpdate] of [
+      [update, true],
+      [other, false],
+    ] as const) {
+      await db
+        .insert(schema.agentWorkReads)
+        .values({ turnId, workId: randomUUID(), channelIds: [], ofUpdate });
+    }
+    const list = async (viewer: ConversationViewer) =>
+      ids(await w.list(userId, undefined, 10, viewer));
+    expect(await list(member)).toEqual([update.proposalId, other.proposalId]);
+    expect(await list(guest)).toEqual([other.proposalId]);
+    expect(await w.skip(userId, update.proposalId, guest)).toBe(false);
+    expect(await w.skip(userId, update.proposalId, member)).toBe(true);
+  });
+
   test("another workspace's proposals are never listed", async () => {
     const here = await world();
     const there = await world();

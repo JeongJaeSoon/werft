@@ -112,6 +112,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",
   lost_checkpoint_notices: "session_ids",
+  package_update_sessions: "repository_id",
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
   session_cleanups: "state share_scope slack_notice deferred_reason",

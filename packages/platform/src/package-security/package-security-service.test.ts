@@ -223,6 +223,7 @@ const row = (
   alerts: null,
   alertsFrom: null,
   judged: true,
+  lockfilesUnread: false,
   lastAgentId: AGENT.id,
   underWay: false,
   session: session && {
@@ -557,6 +558,34 @@ describe("having an agent update a repository", () => {
     );
     expect(claimed.size).toBe(0);
     expect((await packages.startUpdate(owner, "k", START)).started).toBe(true);
+  });
+
+  test("says so where a lockfile could not be read, in the list and alone, keeps what was found to update, and has the agent say there may be more", async () => {
+    const owner = person("owner");
+    const partly = { ...row("app"), judged: false, lockfilesUnread: true };
+    const { service: packages, started } = service(null, [
+      partly,
+      { ...partly, repositoryId: "empty", packages: [] },
+    ]);
+    const said = [
+      { state: "needed", lockfiles_unread: true },
+      { state: "unknown", lockfiles_unread: true },
+    ];
+    expect((await packages.updates(owner, { limit: 9 })).items).toMatchObject(
+      said,
+    );
+    expect(await packages.update(owner, "app")).toMatchObject(said[0] ?? {});
+    expect(
+      (await packages.updates(owner, { limit: 9, filter: "none" })).items,
+    ).toEqual([]);
+    await packages.startUpdate(owner, "k", START);
+    expect(JSON.stringify(started)).toContain("there may be others");
+    const whole = service(null, [row("app")]);
+    expect(await whole.service.update(owner, "app")).toMatchObject({
+      lockfiles_unread: false,
+    });
+    await whole.service.startUpdate(owner, "k", START);
+    expect(JSON.stringify(whole.started)).not.toContain("there may be others");
   });
 
   test("starts nothing with nothing to update, or with an agent it was not offered", async () => {

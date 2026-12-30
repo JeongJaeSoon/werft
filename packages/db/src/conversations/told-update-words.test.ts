@@ -10,7 +10,11 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationTurnId,
+  SessionId,
+  TaskProposalId,
+} from "@werft-ai/contracts";
 import { createTalkRecordTool } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -25,7 +29,8 @@ import { dmWork } from "../testing/dm-work.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
 import { createPostgresTalkRecordStore } from "./context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
-import { takeWords, worksReadBy } from "./work-reads.ts";
+import { createPostgresTaskProposalStore } from "./task-proposals.ts";
+import { takeWords, updatesToldTo, worksReadBy } from "./work-reads.ts";
 
 let client: PGlite;
 let db: Database;
@@ -125,7 +130,7 @@ describe("[보안] a direct message's turn given what a thread's work came to", 
     await threadWork(update, update ? [] : ["C0OTHER"]);
     const { turnId } = await dm.writeOnWeb("make a plan of that");
     await dm.askedForWork(turnId);
-    expect((await worksReadBy(db, turnId))?.closed ?? false).toBe(update);
+    expect((await updatesToldTo(db, turnId)) !== null).toBe(update);
     await db
       .update(schema.conversationTurns)
       .set({
@@ -144,7 +149,7 @@ describe("[보안] a direct message's turn given what a thread's work came to", 
 describe("[보안] a turn that reads what was made of a package update is told of that too", () => {
   test("in the answers of earlier turns", async () => {
     const { sessionId } = await threadWork();
-    const [told, other] = [await plainTurn(), await plainTurn()];
+    const [other, told] = [await plainTurn(), await plainTurn()];
     await toldOf(told, sessionId);
     const reads = async (answers: ConversationTurnId[]) => {
       const turnId = await plainTurn();
@@ -154,14 +159,14 @@ describe("[보안] a turn that reads what was made of a package update is told o
       return worksReadBy(db, turnId);
     };
     expect(await reads([other])).toBeNull();
-    expect(await reads([other, told])).toEqual({ channels: [], closed: true });
+    expect(await reads([other, told])).toEqual({ channels: [] });
   });
 
   test("in a post of its session, or of a turn told of it", async () => {
     const { sessionId } = await threadWork();
+    const other = await postBy({ turnId: await plainTurn() });
     const told = await plainTurn();
     await toldOf(told, sessionId);
-    const other = await postBy({ turnId: await plainTurn() });
     for (const post of [
       await postBy({ sessionId }),
       await postBy({ turnId: told }),
@@ -170,10 +175,7 @@ describe("[보안] a turn that reads what was made of a package update is told o
       await store().addDirectSources(next, [other], []);
       expect(await worksReadBy(db, next)).toBeNull();
       await store().addDirectSources(turnId, [other, post], []);
-      expect(await worksReadBy(db, turnId)).toEqual({
-        channels: [],
-        closed: true,
-      });
+      expect(await worksReadBy(db, turnId)).toEqual({ channels: [] });
     }
   });
 
@@ -196,10 +198,7 @@ describe("[보안] a turn that reads what was made of a package update is told o
       args: {},
     });
     expect(JSON.stringify(answered)).toContain("It is.");
-    expect(await worksReadBy(db, turnId)).toEqual({
-      channels: [],
-      closed: true,
-    });
+    expect(await worksReadBy(db, turnId)).toEqual({ channels: [] });
   });
 });
 
@@ -211,7 +210,7 @@ describe("[보안] whose words close to guests whoever takes them", () => {
     return (await worksReadBy(db, turnId)) !== null;
   };
 
-  test("a session closed to them for a package update, or for no channel, and no other", async () => {
+  test("a session closed to them for a package update, and no other", async () => {
     const [update, unnamed, channel, unknown] = [
       await threadWork(true, ["C0OTHER"], true),
       await threadWork(false, [], true),
@@ -223,7 +222,7 @@ describe("[보안] whose words close to guests whoever takes them", () => {
       await closes(unnamed.sessionId),
       await closes(channel.sessionId),
       await closes(unknown.sessionId),
-    ]).toEqual([true, true, false, false]);
+    ]).toEqual([true, false, false, false]);
     // It is asked of the session as it stands.
     await db
       .update(schema.sessions)
@@ -273,10 +272,126 @@ test("[보안] a list of titles and states closes what is made of it, and is no 
   };
   const next = await plainTurn();
   await takeWords(db, { turnId: next }, { sessions: [], turns: [told] });
-  expect((await worksReadBy(db, next))?.closed).toBe(true);
+  expect(await updatesToldTo(db, next)).toEqual({ channels: [] });
   expect([await wordsOf(told), await wordsOf(next)]).toEqual([false, false]);
   // Once its words are told, a list after them takes nothing back.
   await reads.keepForTurn(told, [list]);
   await reads.keepForTurn(told, [{ ...list, statusOnly: true }]);
   expect(await wordsOf(told)).toBe(true);
+  // Told to one of two turns, they are told to whoever is given what both said.
+  const [listed, both] = [await plainTurn(), await plainTurn()];
+  await reads.keepForTurn(listed, [{ ...list, statusOnly: true }]);
+  await takeWords(
+    db,
+    { turnId: both },
+    { sessions: [], turns: [listed, told] },
+  );
+  expect(await wordsOf(both)).toBe(true);
+});
+
+describe("[보안] a turn of a topic holds what an earlier one of it was told", () => {
+  test("whatever becomes of the update since, and none that came before or of another topic", async () => {
+    const { sessionId } = await threadWork();
+    const before = await plainTurn();
+    const told = await plainTurn();
+    await toldOf(told, sessionId);
+    const after = await plainTurn();
+    const elsewhere = (await (await world.person()).writeInSlack("hello"))
+      .turnId;
+    const holds = async () =>
+      Promise.all(
+        [before, told, after, elsewhere].map(
+          async (turnId) => (await updatesToldTo(db, turnId)) !== null,
+        ),
+      );
+    expect(await holds()).toEqual([false, true, true, false]);
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: false })
+      .where(eq(schema.sessions.id, sessionId));
+    expect(await holds()).toEqual([false, true, true, false]);
+  });
+
+  test("and so do a task its proposal starts, and a turn told of that proposal", async () => {
+    const { sessionId } = await threadWork();
+    await toldOf(await plainTurn(), sessionId);
+    const { turnId, topicId } = await dm.writeInSlack("go on");
+    const proposalId = randomUUID() as TaskProposalId;
+    await db.insert(schema.taskProposals).values({
+      id: proposalId,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      conversationId: dm.conversationId,
+      topicId,
+      turnId,
+      sourceTs: world.nextTs(),
+      draft: { goal: "update lib", doneWhen: "updated", repository: null },
+      state: "started",
+      openedAt: new Date(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+      startedAt: new Date(),
+      startedByUserId: dm.userId,
+    } as never);
+    const reader = (await (await world.person()).writeInSlack("any ideas?"))
+      .turnId;
+    await createPostgresWorkReadStore(db).keepForTurn(reader, [
+      { id: proposalId, channels: [], sources: [], staysPrivate: false },
+    ]);
+    expect(await updatesToldTo(db, reader)).toEqual({ channels: [] });
+
+    const task = await threadWork(false, null, true);
+    await db
+      .update(schema.sessions)
+      .set({ closedToGuests: false })
+      .where(eq(schema.sessions.id, task.sessionId));
+    expect(
+      await createPostgresTaskProposalStore(db).recordSession({
+        proposalId,
+        agentId: world.agentId,
+        sessionId: task.sessionId as SessionId,
+      }),
+    ).toBe(true);
+    expect(await markOf(task.sessionId)).toEqual([true, []]);
+    expect(await goesOnFromUpdate(db, task.sessionId)).toBe(true);
+  });
+
+  test("a read kept before what it was of was written down is asked of the work itself", async () => {
+    const [update, other] = [
+      await threadWork(true, [], true),
+      await threadWork(false, ["C0OTHER"], true),
+    ];
+    for (const [workId, of] of [
+      [update.sessionId, true],
+      [other.sessionId, false],
+    ] as const) {
+      const turnId = await (await world.person())
+        .writeInSlack("go on")
+        .then((asked) => asked.turnId);
+      await db
+        .insert(schema.agentWorkReads)
+        .values({ turnId, workId, channelIds: [] });
+      expect((await updatesToldTo(db, turnId)) !== null).toBe(of);
+    }
+  });
+
+  test("and what it says itself closes the session it is put in, a person's own words do not", async () => {
+    const into = await work.askedFor(dm, "look into it");
+    await work.ended(into.sessionId, 1, "done");
+    const { sessionId } = await threadWork(true, [], true);
+    await toldOf(await plainTurn(), sessionId);
+    const caller = work.effects(dm).caller;
+    for (const [wokenBy, mark] of [
+      [undefined, [false, null]],
+      [{ method: "follow_up", follow_up_id: randomUUID() }, [true, []]],
+    ] as const) {
+      const conversationTurnId = await plainTurn();
+      await work.appendMessage(caller, into.sessionId, {
+        idempotencyKey: `conversation_route:${conversationTurnId}`,
+        conversationTurnId,
+        body: { message: "look at lib 2.3.0 too", mode: "enqueue" },
+        ...(wokenBy && { wokenBy }),
+      } as never);
+      expect(await markOf(into.sessionId)).toEqual([...mark] as never);
+    }
+  });
 });

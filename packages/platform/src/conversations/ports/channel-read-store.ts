@@ -106,12 +106,18 @@ export interface ChannelReadStore {
   ): Promise<HeldChannelRead[] | ChannelReadWithheld>;
   /**
    * What the turn was told of the agent's other work: the channels it was said
-   * in, null when they are not all known, and whether any of it is closed to
-   * guests, which it may be with no channel at all. Null for none told.
+   * in, null when they are not all known. Null for none told.
    */
   worksRead(
     turnId: ConversationTurnId,
-  ): Promise<{ channels: string[] | null; closed: boolean } | null>;
+  ): Promise<{ channels: string[] | null } | null>;
+  /**
+   * The same of the package updates closed to guests that the turn, or an
+   * earlier one of its topic, was told of. Null for none told.
+   */
+  updatesTold(
+    turnId: ConversationTurnId,
+  ): Promise<{ channels: string[] | null } | null>;
   /** What a search found for the turn that armed what woke this one. */
   foundBefore(turnId: ConversationTurnId): Promise<AnswerChannelsRead | null>;
   /**

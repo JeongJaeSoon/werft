@@ -75,7 +75,9 @@ export const SESSION_TABLES_ON_PURGE = {
   // figures would not add up to them.
   model_call_day_places: "keep",
   no_approver_notices: "purge",
-  package_update_sessions: "purge",
+  // That it updated a repository's packages, by id: a session that goes on
+  // from it holds what it said.
+  package_update_sessions: "keep",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",

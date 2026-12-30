@@ -8,12 +8,19 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import { createWorkReadStoreWith } from "../conversations/work-reads.ts";
 import { memoryFoldersOf } from "../memory/index.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessionCarriedTurns, sessions, turns } from "../schema.ts";
+import {
+  agentWorkReads,
+  attempts,
+  sessionCarriedTurns,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { oldMemoryScene } from "../testing/old-memory.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
 import { heldByWorker, memorySince, type TurnMemory } from "./memory-turns.ts";
@@ -244,6 +251,49 @@ describe("[보안] the folder a session that updates a repository's packages wri
     expect(await told(s, id, other)).toBe(false);
     expect(await s.writes(id)).toBe("team");
   });
+
+  test.each([
+    ["kept as they are", null],
+    ["kept before what they were of was written down", { ofUpdate: null }],
+  ] as const)(
+    "stays as the work it was told of is cleaned up or hidden, its reads %s",
+    async (_, reads) => {
+      const s = await scene();
+      const other = await s.session();
+      await db
+        .update(sessions)
+        .set({ closedToGuests: true, toldChannelIds: ["C1"] })
+        .where(eq(sessions.id, other));
+      for (const [source, written] of [
+        [await updating(s), [null, "update"]],
+        [other, ["team", "here"]],
+      ] as const) {
+        const id = await s.session();
+        await s.turn(id);
+        await told(s, id, source);
+        if (reads !== null) await db.update(agentWorkReads).set(reads);
+        const memory = async () => {
+          const { write, saving } = await memorySince(db, id, 1, s.readers);
+          return [write?.key.kind ?? null, saving];
+        };
+        expect(await memory()).toEqual([...written]);
+        await insertHiddenConversation(db, {
+          id: randomUUID(),
+          workspaceId: s.workspaceId,
+          sessionId: source,
+          topicId: null,
+          thread: null,
+          reason: "mistake",
+          userId: null,
+          saw: true,
+          at: new Date(),
+        });
+        expect(await memory()).toEqual([...written]);
+        await s.purge(source);
+        expect(await memory()).toEqual([...written]);
+      }
+    },
+  );
 
   test("its turn is told to say that nothing was saved, and why", () => {
     for (const place of ["session", "thread"] as const) {

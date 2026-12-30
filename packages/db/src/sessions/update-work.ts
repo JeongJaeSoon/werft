@@ -2,69 +2,102 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { packageUpdateSessions, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionCarriedTurns } from "./schema-carried.ts";
-import { workClosedToGuests } from "./session-projections.ts";
+
+// Who was told what a session that updates a repository's packages says. It is
+// kept beside each read as the read is made (`agent_work_reads.of_update`), so
+// that it stays true whatever becomes of the work, and no other work closed to
+// guests is taken for one.
 
 /**
- * Whether the session `sessionId` was started to update a repository's
- * packages, or holds what one that was says, through however many others: it
- * was copied or carried on from it, was told of it, or was opened from a
- * conversation that was told of it by then. `told` narrows what counts as told,
- * of a row `r` of `agent_work_reads`. That a session was started so is no
- * longer on record once it is cleaned up, so one closed to guests is then taken
- * for such.
+ * Whether the row `r` of `agent_work_reads` is of work that holds an update's
+ * words. A row an image before the column wrote says nothing of it: the work
+ * itself is asked.
  */
-const fromUpdate = (sessionId: SQL, told: SQL): SQL => sql`(
-  WITH RECURSIVE source(id) AS (
-    SELECT ${sessionId}
+export const readOfUpdate = (r: SQL): SQL => sql`coalesce(${r}.of_update,
+  EXISTS (SELECT 1 FROM ${packageUpdateSessions} asked_now
+    WHERE asked_now.session_id = ${r}.work_id))`;
+
+/**
+ * The updates the conversation turn `turnId` was told of, as rows of
+ * `agent_work_reads`: by itself, or by an earlier turn of its topic, whose
+ * answers and engine session it goes on from. The one judgment of whether a
+ * turn holds an update's words: whatever starts work from a turn, proposes it,
+ * hands it on or gives the turn's words to another asks this.
+ */
+export const updatesToldTurn = (turnId: SQL): SQL => sql`
+  SELECT told.* FROM agent_work_reads told
+  WHERE told.turn_id IN (
+      SELECT ${turnId}
+      UNION ALL
+      SELECT earlier.id FROM conversation_turns own
+      JOIN conversation_turns earlier ON earlier.topic_id = own.topic_id
+        AND (earlier.created_at, earlier.id) < (own.created_at, own.id)
+      WHERE own.id = ${turnId})
+    AND ${readOfUpdate(sql`told`)}`;
+
+export const turnToldOfUpdate = (turnId: SQL): SQL =>
+  sql`EXISTS (${updatesToldTurn(turnId)})`;
+
+/**
+ * Whether the session, or task proposal, `workId` holds what an update says:
+ * it was started for one, was told of one, was opened by a turn that was, or
+ * goes on from a session that does. `told` narrows what counts as told, of a
+ * row `r` of `agent_work_reads`.
+ */
+const holdsUpdate = (workId: SQL, told: SQL): SQL => sql`(
+  WITH RECURSIVE line(id) AS (
+    SELECT ${workId}
     UNION
-    SELECT past.id FROM source
-    CROSS JOIN LATERAL (
+    SELECT past.id FROM line CROSS JOIN LATERAL (
       SELECT f.forked_from_session_id AS id FROM ${sessions} f
-      WHERE f.id = source.id AND f.forked_from_session_id IS NOT NULL
+      WHERE f.id = line.id AND f.forked_from_session_id IS NOT NULL
       UNION ALL
       SELECT c.from_session_id FROM ${sessionCarriedTurns} c
-      WHERE c.session_id = source.id
+      WHERE c.session_id = line.id
       UNION ALL
-      SELECT r.work_id FROM agent_work_reads r
-      WHERE r.session_id = source.id AND ${told}
-      UNION ALL
-      SELECT r.work_id FROM conversation_turn_sessions ts
-      JOIN conversation_turns ot ON ot.id = ts.turn_id
-      JOIN conversation_turns ct ON ct.topic_id = ot.topic_id
-        AND (ct.created_at, ct.id) <= (ot.created_at, ot.id)
-      JOIN agent_work_reads r ON r.turn_id = ct.id
-      WHERE ts.session_id = source.id AND ${told}
+      SELECT run.session_id FROM task_proposals p
+      JOIN routine_runs run ON run.id = p.routine_run_id
+      WHERE p.id = line.id AND run.session_id IS NOT NULL
     ) past
   )
-  SELECT EXISTS (SELECT 1 FROM source
-      JOIN ${packageUpdateSessions} u ON u.session_id = source.id)
-    OR EXISTS (SELECT 1 FROM source JOIN ${sessions} o ON o.id = source.id
-      WHERE o.closed_to_guests AND ${sessionCleanedUp(sql`o.id`)}))`;
+  SELECT EXISTS (SELECT 1 FROM line
+      JOIN ${packageUpdateSessions} u ON u.session_id = line.id)
+    OR EXISTS (SELECT 1 FROM line
+      JOIN agent_work_reads r ON r.session_id = line.id
+      WHERE ${readOfUpdate(sql`r`)} AND ${told})
+    OR EXISTS (SELECT 1 FROM line CROSS JOIN LATERAL (
+        SELECT ts.turn_id FROM conversation_turn_sessions ts
+        WHERE ts.session_id = line.id
+        UNION ALL
+        SELECT p.turn_id FROM task_proposals p
+        WHERE p.id = line.id AND p.turn_id IS NOT NULL
+      ) opened
+      CROSS JOIN LATERAL (${updatesToldTurn(sql`opened.turn_id`)}) r
+      WHERE ${told}))`;
+
+/** Whether it holds more of one than that there is one and how it stands. */
+export const holdsUpdateWords = (workId: SQL): SQL =>
+  holdsUpdate(workId, sql`r.told_words`);
 
 /**
- * Whether what the session `workId` says closes to guests whatever is told of
- * it: it is closed to them itself, and for a package update, or for none of the
- * channels it was told of.
+ * Whether what is told of the work `workId`, a session or a task proposal,
+ * closes to guests whoever is told: it holds an update's words, and is no
+ * session they may see.
  */
-export const updateWorkClosedToGuests = (workId: SQL): SQL =>
-  sql`(${workClosedToGuests(workId)} AND (
-    EXISTS (SELECT 1 FROM ${sessions} own
-      WHERE own.id = ${workId} AND own.told_channel_ids = '{}')
-    OR ${fromUpdate(workId, sql`true`)}))`;
+export const updateWorkClosedToGuests = (workId: SQL): SQL => sql`(
+  NOT EXISTS (SELECT 1 FROM ${sessions} seen
+    WHERE seen.id = ${workId} AND NOT seen.closed_to_guests)
+  AND ${holdsUpdate(workId, sql`true`)})`;
 
-/**
- * Whether the session holds the words of one that updates packages, as
- * `fromUpdate` finds them: more than that there is one and how it stands.
- */
+/** `holdsUpdateWords` of one session. */
 export async function goesOnFromUpdate(
   db: Database,
   sessionId: string,
 ): Promise<boolean> {
   const [row] = rowsOf<{ found: boolean }>(
     await db.execute(
-      sql`SELECT ${fromUpdate(sql`${sessionId}::uuid`, sql`r.told_words`)} AS found`,
+      sql`SELECT ${holdsUpdateWords(sql`${sessionId}::uuid`)} AS found`,
     ),
   );
   return row?.found === true;

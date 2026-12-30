@@ -35,6 +35,7 @@ type Row = {
   name: string;
   last_agent_id: string | null;
   judged: boolean;
+  lockfiles_unread: boolean;
   packages: VulnerablePackage[] | null;
   alerts: DependabotPackage[] | null;
   alerts_from: string | null;
@@ -122,6 +123,10 @@ const tookAnyWanted = sql`EXISTS (
 /** Whether the lockfiles `l` were read whole and checked against a list. */
 const judgedLockfiles = sql`(l.whole AND l.checked_sha256 IS NOT NULL)`;
 
+/** Whether some of the lockfiles `l`, or all, were tried and not read. */
+const unreadLockfiles = sql`(NOT l.whole
+  OR (l.commit_sha IS NULL AND l.tried_at > 'epoch'))`;
+
 /** The sessions that took a wanted version `w`, as rows of `v`. */
 const takers = sql`JOIN ${sessionPackageVersions} v
   ON v.registry = w.registry AND v.name = w.taken_name
@@ -183,7 +188,6 @@ export function readRepositoryUpdates(
               OR (d.workspace_id, d.repository_id) IN (${agentRepositories}))
         ), of_sessions AS (
           SELECT l.repository_id,
-            bool_and(${judgedLockfiles}) AS judged,
             (array_agg(took.agent_id ORDER BY took.created_at DESC, took.id)
               FILTER (WHERE took.agent_id IS NOT NULL))[1] AS last_agent_id
           FROM took JOIN ${repositoryLockfiles} l
@@ -195,9 +199,15 @@ export function readRepositoryUpdates(
         ), listed AS (
           SELECT repository_id, o.last_agent_id, a.packages AS alerts,
             CASE WHEN a.state = 'failed' THEN a.read_at END AS alerts_from,
-            coalesce(o.judged, true) AND a.state IS DISTINCT FROM 'failed' AS judged
+            (l.repository_id IS NULL OR ${judgedLockfiles})
+              AND a.state IS DISTINCT FROM 'failed' AS judged,
+            coalesce(${unreadLockfiles}, false) AS lockfiles_unread
           FROM of_sessions o
           FULL JOIN (SELECT * FROM alerts WHERE state IN ('read', 'failed')) a
+            USING (repository_id)
+          LEFT JOIN (SELECT repository_id, whole, commit_sha, tried_at, checked_sha256
+              FROM ${repositoryLockfiles}
+              WHERE workspace_id = ${workspaceId}::uuid) l
             USING (repository_id)
         )
         SELECT (SELECT count(DISTINCT took.id)::int FROM took
@@ -211,7 +221,8 @@ export function readRepositoryUpdates(
                   AND (answered_at IS NULL OR answered_at < tried_at))), false))
             FROM alerts) AS dependabot,
           (SELECT jsonb_agg(row) FROM (
-            SELECT listed.repository_id, listed.judged, listed.last_agent_id,
+            SELECT listed.repository_id, listed.judged,
+              listed.lockfiles_unread, listed.last_agent_id,
               listed.alerts, listed.alerts_from,
               ${repositoryName} AS name,
               ${packagesOf(sql`p.workspace_id = ${workspaceId}::uuid
@@ -243,6 +254,7 @@ export function readRepositoryUpdates(
         alerts: row.alerts,
         alertsFrom: row.alerts_from === null ? null : new Date(row.alerts_from),
         judged: row.judged,
+        lockfilesUnread: row.lockfiles_unread,
         underWay: row.under_way,
         session: row.session && {
           sessionId: row.session.session_id,

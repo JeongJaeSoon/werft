@@ -957,7 +957,16 @@ export function createPostgresSessionUnitOfWork(
           ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
-        await participation.takeWords(tx, sessionId, passedOn?.wordsOf);
+        // A turn nobody wrote for says it in its own words, which hold what it
+        // was told of.
+        const said =
+          input.wokenBy === undefined || conversationTurnId === undefined
+            ? []
+            : [conversationTurnId];
+        await participation.takeWords(tx, sessionId, {
+          sessions: passedOn?.wordsOf.sessions ?? [],
+          turns: [...(passedOn?.wordsOf.turns ?? []), ...said],
+        });
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;

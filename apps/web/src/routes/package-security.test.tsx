@@ -45,6 +45,7 @@ const repository = (
   name: "hanbit/payments",
   state: "needed",
   last_checked_at: null,
+  lockfiles_unread: false,
   packages: [
     {
       registry: "npm",
@@ -327,6 +328,40 @@ describe("Package security", () => {
       expect(
         await dialog.findByRole("button", { name: "업데이트 맡기기" }),
       ).toBeDefined();
+    });
+
+    test("a repository with a lockfile that could not be read says so beside what it has, the same in the list and in its window", async () => {
+      const lockfiles_unread = true;
+      renderAt(
+        PAGE,
+        server({
+          updates: [
+            repository({ lockfiles_unread }),
+            repository({
+              repository_id: "web",
+              name: "hanbit/web",
+              state: "in_review",
+              pull_request: { number: 77, url: "https://example.com/pull/77" },
+              lockfiles_unread,
+            }),
+            repository({
+              repository_id: "docs",
+              name: "hanbit/docs",
+              state: "unknown",
+              packages: [],
+              lockfiles_unread,
+            }),
+          ],
+        }).routes,
+      );
+      const rows = await rowsOf("보안 업데이트", 3);
+      expect(rows.map((row) => cells(row).at(-1))).toEqual([
+        "업데이트 필요 일부 잠금 파일을 확인하지 못함",
+        "검토 대기 PR #77 · 일부 잠금 파일을 확인하지 못함",
+        "확인하지 못함",
+      ]);
+      await open(/hanbit\/payments/);
+      expect(fact("상태")).toBe("업데이트 필요 일부 잠금 파일을 확인하지 못함");
     });
 
     test("a package Dependabot has a pull request open for links to it, and where all have one nothing is handed over", async () => {

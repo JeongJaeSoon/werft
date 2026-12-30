@@ -15,7 +15,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
-import { worksReadBy } from "./work-reads.ts";
+import { updatesToldTo, worksReadBy } from "./work-reads.ts";
 
 const TEAM = "T0READS";
 const OWN = "C0OWN";
@@ -106,6 +106,18 @@ describe("what an agent was told of its other work", () => {
     } as never);
     return { sessionId, attemptId };
   }
+  /** One that updates a repository's packages, closed to guests. */
+  async function updating(toldChannelIds: string[]) {
+    const made = await running({
+      closedToGuests: true,
+      toldChannelIds,
+    } as never);
+    await db.insert(schema.packageUpdateSessions).values({
+      sessionId: made.sessionId,
+      repositoryId: "app",
+    } as never);
+    return made;
+  }
   const channelsOf = async (sessionId: string) => {
     const [row] = await db
       .select({
@@ -167,12 +179,9 @@ describe("what an agent was told of its other work", () => {
     ["its own channel", [OWN]],
     ["another channel", ["C1"]],
   ])(
-    "[보안] what is told of a session closed to guests that was told of %s is closed to them too",
+    "[보안] what is told of a package update closed to guests that was told of %s is closed to them too",
     async (_, channels) => {
-      const closed = await running({
-        closedToGuests: true,
-        toldChannelIds: channels,
-      } as never);
+      const closed = await updating(channels);
       const open = await running();
       const elsewhere = channels.filter((channel) => channel !== OWN);
       const work = (of: typeof open, from: string[]) =>
@@ -194,20 +203,39 @@ describe("what an agent was told of its other work", () => {
 
       const turnId = await conversationTurn("running");
       await store().keepForTurn(turnId, [work(open, [])]);
-      expect(await worksReadBy(db, turnId)).toEqual({
-        channels: [],
-        closed: false,
-      });
+      expect(await worksReadBy(db, turnId)).toEqual({ channels: [] });
+      expect(await updatesToldTo(db, turnId)).toBeNull();
       await store().keepForTurn(turnId, [work(closed, channels)]);
-      expect(await worksReadBy(db, turnId)).toEqual({ channels, closed: true });
+      expect(await worksReadBy(db, turnId)).toEqual({ channels });
+      expect(await updatesToldTo(db, turnId)).toEqual({ channels });
     },
   );
 
-  test("[보안] a session told of work closed to guests keeps the channels it knew, and that it knew not all", async () => {
-    const closed = await running({
-      closedToGuests: true,
-      toldChannelIds: [],
-    } as never);
+  test.each([
+    ["no channel", [], [false, null]],
+    ["its own channel", [OWN], [false, null]],
+    ["another channel", ["C1"], [true, ["C1"]]],
+  ])(
+    "what is told of other work closed to guests goes by its channels alone: %s",
+    async (_, channels, mark) => {
+      const closed = await running({
+        closedToGuests: true,
+        toldChannelIds: channels,
+      } as never);
+      const work = told(channels, { id: closed.sessionId });
+      const teller = await running({
+        parentConversationId: conversationId,
+      } as never);
+      await store().keepForSession(teller, [work]);
+      expect(await channelsOf(teller.sessionId)).toEqual(mark as never);
+      const turnId = await conversationTurn("running");
+      await store().keepForTurn(turnId, [work]);
+      expect(await updatesToldTo(db, turnId)).toBeNull();
+    },
+  );
+
+  test("[보안] a session told of a package update keeps the channels it knew, and that it knew not all", async () => {
+    const closed = await updating([]);
     const work = told([], { id: closed.sessionId });
     for (const toldChannelIds of [["C1"], null]) {
       const call = await running({

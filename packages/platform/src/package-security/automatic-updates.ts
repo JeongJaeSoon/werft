@@ -48,6 +48,6 @@ export const createPackageUpdates =
     }
     return {
       block: null,
-      say: (room) => updatesBlock(found.name, packages, room),
+      say: (room) => updatesBlock(found.name, packages, room, found.unread),
     };
   };

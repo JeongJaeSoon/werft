@@ -75,7 +75,9 @@ function setup() {
     // What one found for the turn that armed what woke this one.
     foundBefore: null as AnswerChannelsRead | null,
     // The channels the agent's other work it was told of was said in.
-    works: null as { channels: string[] | null; closed: boolean } | null,
+    works: null as { channels: string[] | null } | null,
+    // Those of the package updates it, or an earlier turn, was told of.
+    updates: null as { channels: string[] | null } | null,
     // How long ago each was read, and found.
     ageMs: 0,
   };
@@ -112,6 +114,7 @@ function setup() {
       },
       foundBefore: async () => state.foundBefore,
       worksRead: async () => state.works,
+      updatesTold: async () => state.updates,
       turnOf: async () => state.turn,
       localeOf: async () => "ko",
       async withhold(_turnId, why) {
@@ -487,7 +490,7 @@ describe("what a turn read, judged again before it goes out", () => {
     // Told of its own channel's work, of another's, and of one not known.
     for (const channels of [["C1"], ["C9"], null]) {
       const s = setup();
-      s.state.works = { channels, closed: false };
+      s.state.works = { channels };
       const elsewhere = channels?.[0] !== "C1";
       expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
       expect(await s.gate.standing(s.turn.turnId)).toEqual({
@@ -504,7 +507,7 @@ describe("what a turn read, judged again before it goes out", () => {
         { turn: null },
       ] as const) {
         const now = setup();
-        now.state.works = { channels, closed: false };
+        now.state.works = { channels };
         Object.assign(now.state, held);
         expect(await now.gate.recheck(now.turn.turnId)).toMatchObject({
           reason: "channel_read_withheld",
@@ -517,12 +520,12 @@ describe("what a turn read, judged again before it goes out", () => {
   test("the channels of other work it was told of count as read, each once", async () => {
     const s = setup();
     s.state.read = ["C2"];
-    s.state.works = { channels: ["C2", "C3"], closed: false };
+    s.state.works = { channels: ["C2", "C3"] };
     expect(await s.gate.standing(s.turn.turnId)).toMatchObject({
       elsewhere: true,
       channels: ["C2", "C3"],
     });
-    s.state.works = { channels: null, closed: false };
+    s.state.works = { channels: null };
     expect(await s.gate.standing(s.turn.turnId)).toMatchObject({
       elsewhere: true,
       channels: null,
@@ -530,23 +533,24 @@ describe("what a turn read, judged again before it goes out", () => {
   });
 
   test.each([
-    ["no channel", []],
-    ["its own channel", ["C1"]],
+    ["no channel", [], ["C2"]],
+    ["its own channel", ["C1"], ["C2", "C1"]],
+    ["channels not all known", null, null],
   ])(
-    "[보안] told of work closed to guests that was said in %s, a turn hands on what is closed to them too",
-    async (_, channels) => {
+    "[보안] a turn that holds what a package update said in %s hands on what is closed to guests",
+    async (_, channels, withRead) => {
       for (const where of ["channel", "dm"] as const) {
         const s = setup();
         if (where === "dm") s.inDm();
-        for (const closed of [true, false]) {
-          s.state.works = { channels, closed };
-          expect(await s.gate.standing(s.turn.turnId)).toEqual({
-            elsewhere: closed || (where === "dm" && channels.length > 0),
-            open: true,
-            channels,
-            found: null,
-          });
-        }
+        s.state.updates = { channels };
+        const standing = () => s.gate.standing(s.turn.turnId);
+        const held = { elsewhere: true, open: true, found: null };
+        expect(await standing()).toEqual({ ...held, channels });
+        // Its own answer goes where it was asked all the same.
+        expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
+        // Beside what it read itself.
+        s.state.read = ["C2"];
+        expect(await standing()).toEqual({ ...held, channels: withRead });
       }
     },
   );

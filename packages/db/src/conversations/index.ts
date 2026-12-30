@@ -172,12 +172,12 @@ export {
 } from "./judgment-buffer.ts";
 export {
   deleteProposalRows,
+  keptFromGuests,
   liveHome,
   lookAroundProposalsIn,
   lookAroundSources,
   lookedAtChannels,
   offered,
-  watchedOtherChannels,
   withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";

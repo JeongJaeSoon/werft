@@ -78,7 +78,7 @@
 | `conversation_topics` | `conversations` | Wache. `floor`인 줄은 대화마다 하나인 이어지는 대화이고, 나머지는 스레드이다 |
 | `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각, digest를 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
-| `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받았거나 전해 받은 자기 작업의 id, 그 작업의 말이 오간 채널, 내용까지 받았는지만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
+| `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받았거나 전해 받은 자기 작업의 id, 그 작업의 말이 오간 채널, 내용까지 받았는지, 게스트에게 닫힌 패키지 업데이트의 내용을 담은 작업인지만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
@@ -166,7 +166,7 @@
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_alerts` | `package-security` | Kiel. 워크스페이스의 세션이 설치한 뒤에 악성으로 확인된 버전마다 한 행. 누가 언제 조치를 마쳤는지도 둔다. 세션을 적지 않는다 |
 | `package_allowances` | `package-security` | Kiel. 막힌 버전을 오너가 끝 날짜까지 허용한 기록. 취소하면 `ended_at`을 적는다 |
-| `package_update_sessions` | `package-security` | Kiel. 어느 세션이 어느 저장소의 패키지 업데이트를 맡았고, 연 PR의 검사가 어떤가. 세션과 함께 지운다 |
+| `package_update_sessions` | `package-security` | Kiel. 어느 세션이 어느 저장소의 패키지 업데이트를 맡았고, 연 PR의 검사가 어떤가. 이어 쓰는 세션과 전해 받은 턴이 업데이트의 내용을 담았는지를 이것으로 알므로 세션 정리에서는 남긴다 |
 | `repository_dependabot_alerts` | `package-security` | Kiel. 워크스페이스의 에이전트나 세션이 쓰는 저장소마다 한 행. GitHub의 Dependabot 알림 가운데 고친 버전이 있는 심각·높음 취약점과, 마지막 읽기의 결과(읽음, 꺼짐, 권한 없음, 실패) |
 | `repository_lockfiles` | `package-security` | Kiel. 저장소 기본 브랜치의 잠금 파일에 든 버전을 마지막으로 읽은 것. 저장소마다 한 행. 업데이트를 맡기는 동안 한 사람만 시작하도록 `update_claimed_at`을 적는다 |
 | `repository_vulnerable_packages` | `package-security` | Kiel. 그 버전 가운데 고친 버전이 있는 심각·높음 취약점. 잠금 파일이나 취약점 목록이 바뀔 때마다 다시 만든다 |

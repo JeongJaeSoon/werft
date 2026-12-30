@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { workClosedToGuests } from "../sessions/index.ts";
+import { readOfUpdate } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -72,14 +72,14 @@ export const wasRead = (refused: SQL): SQL =>
 
 /**
  * Whether the turn `ct` was told of work done in a channel other than its own,
- * or closed to guests.
+ * or of a package update closed to guests.
  */
 export const toldWorkElsewhere = () => sql`EXISTS (
   SELECT 1 FROM agent_work_reads wr
   JOIN conversations wc ON wc.id = ct.conversation_id
   WHERE wr.turn_id = ct.id
     AND ((wr.channel_ids <@ ARRAY[wc.channel_id]) IS NOT TRUE
-      OR ${workClosedToGuests(sql`wr.work_id`)}))`;
+      OR ${readOfUpdate(sql`wr`)}))`;
 
 /** Whether the turn `ct` read a channel other than its own, or such work. */
 const readElsewhere = () => sql`(EXISTS (
@@ -93,8 +93,8 @@ const readElsewhere = () => sql`(EXISTS (
 /**
  * What the turn `ct` left that no one was shown (why it decided so, the task
  * it drafted), as another turn may have it: nothing of one that read another
- * channel or work closed to guests. The turn given it would have no such read of its own to be judged
- * by, so it is not judged again here: it is never handed on.
+ * channel or such work. The turn given it would have no such read of its own to
+ * be judged by, so it is not judged again here: it is never handed on.
  */
 export const leftForLaterTurns = (left: SQL): SQL =>
   sql`CASE WHEN NOT ${readElsewhere()} THEN ${left} END`;

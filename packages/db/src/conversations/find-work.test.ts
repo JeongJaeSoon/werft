@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTurnId,
   type TaskProposalId,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
@@ -1279,6 +1280,28 @@ describe("an agent finds its own work", () => {
       expect(await search({ words: [others] }, elsewhere)).toEqual([]);
       expect(await search({ words: [others] })).toHaveLength(1);
       expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+    });
+
+    test("[보안] so is one of a turn that holds what a package update closed to guests says", async () => {
+      const elsewhere: WorkPlace = {
+        ...inPublic(),
+        audiences: [
+          { kind: "workspace", slackTeamId: TEAM, channelId: "C0ELSE" },
+        ],
+      };
+      for (const ofUpdate of [true, false]) {
+        const mark = `held${randomUUID()}`;
+        const turnId = randomUUID() as ConversationTurnId;
+        await proposal(mark, PUBLIC, { turnId });
+        await db
+          .insert(schema.agentWorkReads)
+          .values({ turnId, workId: randomUUID(), channelIds: [], ofUpdate });
+        expect(await search({ words: [mark] }, elsewhere)).toHaveLength(
+          ofUpdate ? 0 : 1,
+        );
+        expect(await search({ words: [mark] })).toHaveLength(1);
+        expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+      }
     });
 
     test("[보안] of a thread an owner hid, or made from one, is told nowhere", async () => {

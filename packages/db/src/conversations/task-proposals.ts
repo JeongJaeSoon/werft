@@ -33,7 +33,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import { closedTaskReasonOf } from "../sessions/index.ts";
+import { closedTaskReasonOf, turnToldOfUpdate } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   proposalOfHidden,
@@ -47,6 +47,7 @@ import {
 } from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 import { offeredByTurn, proposalReads } from "./turn-words.ts";
+import { takeWords } from "./work-reads.ts";
 
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
@@ -226,7 +227,7 @@ export const proposalStateOfTurn = (turnId: SQL) =>
 const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-  LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+  LEFT JOIN LATERAL ${lookAroundPlace()} l ON true
   LEFT JOIN conversations c
     ON c.id = coalesce(p.conversation_id, l.conversation_id)`;
 
@@ -256,10 +257,16 @@ const listable = (
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 // One of `placedProposals` as `viewer` may see it: its conversation theirs to
-// see, and none of a run that watched other channels for a guest.
+// see, and for a guest none of a run whose words are kept from guests or of a
+// turn that holds what a package update says.
 const seenBy = (viewer: ConversationViewer) => sql`(
   ${conversationSeenBy(viewer, sql`c`)}
-  ${viewer.guest ? sql`AND NOT coalesce(l.closed_to_guests, false)` : sql``})`;
+  ${
+    viewer.guest
+      ? sql`AND NOT coalesce(l.closed_to_guests, false)
+        AND NOT ${turnToldOfUpdate(sql`p.turn_id`)}`
+      : sql``
+  })`;
 
 export function createPostgresTaskProposalStore(
   db: Database,
@@ -623,18 +630,31 @@ export function createPostgresTaskProposalStore(
         return true;
       }),
 
-    async recordSession(input) {
-      const rows = rowsOf(
-        await db.execute(sql`
-          UPDATE task_proposals
-          SET started_session_id = ${input.sessionId}::uuid
-          WHERE id = ${input.proposalId}::uuid
-            AND agent_id = ${input.agentId}::uuid AND state = 'started'
-            AND started_session_id IS NULL
-          RETURNING id`),
-      );
-      return rows.length > 0;
-    },
+    recordSession: (input) =>
+      db.transaction(async (tx) => {
+        const [made] = rowsOf<{ turns: string[]; sessions: string[] }>(
+          await tx.execute(sql`
+            SELECT array_remove(ARRAY[p.turn_id], NULL) AS turns,
+              array_remove(ARRAY[rr.session_id], NULL) AS sessions
+            FROM task_proposals p
+            LEFT JOIN routine_runs rr ON rr.id = p.routine_run_id
+            WHERE p.id = ${input.proposalId}::uuid
+              AND p.agent_id = ${input.agentId}::uuid`),
+        );
+        if (made === undefined) return false;
+        // The task goes by the proposal's words, whoever pressed [Start].
+        await takeWords(tx, { sessionId: input.sessionId }, made);
+        const rows = rowsOf(
+          await tx.execute(sql`
+            UPDATE task_proposals
+            SET started_session_id = ${input.sessionId}::uuid
+            WHERE id = ${input.proposalId}::uuid
+              AND agent_id = ${input.agentId}::uuid AND state = 'started'
+              AND started_session_id IS NULL
+            RETURNING id`),
+        );
+        return rows.length > 0;
+      }),
 
     async claimStartPost(input) {
       // A claim a stopped process left ends by itself, well past the one

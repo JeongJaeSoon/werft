@@ -76,11 +76,13 @@ export type RepositoryUpdateRow = {
    */
   alertsFrom: Date | null;
   /**
-   * Whether the lockfiles a seen session has it listed for were read whole
-   * and checked, and its alerts, if any are read, the last time they were
-   * asked for: else there may be more.
+   * Whether its lockfiles, if any are read, were read whole and checked, and
+   * its alerts, if any are read, the last time they were asked for: else
+   * there may be more.
    */
   judged: boolean;
+  /** Whether some of its lockfiles, or all, were tried and not read. */
+  lockfilesUnread: boolean;
   /** The agent of the latest of those sessions. */
   lastAgentId: string | null;
   /** Whether any session, seen or not, works at them now. */

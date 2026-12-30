@@ -9,7 +9,7 @@ import {
   sourceSetOf,
   type WorkReadStore,
 } from "@werft-ai/platform";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import { sessionToldTo } from "../access-control/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -24,6 +24,7 @@ import {
 import {
   closeToldSession,
   conversationAudiences,
+  holdsUpdateWords,
   memorySince,
   type SessionAlias,
   sessionAlias,
@@ -31,9 +32,9 @@ import {
   tellRunningSession,
   turnAskersOf,
   turnStopped,
+  updatesToldTurn,
   updateWorkClosedToGuests,
   type WordsOf,
-  workClosedToGuests,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { addTurnSources } from "./answer-posts.ts";
@@ -51,11 +52,17 @@ export const channelsOfWork = (s: SessionAlias) => sql`
         WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
       || coalesce(${s}.told_channel_ids, '{}') END`;
 
-/** Kept once for each work, with every channel it was ever told from. */
+/**
+ * Kept once for each work, with every channel it was ever told from, and
+ * whether the work holds a package update's words as it is told: `ofUpdate`
+ * where that was asked already.
+ */
 async function keep(
   tx: Database,
   reader: Told,
-  works: readonly Pick<Works[number], "id" | "channels" | "statusOnly">[],
+  works: readonly (Pick<Works[number], "id" | "channels" | "statusOnly"> & {
+    ofUpdate?: true;
+  })[],
 ): Promise<void> {
   if (works.length === 0) return;
   const [column, id] =
@@ -64,16 +71,26 @@ async function keep(
       : [sql`session_id`, reader.sessionId];
   const rows = works.map(
     (work) =>
-      sql`(${id}::uuid, ${work.id}::uuid, ${
+      sql`(${work.id}::uuid, ${
         work.channels === null ? null : sql.param([...work.channels])
-      }::text[], ${work.statusOnly !== true}::boolean)`,
+      }::text[], ${work.statusOnly !== true}::boolean,
+        ${work.ofUpdate === true}::boolean)`,
   );
+  // Of an update, its words are told only where the work holds them itself.
   await tx.execute(sql`
     INSERT INTO agent_work_reads AS r
-      (${column}, work_id, channel_ids, told_words)
-    VALUES ${sql.join(rows, sql`, `)}
+      (${column}, work_id, channel_ids, of_update, told_words)
+    SELECT ${id}::uuid, told.id, told.channels, judged.of_update,
+      told.words AND (told.known OR NOT judged.of_update
+        OR ${holdsUpdateWords(sql`told.id`)})
+    FROM (VALUES ${sql.join(rows, sql`, `)})
+      AS told(id, channels, words, known)
+    CROSS JOIN LATERAL (SELECT told.known
+      OR ${updateWorkClosedToGuests(sql`told.id`)} AS of_update) judged
     ON CONFLICT (${column}, work_id) WHERE ${column} IS NOT NULL
-    DO UPDATE SET told_words = r.told_words OR EXCLUDED.told_words,
+    DO UPDATE SET of_update = r.of_update IS TRUE OR EXCLUDED.of_update,
+      told_words = EXCLUDED.told_words
+        OR (r.told_words AND r.of_update IS NOT FALSE),
       channel_ids = CASE
       WHEN r.channel_ids IS NOT NULL AND EXCLUDED.channel_ids IS NOT NULL
       THEN ARRAY(SELECT DISTINCT unnest(r.channel_ids || EXCLUDED.channel_ids))
@@ -91,9 +108,9 @@ async function channelOf(tx: Database, id: string): Promise<string | null> {
 
 /**
  * Keeps that words are handed to a turn or a session, as they are: of the
- * sessions `from.sessions`, and of what the conversation turns `from.turns`
- * were told of. Asked of each source now, one closed to guests for a package
- * update has whoever takes its words closed to them as well.
+ * sessions `from.sessions`, asked now, and of the package updates the
+ * conversation turns `from.turns` were told of. Of any of an update, whoever
+ * takes the words is closed to guests as it is.
  */
 export async function takeWords(
   tx: Database,
@@ -109,18 +126,23 @@ export async function takeWords(
     words: boolean;
   }>(
     await tx.execute(sql`
-      SELECT ${s}.id, ${channelsOfWork(s)} AS channels, told.words
-      FROM (SELECT id, bool_or(words) AS words FROM (
-          SELECT said.id::uuid AS id, true AS words
-          FROM jsonb_array_elements_text(
-            ${JSON.stringify(from.sessions)}::jsonb) AS said(id)
-          UNION ALL
-          SELECT r.work_id, r.told_words FROM jsonb_array_elements_text(
-            ${JSON.stringify(turnIds)}::jsonb) AS heard(id)
-          JOIN agent_work_reads r ON r.turn_id = heard.id::uuid
-        ) each_one GROUP BY id) told
-      JOIN sessions ${s} ON ${s}.id = told.id
-      WHERE ${updateWorkClosedToGuests(sql`told.id`)}`),
+      WITH told AS (
+        SELECT ${s}.id, ${channelsOfWork(s)} AS channels,
+          ${holdsUpdateWords(sql`${s}.id`)} AS words
+        FROM sessions ${s}
+        WHERE ${s}.id IN (SELECT said.id::uuid FROM jsonb_array_elements_text(
+            ${JSON.stringify(from.sessions)}::jsonb) AS said(id))
+          AND ${updateWorkClosedToGuests(sql`${s}.id`)}
+        UNION ALL
+        SELECT r.work_id, r.channel_ids, r.told_words
+        FROM jsonb_array_elements_text(
+          ${JSON.stringify(turnIds)}::jsonb) AS heard(id)
+        CROSS JOIN LATERAL (${updatesToldTurn(sql`heard.id::uuid`)}) r)
+      SELECT id, bool_or(words) AS words,
+        CASE WHEN bool_and(channels IS NOT NULL) THEN ARRAY(
+          SELECT DISTINCT unnest(each_one.channels) FROM told each_one
+          WHERE each_one.id = told.id) END AS channels
+      FROM told GROUP BY id`),
   );
   if (works.length === 0) return;
   await keep(
@@ -128,6 +150,7 @@ export async function takeWords(
     to,
     works.map(({ words, ...work }) => ({
       ...work,
+      ofUpdate: true,
       ...(!words && { statusOnly: true as const }),
     })),
   );
@@ -173,33 +196,37 @@ export async function writersOf(
   };
 }
 
+type ToldIn = { channels: string[] | null };
+
+const toldIn = async (db: Database, reads: SQL): Promise<ToldIn | null> => {
+  const rows = rowsOf<ToldIn>(
+    await db.execute(sql`
+      SELECT r.channel_ids AS channels FROM (${reads}) r`),
+  );
+  return rows.length === 0 ? null : { channels: channelsOf(rows) };
+};
+
 /**
  * What a conversation turn was told of the agent's other work: the channels
- * it was said in, null when they are not all known, and whether any of it is
- * closed to guests; null for no work at all.
+ * it was said in, null when they are not all known; null for no work at all.
  */
-export async function worksReadBy(
-  db: Database,
-  turnId: ConversationTurnId,
-): Promise<{ channels: string[] | null; closed: boolean } | null> {
-  const rows = rowsOf<{ channels: string[] | null; closed: boolean }>(
-    await db.execute(sql`
-      SELECT wr.channel_ids AS channels,
-        ${workClosedToGuests(sql`wr.work_id`)} AS closed
-      FROM agent_work_reads wr WHERE wr.turn_id = ${turnId}::uuid`),
+export const worksReadBy = (db: Database, turnId: ConversationTurnId) =>
+  toldIn(
+    db,
+    sql`SELECT * FROM agent_work_reads WHERE turn_id = ${turnId}::uuid`,
   );
-  return rows.length === 0
-    ? null
-    : { channels: channelsOf(rows), closed: rows.some((row) => row.closed) };
-}
 
-/** Whether any of `works` is closed to guests. */
-async function anyClosed(db: Database, works: Works): Promise<boolean> {
+/** The same of the package updates it holds the words of (`updatesToldTurn`). */
+export const updatesToldTo = (db: Database, turnId: ConversationTurnId) =>
+  toldIn(db, updatesToldTurn(sql`${turnId}::uuid`));
+
+/** Whether any of `works` is of a package update closed to guests. */
+async function anyOfUpdate(db: Database, works: Works): Promise<boolean> {
   if (works.length === 0) return false;
   const ids = JSON.stringify(works.map(({ id }) => id));
   const [row] = rowsOf<{ closed: boolean }>(
     await db.execute(sql`
-      SELECT bool_or(${workClosedToGuests(sql`told.id::uuid`)}) AS closed
+      SELECT bool_or(${updateWorkClosedToGuests(sql`told.id::uuid`)}) AS closed
       FROM jsonb_array_elements_text(${ids}::jsonb) AS told(id)`),
   );
   return row?.closed === true;
@@ -314,7 +341,7 @@ export function createWorkReadStoreWith(
           call,
           {
             channels: channelsOf(works),
-            closed: await anyClosed(tx, works),
+            closed: await anyOfUpdate(tx, works),
             staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
           },
           (id) => channelOf(tx, id),

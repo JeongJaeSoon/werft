@@ -136,6 +136,10 @@ export function UpdateState({
       t("packageSecurity.lastChecked", {
         date: dateOf(row.last_checked_at, locale),
       }),
+    // `unknown` says as much already.
+    row.lockfiles_unread &&
+      row.state !== "unknown" &&
+      t("packageSecurity.lockfilesUnread"),
   ].filter(Boolean);
   return <StateWords dot={dot} label={t(label)} more={more.join(" · ")} />;
 }

@@ -94,6 +94,8 @@ export const repositoryUpdateSchema = z.object({
    * latest, and where none was ever read.
    */
   last_checked_at: timestampSchema.nullable(),
+  /** Whether a lockfile of it could not be read: it may have more `packages`. */
+  lockfiles_unread: z.boolean(),
   packages: z.array(
     z.object({
       ...versionShape,

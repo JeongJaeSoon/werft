@@ -35,6 +35,7 @@ import {
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
+  turnToldOfUpdate,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
@@ -343,7 +344,7 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
             'channel_id', ps.channel_id, 'ts', ps.ts)), '[]'::jsonb),
           'inherited', '[]'::jsonb) AS sources
         FROM task_proposal_sources ps WHERE ps.proposal_id = p.id) said
-      LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+      LEFT JOIN LATERAL ${lookAroundPlace()} l ON true
       JOIN conversations c
         ON c.id = coalesce(p.conversation_id, l.conversation_id)`,
     where: sql`p.workspace_id = ${place.workspaceId}::uuid
@@ -353,7 +354,8 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
         NOT IN ('source_deleted', ${UNPOSTED_REASONS_SQL}))
       AND NOT ${topicIdHidden(sql`p.topic_id`)} AND NOT ${proposalOfHidden()}
       AND ${conversationToldTo(db, place, sql`c`, place.audiences, place.viewers)}
-      AND (NOT coalesce(l.closed_to_guests, false)
+      AND (NOT (coalesce(l.closed_to_guests, false)
+          OR ${turnToldOfUpdate(sql`p.turn_id`)})
         OR (${sql.join(here, sql` AND `)}))`,
   };
 }

@@ -111,6 +111,7 @@ async function handedOver(from: "Dependabot" | "a session") {
       ? { packages: [], alerts }
       : { packages: [lib], alerts: null }),
     judged: true,
+    lockfilesUnread: false,
     underWay: false,
     session: null,
     automatic: null,

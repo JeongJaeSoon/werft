@@ -169,6 +169,21 @@ async function pullRequest(
   });
 }
 
+/** Turns the repository on for the world's agent. */
+async function agentUses(repository = repositoryId, of = world) {
+  await db
+    .update(agents)
+    .set({ githubEnabled: true })
+    .where(eq(agents.id, of.agentId));
+  await db.insert(agentGitHubSettings).values({
+    agentId: of.agentId,
+    workspaceId: of.workspaceId,
+    repositories: [repository],
+    features: {} as never,
+    actionsAllow: [],
+  });
+}
+
 describe("the repositories with updates", () => {
   test("hold what a seen session took and the lockfiles still hold", async () => {
     const taker = await session(true);
@@ -182,6 +197,7 @@ describe("the repositories with updates", () => {
         alerts: null,
         alertsFrom: null,
         judged: true,
+        lockfilesUnread: false,
         lastAgentId: world.agentId,
         underWay: false,
         session: null,
@@ -200,12 +216,41 @@ describe("the repositories with updates", () => {
       whole: true,
     });
     expect(await judged()).toEqual([false]);
+    // Read, and only not checked yet.
+    expect(await updates()).toMatchObject([{ lockfilesUnread: false }]);
     await lockfiles([]);
     expect(await judged()).toEqual([true]);
     await lockfiles(["lib"], repositoryId, false);
     expect(await updates()).toMatchObject([
-      { packages: [vulnerable("lib")], judged: false },
+      { packages: [vulnerable("lib")], judged: false, lockfilesUnread: true },
     ]);
+  });
+
+  test("say so of one there for its Dependabot alerts alone, and of one whose lockfiles were tried and never read", async () => {
+    await agentUses();
+    await store.askDependabotReads(reader());
+    await findings.claimDependabotReads(10);
+    await findings.saveDependabotAlerts(key(), "read", []);
+    const now = async () =>
+      (await updates()).map((row) => [row.judged, row.lockfilesUnread]);
+    // Its lockfiles are not Werft's to read: Dependabot alone says.
+    expect(await now()).toEqual([[true, false]]);
+    await take(await session(false), "their-lib");
+    await findings.trackRepositories();
+    // Due a read, and not tried yet.
+    expect(await now()).toEqual([[false, false]]);
+    await findings.claimLockfileReads(10);
+    expect(await now()).toEqual([[false, true]]);
+    await lockfiles([], repositoryId, false);
+    expect(await now()).toEqual([[false, true]]);
+    // Another workspace's reads of it say nothing of this one's.
+    const mine = world;
+    world = await packagesWorld(db);
+    await take(await session(true), "lib");
+    await lockfiles([], repositoryId, false);
+    world = mine;
+    await lockfiles([]);
+    expect(await now()).toEqual([[true, false]]);
   });
 
   test("hold as many as there are, each workspace its own", async () => {
@@ -549,20 +594,6 @@ describe("the Dependabot alerts of repositories", () => {
     exact: true,
     pullRequest: null,
   });
-  /** Turns the repository on for the world's agent. */
-  const agentUses = async (repository = repositoryId, of = world) => {
-    await db
-      .update(agents)
-      .set({ githubEnabled: true })
-      .where(eq(agents.id, of.agentId));
-    await db.insert(agentGitHubSettings).values({
-      agentId: of.agentId,
-      workspaceId: of.workspaceId,
-      repositories: [repository],
-      features: {} as never,
-      actionsAllow: [],
-    });
-  };
   const claim = () => findings.claimDependabotReads(10);
   const triedBefore = (ago: string) =>
     db.update(repositoryDependabotAlerts).set({

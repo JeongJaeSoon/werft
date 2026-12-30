@@ -149,15 +149,6 @@ export const toldSession = (session: SQL) =>
   condition(sql`${session}.closed_to_guests
     AND ${session}.told_channel_ids IS DISTINCT FROM '{}'`);
 
-/**
- * Whether the work of id `workId` is a session closed to guests: what is told
- * of it is closed to them too. Asked of the session, never read from its
- * channels: one may be closed and have been told of none.
- */
-export const workClosedToGuests = (workId: SQL) =>
-  condition(sql`EXISTS (SELECT 1 FROM sessions cg
-    WHERE cg.id = ${workId} AND cg.closed_to_guests)`);
-
 /** An outbox row as the statements that judge a send name it. */
 export type OutboxRowName = "c" | "st" | '"slack_outbox"';
 

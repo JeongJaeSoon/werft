@@ -70,6 +70,7 @@ const UPDATE = {
   name: "acme/app",
   state: "none" as const,
   last_checked_at: null,
+  lockfiles_unread: false,
   packages: [],
   session: null,
   pull_request: null,

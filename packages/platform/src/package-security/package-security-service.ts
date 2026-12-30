@@ -265,7 +265,12 @@ export function createPackageSecurityService(deps: {
           body: {
             agent_id,
             repository_id,
-            ...updateRequest(row.name, packagesToUpdateOf(row), locale),
+            ...updateRequest(
+              row.name,
+              packagesToUpdateOf(row),
+              locale,
+              !row.judged,
+            ),
           },
         });
         await store.startedUpdate(session_id, repository_id);

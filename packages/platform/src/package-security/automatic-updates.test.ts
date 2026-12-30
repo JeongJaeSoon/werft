@@ -88,8 +88,12 @@ test("does not say there is nothing to update when that could not be told", asyn
   expect(await updates({ ...NONE, unread: true })).toEqual({
     block: "source_unreadable",
   });
-  // What was found is updated, whatever else could not be read.
-  expect((await updates({ ...FOUND, unread: true })).block).toBeNull();
+  // What was found is updated, and that there may be more is said with it.
+  for (const unread of [true, false]) {
+    const told = await updates({ ...FOUND, unread });
+    if (told.block !== null) throw new Error("blocked");
+    expect(told.say(ROOM).includes("there may be others")).toBe(unread);
+  }
 });
 
 test("tells what Dependabot found only where that was included", async () => {

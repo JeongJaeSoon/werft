@@ -17,12 +17,12 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
   deleteProposalRows,
+  keptFromGuests,
   liveHome,
   lookAroundSources,
   lookedAtChannels,
   offered,
   proposalOfHidden,
-  watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -222,7 +222,7 @@ export function createPostgresLookAroundPosts(
         JOIN LATERAL (SELECT watched.others AS members_only,
             CASE WHEN watched.others THEN ${liveHome}
               ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+          FROM (SELECT ${keptFromGuests()} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE r.kind = 'look_around' AND r.state <> 'deleted'
           AND NOT EXISTS (SELECT 1 FROM slack_outbox o
@@ -298,7 +298,7 @@ export function createPostgresLookAroundPosts(
             CASE WHEN watched.others
               THEN coalesce(post.channel_id, ${liveHome})
               ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+          FROM (SELECT ${keptFromGuests()} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
           AND p.expires_at > now() AND NOT ${proposalOfHidden()}

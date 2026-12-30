@@ -352,7 +352,8 @@ async function inheritWorkReads(
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO agent_work_reads
-      (turn_id, work_id, channel_ids, told_words, read_at)
-    SELECT ${toTurnId}::uuid, work_id, channel_ids, told_words, read_at
+      (turn_id, work_id, channel_ids, told_words, of_update, read_at)
+    SELECT ${toTurnId}::uuid, work_id, channel_ids, told_words, of_update,
+      read_at
     FROM agent_work_reads WHERE turn_id = ${fromTurnId}::uuid`);
 }
