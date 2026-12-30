@@ -8,13 +8,18 @@ import {
   postDmMessageResponseSchema,
   type ReadDmTalkResponse,
   readDmTalkResponseSchema,
+  readDmTopicResponseSchema,
 } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
-import { workAgent } from "../test-support/fake-work.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
@@ -528,8 +533,25 @@ describe("화면을 연 채로", () => {
   }
   const times = async (words: string) =>
     ((await feed()).textContent ?? "").split(words).length - 1;
-  const paces = (services: ReturnType<typeof renderAt>["services"]) =>
-    ["dm-messages", "dm-topics"].map((read) => {
+  /** Pages as the server cuts them: the newest `limit`, before a cursor. */
+  const pagesOf = (all: () => DmTalkItem[]) => (request: Request) => {
+    const query = new URL(request.url).searchParams;
+    const before = query.get("cursor");
+    const upto = all().filter(
+      ({ sent_at }) => before === null || sent_at < before,
+    );
+    const items = upto.slice(-Number(query.get("limit") ?? 50));
+    return json(200, {
+      ...EMPTY,
+      items,
+      next_cursor: items.length < upto.length ? items[0]?.sent_at : null,
+    });
+  };
+  const paces = (
+    services: ReturnType<typeof renderAt>["services"],
+    reads = ["dm-messages", "dm-topics"],
+  ) =>
+    reads.map((read) => {
       const query = services.queryClient
         .getQueryCache()
         .findAll()
@@ -709,6 +731,7 @@ describe("화면을 연 채로", () => {
         ),
       talked: (agent_id: string) =>
         write(`event: talk\ndata: ${JSON.stringify({ agent_id })}\n\n`),
+      resync: () => write("event: resync\ndata: {}\n\n"),
       drop: () => open?.close(),
     };
   }
@@ -808,6 +831,119 @@ describe("화면을 연 채로", () => {
     );
   }, 15_000);
 
+  test.each(
+    (["일이 없는", "일이 있는", "닫힌 세션의"] as const).flatMap((of) =>
+      (["talk", "resync"] as const).map((frame) => [of, frame] as const),
+    ),
+  )(
+    "열어 둔 %s 스레드에서도 %s 알림에 지운 글은 사라지고 새 글은 나오며, 알림이 없어도 대화와 같은 간격으로 읽는다",
+    async (of, frame) => {
+      const one = thread("배포 물음");
+      const { session } = one;
+      if (!session) throw new Error("no session");
+      const closed = of === "닫힌 세션의";
+      if (of === "일이 없는") one.session = null;
+      else if (closed) session.admission_state = "closed";
+      const inSlack = (body: string, answer: string) => {
+        const { kind, topic_id, threads, ...message } = said(body, 2, null, {
+          answer,
+        });
+        return message;
+      };
+      const first = inSlack("지울 말", "첫 답입니다.");
+      let messages: object[] = [first];
+      const stream = consoleStream();
+      const sessionPath = `GET /v1/sessions/${session.id}`;
+      const { services } = renderAt(`/dm/${AGENT.id}?topic=${one.id}`, {
+        ...talkServer([said("안녕하세요", 1, null)], [one]),
+        [`GET /v1/agents/${AGENT.id}/dm/topics/${one.id}`]: () =>
+          json(
+            200,
+            readDmTopicResponseSchema.parse({
+              topic: {
+                id: one.id,
+                started_at: at(0),
+                open: false,
+                slack_thread: null,
+                task_session_id: one.session?.id ?? null,
+              },
+              messages,
+              next_cursor: null,
+              dm_enabled: true,
+            }),
+          ),
+        "GET /v1/console/stream": stream.route,
+        [sessionPath]: () =>
+          json(200, {
+            ...workSessionDetail(workSession("배포 물음", "idle")),
+            id: session.id,
+            agent: { id: AGENT.id, name: AGENT.name },
+            admission_state: session.admission_state,
+          }),
+        [`${sessionPath}/turns`]: () =>
+          json(200, { items: [], next_cursor: null }),
+        [`${sessionPath}/pending-requests`]: () =>
+          json(200, { answerable: true, items: [] }),
+      });
+      await screen.findByText("지울 말");
+      await waitFor(() => expect(stream.isOpen()).toBe(true));
+      await Bun.sleep(300);
+      expect(paces(services, ["dm-messages", "dm-topic"])).toEqual([
+        CONSOLE_COVER_MS,
+        CONSOLE_COVER_MS,
+      ]);
+
+      messages = [
+        { ...first, body: null, body_state: "deleted" },
+        inSlack("더 묻습니다", "둘째 답입니다."),
+      ];
+      if (frame === "talk") stream.talked(AGENT.id);
+      else stream.resync();
+      await waitFor(
+        () =>
+          expect(
+            ["지울 말", "더 묻습니다"].map(
+              (text) => screen.queryAllByText(text).length,
+            ),
+          ).toEqual([0, 1]),
+        WAIT,
+      );
+    },
+    15_000,
+  );
+
+  test("이전 글이 더 있는 대화의 첫 글이 사라졌다가 돌아오면 제자리에 한 번 나온다", async () => {
+    const all = Array.from({ length: 80 }, (_, index) => ({
+      ...said(`말 ${index}.`, 1, null),
+      sent_at: new Date(Date.UTC(2026, 11, 28, 5, index)).toISOString(),
+    }));
+    const [first] = all.slice(30);
+    if (!first) throw new Error("no first message");
+    let gone = false;
+    const stream = consoleStream();
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer([], []),
+      [`GET ${talkPath}`]: pagesOf(() =>
+        all.filter((item) => !gone || item !== first),
+      ),
+      "GET /v1/console/stream": stream.route,
+    });
+    await feed();
+    await waitFor(async () => expect(await times("말 30.")).toBe(1));
+    await waitFor(() => expect(stream.isOpen()).toBe(true));
+    await Bun.sleep(300);
+    gone = true;
+    stream.talked(AGENT.id);
+    await waitFor(async () => expect(await times("말 30.")).toBe(0), WAIT);
+    gone = false;
+    stream.talked(AGENT.id);
+    await waitFor(async () => expect(await times("말 30.")).toBe(1), WAIT);
+    expect(await times("말 29.")).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "이전 글 보기" }));
+    await waitFor(async () => expect(await times("말 29.")).toBe(1));
+    expect(await times("말 30.")).toBe(1);
+  }, 15_000);
+
   test("쉬던 스레드가 백그라운드에서 끝난 일을 말하면 목록이 그대로여도 스레드 이름과 함께 한 번 나온다", async () => {
     const work = thread("매출 정리");
     const items: DmTalkItem[] = [
@@ -875,21 +1011,10 @@ describe("화면을 연 채로", () => {
         ...item,
         sent_at: new Date(Date.UTC(2026, 11, 28, 5, index)).toISOString(),
       }));
-      // Pages as the server cuts them: the newest `limit`, by a cursor on.
-      const page = (request: Request) => {
-        const query = new URL(request.url).searchParams;
-        const end = Number(query.get("cursor") ?? all.length);
-        const start = Math.max(0, end - Number(query.get("limit") ?? 50));
-        return json(200, {
-          ...EMPTY,
-          items: all.slice(start, end),
-          next_cursor: start === 0 ? null : String(start),
-        });
-      };
       const stream = consoleStream();
       renderAt(`/dm/${AGENT.id}`, {
         ...talkServer([], []),
-        [`GET ${talkPath}`]: page,
+        [`GET ${talkPath}`]: pagesOf(() => all),
         "GET /v1/console/stream": stream.route,
       });
       const list = (await feed()).closest("section") as HTMLElement;

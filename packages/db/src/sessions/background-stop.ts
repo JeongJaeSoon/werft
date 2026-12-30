@@ -34,23 +34,34 @@ export const REFUSED_WHEN_QUIET: readonly CheckpointBlockReason[] = [
   "workspace_too_large",
 ];
 
+const ofEndedTurn = (db: Database) =>
+  exists(
+    db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.id, controlIntents.targetTurnId),
+          isNotNull(turns.endedAt),
+        ),
+      ),
+  );
+
+const askedLately = () => gt(controlIntents.issuedAt, fromDbNow(-TOLD_MS));
+
+/**
+ * Whether an open interrupt stops background work and its worker is still
+ * told: until that ends it is not answered `unknown`.
+ */
+export const stillTold = (db: Database) => and(askedLately(), ofEndedTurn(db));
+
 /** The open stops of what runs behind the ended turns of the attempt. */
 const openStops = (db: Database, attemptId: string) =>
   and(
     eq(controlIntents.attemptId, attemptId),
     eq(controlIntents.kind, "interrupt"),
     isNull(controlIntents.settledAt),
-    exists(
-      db
-        .select({ id: turns.id })
-        .from(turns)
-        .where(
-          and(
-            eq(turns.id, controlIntents.targetTurnId),
-            isNotNull(turns.endedAt),
-          ),
-        ),
-    ),
+    ofEndedTurn(db),
   );
 
 /** Whether the worker of the attempt is to stop what runs behind its turn. */
@@ -61,12 +72,7 @@ export async function backgroundStopAsked(
   const [row] = await db
     .select({ id: controlIntents.id })
     .from(controlIntents)
-    .where(
-      and(
-        openStops(db, attemptId),
-        gt(controlIntents.issuedAt, fromDbNow(-TOLD_MS)),
-      ),
-    )
+    .where(and(openStops(db, attemptId), askedLately()))
     .limit(1);
   return row !== undefined;
 }

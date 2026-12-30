@@ -12,7 +12,12 @@ import {
   type CheckpointBlockReason,
   webSessionIdSchema,
 } from "@werft-ai/contracts";
-import type { Caller, WorkerFence, WorkerGateway } from "@werft-ai/platform";
+import {
+  type Caller,
+  INTERRUPT_RECEIPT_DEADLINE_MS,
+  type WorkerFence,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -136,6 +141,14 @@ const askedAgo = (ms: number) =>
     .set({ issuedAt: new Date(Date.now() - ms) })
     .where(eq(controlIntents.kind, "interrupt"));
 
+/** The reconciler's pass over interrupts nothing has settled. */
+const expires = () =>
+  expireOverdueInterrupts(db, {
+    now: new Date(),
+    deadlineMs: INTERRUPT_RECEIPT_DEADLINE_MS,
+    limit: 10,
+  });
+
 const TOLD = {
   input: undefined,
   stop_background: true,
@@ -244,6 +257,30 @@ test("pressed twice, both are answered; pressed once it has ended, it did nothin
   expect(await polls(worker)).toEqual(NOTHING);
 });
 
+test("a turn that is not the last names nothing to stop", async () => {
+  const worker = await leftRunning();
+  await sendInput(db, owner, worker.sessionId, "again");
+  const second = await gateway.nextInput(worker.principal, worker.scope);
+  await finalizeTurn(gateway, worker, second.input?.turn_id as string, null);
+  await cannotSave(worker, "background_writer");
+
+  const { receipt_id, receipt_status } = await stops(worker);
+  expect(receipt_status).toBe("succeeded");
+  expect((await settled(receipt_id)).result).toMatchObject({ no_op: true });
+  expect(await shown(worker)).toEqual({ turn_id: "2", stopping: false });
+  expect(await polls(worker)).toEqual(NOTHING);
+});
+
+test("a stop seen while its worker is still told is one, past an interrupt's own deadline too", async () => {
+  const worker = await leftRunning();
+  const { receipt_id } = await stops(worker);
+  await askedAgo(INTERRUPT_RECEIPT_DEADLINE_MS + 20_000);
+  await expires();
+  expect(await shown(worker)).toEqual({ turn_id: "1", stopping: true });
+  await saves(worker);
+  expect(await settled(receipt_id)).toEqual(STOPPED);
+});
+
 test("what a person says meanwhile waits for the stop, and no longer than two minutes", async () => {
   const worker = await leftRunning();
   await stops(worker);
@@ -256,14 +293,10 @@ test("what a person says meanwhile waits for the stop, and no longer than two mi
 test("work that goes on is shown as running again, and its end later is no stop", async () => {
   const worker = await leftRunning();
   const { receipt_id } = await stops(worker);
-  await askedAgo(600_000);
+  await askedAgo(121_000);
   expect(await polls(worker)).toEqual(NOTHING);
   expect(await shown(worker)).toEqual({ turn_id: "1", stopping: false });
-  await expireOverdueInterrupts(db, {
-    now: new Date(),
-    deadlineMs: 500_000,
-    limit: 10,
-  });
+  await expires();
   await saves(worker);
   expect(await settled(receipt_id)).toEqual({
     status: "unknown",

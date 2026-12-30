@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
+  DmTalkItem,
   ListDmThreadsResponse,
   MoveDmMessageResponse,
   ReadDmTalkResponse,
@@ -41,6 +42,17 @@ const paceOf = (open: boolean, error: unknown) =>
     error,
   );
 
+/** The pace of what is open of the talk: word of it may be missed at rest too. */
+export function openPace(open: boolean, error: unknown) {
+  const pace = paceOf(open, error);
+  return pace === false && error === null ? CONSOLE_COVER_MS : pace;
+}
+
+/** A page of the talk, and the message it was first read from. */
+type TalkPage = ReadDmTalkResponse & {
+  readonly from?: Pick<DmTalkItem, "id" | "sent_at">;
+};
+
 const readTalk = async (
   client: ApiClient,
   agentId: string,
@@ -59,9 +71,9 @@ const readTalk = async (
 async function newestTalk(
   client: ApiClient,
   agentId: string,
-  shown: ReadDmTalkResponse | undefined,
-): Promise<ReadDmTalkResponse> {
-  const first = shown?.items[0];
+  shown: TalkPage | undefined,
+): Promise<TalkPage> {
+  const first = shown?.from ?? shown?.items[0];
   if (shown === undefined || first === undefined)
     return readTalk(client, agentId, {});
   const limit = Math.min(Math.max(50, shown.items.length + 10), 100);
@@ -79,9 +91,12 @@ async function newestTalk(
     items = [...before.items, ...items];
     next_cursor = before.next_cursor;
   }
-  // The first of them still there: the one it began with may be deleted.
-  const start = items.findIndex(({ id }) =>
-    shown.items.some((item) => item.id === id),
+  // The one it began with may be gone, and may come back.
+  const start = items.findIndex(
+    ({ id, sent_at }) =>
+      sent_at > first.sent_at ||
+      (sent_at === first.sent_at &&
+        (id === first.id || shown.items.some((item) => item.id === id))),
   );
   return shown.next_cursor === null || start < 0
     ? { ...newest, items, next_cursor }
@@ -89,6 +104,7 @@ async function newestTalk(
         ...newest,
         items: items.slice(start),
         next_cursor: shown.next_cursor,
+        from: { id: first.id, sent_at: first.sent_at },
       };
 }
 
@@ -104,15 +120,14 @@ export function useDmTalk(agentId: string) {
         ? newestTalk(
             client,
             agentId,
-            queryClient.getQueryData<{ pages: ReadDmTalkResponse[] }>(queryKey)
-              ?.pages[0],
+            queryClient.getQueryData<{ pages: TalkPage[] }>(queryKey)?.pages[0],
           )
         : readTalk(client, agentId, { cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];
-      const pace = paceOf(
+      return openPace(
         (pages[0]?.open ?? false) ||
           pages.some(
             (page) =>
@@ -129,9 +144,6 @@ export function useDmTalk(agentId: string) {
           ),
         query.state.error,
       );
-      return pace === false && query.state.error === null
-        ? CONSOLE_COVER_MS
-        : pace;
     },
   });
 }
@@ -168,9 +180,9 @@ export function useDmThreads(agentId: string, enabled = true) {
  * something is said or a turn of the talk ends: either read may have been
  * answered before what the other one shows. A resting thread's session may
  * go on by itself, so the console stream's word of any session reads the
- * threads again too, at most once a pace. The talk is read with them on word
- * of the talk itself, and of a resting thread's work: what that says on its
- * own changes nothing in the list.
+ * threads again too, at most once a pace. The talk and the open thread are
+ * read with them on word of the talk itself, and of a resting thread's work:
+ * what that says on its own changes nothing in the list.
  */
 export function useTalkInStep(agentId: string) {
   const { client } = useWerft();
@@ -187,9 +199,10 @@ export function useTalkInStep(agentId: string) {
     let talkToo = false;
     const reread = () => {
       if (talkToo)
-        void queryClient.invalidateQueries({
-          queryKey: scopedKey(client, "dm-messages", agentId),
-        });
+        for (const read of ["dm-messages", "dm-topic"])
+          void queryClient.invalidateQueries({
+            queryKey: scopedKey(client, read, agentId),
+          });
       more = false;
       talkToo = false;
       pace = setTimeout(() => {
