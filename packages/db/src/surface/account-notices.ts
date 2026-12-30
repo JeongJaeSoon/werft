@@ -10,7 +10,7 @@ import { servedTitle } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { executeWithoutJit } from "../usage/execute-without-jit.ts";
 import { connectionWaitOffers } from "./connection-wait-offers.ts";
 import { idAtEnd, rowStands, turnNumberOf } from "./standing-rows.ts";
 
@@ -42,7 +42,7 @@ export function createPostgresAccountNoticeStore(
     async list({ workspaceId, userId, viewer, agentId, limit }) {
       const o = sql`o`;
       const turnOf = turnNumberOf("o");
-      const rows = rowsOf<{
+      const rows = await executeWithoutJit<{
         id: string;
         tells: keyof typeof NEEDS;
         wait_id: string | null;
@@ -57,7 +57,8 @@ export function createPostgresAccountNoticeStore(
         asked_at: Date | string;
         expires_at: Date | string | null;
       }>(
-        await db.execute(sql`
+        db,
+        sql`
           SELECT coalesce(a.id, w.id, o.id) AS id,
             o.body ->> 'tells' AS tells, w.id AS wait_id,
             a.offered, o.session_id, o.agent_id, o.channel_id, o.thread_ts,
@@ -101,7 +102,7 @@ export function createPostgresAccountNoticeStore(
               ELSE a.requester_user_id = ${userId}::uuid END
             AND ${rowStands(db, "o")}
             AND ${sessionShownTo(db, viewer)}
-          ORDER BY o.created_at, o.id LIMIT ${limit}`),
+          ORDER BY o.created_at, o.id LIMIT ${limit}`,
       );
       const named = await agentsNamedInSessions(
         db,
