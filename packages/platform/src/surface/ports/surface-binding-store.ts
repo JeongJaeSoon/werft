@@ -366,7 +366,8 @@ export interface SurfaceBindingStore {
   }): Promise<RemoveGoneBindingResult>;
   /**
    * The agent's live bindings, home first, then oldest first. A code channel
-   * archived with its work is left out, unless it is home or stopped.
+   * archived with its work is left out until it is opened again, unless it is
+   * home or stopped.
    */
   list(
     workspaceId: string,

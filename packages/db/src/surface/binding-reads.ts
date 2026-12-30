@@ -12,7 +12,7 @@ import {
 import { UUID } from "../control-shared.ts";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
-import { surfaceBindings } from "../schema.ts";
+import { conversations, surfaceBindings } from "../schema.ts";
 import { heardListen } from "./dm-rows.ts";
 import { codeChannels } from "./schema-code-channels.ts";
 import {
@@ -94,6 +94,7 @@ export async function listBindings(
         eq(codeChannels.channelId, surfaceBindings.externalSurfaceId),
       ),
     )
+    .leftJoin(conversations, eq(conversations.id, codeChannels.conversationId))
     .where(
       and(
         eq(surfaceBindings.workspaceId, workspaceId),
@@ -101,6 +102,12 @@ export async function listBindings(
         isNull(surfaceBindings.revokedAt),
         or(
           isNull(codeChannels.archivedAt),
+          // Opened again in Slack. Until Slack says a channel was archived its
+          // conversation is active too, with no time of a change.
+          and(
+            eq(conversations.channelState, "active"),
+            isNotNull(conversations.channelStateUs),
+          ),
           isNotNull(surfaceBindings.emergencyStoppedAt),
           surfaceBindings.home,
         ),
