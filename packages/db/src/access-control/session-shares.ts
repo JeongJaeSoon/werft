@@ -387,7 +387,11 @@ export const controlledByWriter = (
 
 /** `sessionVisibleTo` of a session neither the cleanup nor an owner hid. */
 export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
-  sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
+  unlessCleanedUp(sessionVisibleTo(db, viewer));
+
+/** SQL: `rule` holds of the session read, and it is not a hidden one. */
+export const unlessCleanedUp = (rule: SQL): SQL =>
+  sql`(${rule} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
 // The door of where the session was asked for. A share still the channel's
 // holds its members alone, though the channel is public now.

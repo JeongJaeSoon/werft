@@ -2,7 +2,7 @@ import type { UserId, UserLocale } from "@werft-ai/contracts";
 import { rolesHolding } from "@werft-ai/platform";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { conversations, users } from "../schema.ts";
+import { users } from "../schema.ts";
 import { memberNow } from "./linked-slack-accounts.ts";
 import {
   agentNamedInSession,
@@ -159,7 +159,7 @@ export const sessionPageOpens = (
 ): SQL => sql`(${memberNow(who.workspaceId, who.userId)}
   AND ${sessionShownToPerson(db, {
     ...who,
-    presentIn: (conversationId) => sql`EXISTS (SELECT 1 FROM ${conversations} ic
+    presentIn: (conversationId) => sql`EXISTS (SELECT 1 FROM conversations ic
       WHERE ic.id = ${conversationId} AND ic.channel_id = ${who.channelId})`,
   })})`;
 
@@ -179,7 +179,7 @@ const addressDmHolds = (db: Database, row: SQL) => {
         sessionId: sql`(${row}.body->>'asked_in_session_id')::uuid`,
         userId: who.userId,
         presentIn: (conversationId) => sql`EXISTS (
-          SELECT 1 FROM ${conversations} ic
+          SELECT 1 FROM conversations ic
           JOIN jsonb_array_elements(${row}.body->'member_of'->'channels') named
             ON named->>'channel_id' = ic.channel_id
           WHERE ic.id = ${conversationId})`,
