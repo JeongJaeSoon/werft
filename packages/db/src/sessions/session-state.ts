@@ -342,6 +342,7 @@ export const TURN_COLUMN_ITEM = {
   memoryFolderIds: "folders_read",
   memoryWriteFolderId: "folders_read",
   agentsMdDigest: "agent_settings",
+  talkBefore: "conversation",
   prependedTurn: "context",
   prependSkipReason: "context",
   quotedAfter: "context",

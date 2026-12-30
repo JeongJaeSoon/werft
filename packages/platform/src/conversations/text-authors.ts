@@ -89,7 +89,24 @@ export type ReadBefore = {
   standings: readonly AuthorStanding[];
   /** The web message it answers, for work that came of one, and its topic. */
   asked?: { inputId: ConversationInputId; topicId: ConversationTopicId };
+  /** The talk before the message, which its turn is told with it. */
+  talkBefore?: ToldTalk;
 };
+
+export const toldTalkSchema = z
+  .object({
+    text: z.string().min(1),
+    // Read by isStoredSourceSet.
+    direct: z.array(z.unknown()),
+  })
+  .strict();
+
+/**
+ * What was said in a DM's talk before a message, word for word, and `direct`,
+ * the messages and answers those words are of: kept beside the turn's own
+ * message, and told and shown no more once one of them is deleted.
+ */
+export type ToldTalk = { text: string; direct: StoredSourceSet["direct"] };
 
 /** An author Slack is asked about, and the channels their posts are in. */
 export type AskedAuthor = Omit<AuthorStanding, "standing"> & {

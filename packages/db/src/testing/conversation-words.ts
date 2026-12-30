@@ -46,7 +46,7 @@ export async function putWords(
       ${word})`);
   await run(sql`
     UPDATE turns SET message = ${word}, terminal_reason = ${word},
-      result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
+      talk_before = ${said}::jsonb, result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
   await run(sql`
     UPDATE sessions SET title = ${word}, task_request = ${said}::jsonb,
       task_interpretation = ${said}::jsonb, restore_failure_reason = ${word},

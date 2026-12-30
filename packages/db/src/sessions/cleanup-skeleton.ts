@@ -306,6 +306,7 @@ export const TURN_SKELETON = {
   memory_write_folder_id: "keep",
   // A purged session takes no next turn to compare it with.
   agents_md_digest: NULLED,
+  talk_before: NULLED,
   prepended_turn: "keep",
   prepend_skip_reason: "keep",
   quoted_after: "keep",
