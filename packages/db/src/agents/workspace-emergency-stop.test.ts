@@ -51,7 +51,11 @@ import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import {
+  finalizeTurn,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
@@ -129,12 +133,16 @@ type Workspace = Awaited<ReturnType<typeof workspace>>;
 
 /**
  * A session of the workspace whose first turn runs on a claimed worker, with
- * a restore point unless told otherwise; `releaseId` makes it another
- * agent's, null no agent's.
+ * a restore point unless told otherwise, or ended and in its save (`saved`);
+ * `releaseId` makes it another agent's, null no agent's.
  */
 async function runningSession(
   w: Pick<Workspace, "workspaceId">,
-  options: { restorePoint?: false; releaseId?: string | null } = {},
+  options: {
+    restorePoint?: false;
+    saved?: true;
+    releaseId?: string | null;
+  } = {},
 ) {
   const worker = await claimedSession(db, gateway, OWNER);
   const next = await gateway.nextInput(worker.principal, worker.scope);
@@ -143,7 +151,9 @@ async function runningSession(
     typeof worker.principal,
     { kind: "session" }
   >;
-  if (options.restorePoint !== false) {
+  if (options.saved) {
+    await finalizeTurn(gateway, worker, "1", 0);
+  } else if (options.restorePoint !== false) {
     const committed = await commitCheckpoint(db, {
       checkpoint: {
         revision: 0,
@@ -406,23 +416,28 @@ async function channelOf(
 }
 
 describe("an owner stops the whole workspace", () => {
-  test("every open session of it, whatever its agent, is paused and its running turn cut, the switch on, in one receipt", async () => {
+  test("every running turn of it, whatever its agent, is cut and a saved session paused, the switch on, in one receipt", async () => {
     const w = await workspace();
     const first = await runningSession(w, { releaseId: w.releaseId });
     const other = await runningSession(w, {
       releaseId: await makeFixtureRelease(db, { workspaceId: w.workspaceId }),
     });
     const agentless = await runningSession(w, { releaseId: null });
+    const saved = await runningSession(w, { saved: true });
     const stopped = await stop(w, w.admin);
     expect(stopped).toMatchObject({
       outcome: "stopped",
-      stopped: { sessions: 3, turns: 3, posts: 0 },
+      stopped: { sessions: 4, turns: 3, posts: 0 },
+    });
+    // Pausing until its execution is seen gone, as any pause with one.
+    expect(await sessionOf(saved.sessionId)).toMatchObject({
+      admissionState: "pausing",
+      pauseReason: "emergency_stopped",
     });
     for (const worker of [first, other, agentless]) {
-      // Pausing until its execution is seen gone, as any pause with one.
       expect(await sessionOf(worker.sessionId)).toMatchObject({
-        admissionState: "pausing",
-        pauseReason: "emergency_stopped",
+        admissionState: "active",
+        pauseReason: null,
       });
       expect(await turnsOf(worker.sessionId)).toMatchObject([
         { sequence: 1, status: "failed", reason: "emergency_stopped" },
@@ -443,7 +458,7 @@ describe("an owner stops the whole workspace", () => {
       },
       result: {
         reason: "a leak suspected",
-        stopped: { sessions: 3, turns: 3, posts: 0 },
+        stopped: { sessions: 4, turns: 3, posts: 0 },
         cancelled_requests: 0,
       },
       actor: { actor_user_id: idOf(w.admin) },
@@ -941,7 +956,11 @@ describe("while the stop holds", () => {
 describe("turned on again", () => {
   test("the switch is off with a receipt naming the stop it ended; nothing runs by itself, a paused session goes on only by a person's resume, and a second turn-on writes nothing", async () => {
     const w = await workspace();
-    const paused = await runningSession(w, { releaseId: w.releaseId });
+    const paused = await runningSession(w, {
+      saved: true,
+      releaseId: w.releaseId,
+    });
+    const cut = await runningSession(w, { releaseId: w.releaseId });
     const stopped = await stop(w, w.admin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
     const on = await reenable(w, w.admin);
@@ -969,14 +988,20 @@ describe("turned on again", () => {
       admissionState: "paused",
       pauseReason: "emergency_stopped",
     });
-    expect(await turnsOf(paused.sessionId)).toMatchObject([
+    await confirmExecutionGone(db, cut.executionId);
+    expect(await turnsOf(cut.sessionId)).toMatchObject([
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
     expect(
       await db
         .select({ id: unassignedSessions.sessionId })
         .from(unassignedSessions)
-        .where(eq(unassignedSessions.sessionId, paused.sessionId)),
+        .where(
+          inArray(unassignedSessions.sessionId, [
+            paused.sessionId,
+            cut.sessionId,
+          ]),
+        ),
     ).toEqual([]);
     // A person's resume is taken, and so is a new session.
     expect((await resume(paused.sessionId)).outcome).toBe("accepted");

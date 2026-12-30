@@ -18,7 +18,7 @@ export const workspaceGeneralKo = {
   "workspace.estop.stoppedHint":
     "다시 켤 때까지 워크스페이스가 새 일을 받지 않습니다. 누가 왜 멈췄는지는 감사 기록에 있습니다.",
   "workspace.estop.what":
-    "모든 에이전트의 세션과 대화를 그 자리에서 멈춥니다. 저장본이 있는 세션은 일시 정지되고, 기다리던 승인과 질문, 아직 보내지 않은 게시물은 취소됩니다.",
+    "모든 에이전트의 세션과 대화를 그 자리에서 멈춥니다. 하던 일이 모두 저장된 세션은 일시 정지되고, 기다리던 승인과 질문, 아직 보내지 않은 게시물은 취소됩니다.",
   "workspace.estop.new":
     "다시 켤 때까지 콘솔, API, Slack에서 새 세션과 대화, 새 글을 받지 않고, 세션이 바깥으로 보내는 요청도 막습니다.",
   "workspace.estop.undo":
@@ -102,7 +102,7 @@ export const workspaceGeneralEn: Record<
   "workspace.estop.stoppedHint":
     "The workspace takes no new work until it is turned on. The audit log has who stopped it and why.",
   "workspace.estop.what":
-    "Every agent's sessions and conversations stop where they are. Sessions with a checkpoint are paused, and waiting approvals, questions and unsent posts are cancelled.",
+    "Every agent's sessions and conversations stop where they are. Sessions whose work is all saved are paused, and waiting approvals, questions and unsent posts are cancelled.",
   "workspace.estop.new":
     "Until it is turned on, no new session, conversation or message is taken from the console, the API or Slack, and requests sessions send out are blocked.",
   "workspace.estop.undo":
@@ -186,7 +186,7 @@ export const workspaceGeneralJa: Record<
   "workspace.estop.stoppedHint":
     "オンにするまで、ワークスペースは新しい依頼を受け付けません。誰がなぜ止めたかは監査ログにあります。",
   "workspace.estop.what":
-    "すべてのエージェントのセッションと会話をその場で止めます。チェックポイントのあるセッションは一時停止し、待っていた承認と質問、まだ送っていない投稿は取り消します。",
+    "すべてのエージェントのセッションと会話をその場で止めます。作業がすべて保存されているセッションは一時停止し、待っていた承認と質問、まだ送っていない投稿は取り消します。",
   "workspace.estop.new":
     "オンにするまで、コンソール・API・Slack からの新しいセッション、会話、メッセージを受け付けず、セッションが外へ送るリクエストも止めます。",
   "workspace.estop.undo":
