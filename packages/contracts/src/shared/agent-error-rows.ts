@@ -4,7 +4,7 @@
  * this file and those `agent-error.ts` imports beside it.
  */
 import type { AgentWhere } from "./agent-screens.ts";
-import { CONSOLE_ROLES } from "./console-menu.ts";
+import { CONSOLE_NAMES, CONSOLE_ROLES } from "./console-menu.ts";
 
 export const AGENT_NEXT_VALUES = [
   /** Change the call and make it again. */
@@ -496,8 +496,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     "Werft did not let this session connect to {host} directly: packages of this registry come only through the session's package settings, which the package manager has already. A registry or proxy setting that points past them has to go.{uv}",
   ),
   PACKAGE_MALICIOUS: told("forbidden", {
-    message:
-      "Werft did not download {package}: it is known to be malicious ({advisory}). {other}. A workspace owner can review it in Werft's Package security.",
+    message: `Werft did not download {package}: it is known to be malicious ({advisory}). {other}. A workspace owner can review it in Werft's ${CONSOLE_NAMES.packageSecurity.en}.`,
     next: ["fix_call"],
     actor: "werft",
   }),
