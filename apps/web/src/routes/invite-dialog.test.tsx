@@ -811,14 +811,19 @@ describe("입력 검증(W24 규약)", () => {
       }),
     );
     const { user, dialog } = await open();
-    await user.type(within(dialog).getByLabelText("이메일"), "new@example.com");
+    const email = within(dialog).getByLabelText("이메일");
+    await user.type(email, "new@example.com");
     await user.click(
       within(dialog).getByRole("button", { name: "초대 링크 만들기" }),
     );
-    const refusal = await screen.findByRole("alert");
-    expect(refusal.textContent).toContain(
+    // Under the email, not over the role.
+    const refusal = await within(dialog).findByRole("alert");
+    expect(refusal.textContent).toBe(
       "Kim 님이 쓰던 이메일입니다. 같은 사람이면 목록에서 다시 활성화하고, 다른 사람이면 다른 주소로 초대하세요.",
     );
+    expect(email.getAttribute("aria-describedby")).toContain(refusal.id);
+    await user.type(email, "x");
+    expect(within(dialog).queryAllByRole("alert")).toHaveLength(0);
   });
 
   test("서버가 거절한 초대(403)는 비활성 버튼과 같은 문구로 보인다", async () => {
