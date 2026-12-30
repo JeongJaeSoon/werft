@@ -247,6 +247,7 @@ describe("database schema", () => {
       "memory_harvest_answers",
       "memory_harvest_refusals",
       "memory_index_lines",
+      "memory_line_sessions",
       "memory_mounts",
       "memory_moves",
       "memory_promotions",

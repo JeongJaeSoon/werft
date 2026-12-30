@@ -297,6 +297,33 @@ export const memoryRevisions = pgTable(
   ],
 );
 
+// The sessions that wrote or changed each line of a revision
+// (`StoredLineSessions`): `lines` holds, for each line of its body, places in
+// `sessions`. No words. A record, not keys: whether one of them is hidden is
+// asked as the file is read. A revision without a row is of a release from
+// before this, and gets one when its agent's memory is next read.
+export const memoryLineSessions = pgTable(
+  "memory_line_sessions",
+  {
+    documentId: uuid("document_id").notNull(),
+    revision: integer().notNull(),
+    sessions: uuid().array().notNull(),
+    lines: jsonb().$type<number[][]>().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_line_sessions_pk",
+      columns: [table.documentId, table.revision],
+    }),
+    foreignKey({
+      name: "memory_line_sessions_revision_fk",
+      columns: [table.documentId, table.revision],
+      foreignColumns: [memoryRevisions.documentId, memoryRevisions.revision],
+    }).onDelete("cascade"),
+    index("memory_line_sessions_sessions_idx").using("gin", table.sessions),
+  ],
+);
+
 // A person's move of a file from one folder to another, or back; a null folder
 // is none. Its id is that of the move's receipt. It goes with the file.
 export const memoryMoves = pgTable(
@@ -546,6 +573,9 @@ export const memoryMounts = pgTable(
     documentId: uuid("document_id").notNull(),
     revision: integer().notNull(),
     path: text().notNull(),
+    // The hidden sessions whose lines the attempt's copy, as it was last
+    // handed, is without: a line it does not have was not taken out by it.
+    leftOut: uuid("left_out").array().notNull().default(sql`'{}'::uuid[]`),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
