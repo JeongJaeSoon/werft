@@ -20,8 +20,8 @@ import {
 } from "./workspace-mcp-records.ts";
 import {
   connectionFor,
-  DISCONNECTED,
   heldServer,
+  RECONNECTED,
   signsInWith,
   subjectOfReceipt,
   writeReceipt,
@@ -145,8 +145,7 @@ export const serviceAccountWrites = <Keys>({
       await tx
         .update(workspaceMcpConnections)
         .set({
-          ...DISCONNECTED,
-          state: "active",
+          ...RECONNECTED,
           generation,
           connectedByUserId: input.actorUserId,
           connectedAt: DB_NOW,

@@ -221,7 +221,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
+import { mcpReportRecorders } from "./mcp-egress/mcp-reports.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpEgressDeps,
@@ -1980,11 +1980,7 @@ export function createWorkerGateway(
       };
     },
 
-    recordMcpServerRefusal: mcpServerRefusalRecorder(
-      deps.workspaceMcp?.store,
-      authorizedEgress,
-      deps.workspaceMcp,
-    ),
+    ...mcpReportRecorders(deps.workspaceMcp, authorizedEgress),
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.

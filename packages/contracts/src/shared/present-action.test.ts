@@ -300,6 +300,20 @@ describe("presentPendingRequest", () => {
       key: "action.tool.useMcpTool",
       params: { server: "linear", tool: "save_issue" },
     });
+    for (const server of ["github_", "werft_", "github_x"]) {
+      expect(
+        presentPendingRequest(`mcp__${server}__open_pull_request`, {
+          title: "T",
+          head: "h",
+        }),
+      ).toMatchObject({
+        verb: {
+          key: "action.tool.useMcpTool",
+          params: { server, tool: "open_pull_request" },
+        },
+        target: null,
+      });
+    }
     expect(presentPendingRequest("Task", { prompt: "x" })).toEqual({
       verb: { key: "action.tool.useTool", params: { tool: "Task" } },
       target: null,

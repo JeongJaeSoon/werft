@@ -282,6 +282,68 @@ describe("POST /v1/linked-accounts/mcp-servers/{id}/tools/refresh", () => {
   });
 });
 
+describe("POST /v1/linked-accounts/mcp-servers/{id}/tools/turn-on", () => {
+  const turnOn = `${one}/tools/turn-on`;
+  const tools = ["create_issue"];
+
+  test("hands the named tools to the service and answers what is still off", async () => {
+    let asked: unknown;
+    const tools_off = [
+      { name: "tidy", reason: "now_writes" as const, can_turn_on: false },
+    ];
+    const response = await send(
+      {
+        turnOnPersonalTools: async (_caller, id, body) => {
+          asked = [id, body];
+          return { ...CONNECTION, tools_off };
+        },
+      },
+      "POST",
+      turnOn,
+      JSON.stringify({ tools }),
+    );
+    expect(response.status).toBe(200);
+    expect(asked).toEqual([SERVER_ID, { tools }]);
+    expect(
+      personalMcpConnectionSchema.parse(await response.json()).tools_off,
+    ).toEqual(tools_off);
+  });
+
+  test("a bad body never reaches the service; refusals keep their codes", async () => {
+    const service = {
+      turnOnPersonalTools: async () => {
+        throw new Error("reached");
+      },
+    };
+    for (const body of [
+      "{}",
+      JSON.stringify({ tools: [] }),
+      JSON.stringify({ tools: [""] }),
+      JSON.stringify({ tools, tool_default: "allow_all" }),
+    ]) {
+      expect((await send(service, "POST", turnOn, body)).status).toBe(400);
+    }
+    expect((await send(service, "POST", turnOn, huge("tools"))).status).toBe(
+      413,
+    );
+    await expectCodes(
+      (failing) =>
+        send(
+          { turnOnPersonalTools: failing },
+          "POST",
+          turnOn,
+          JSON.stringify({ tools }),
+        ),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["BACKEND_UNAVAILABLE", 503],
+      ],
+    );
+  });
+});
+
 describe("POST /v1/linked-accounts/mcp-servers/{id}/disconnect", () => {
   test("answers the caller's connection and the revocation", async () => {
     const response = await send(

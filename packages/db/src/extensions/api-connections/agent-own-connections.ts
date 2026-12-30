@@ -127,7 +127,7 @@ export async function cutAgentOwnConnections(
     tx,
     agent.workspaceId,
     { kind: "agent", agentId: parseAgentId(agent.agentId) },
-    keep.serverIds,
+    { except: keep.serverIds, agentStays: true },
   );
   return {
     secrets,

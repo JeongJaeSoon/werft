@@ -19,6 +19,7 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Badge,
   Code,
   cn,
   EmptyState,
@@ -55,6 +56,7 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../../components/mcp-server-mark.tsx";
+import { mcpToolsUnreadText } from "../../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
@@ -336,6 +338,10 @@ function ServerRow({
     server.connected_by !== null ||
     (!server.unchecked && server.tools.length > 0);
   const title = mcpServerTitle(server);
+  const toolsUnread = mcpToolsUnreadText(
+    t,
+    server.agent_connection?.tools_unread,
+  );
   const name = (
     <>
       <McpServerMark id={server.server_id} server={server} size="cell" />
@@ -417,6 +423,9 @@ function ServerRow({
                 </span>
               )}
               {cut ? <CutBadge /> : null}
+              {toolsUnread === null ? null : (
+                <Badge variant="blue">{toolsUnread}</Badge>
+              )}
             </span>
             {caveat ? (
               <Text as="span" variant="meta">

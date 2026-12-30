@@ -30,6 +30,8 @@ const REQUESTS = [
   { tool: "Read", input: { file_path: "README.md" } },
   { tool: "WebFetch", input: { url: "https://example.com/docs" } },
   { tool: "mcp__docs__search", input: { query: "retention" } },
+  { tool: "mcp__werft___post_to_thread", input: { text: "hi" } },
+  { tool: "mcp__github___merge_pull_request", input: { number: 7 } },
   { tool: "Frobnicate", input: {} },
 ] as const;
 
@@ -123,6 +125,18 @@ describe("the Slack permission card and its view model", () => {
       expect(shown).toEqual([...lines]);
     },
   );
+
+  test.each([
+    ["ko", "werft_의 post_to_thread 도구 사용"],
+    ["en", "Use the post_to_thread tool of werft_"],
+    ["ja", "werft_のpost_to_threadツールの使用"],
+  ] as const)("the server is named whole in %s", (locale, line) => {
+    const { blocks } = slackPromptMessage(
+      prompt({ tool: "mcp__werft___post_to_thread", input: { text: "hi" } }),
+      { locale, requesterSlackUserId: null },
+    );
+    expect(textsOf(blocks.slice(0, 4)).join("\n")).toContain(line);
+  });
 
   test("the fixtures exercise a target and an excerpt, or the check above proves nothing", () => {
     const presented = REQUESTS.map((request) =>

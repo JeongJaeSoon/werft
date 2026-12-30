@@ -17,7 +17,11 @@ const skill = { name: "lint", digest: "a".repeat(64), scope: "agent" as const };
 describe("sessionAttachments", () => {
   const attached = sessionAttachments({
     skills: [skill, { ...skill, name: "docs", pluginName: "docs-2" }],
-    workspaceMcp: [server("docs"), server("werft", "squatter")],
+    workspaceMcp: [
+      server("docs"),
+      server("werft_"),
+      server("werft", "squatter"),
+    ],
     builtinMcp: [
       { name: "github", fingerprinted: true, server: server("github") },
       { name: "werft", fingerprinted: false, server: server("werft") },
@@ -37,19 +41,20 @@ describe("sessionAttachments", () => {
       "mcp",
       "mcp",
       "mcp",
+      "mcp",
     ]);
   });
 
   test("a claim names the workspace servers, the fingerprinted built-in ones, then the rest last; a workspace server of a reserved name is left out", () => {
     expect(
       attachedMcpServers(attached, "claimed").map((s) => s.binding),
-    ).toEqual(["b-docs", "b-github", "b-werft"]);
+    ).toEqual(["b-docs", "b-werft_", "b-github", "b-werft"]);
   });
 
   test("restore configs name the workspace servers, the squatter included, and the fingerprinted built-in ones", () => {
     expect(
       attachedMcpServers(attached, "fingerprinted").map((s) => s.binding),
-    ).toEqual(["b-docs", "squatter", "b-github"]);
+    ).toEqual(["b-docs", "b-werft_", "squatter", "b-github"]);
   });
 
   test("a built-in server the session does not get still reserves its name", () => {
