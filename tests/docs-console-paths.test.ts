@@ -49,7 +49,7 @@ const ways = (language: Language) =>
 
 /** The first step of a way outside the settings, with its second if known. */
 const UNDER = (language: Language) =>
-  new Map(
+  new Map<string, string[]>(
     [...new Set(UNDER_MENU.map(({ under }) => under))].map((under) => [
       say(under, language),
       UNDER_MENU.filter((row) => row.under === under).map(({ id }) =>
