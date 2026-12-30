@@ -720,6 +720,24 @@ describe("멈춤, 다시 켜기, 삭제", () => {
     ).toEqual([`${routinePath(stopped.id)}/resume`]);
   });
 
+  test("turning on one whose runs are not posted in its channel says so", async () => {
+    const stopped = routine({ state: "paused", paused_reason: "person" });
+    renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        json(200, {
+          routine: routine(),
+          receipt_id: crypto.randomUUID(),
+          unposted: true,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(/이 채널에는 시작과 결과를 올리지 않습니다/),
+    ).toBeDefined();
+  });
+
   test("turning on again refused for one outside the private channel says so", async () => {
     const stopped = routine({ state: "paused", paused_reason: "person" });
     renderAt(detailAt(stopped.id), {

@@ -7574,7 +7574,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a routine on again
-         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Deleting an agent ends its routines for good: whoever holds `routine.resume` is 403 `agent_deleted`, anyone else 404. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Deleting an agent ends its routines for good: whoever holds `routine.resume` is 403 `agent_deleted`, anyone else 404. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. `unposted` is true for a routine proposed from what a package update's session said, when a guest or someone of another organization is in its channel or that could not be told: its runs post nothing there. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -30153,6 +30153,147 @@ export interface components {
                 };
             };
             receipt_id: string | null;
+        };
+        ResumeRoutineResponse: {
+            routine: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                name: string;
+                instructions: string | null;
+                /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
+                found_by_search?: {
+                    history: {
+                        id: string;
+                        name: string | null;
+                        /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                        is_private?: boolean;
+                        days: number;
+                    }[];
+                    search: {
+                        id: string;
+                        name: string | null;
+                        /** @description True when `name` is null because it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say. Absent otherwise. */
+                        is_private?: boolean;
+                    }[];
+                    /** Format: date-time */
+                    found_at?: string;
+                    /** @constant */
+                    in_conversation?: true;
+                } | null;
+                schedule: {
+                    /** @constant */
+                    kind: "once";
+                    date: string;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "daily";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekdays";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekly";
+                    days: number[];
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "monthly";
+                    day: number;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "every_hours";
+                    hours: number;
+                    date: string;
+                    time: string;
+                };
+                time_zone: string;
+                channel_id: string;
+                thread_ts: string | null;
+                run_token_max: number | null;
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
+                kind: "task" | "look_around";
+                /** @default null */
+                sources: ({
+                    /** @constant */
+                    kind: "code";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "issues";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "ci";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "connector";
+                    /** Format: uuid */
+                    server_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "past_tasks";
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "channel";
+                    channel_id: string;
+                    /** Format: uuid */
+                    id: string;
+                })[] | null;
+                /** @description The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field. */
+                updates_repository_id?: string | null;
+                /**
+                 * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
+                 * @enum {string}
+                 */
+                state: "on" | "paused" | "ended";
+                paused_reason: ("person" | "misses" | "ignored" | "managing_team_changed" | "channel_shared") | null;
+                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                next_run_at: string | null;
+                consecutive_misses: number;
+                created_by_user_id: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field. */
+                revision?: number;
+                /** @description What the caller may do to this routine, judged as pausing, turning on again, deleting and editing it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field. */
+                allowed?: {
+                    pause: boolean;
+                    resume: boolean;
+                    delete: boolean;
+                    set_channels?: boolean;
+                    save_instructions?: boolean;
+                    edit?: boolean;
+                    /** @description What the caller could do too, were they known to be in the routine's private channel: each named here is false for that alone. Absent when nothing is. */
+                    outside_channel?: ("resume" | "edit" | "set_channels")[];
+                };
+            };
+            receipt_id: string | null;
+            /**
+             * @description Its runs post nothing in its channel as of now: they are read in the console alone. Left out otherwise.
+             * @constant
+             */
+            unposted?: true;
         };
         SetRoutineChannelsRequest: {
             channel_ids: string[];
@@ -83978,7 +84119,7 @@ export interface operations {
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
                      */
-                    "application/json": components["schemas"]["RoutineReceiptResponse"];
+                    "application/json": components["schemas"]["ResumeRoutineResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */

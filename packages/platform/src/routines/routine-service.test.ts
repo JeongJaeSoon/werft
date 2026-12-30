@@ -1457,6 +1457,24 @@ describe("the channels a look-around routine watches", () => {
     expect(seen.routine.instructions).toBe(other.instructions);
   });
 
+  test("[보안] turning on a routine no guest is to know of tells a member its runs are not posted, unless members alone are known to be in its channel", async () => {
+    const unposted = async (
+      channelId: string,
+      guests: "absent" | "present" | "unknown",
+      closedToGuests = true,
+    ) => {
+      const made = routine({ state: "paused", channelId, closedToGuests });
+      const { service, judged } = world([resumeAgent(MANAGER)], [made]);
+      judged.guests = guests;
+      return (await service.resume(person(MANAGER), made.id)).unposted;
+    };
+    expect(await unposted("C1", "absent")).toBeUndefined();
+    expect(await unposted("C1", "present")).toBe(true);
+    expect(await unposted("C1", "unknown")).toBe(true);
+    expect(await unposted("C3", "absent")).toBe(true);
+    expect(await unposted("C1", "present", false)).toBeUndefined();
+  });
+
   test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {
     const foundBySearch = {
       history: [],

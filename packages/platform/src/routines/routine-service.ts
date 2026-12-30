@@ -7,6 +7,7 @@ import type {
   ListRoutinesResponse,
   LookAroundSource,
   PreviewRoutineRequest,
+  ResumeRoutineResponse,
   Routine,
   RoutineAllowed,
   RoutineChannelRefusal,
@@ -55,7 +56,7 @@ import type {
   SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import { onlyMembersIn } from "./kept-off-channel.ts";
+import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
 import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
@@ -272,9 +273,12 @@ export function createRoutineService(deps: {
   > &
     ChannelMemberReads<"cachedMembership">;
   channelNames: ChannelNameGate;
-  /** Asked for a look-around routine, and one that updates packages. */
+  /**
+   * Asked for a look-around routine, one that updates packages, and one no
+   * guest is to know of.
+   */
   sharingOf: ChannelSharingNow;
-  /** Asked for a routine that updates packages alone. */
+  /** Asked for the last two of those alone. */
   guestsIn: ChannelGuestsReadable["guestsIn"];
   /** Gets the agent into a channel to watch; else why it is not taken. */
   watchChannel(
@@ -1184,10 +1188,11 @@ export function createRoutineService(deps: {
       return moved(caller, routine, { to: "paused" });
     },
 
+    /** `unposted`: its runs post nothing in its channel (`keptOffChannel`). */
     async resume(
       caller: Caller,
       routineId: string,
-    ): Promise<RoutineReceiptResponse> {
+    ): Promise<ResumeRoutineResponse> {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
       const judged = await requireToResume(caller, routine);
@@ -1195,7 +1200,21 @@ export function createRoutineService(deps: {
       if (next === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
-      return moved(caller, routine, { to: "on", nextRunAt: next, ...judged });
+      const live = routine.closedToGuests ? await liveBindingOf(routine) : null;
+      const unposted =
+        live !== null &&
+        (await keptOffChannel(deps, routine.closedToGuests, {
+          ...live,
+          channelId: routine.channelId,
+        }));
+      return {
+        ...(await moved(caller, routine, {
+          to: "on",
+          nextRunAt: next,
+          ...judged,
+        })),
+        ...(unposted && { unposted }),
+      };
     },
 
     /**

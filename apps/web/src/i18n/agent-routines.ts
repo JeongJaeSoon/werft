@@ -56,6 +56,8 @@ export const agentRoutinesKo = {
   "agent.routines.paused": "멈췄습니다.",
   "agent.routines.alreadyPaused": "이미 멈춰 있었습니다.",
   "agent.routines.resumed": "다시 켰습니다. 다음 시각부터 돕니다.",
+  "agent.routines.resumedUnposted":
+    "다시 켰습니다. 다음 시각부터 돕니다. 이 채널에는 시작과 결과를 올리지 않습니다. 회차 기록에서 확인할 수 있습니다.",
   "agent.routines.alreadyOn": "이미 켜져 있었습니다.",
   "agent.routines.deleted": "삭제했습니다.",
   "agent.routines.created": "만들고 켰습니다.",
@@ -373,6 +375,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused": "Paused.",
   "agent.routines.alreadyPaused": "It was paused already.",
   "agent.routines.resumed": "On again. It runs from its next scheduled time.",
+  "agent.routines.resumedUnposted":
+    "On again. It runs from its next scheduled time. Its starts and results are not posted in this channel. See them under Runs.",
   "agent.routines.alreadyOn": "It was on already.",
   "agent.routines.deleted": "Deleted.",
   "agent.routines.created": "Created and on.",
@@ -694,6 +698,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused": "停止しました。",
   "agent.routines.alreadyPaused": "すでに停止していました。",
   "agent.routines.resumed": "再開しました。次の予定時刻から実行します。",
+  "agent.routines.resumedUnposted":
+    "再開しました。次の予定時刻から実行します。このチャンネルには開始も結果も投稿しません。実行記録で確認できます。",
   "agent.routines.alreadyOn": "すでに有効でした。",
   "agent.routines.deleted": "削除しました。",
   "agent.routines.created": "作成して有効にしました。",

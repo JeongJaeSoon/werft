@@ -420,6 +420,18 @@ export const runRoutineResponseSchema = z
   .strict();
 export type RunRoutineResponse = z.infer<typeof runRoutineResponseSchema>;
 
+export const resumeRoutineResponseSchema = routineReceiptResponseSchema
+  .extend({
+    unposted: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Its runs post nothing in its channel as of now: they are read in the console alone. Left out otherwise.",
+      ),
+  })
+  .strict();
+export type ResumeRoutineResponse = z.infer<typeof resumeRoutineResponseSchema>;
+
 /** Its maker may pause it without being told of its agent any more. */
 export const pauseRoutineResponseSchema = routineReceiptResponseSchema.extend({
   routine: routineSchema.extend({ agent_id: agentIdSchema.nullable() }),
