@@ -4,6 +4,7 @@
 // The built-in werft server belongs to this domain (extensions/builtin).
 export {
   addressAskPart,
+  addressReaderOf,
   type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,
@@ -69,6 +70,7 @@ export {
   type InstallationHostsCause,
   installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
+export type { AddressReader } from "./ports/status-store.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,

@@ -120,6 +120,7 @@ export function createWorkFinder(deps: {
     ...work,
     title: start(work.title),
     request: start(work.request),
+    firstAnswer: start(work.firstAnswer),
     answer: start(work.answer),
     link:
       work.link ??
@@ -139,10 +140,12 @@ export function createWorkFinder(deps: {
       const turnIds = [
         ...new Set(items.flatMap(({ data }) => data.turn_id ?? [])),
       ];
-      const deleted = await deps.store.deletedReplyTurns({
+      const sourcesOf = await deps.store.turnSources({
+        workspaceId: place.workspaceId,
         sessionId: work.id,
         turnIds,
       });
+      const told = new Set<string>();
       const steps: Record<string, unknown>[] = [];
       for (const item of items) {
         await breathe();
@@ -155,17 +158,27 @@ export function createWorkFinder(deps: {
         if (continuesText(item.data.data) && steps.at(-1)?.kind === "said") {
           continue;
         }
-        const said = "text" in step || "message" in step;
-        steps.push(
-          said && (work.wordless || deleted.includes(item.data.turn_id ?? ""))
-            ? { at: step.at, kind: step.kind, withheld: true }
-            : step,
-        );
+        const turnId = item.data.turn_id ?? null;
+        if (!("text" in step || "message" in step)) {
+          steps.push(step);
+        } else if (
+          work.wordless ||
+          (turnId !== null && !sourcesOf.has(turnId))
+        ) {
+          steps.push({ at: step.at, kind: step.kind, withheld: true });
+        } else {
+          steps.push(step);
+          if (turnId !== null) told.add(turnId);
+        }
       }
-      const { statusOnly, ...told } = await checkedAside(() => linked(work));
+      const { statusOnly, ...shown } = await checkedAside(() => linked(work));
       return {
-        ...told,
+        ...shown,
         ...(statusOnly && steps.length === 0 && { statusOnly }),
+        sources: [
+          ...work.sources,
+          ...[...told].map((turnId) => sourcesOf.get(turnId)),
+        ],
         steps,
       };
     },

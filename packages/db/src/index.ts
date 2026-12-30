@@ -53,6 +53,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { sessionAddressesTold } from "./conversations/told-addresses.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
 import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
 import {
@@ -1230,8 +1231,10 @@ export const createPostgresPendingRequests = (db: Database) =>
   });
 
 /** What `get_status` reads of a session. */
-export const sessionStatusReads = (db: Database) =>
-  sessionStatusReadsWith(db, sessionSources);
+export const sessionStatusReads = (db: Database) => ({
+  ...sessionStatusReadsWith(db, sessionSources),
+  addressesTold: sessionAddressesTold(db),
+});
 
 /** A session's checkpoints, which name no file that nobody is given. */
 export const createCheckpointHistorySource = (db: Database) =>

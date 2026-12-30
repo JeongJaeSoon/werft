@@ -3167,24 +3167,25 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       const fixture = await agentInSlack();
       const routine = await inThread(fixture);
       const sessionId = await firstRunOver(fixture);
+      // A line reaches Slack as a row of the outbox, so the rows are counted for
+      // each way and the outbox, the slowest step here, is sent once after all.
+      const queued = async () =>
+        (await db.select().from(schema.slackOutbox)).length;
+      const lines = slack.messages.length;
       for (const [what, stop] of stopped) {
         await stop(sessionId);
-        // What the stop itself says in the thread (a turn cut off does) is
-        // sent before the run's time comes.
-        await sendOutbox();
-        const lines = slack.messages.length;
+        const rows = await queued();
         const turns = (await turnsOf(sessionId)).length;
 
         await dueAgain(routine.id);
         expect(await pass(), what).toEqual({ ...NOTHING, skipped: 1 });
-        await sendOutbox();
         expect(await pass(), what).toEqual(NOTHING);
         const { misses, runs } = await stateOf(fixture, routine.id);
         expect([misses, runs.at(-1)], what).toEqual([
           1,
           ["skipped", "thread_work_stopped"],
         ]);
-        expect(slack.messages.slice(lines), what).toEqual([]);
+        expect(await queued(), what).toBe(rows);
         expect((await turnsOf(sessionId)).length, what).toBe(turns);
 
         // As it was before the stop, for the next one to stop it alone.
@@ -3199,6 +3200,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           UPDATE routines SET consecutive_misses = 0
           WHERE id = ${routine.id}::uuid`);
       }
+      await sendOutbox();
+      expect(slack.messages.slice(lines)).toEqual([]);
       await dueAgain(routine.id);
       expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
     });

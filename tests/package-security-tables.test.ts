@@ -141,6 +141,7 @@ const COLUMNS = {
       repositoryId: "of the catalog",
       state: "one of DependabotAlertsState",
       packages: "of the repository, for the workspace's owners",
+      readAt: "time",
       triedAt: "time",
       answeredAt: "time",
     },
