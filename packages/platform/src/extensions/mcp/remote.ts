@@ -4,6 +4,7 @@ import {
   isRecord,
   isStorableIdentifier,
   mcpPartsOf,
+  OPTIONAL_MCP_PARTS,
   SESSION_EXTENSIONS_BYTES,
   unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
@@ -807,9 +808,11 @@ export async function listTools(
   // fails fails the read, so no list is kept that lacks its tools.
   const [{ readBytes, ...first }, ...others] = await Promise.all([
     listToolsAt(deps, input),
-    ...Object.values(mcpPartsOf(input.url)).map((url) =>
-      listToolsAt(deps, { ...input, url }),
-    ),
+    ...Object.entries(mcpPartsOf(input.url)).map(([part, url]) => {
+      const known = OPTIONAL_MCP_PARTS[part];
+      const listed = listToolsAt(deps, { ...input, url });
+      return known === undefined ? listed : listedIfAny(listed, known, input);
+    }),
   ]);
   let bytes = readBytes;
   const names = new Set(first.tools.map(({ name }) => name));
@@ -826,8 +829,34 @@ export async function listTools(
   return first;
 }
 
+/**
+ * What a part the server works without lists. While it does not answer, its
+ * tools are as they were read before, so one bad moment takes none away.
+ */
+async function listedIfAny(
+  listed: ReturnType<typeof listToolsAt>,
+  known: readonly string[],
+  { before = [] }: ListInput,
+): ReturnType<typeof listToolsAt> {
+  try {
+    const read = await listed;
+    if (read.incomplete === null && read.unlistable === null) return read;
+  } catch (error) {
+    if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+  }
+  return {
+    tools: before.filter(({ name }) => known.includes(name)),
+    skipped: 0,
+    unlistable: null,
+    incomplete: null,
+    readBytes: 0,
+  };
+}
+
 type ListInput = {
   url: string;
+  /** The tools last read for the same connection. */
+  before?: readonly ListedWorkspaceMcpTool[];
   serverName: string;
   /** Null for a server that takes no credential: no Authorization goes. */
   token: string | null;
@@ -913,30 +942,47 @@ export async function callTool(
     args: Record<string, unknown>;
   },
 ): Promise<Record<string, unknown>> {
+  const call = await toolCaller(deps, input);
+  return call(input.name, input.args);
+}
+
+/** `callTool` for several calls over one handshake, under one deadline. */
+export async function toolCaller(
+  deps: WorkspaceMcpRemoteDeps,
+  input: Pick<ListInput, "url" | "token">,
+) {
   const deadline = Date.now() + TOOLS_LIST_DEADLINE_MS;
   const { call } = await opened(deps, input, () => deadline - Date.now());
-  const response = await call(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: input.name, arguments: input.args },
-    }),
-  );
-  const answer = bodiesOf(response).find(
-    (message) => isRecord(message) && message.id === 2,
-  );
-  const result = isRecord(answer) ? answer.result : null;
-  if (!isRecord(result) || result.isError === true) {
-    throw fail(
-      "tool_refused",
-      "The server did not carry out a call with this account",
+  let last = 1;
+  return async (
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    last += 1;
+    const id = last;
+    const response = await call(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
     );
-  }
-  if (isRecord(result.structuredContent)) return result.structuredContent;
-  const [first] = Array.isArray(result.content) ? result.content : [];
-  const said = isRecord(first) ? jsonOf(stringOf(first.text) ?? "") : null;
-  return isRecord(said) ? said : {};
+    const answer = bodiesOf(response).find(
+      (message) => isRecord(message) && message.id === id,
+    );
+    const result = isRecord(answer) ? answer.result : null;
+    if (!isRecord(result) || result.isError === true) {
+      throw fail(
+        "tool_refused",
+        "The server did not carry out a call with this account",
+      );
+    }
+    if (isRecord(result.structuredContent)) return result.structuredContent;
+    const [first] = Array.isArray(result.content) ? result.content : [];
+    const said = isRecord(first) ? jsonOf(stringOf(first.text) ?? "") : null;
+    return isRecord(said) ? said : {};
+  };
 }
 
 async function listToolsAt(

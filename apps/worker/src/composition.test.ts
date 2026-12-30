@@ -722,6 +722,7 @@ describe("claimFingerprint", () => {
         parts: [
           "http://egress-proxy:3129/mcp/files/docs",
           "http://egress-proxy:3129/mcp/files/sheets",
+          "http://egress-proxy:3129/mcp/files/slides",
         ],
       }),
     ]);
