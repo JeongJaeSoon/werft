@@ -541,7 +541,6 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
           await refreshed;
           return tasks.spawn(turnId);
         },
-        spawnWeb: (turnId) => tasks.spawnWeb(turnId),
         route: (turnId) => tasks.route(turnId),
       },
       limit: 10,
@@ -655,7 +654,8 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     ts,
     text: "start the weekly report",
   });
-  const dmPosts = (threadTs: string) =>
+  /** Null: at the top of the DM. */
+  const dmPosts = (threadTs: string | null) =>
     threadPosts().filter(
       (posted) =>
         posted.channelId === DM_CHANNEL && posted.threadTs === threadTs,
@@ -862,7 +862,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     ]);
   });
 
-  test("a DM's other refusal is a line in the DM thread, no ephemeral", async () => {
+  test("a DM's other refusal is a line in the DM itself, no ephemeral", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     await deliver(fixture, dmMessage("100.000100"));
     await drain(handler().handle);
@@ -873,7 +873,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       effect: "refused",
     });
     await sendOutbox();
-    expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
+    expect(dmPosts(null).map((post) => post.text)).toEqual([
       SLACK_NOTICE_MESSAGES.en.taskRepository,
     ]);
     expect(ephemerals()).toEqual([]);
@@ -940,15 +940,22 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     expect(String(admitted.turn.conversationId)).toBe(
       task.parentConversationId ?? "missing",
     );
+    expect(admitted.turn.place).toMatchObject({
+      kind: "dm",
+      channel: { channelId: "D0RELINKED" },
+    });
     const listed = async (channelId: string) =>
       (
         await store.openTasks({
           turn:
-            admitted.turn.thread === null
+            admitted.turn.place.kind !== "dm"
               ? admitted.turn
               : {
                   ...admitted.turn,
-                  thread: { ...admitted.turn.thread, channelId },
+                  place: {
+                    ...admitted.turn.place,
+                    channel: { teamId: TEAM, channelId },
+                  },
                 },
           viewer: {
             userId: fixture.ownerId,

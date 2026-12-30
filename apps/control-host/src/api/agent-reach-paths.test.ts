@@ -290,6 +290,7 @@ function dmService() {
     files: schema.createPostgresMessageFiles(db),
     drafts: schema.createPostgresWebTaskDrafts(db),
     turns: { start: async () => ({ outcome: "duplicate" }) },
+    moves: {} as never,
   });
 }
 

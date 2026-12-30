@@ -307,6 +307,7 @@ beforeAll(async () => {
       accountNotices: {} as never,
       deletionRecords: {} as never,
       channels: {} as never,
+      moves: {} as never,
     }).register,
   });
 }, 60_000);

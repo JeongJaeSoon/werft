@@ -1,3 +1,4 @@
+import { isChannelThread } from "@werft-ai/contracts";
 import {
   type BoundReplyStore,
   endsAsking,
@@ -75,7 +76,8 @@ export async function slackThreadUpTo(
     oldest,
     latest: ts,
   });
-  if (nextCursor !== null) return null;
+  // A whole channel's page is its newest posts, which is where `ts` is.
+  if (nextCursor !== null && !isChannelThread(threadTs)) return null;
   const unnamed = messages.filter(({ user }) => user === undefined);
   const sent =
     unnamed.length === 0

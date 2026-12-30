@@ -147,6 +147,42 @@ describe("deleting the sessions a removed install started", () => {
     expect(booking?.counts.joined_turns).toBe(2);
   });
 
+  test.each([
+    ["web", "completed"],
+    ["web", "queued"],
+    ["slack", "completed"],
+  ])(
+    "takes the talk that a turn of a session kept was told: from %s, %s",
+    async (channel, status) => {
+      const id = await removedThread("web");
+      const talk = (team: string) =>
+        JSON.stringify({
+          text: `said in ${team}`,
+          direct: [{ team_id: team, channel_id: "D1", ts: "1.1" }],
+        });
+      for (const [sequence, team] of [
+        [2, "T1"],
+        [3, "T2"],
+      ] as const) {
+        const post = { team_id: team, channel_id: "D1", ts: `${sequence}.1` };
+        await db.execute(sql`
+          INSERT INTO turns (session_id, sequence, message, status, channel,
+            talk_before, slack_message)
+          VALUES (${id}::uuid, ${sequence}, 'look into it', ${status},
+            ${channel}, ${talk(team)}::jsonb,
+            ${channel === "slack" ? JSON.stringify(post) : null}::jsonb)`);
+      }
+      await purge();
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT talk_before ->> 'text' AS told FROM turns
+            WHERE session_id = ${id}::uuid ORDER BY sequence`),
+        ),
+      ).toEqual([{ told: null }, { told: null }, { told: "said in T2" }]);
+    },
+  );
+
   test("keeps the sessions of an install that was not removed", async () => {
     const id = await removedThread("slack");
     const kept = await newPartitionedSession(db, "kept");

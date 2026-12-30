@@ -209,6 +209,7 @@ describe("a DM person's standalone sessions", () => {
       agentId,
       conversationId: options.dm === false ? channel : dm,
       topicId: randomUUID() as ConversationTopicId,
+      floor: false,
       sessionId,
       thread: {
         installationId,
@@ -228,6 +229,7 @@ describe("a DM person's standalone sessions", () => {
           : { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
       stopped: false,
+      late: false,
     };
   };
 
@@ -382,14 +384,11 @@ describe("a DM person's standalone sessions", () => {
 
     const b = route(beside);
     expect(await routes().bindStandalone(b)).toBe("bound");
-    const turn = {
-      ...toolTurn(dm, { kind: "dm", personUserId: person }),
-      thread: {
-        teamId: TEAM,
-        channelId: b.thread.channelId,
-        ts: b.thread.threadTs,
-      },
-    };
+    const turn = toolTurn(dm, {
+      kind: "dm",
+      personUserId: person,
+      channel: { teamId: TEAM, channelId: b.thread.channelId },
+    });
     expect(await listed(turn)).toContain(beside);
     await widen(beside);
     expect(await listed(turn)).not.toContain(beside);

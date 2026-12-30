@@ -24,6 +24,8 @@ export {
 } from "./asked-slack-scopes.ts";
 export {
   askedPost,
+  doneForMessage,
+  doneWithMessage,
   otherWorkSince,
   workGoing,
   workStopped,
@@ -35,6 +37,7 @@ export {
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
+  goesOnFrom,
   outsideRoutineOfTurn,
   outsiderBefore,
   requestAskedOnlyBy,
@@ -119,6 +122,7 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
   HandedInput,
@@ -194,7 +198,10 @@ export {
   answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
+  awaitingOfSession,
   sessionNeedsInput,
+  sessionStanding,
+  takesAnswers,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -235,6 +242,7 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { leftUnsaved, quotable } from "./quoted-work.ts";
 export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
@@ -318,6 +326,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -339,6 +348,7 @@ export {
   lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
+  turnAskedUnderKey,
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
@@ -362,6 +372,7 @@ export {
   standaloneSession,
   syncTaskClosing,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "./session-parent-commands.ts";
 export {
@@ -401,7 +412,9 @@ export {
   handedInVain,
   heldWithTurn,
   sessionRests,
+  takenOut,
   takesSetAside,
+  undoing,
 } from "./session-rest.ts";
 export {
   idleSince,
@@ -454,7 +467,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
-export { notTakenYet } from "./taken-along.ts";
+export { handedAlong, notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -501,6 +514,7 @@ export {
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
+  finalAnswers,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,

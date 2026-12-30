@@ -1612,9 +1612,9 @@ describe("reading outputs", () => {
         },
       },
       withheld: {
-        async withheldFiles() {
+        async withheldFiles(id) {
           asked.push("withheld");
-          return { unnamed: [], turn: () => null, output: () => null };
+          return nothingWithheld.withheldFiles(id);
         },
       },
       workspaceBundles: structuralBundleVerifier,
@@ -1635,6 +1635,7 @@ describe("reading outputs", () => {
         withheldFiles: async () => ({
           unnamed: [],
           turn: () => null,
+          message: () => null,
           output(path, of) {
             asked.push([path, of]);
             return path === report.path ? "later_request" : null;

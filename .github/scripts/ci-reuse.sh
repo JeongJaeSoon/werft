@@ -190,8 +190,10 @@ core=true
 unit_parts=
 missing=
 need() { "$@" || { core=false; missing="${missing:+$missing, }${*:2}"; }; }
-# Typecheck and lint: the push skips its own static job on reuse.
+# Lint and typecheck: the push skips its own jobs of them on reuse.
 need job_passed "check (static)"
+need job_passed "typecheck (shard 1/2)"
+need job_passed "typecheck (shard 2/2)"
 if [ "$TESTS" = true ]; then
   # A run that ran only the files its changes reach passed no whole domain.
   if jq -e 'any(.[] | select(.name == "changes") | .steps[];

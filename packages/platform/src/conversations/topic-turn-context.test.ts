@@ -67,6 +67,7 @@ const answer = (n: number, minute: number, posted = true): ContextFragment => ({
   turnId: `00000000-0000-4000-8000-00000000002${n}` as ConversationTurnId,
   answer: `answer ${n}`,
   posted,
+  held: { sources: [], notes: false },
   endedAt: at(minute),
 });
 const now = {
@@ -335,6 +336,7 @@ describe("topicTurnContexts", () => {
       },
       instructionsLeftOut: false,
       internal: true,
+      dm: null,
     });
     expect(s.asked).toEqual([
       { conversation: key, options: { topicId: topic.topicId } },
@@ -395,6 +397,7 @@ describe("topicTurnContexts", () => {
         },
         instructionsLeftOut: false,
         internal: false,
+        dm: null,
       });
     },
   );

@@ -9,7 +9,8 @@ import type {
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { slackOutboxFoot, slackOutboxText } from "./slack-outbox-render.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
+import { slackOutboxText } from "./slack-outbox-render.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 
 // A row may carry a line for the company's members alone. Who reads the

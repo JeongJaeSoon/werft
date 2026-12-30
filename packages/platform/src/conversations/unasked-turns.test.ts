@@ -624,7 +624,6 @@ describe("endMentionTurns with an unasked turn", () => {
         },
         tasks: {
           spawn: log("spawn"),
-          spawnWeb: log("spawnWeb"),
           route: log("route"),
         },
         calls: {

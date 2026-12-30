@@ -46,11 +46,14 @@ export function forgetDeletionFlow(): void {
 export const METHOD_UNCONFIRMED: MessageKey =
   "hiddenConversations.methodUnconfirmed";
 
+/** The provider does not say when a person signed in: only a password will do. */
+export const PASSWORD_FIRST: MessageKey = "hiddenConversations.passwordFirst";
+
 const REASONS: Readonly<Record<ReauthReason | "sessions_changed", MessageKey>> =
   {
     sessions_changed: "hiddenConversations.sessionsChanged",
-    login_time_missing: "hiddenConversations.unproven",
-    login_time_stale: "hiddenConversations.unproven",
+    login_time_missing: PASSWORD_FIRST,
+    login_time_stale: "loginMethods.notSignedInAgain",
     other_account: "workspace.transfer.otherAccount",
     domain_not_allowed: "hiddenConversations.domain",
     password_required: "workspace.transfer.passwordNow",

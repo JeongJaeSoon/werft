@@ -234,6 +234,16 @@ describe("posting over the fake Slack", () => {
     ]);
   });
 
+  test("an answer the DM shows too is posted to both", async () => {
+    await usernames([
+      [claim({}), { ...TASK, alsoInTalk: true } as SurfaceOutboxPostedAs],
+      [claim({}), TASK],
+    ]);
+    expect(
+      fakeSlack.messages.map(({ options }) => options.reply_broadcast ?? null),
+    ).toEqual(["true", null]);
+  });
+
   test("an untitled task and a row outside any task go out as the agent", async () => {
     expect(
       await usernames([

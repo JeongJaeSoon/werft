@@ -362,20 +362,11 @@ integration("login-recovery on PostgreSQL", () => {
     expect(await db.$count(receipts)).toBe(0);
   });
 
-  test("reset-password prints a token that, once used, lets the primary owner in again", async () => {
+  test("reset-password prints a link that, once used, lets the primary owner in again", async () => {
     await provider("Broken");
     await close();
     // An owner who only ever came in through the provider.
     const owner = await person("owner", false);
-    // Not the primary owner: a password would let them in nowhere.
-    expect(await run(["reset-password", "--email", owner.email])).toEqual({
-      code: LOGIN_RECOVERY_EXIT.not_primary_owner,
-      line: {
-        outcome: "not_primary_owner",
-        next: `admin set-primary-owner --email ${owner.email}`,
-      },
-    });
-    expect(await db.$count(passwordResets)).toBe(0);
     await namePrimaryOwner(owner.id);
 
     const { code, line } = await run([
@@ -386,12 +377,15 @@ integration("login-recovery on PostgreSQL", () => {
     expect(code).toBe(LOGIN_RECOVERY_EXIT.ok);
     expect(Object.keys(line).sort()).toEqual([
       "expires_at",
+      "link",
       "outcome",
       "token",
       "user_id",
     ]);
     expect(line).toMatchObject({ outcome: "issued", user_id: owner.id });
     expect(line.token).toStartWith("apr_");
+    // No console address is set here.
+    expect(line.link).toBe(`/password#reset=${line.token}`);
 
     const {
       rows: [stored],

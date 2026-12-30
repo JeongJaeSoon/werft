@@ -1,6 +1,9 @@
 import {
+  type ConversationTopicId,
+  type ConversationTurnId,
   SLACK_NOTICE_MESSAGES,
   type SlackNotice,
+  type SlackNoticeMessage,
   type SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import {
@@ -16,6 +19,7 @@ import {
 import { sql } from "drizzle-orm";
 import {
   type AskRow,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
   conversationKindOf,
@@ -24,23 +28,29 @@ import {
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  placeTurnMessage,
   recordOpenedSession,
   recordTaskEffect,
   releaseKeptTurnRequest,
   taskOpenerOf,
+  threadUnderPost,
+  threadWorks,
   withdrawForThreadWork,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  condition,
-  holdSessionKey,
-  joinOn,
-  sessionMadeUnderKey,
-  sessionOfRequestInput,
-} from "../sessions/index.ts";
+import { holdSessionKey } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
+import {
+  type LateAsk,
+  lateAsksOf,
+  lockLateWork,
+  openedLink,
+  slackTaskSession,
+  tellLateWork,
+  workLate,
+} from "./late-work.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { releaseReservation } from "./session-link-openers.ts";
 import { emojiAboutTs } from "./slack-emoji-asks.ts";
@@ -74,14 +84,16 @@ export function createPostgresConversationTasks(
           surface_kind: SurfaceChannelKind | null;
           conversation_kind: string;
           thread_ts: string | null;
+          floor: boolean;
           stopped: boolean;
+          late: boolean;
           about_ts: string | null;
         }
       >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.task_draft, t.sources, t.trace_context, t.release_id,
-            t.given_up_at IS NOT NULL AS stopped,
+            t.given_up_at IS NOT NULL AS stopped, ${workLate(sql`t`)} AS late,
             t.slack_installation_id AS installation_id,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
@@ -89,7 +101,7 @@ export function createPostgresConversationTasks(
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
             b.id AS binding_id, b.surface_kind,
             ${kind} AS conversation_kind,
-            tp.slack_thread_ts AS thread_ts,
+            ${askedThreadTs} AS thread_ts, tp.floor,
             e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
@@ -140,6 +152,7 @@ export function createPostgresConversationTasks(
             channelKind: turn.surface_kind,
           }) ?? null,
         dm: turn.conversation_kind === "dm",
+        floor: turn.floor,
         releaseId: turn.release_id,
         openedByTs: taskOpenerOf(turnId, turn),
         wokenBy: turn.woken_by,
@@ -149,6 +162,7 @@ export function createPostgresConversationTasks(
         sources: turn.sources,
         traceContext: turn.trace_context,
         stopped: turn.stopped,
+        late: turn.late,
       } as PendingConversationTask;
     },
 
@@ -164,36 +178,18 @@ export function createPostgresConversationTasks(
       );
     },
 
+    threadOf: (task) => taskThreadOf(db, task),
+
     request: (turnId) => keptTurnWords(db, secretKey, turnId),
 
     handToSession: (task, sessionId) => handSpawnTo(db, task.turnId, sessionId),
 
-    async madeSession(task: PendingConversationTask) {
-      if (task.wokenBy !== null) {
-        // Its first turn takes no post: the link it opened tells.
-        const link = await openedLink(db, task);
-        return link === undefined
-          ? null
-          : sessionMadeUnderKey(db, {
-              principal: link.workspace_id,
-              key: link.id,
-            });
-      }
-      // Turn 1 took the mention as its input, and the request names it.
-      return sessionOfRequestInput(db, task.conversationId, {
-        join: (requestInputId) =>
-          joinOn(
-            sql`JOIN conversation_inputs i ON i.id::text = ${requestInputId}`,
-          ),
-        matches: condition(sql`i.agent_id = ${task.agentId}::uuid
-            AND i.slack_team_id = ${task.thread.teamId}
-            AND i.slack_channel_id = ${task.thread.channelId}
-            AND i.slack_ts = ${task.thread.messageTs}`),
-      });
-    },
+    madeSession: (task) => slackTaskSession(db, task),
 
     async settle(task, settled: SettledConversationTask, line) {
-      return db.transaction((tx) => settleIn(tx, task, settled, line));
+      const late =
+        line?.message === "taskLate" ? await lateAsksOf(db, task) : [];
+      return db.transaction((tx) => settleIn(tx, task, settled, line, late));
     },
 
     async giveUp(task, limit) {
@@ -236,22 +232,6 @@ async function releaseTaskLink(
   );
 }
 
-/** The link the task opened of its thread, whatever became of it since. */
-async function openedLink(
-  executor: Database,
-  { thread, openedByTs }: PendingConversationTask,
-) {
-  const [link] = rowsOf<{ id: string; workspace_id: string }>(
-    await executor.execute(sql`
-      SELECT id, workspace_id FROM session_links
-      WHERE installation_id = ${thread.installationId}::uuid
-        AND channel_id = ${thread.channelId}
-        AND thread_id = ${thread.threadTs}
-        AND opened_by_ts = ${openedByTs}`),
-  );
-  return link;
-}
-
 /**
  * Records the effect and its line, within `tx`; false when recorded already,
  * or when an effect that opens nothing finds the task's session made.
@@ -261,42 +241,93 @@ async function settleIn(
   task: PendingConversationTask,
   settled: SettledConversationTask,
   line: SlackNotice | null,
+  late: readonly LateAsk[] = [],
 ): Promise<boolean> {
+  if (line?.message === "taskLate") await lockLateWork(tx, task.topicId);
   if (settled.effect === "opened") {
     // Before the turn, as an emergency stop takes the two.
     await holdSessionKey(tx, settled.sessionId);
   } else if (!(await releaseTaskLink(tx, task))) {
     return false;
   }
-  const [written] = await recordTaskEffect(tx, task.turnId, settled.effect);
+  const [written] = await recordTaskEffect(
+    tx,
+    task.turnId,
+    settled.effect,
+    line?.message === "taskLate" ? "late" : null,
+  );
   await releaseKeptTurnRequest(tx, task.turnId);
   if (written === undefined) return false;
   if (settled.effect === "opened") {
     await recordOpenedSession(tx, task.turnId, settled.sessionId);
-    await withdrawForThreadWork(tx, task);
+    if (task.floor) {
+      const topicId = await taskThreadOf(tx, task);
+      await threadWorks(tx, topicId, settled.sessionId);
+      await placeTurnMessage(tx, task.turnId, topicId, "agent", sql`1`);
+    } else {
+      await withdrawForThreadWork(tx, task);
+    }
   }
-  const stopped = stoppedTaskLine(settled.effect, written.stopped_by);
+  const { appId } = task.thread;
+  if (appId === null || written.told_late) return true;
+  await tellEffect(
+    tx,
+    { ...task, at: { ...task.thread, appId } },
+    stoppedTaskLine(settled.effect, written.stopped_by),
+    line,
+    late,
+  );
+  return true;
+}
+
+/**
+ * The server's line on what became of a turn's decision on work, in the turn's
+ * thread or the talk itself: the stop's, where one met it, once a thread; of
+ * `taskLate`, once for all that is `late` there.
+ */
+export async function tellEffect(
+  tx: Database,
+  task: {
+    turnId: ConversationTurnId;
+    topicId: ConversationTopicId;
+    workspaceId: string;
+    agentId: string;
+    floor: boolean;
+    sources: StoredSourceSet | null;
+    at: {
+      appId: string;
+      installationId: string;
+      channelId: string;
+      threadTs: string;
+    };
+  },
+  stopped: SlackNoticeMessage | null,
+  line: SlackNotice | null,
+  late: readonly LateAsk[],
+): Promise<void> {
   const told = stopped === null ? line : { message: stopped };
-  if (told === null || task.thread.appId === null) return true;
+  if (told === null) return;
+  if (told.message === "taskLate") return tellLateWork(tx, task, late);
+  const at = { ...task.at, threadTs: task.floor ? "" : task.at.threadTs };
   if (
     stopped !== null &&
     !(await threadOwedStopLine(tx, task.turnId, {
-      ...task.thread,
+      ...at,
       agentId: task.agentId,
     }))
   ) {
-    return true;
+    return;
   }
   const { message, count: _count, ...link } = told;
   const locale = await conversationTurnLocale(tx, task.turnId);
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: task.workspaceId,
     agentId: task.agentId,
-    appId: task.thread.appId,
-    installationId: task.thread.installationId,
+    appId: at.appId,
+    installationId: at.installationId,
     kind: stopped === null ? "conversation_reply" : "emergency_stop_notice",
-    channelId: task.thread.channelId,
-    threadTs: task.thread.threadTs,
+    channelId: at.channelId,
+    threadTs: at.threadTs,
     surfaceUserId: null,
     sessionLinkId: null,
     sessionId: null,
@@ -305,6 +336,7 @@ async function settleIn(
       text: SLACK_NOTICE_MESSAGES[locale][message],
       locale,
       ...link,
+      ...(task.floor && { in_talk: true as const }),
     }),
     // One line per turn, as its answer would be.
     dedupeKey: conversationReplyDedupeKey(task.turnId),
@@ -312,7 +344,19 @@ async function settleIn(
     // The stop's line is the server's own: a given-up turn's rows are not sent.
     conversationTurnId: stopped === null ? task.turnId : null,
   });
-  return true;
+}
+
+async function taskThreadOf(
+  tx: Database,
+  { floor, topicId, thread }: PendingConversationTask,
+) {
+  if (!floor) return topicId;
+  const opened = await threadUnderPost(tx, topicId, {
+    ...thread,
+    ts: thread.threadTs,
+  });
+  // Its talk was hidden meanwhile, and is a thread from then on.
+  return opened ?? topicId;
 }
 
 /** Takes back a thread's link a task reserved that never got its session. */

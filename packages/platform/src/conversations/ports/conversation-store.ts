@@ -102,6 +102,14 @@ export interface ConversationStore {
     thread: ThreadAlias,
   ): Promise<ConversationTopic>;
   /**
+   * The conversation's own talk, where a message in no thread goes. `place`
+   * is the Slack channel it was just seen in, which the talk then answers in.
+   */
+  findOrCreateFloorTopic(
+    conversationId: ConversationId,
+    place: Omit<ThreadAlias, "threadTs"> | null,
+  ): Promise<ConversationTopicId>;
+  /**
    * Notes Slack archiving, unarchiving or deleting the channel at `at`
    * (microseconds since the epoch) on its conversation, when the agent has
    * one there; none is made. An archive or unarchive older than the state

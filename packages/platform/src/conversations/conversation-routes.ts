@@ -14,6 +14,7 @@ import {
 import { dataBlock } from "../data-block.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
+import type { ChannelReadGate } from "./channel-read-gate.ts";
 import {
   type CodeChannelJudge,
   keptFromCodeChannel,
@@ -26,6 +27,7 @@ import {
 } from "./conversation-tasks.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import { type TalkToldStore, talkReading } from "./talk-told.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
 
 /** A mention turn whose route_to_task decision has had no effect yet. */
@@ -60,10 +62,14 @@ export type PendingConversationRoute = {
    * link is kept under (null when gone). Null for a channel turn.
    */
   dm: { personUserId: string; surfaceBindingId: string | null } | null;
+  /** As `PendingConversationTask.floor`. */
+  floor: boolean;
   /** The mention's traceparent, for the turn the task takes it as. */
   traceContext: string | null;
   /** As `PendingConversationTask.stopped`: it is not handed on. */
   stopped: boolean;
+  /** As `PendingConversationTask.late`. */
+  late: boolean;
 };
 
 /** The thread a task reports in: its open primary link's. */
@@ -190,6 +196,9 @@ export async function routeConversationTurn(
     sessions: Pick<SessionService, "appendMessage">;
     carriedAuthors: CarriedAuthors;
     codeChannels: CodeChannelJudge;
+    /** What a DM's woken turn read of other channels, as it is handed on. */
+    channelReads: Pick<ChannelReadGate, "standing">;
+    talk: TalkToldStore;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       route: PendingConversationRoute,
@@ -271,6 +280,7 @@ export async function routeConversationTurn(
     return told("voided", null, "source_deleted");
   }
   if (route.stopped) return told("failed", null, "emergency_stopped");
+  if (route.late) return told("failed", "taskLate", "late");
   const { thread, subject } = route;
   if (subject === null || thread.appId === null) {
     return told("failed", "routeFailed", "turn_unbound");
@@ -332,7 +342,20 @@ export async function routeConversationTurn(
   if (requestText === null) {
     return told("failed", "routeFailed", "request_gone");
   }
-  const standings = await deps.carriedAuthors(route, route.sources);
+  // What woke a DM's turn, as the turn hands it on, may be made of all the
+  // turn held; a person's own message is their words alone.
+  const known =
+    route.wokenBy !== null && route.dm !== null
+      ? await talkReading(deps, route)
+      : null;
+  if (known?.reads.open === false) {
+    return told("failed", "routeFailed", "reading_closed");
+  }
+  const sources = known === null ? route.sources : known.sources;
+  const staysPrivate =
+    known !== null &&
+    (known.staysPrivate || known.reads.elsewhere || known.reads.found !== null);
+  const standings = await deps.carriedAuthors(route, sources);
   if (task.kind === "standalone") {
     const binding = await deps.store.bindStandalone(route);
     if (binding !== "bound") {
@@ -352,6 +375,8 @@ export async function routeConversationTurn(
           : { traceContext: route.traceContext }),
         // Behind the task's running turn, if it has one.
         ...(route.wokenBy && { wokenBy: route.wokenBy }),
+        ...(staysPrivate && { staysPrivate: true }),
+        ...(known?.reads.found && { foundBySearch: known.reads.found }),
         body: {
           message:
             route.wokenBy === null
@@ -374,7 +399,7 @@ export async function routeConversationTurn(
             ...(route.wokenBy === null && {
               topic: { topicId: route.topicId, engagement: "mention" as const },
             }),
-            sources: route.sources,
+            sources,
             standings,
           },
         ),

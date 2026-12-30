@@ -8,12 +8,12 @@ import {
 } from "@werft-ai/platform";
 import {
   directSourceEditedSince,
-  handOffTurnEnded,
   lockedDeletedSource,
   lockedTopicHidden,
   newTurnSources,
   takeSlackTurnInput,
   taskRequestInput,
+  workTurnEnded,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
@@ -80,19 +80,24 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           };
     },
 
-    async startRefused(
-      tx,
-      { workspaceId, releaseId, threadLinkId, from, readBefore },
-    ) {
+    async startRefused(tx, { workspaceId, releaseId, task, from, readBefore }) {
       const message = from?.place;
-      const topicId = from?.part.topic?.topicId;
+      const topicId =
+        from?.part.topic?.topicId ??
+        (readBefore as ReadBefore | undefined)?.asked?.topicId;
       // Hidden since the turn that opens it: nothing starts, nor says why.
       if (topicId !== undefined && (await lockedTopicHidden(tx, topicId))) {
         return "emergency_stopped";
       }
       const carried =
         from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
-      if (message === undefined && carried == null) return null;
+      if (
+        message === undefined &&
+        carried == null &&
+        task.taskTurnId === undefined
+      ) {
+        return null;
+      }
       // A Slack message deleted before its session was made makes none,
       // nor any message what was handed on with it rests on.
       if (
@@ -120,6 +125,11 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       ) {
         return "source_deleted";
       }
+      if (task.taskTurnId !== undefined) {
+        return (await workTurnEnded(tx, task.taskTurnId, "opened"))
+          ? "conflict"
+          : null;
+      }
       if (message === undefined) return null;
       // The binding's lock is the last this refusal waits for.
       if (
@@ -132,8 +142,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       ) {
         return "emergency_stopped";
       }
-      return threadLinkId !== undefined &&
-        (await linkTaskEnded(tx, threadLinkId))
+      return task.threadLinkId !== undefined &&
+        (await linkTaskEnded(tx, task.threadLinkId))
         ? "conflict"
         : null;
     },
@@ -161,6 +171,9 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
                 readBefore as ReadBefore,
               )),
         ],
+        talkBefore:
+          from?.part.talkBefore ??
+          (readBefore as ReadBefore | undefined)?.talkBefore,
       };
     },
 
@@ -179,12 +192,13 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     async handedOnEnded(tx, from) {
       return (
         from.conversationTurnId !== undefined &&
-        (await handOffTurnEnded(tx, from.conversationTurnId))
+        (await workTurnEnded(tx, from.conversationTurnId, "routed"))
       );
     },
 
     threadLinkGone: reservationReleased,
     linkTaskEnded,
+    turnTaskEnded: (tx, turnId) => workTurnEnded(tx, turnId, "opened"),
 
     async lockBeforeSession(tx, { sessionId, from }) {
       const origin = from.origin;
@@ -286,9 +300,13 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       );
     },
 
-    async taskInput(tx, { releaseId, from }) {
+    async taskInput(tx, { releaseId, from, readBefore }) {
       if (from === undefined) {
-        throw new Error("a task session needs the Slack message it came from");
+        const asked = (readBefore as ReadBefore | undefined)?.asked;
+        if (asked === undefined) {
+          throw new Error("a task session needs the message it came from");
+        }
+        return asked.inputId;
       }
       return taskRequestInput(tx, {
         agentReleaseId: releaseId,

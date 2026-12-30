@@ -2024,11 +2024,12 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         threadTs: "",
         status: "sent",
       });
-      // The post placed the topic, so the next message needs no open.
+      // The post placed the talk, so the next message needs no open; it is the
+      // DM itself, not the post's thread.
       expect(await topicOf(receipt.topicId)).toMatchObject({
         slack_team_id: TEAM,
         slack_channel_id: dmChannel,
-        slack_thread_ts: mirror?.slackTs ?? "",
+        slack_thread_ts: null,
       });
     });
 

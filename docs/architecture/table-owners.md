@@ -72,8 +72,11 @@
 | `conversation_repository_read_tallies` | `conversations` | Wache. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트별로 나누거나 지우지 않는다. `conversations/turn-repository-reads.ts`가 기록하고 metrics는 수집할 때 `conversations/index.ts`의 `readRepositoryReadTallies`로 읽는다 |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
+| `conversation_message_threads` | `conversations` | Wache. 이어지는 대화에 쓴 말 하나가 어느 스레드로 갔는지. 그 스레드가 하고 있는 일인지는 보지 않는다. 옮긴 말은 떠난 스레드의 줄에 때가 남는다. 글은 없다 |
+| `conversation_topic_summaries` | `conversations` | Wache. 이어지는 대화의 한 토막을 에이전트의 말로 줄인 글. 그 대화의 턴에만 준다 |
+| `conversation_topic_summary_sources` | `conversations` | Wache. 요약 한 토막이 어느 말과 어느 Slack 글에서 나왔는지. 그 글이 지워지면 토막을 지운다 |
+| `conversation_topics` | `conversations` | Wache. `floor`인 줄은 대화마다 하나인 이어지는 대화이고, 나머지는 스레드이다 |
 | `conversation_topic_sessions` | `conversations` | Wache. 주제의 엔진을 이어 써도 되는지 판정하는 장부. 주제마다 한 줄이고, 마지막에 내준 턴, 그 턴을 받은 런타임, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각, digest를 둔다. 글은 없다. 그 턴의 끝은 `conversation_turn_queue`에서 읽는다. 10분 쉰 줄은 reconciler가, 지워진 턴의 줄은 FK가 지운다 |
-| `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `agent_work_reads` | `conversations` | Wache. 대화 턴이나 세션이 `find_work`로 받은 자기 작업의 id와 그 작업의 말이 오간 채널만 적는다. 제목, 부탁, 답은 없다. 답을 올리기 전에 다시 보는 판정과 본인 계정의 판정이 읽는다. 턴이 지워지면 같이 지워지고, 세션 정리에서는 남긴다 |
 | `conversation_turn_permits` | `conversations` | Wache |
@@ -282,7 +285,7 @@
 | `slack_channel_kind_checks` | `surface` | Wache. 정기 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
-| `session_file_origins` | `surface` | Wache. 복제한 세션과 일을 넘겨받은 세션의 파일이 어느 Slack 글에서 왔는지. 원래 세션의 내용을 지우기 전에 받은 세션 쪽에 적고, 그 뒤로는 더하기만 한다. 부탁한 글에 붙은 파일은 받을 때 그 세션에 적는다. 글의 자리, 파일의 차례(숫자), 붙은 파일의 Slack id와 내용의 해시만 두고, 글과 파일 이름과 사람은 두지 않는다. 그 세션을 비울 때 지운다 |
+| `session_file_origins` | `surface` | Wache. 복제한 세션과 일을 넘겨받은 세션의 파일이 어느 Slack 글에서 왔는지. 원래 세션의 내용을 지우기 전에 받은 세션 쪽에 적고, 그 뒤로는 더하기만 한다. 부탁한 글에 붙은 파일은 받을 때, 이미 받아 둔 것은 그 글의 턴을 맡기기 전에 그 세션에 적는다. 끝내 읽지 못한 것은 해시 대신 읽지 못했다고 적는다. 글의 자리, 파일의 차례(숫자), 붙은 파일의 Slack id와 내용의 해시만 두고, 글과 파일 이름과 사람은 두지 않는다. 그 세션을 비울 때 지운다 |
 | `session_opened_files` | `surface` | Wache. 부탁받아 연, 같은 스레드의 앞선 글에 붙은 파일. 파일의 Slack id, 글의 자리와 이름을 둔다. 글이나 파일이 Slack에서 지워지면 지우고, 앱을 지운 뒤의 정리에서 이름을 비운다 |
 | `session_sent_files` | `surface` | Wache. 에이전트가 답 아래에 올리려고 고른 파일과 어디까지 갔는지. 올리지 않았으면 까닭도 둔다. 확인에서 무엇을 찾았는지는 두지 않는다. 긴급 정지가 오면 `stopped_at`을 적고 그 뒤로 올리지 않는다. 앱을 지운 뒤의 정리에서 지운다 |
 | `session_unread_files` | `surface` | Wache. 세션의 글에 붙은 파일 가운데 작업이 읽지 못한 것. 파일의 Slack id와 까닭만 두고, 이름은 글의 행(`slack_post_authors.files`)에서 읽는다. 나중에 읽으면 지운다 |

@@ -135,6 +135,7 @@ async function readThread(
       addDirectSources: async () => true,
       readTooMuch: async () => false,
       markInternalRead: unused,
+      markNotesRead: unused,
       withheldAmong: async () => [],
       endedTurns: unused,
       openTasks: unused,

@@ -75,7 +75,17 @@ export function toolTurnOf(
             channelId: row.channel_id as string,
             private: row.channel_kind !== "public_channel",
           }
-        : { kind: "dm", personUserId: row.person_user_id as string },
+        : {
+            kind: "dm",
+            personUserId: row.person_user_id as string,
+            ...(row.slack_team_id !== null &&
+              row.slack_channel_id !== null && {
+                channel: {
+                  teamId: row.slack_team_id,
+                  channelId: row.slack_channel_id,
+                },
+              }),
+          },
     thread:
       row.slack_team_id !== null &&
       row.slack_channel_id !== null &&

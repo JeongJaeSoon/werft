@@ -424,6 +424,7 @@ describe("wireConversationReads", () => {
         sources: [],
         overflow: false,
         readInternal: false,
+        toldNotes: true,
         toldWork: false,
       };
       return {

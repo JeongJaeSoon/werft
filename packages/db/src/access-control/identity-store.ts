@@ -34,6 +34,7 @@ import {
 } from "./login-sessions.ts";
 import { findLiveMembership } from "./member-blocks.ts";
 import { newAdminsToldTo } from "./new-admins.ts";
+import { checkPasswordReset } from "./password-reset-verdict.ts";
 import {
   noticesEndedByOthers,
   primaryOwnerGivenBy,
@@ -80,6 +81,9 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   newAdminsToldTo(workspaceId: string, userId: string, since: Date) {
     return newAdminsToldTo(this.db, workspaceId, userId, since);
+  }
+  checkPasswordReset(tokenHash: Uint8Array) {
+    return checkPasswordReset(this.db, tokenHash);
   }
   consumePasswordReset(input: ConsumePasswordResetInput) {
     return consumePasswordReset(this.db, input);
