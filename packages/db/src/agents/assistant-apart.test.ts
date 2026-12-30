@@ -111,6 +111,7 @@ test("[보안] the assistant is among the agents of a person alone, asked one by
     createDatabaseAgentAuthority(from).usableAgents?.(workspaceId, {
       userId,
       keyAgentId: null,
+      role: userId === null ? null : "member",
     });
   const together = oneRead(db);
   for (const read of [
