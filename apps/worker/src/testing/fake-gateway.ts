@@ -194,7 +194,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   private leaveUnsaved = false;
   /** Set by `askBackgroundStop`: the next poll carries `stop_background`. */
   private backgroundStopAsked:
-    | Pick<NextInputResponse, "stop_background_for">
+    | Pick<NextInputResponse, "stop_background_for" | "stopped_by_person">
     | undefined;
   /** Set while the session has a short wait: every poll carries `hold_until`. */
   holdUntil: string | undefined;
@@ -604,7 +604,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
    * is not a seat handover.
    */
   askBackgroundStop(
-    what: Pick<NextInputResponse, "stop_background_for"> = {},
+    what: Pick<
+      NextInputResponse,
+      "stop_background_for" | "stopped_by_person"
+    > = {},
   ): void {
     this.backgroundStopAsked = what;
     for (const wake of this.waiting.splice(0)) wake();

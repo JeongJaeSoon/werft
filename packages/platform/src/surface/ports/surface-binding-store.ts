@@ -143,6 +143,8 @@ export type SurfaceBindingRecord = {
   emergencyStop?: SurfaceEmergencyStop | null;
   /** When, by whom and where `listen` last changed; null until it did. */
   listenChanged?: SurfaceListenChange | null;
+  /** Whether it was opened for one session's work. Only `list` reads it. */
+  codeChannel?: boolean;
   revision: number;
   createdAt: Date;
   revokedAt: Date | null;
@@ -362,7 +364,11 @@ export interface SurfaceBindingStore {
     agentId: string;
     bindingId: string;
   }): Promise<RemoveGoneBindingResult>;
-  /** The agent's live bindings, home first, then oldest first. */
+  /**
+   * The agent's live bindings, home first, then oldest first. A code channel
+   * archived with its work is left out until it is opened again, unless it is
+   * home or stopped.
+   */
   list(
     workspaceId: string,
     agentId: string,

@@ -63,6 +63,12 @@ export const CSRF_HEADER_NAME = "x-requested-with";
 export const CSRF_HEADER_VALUE = "werft-web";
 /** On an answer to a request whose written reason had a key in it, stored masked. */
 export const MASKED_HEADER_NAME = "x-werft-masked";
+/**
+ * On every /v1 answer of a server that serves the console: the build it
+ * serves, `<ms it was built at>-<digest>`, as the page's own meta tag has it.
+ */
+export const WEB_BUILD_HEADER_NAME = "x-werft-web-build";
+export const WEB_BUILD_META_NAME = "werft-build";
 
 export const LOGIN_LOCKOUT_ATTEMPTS = 5;
 export const LOGIN_LOCKOUT_WINDOW_MINUTES = 15;

@@ -146,6 +146,8 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
   const listed = useCursorPage({
     list: lines,
     from,
+    // The API counts no lines: past what was read there are more.
+    over: lines.data?.pages.flatMap((page) => page.items).length,
     goTo,
     perPage: phone ? 8 : 10,
   });
@@ -421,7 +423,7 @@ function LogRow({
         </TableCell>
         {amounts ? (
           <TableCell variant="numeric">
-            {reached ? <Bytes count={line.bytes_sent} /> : "—"}
+            {reached ? <Bytes line={line} of="bytes_sent" /> : "—"}
           </TableCell>
         ) : null}
         <TableCell variant="nowrap">{last}</TableCell>
@@ -491,32 +493,46 @@ function Fact({
 }
 
 /** What was not counted is said so, never shown as 0. */
-function Bytes({ count }: { readonly count: number | null }) {
+function Bytes({
+  line,
+  of,
+}: {
+  readonly line: EgressLogReached;
+  readonly of: "bytes_sent" | "bytes_received";
+}) {
   const { t, locale } = useI18n();
-  return count === null ? t("accessLog.unknown") : formatBytes(count, locale);
+  const count = line[of];
+  if (count !== null) return formatBytes(count, locale);
+  return line.at_least
+    ? t("accessLog.atLeast", { amount: formatBytes(line.at_least[of], locale) })
+    : t("accessLog.unknown");
 }
+
+/** By whether all, some or none was counted, then whether turns are in view. */
+const REQUESTS = {
+  all: ["accessLog.requests.all", "accessLog.requests.count"],
+  some: ["accessLog.requests.atLeast", "accessLog.requests.atLeastTurns"],
+  none: ["accessLog.unknown", "accessLog.requests.unknown"],
+} as const satisfies Record<string, readonly [MessageKey, MessageKey]>;
 
 function ReachedFacts({ line }: { readonly line: EgressLogReached }) {
   const { t, locale } = useI18n();
   const count = new Intl.NumberFormat(locale);
-  const requests = line.requests === null ? null : count.format(line.requests);
-  const turns = line.turns === undefined ? null : count.format(line.turns);
+  const known =
+    line.requests !== null ? "all" : line.at_least ? "some" : "none";
   return (
     <>
       <Fact name={t("accessLog.requests")}>
-        {requests === null
-          ? turns === null
-            ? t("accessLog.unknown")
-            : t("accessLog.requests.unknown", { turns })
-          : turns === null
-            ? t("accessLog.requests.all", { count: requests })
-            : t("accessLog.requests.count", { count: requests, turns })}
+        {t(REQUESTS[known][line.turns === undefined ? 0 : 1], {
+          count: count.format(line.requests ?? line.at_least?.requests ?? 0),
+          turns: count.format(line.turns ?? 0),
+        })}
       </Fact>
       <Fact name={t("accessLog.sent")}>
-        <Bytes count={line.bytes_sent} />
+        <Bytes line={line} of="bytes_sent" />
       </Fact>
       <Fact name={t("accessLog.received")}>
-        <Bytes count={line.bytes_received} />
+        <Bytes line={line} of="bytes_received" />
       </Fact>
       {line.allowed_by.length > 0 ? (
         <Fact name={t("accessLog.allowedBy")}>

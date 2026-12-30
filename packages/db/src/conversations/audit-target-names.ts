@@ -62,7 +62,7 @@ const LOOKUPS: Readonly<Record<string, Lookup>> = {
     WHERE ${memberships.workspaceId} = ${workspaceId}::uuid
       AND ${users.id} = ANY(${ids})`,
   session: (db, workspaceId, viewer, ids) => sql`
-    SELECT ${sessions.id} AS id, ${servedTitle("sessions")} AS name
+    SELECT ${sessions.id} AS id, ${servedTitle("sessions", { db, viewer })} AS name
     FROM ${sessions}
     WHERE ${sessions.ownerId} = ${workspaceId}
       AND ${sessions.id} = ANY(${ids})

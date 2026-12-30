@@ -14,6 +14,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import {
+  PUBLISHED_NOTICE_LOCALE_CASES,
+  publishForNotice,
+} from "../testing/notice-locale-cases.ts";
 import { untoldBudgetAlerts } from "./budget-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -171,6 +175,15 @@ describe("the budget line the Slack pass tells the agent's home channel", () => 
     await budgetOf(10);
     expect(await untold()).toEqual([]);
   });
+
+  for (const at of PUBLISHED_NOTICE_LOCALE_CASES) {
+    test(`is written in ${at.expected}: ${JSON.stringify(at)}`, async () => {
+      await publishForNotice(client, agentId, at);
+      await reserve(8);
+      const [target] = await untoldBudgetAlerts(db, 10);
+      expect(target?.locale ?? "en").toBe(at.expected);
+    });
+  }
 
   test("a reserve past both lines is told as 100 alone, in the channel and the inbox", async () => {
     await spend(9, 10);

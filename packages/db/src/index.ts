@@ -76,6 +76,7 @@ import {
   createPostgresHandoffStore as createHandoffStoreWith,
   handedSessions,
   stoppedHandoffsLine,
+  tellSilentHandoffs,
   untoldAnswers,
   withoutUnseenCalls,
   withoutUnseenWords,
@@ -210,7 +211,10 @@ import { memoryChannels } from "./surface/memory-channels.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { tellPullRequestFound } from "./surface/pull-request-found.ts";
-import { returnsUnconfirmedNotices } from "./surface/returns-unconfirmed-notices.ts";
+import {
+  returnsBudgetNotices,
+  returnsUnconfirmedNotices,
+} from "./surface/returns-unconfirmed-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { withUnreadFiles } from "./surface/session-files.ts";
@@ -454,6 +458,7 @@ export {
 export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export { createPostgresLookAroundMarks } from "./routines/look-around-marks.ts";
 export { createPostgresLookAroundReads } from "./routines/look-around-reads.ts";
+export { createPostgresAgentRoutineDigestStore } from "./routines/routine-digest-settings.ts";
 export * from "./scheduler/isolation-checks.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -597,11 +602,16 @@ const sessionEndingParts = {
   ...slackEndingNotices,
 };
 
-/** The reconciler's pass over the sessions people ended while they worked. */
-export const settleSessionEndings = (
+/**
+ * The reconciler's pass over the sessions people ended while they worked, and
+ * over the work handed on whose worker is silent.
+ */
+export const settleSessionEndings = async (
   db: Database,
   options: Parameters<typeof settleSessionEndingsWith>[2],
-) => settleSessionEndingsWith(db, sessionEndingParts, options);
+) =>
+  (await settleSessionEndingsWith(db, sessionEndingParts, options)) +
+  (await tellSilentHandoffs(db, sessionEndingParts, options));
 
 /** What the inbox lists of the ended sessions no message told a person of. */
 export const createPostgresEndingNoticeStore = (db: Database) =>
@@ -1061,11 +1071,8 @@ export const createPostgresMemoryFileStore = (
   db: Database,
   deletions: DeletionRecords,
 ) =>
-  createMemoryFileStoreWith(
-    db,
-    memoryChannels,
-    deletions,
-    sessionSources.servedTitle("sessions"),
+  createMemoryFileStoreWith(db, memoryChannels, deletions, (viewer) =>
+    sessionSources.servedTitle("sessions", { db, viewer }),
   );
 
 /** `sortMemory`, by the same Slack channels. */
@@ -1161,6 +1168,7 @@ export const createPostgresHandoffStore = (
     placeOf: slackSessionPlaceParticipation.place,
     takeWords,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
+    tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,
     onError,
     onUnread,
@@ -1171,6 +1179,7 @@ export const createPostgresTopicHandoffWakes = (db: Database) =>
   createTopicHandoffWakesWith(db, {
     ...slackAskerKind,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
+    tellBudget: returnsBudgetNotices.tellTopic,
   });
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */
@@ -1406,6 +1415,7 @@ export { notDeleted } from "./soft-delete.ts";
 export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
+export { agentsBoundTo } from "./surface/binding-reads.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
@@ -1452,6 +1462,11 @@ export { createPostgresPostRemovalStore } from "./surface/post-removals.ts";
 export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export {
+  routineContinueKey,
+  routineDigestKey,
+} from "./surface/routine-digest-rows.ts";
+export * from "./surface/routine-digests.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/scheduled-work.ts";

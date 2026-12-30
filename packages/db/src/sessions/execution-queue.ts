@@ -237,7 +237,7 @@ export async function seatSessions(
   }>(
     await db.execute(sql`
     SELECT ${sessions.id} AS session_id,
-      ${sources.servedTitle("sessions")} AS title,
+      ${sources.servedTitle("sessions", { db, viewer })} AS title,
       a.id AS agent_id, a.name AS agent_name,
       u.id AS user_id, u.display_name,
       ${sessions.status} AS status,

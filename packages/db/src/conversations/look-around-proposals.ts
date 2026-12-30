@@ -27,6 +27,7 @@ import {
   sourceSetOf,
   storedSourceSet,
   type TaskProposalStore,
+  targetItemOf,
   type WerftMcpCall,
   withDirectSources,
 } from "@werft-ai/platform";
@@ -38,7 +39,7 @@ import {
   routineOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { noteUnreadTarget } from "../routines/index.ts";
+import { lookAroundKeptFrom, noteUnreadTarget } from "../routines/index.ts";
 import {
   agentReleases,
   agents,
@@ -48,13 +49,17 @@ import {
   turns,
 } from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import {
-  closedTaskReasonOf,
-  latestTurnSources,
-  updateWorkClosedToGuests,
-} from "../sessions/index.ts";
+import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
+import {
+  homeOf,
+  keptFromGuests,
+  liveHome,
+  lookAroundChannel,
+  lookedAtChannels,
+} from "./look-around-channels.ts";
+import { itemProposedIn } from "./open-proposals-here.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 // The places an item of each kind is found in.
@@ -395,6 +400,29 @@ export function createPostgresLookAroundProposals(
           await noteUnreadTarget(tx, run.runId, target);
         }
         if (reason !== null) return { outcome: "skipped", reason };
+        const item = targetItemOf(target, [source]);
+        const [place] = rowsOf<{ channel_id: string }>(
+          await tx.execute(sql`
+            SELECT CASE WHEN ${keptFromGuests()}
+              THEN ${homeOf()} ELSE r.channel_id END AS channel_id
+            FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
+            WHERE rr.id = ${run.runId}::uuid`),
+        );
+        if (
+          item !== null &&
+          place?.channel_id != null &&
+          (await itemProposedIn(
+            tx,
+            {
+              agentId: run.agentId,
+              teamId: run.teamId,
+              channelId: place.channel_id,
+            },
+            { item },
+          ))
+        ) {
+          return { outcome: "skipped", reason: "open_proposal" };
+        }
         const [opened] = rowsOf<{ expires_at: Date | string }>(
           await tx.execute(sql`
             INSERT INTO task_proposals (
@@ -427,41 +455,11 @@ export function createPostgresLookAroundProposals(
 }
 
 /**
- * Whether what the run `rr` of the routine `r` says is kept from guests, and
- * goes up in the agent's home channel alone: it watched a channel other than
- * the routine's own, or was told what a package update closed to guests says,
- * as its routine may be before any run has a session.
- */
-// A function, as `lookAroundPlace` is: the module of the judgment it asks may
-// be read before that one is.
-export const keptFromGuests = () => sql`(EXISTS (
-  SELECT 1 FROM look_around_channels lc
-  WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)
-  OR r.told_updates IS NOT NULL
-  OR ${updateWorkClosedToGuests(sql`rr.session_id`)})`;
-
-/** The channels the run `rr` read, by id and name, in id order. */
-export const lookedAtChannels = sql`(
-  SELECT coalesce(json_agg(json_build_object(
-      'id', lc.channel_id, 'name', lc.channel_name)
-    ORDER BY lc.channel_id), '[]'::json)
-  FROM look_around_channels lc
-  WHERE lc.run_id = rr.id AND lc.state = 'read')`;
-
-// The agent's home channel in the routine `r`'s install.
-const homeOf = (more: SQL = sql``) => sql`(
-  SELECT h.external_surface_id FROM surface_bindings h
-  WHERE h.agent_id = r.agent_id AND h.installation_id = r.installation_id
-    AND h.surface = 'slack' AND h.home AND h.status = 'ready'
-    AND h.revoked_at IS NULL ${more})`;
-/** That home channel, while the agent is not turned off there. */
-export const liveHome = homeOf(sql`AND h.mode <> 'off'`);
-
-/**
  * Withdraws the open proposals whose card, or the post it was to go under,
  * did not go up: nobody saw them, and an open one would keep a later run from
  * proposing the same thing. So is one for the agent's home channel while there
- * is none to post in. One for its routine's own channel held back for who
+ * is none to post in, and one kept from where it would go
+ * (`lookAroundKeptFrom`). One for its routine's own channel held back for who
  * shares it stays, as does any whose send may have reached Slack:
  * `missing_ts` is one Slack took without naming its post.
  */
@@ -474,6 +472,8 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
           ${OUTSIDERS_PRESENT_CODE}) THEN 'home_outsiders'
         WHEN o.error_code IN (${LOOK_AROUND_SHARING_UNCONFIRMED_CODE},
           ${OUTSIDERS_UNCONFIRMED_CODE}) THEN 'home_unconfirmed'
+        WHEN o.error_code = 'is_archived' AND ${keptFromGuests()}
+          THEN 'home_archived'
         ELSE 'unposted' END
     FROM slack_outbox o, routine_runs rr, routines r
     WHERE p.source_kind = 'look_around' AND p.state = 'open'
@@ -498,12 +498,27 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
       AND NOT EXISTS (SELECT 1 FROM slack_outbox o
         WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
           'look_around_post:' || p.routine_run_id::text))`);
+  // What keeps the poster, which runs after this, from writing its row.
+  await db.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'unposted'
+    FROM routine_runs rr
+    JOIN routines r ON r.id = rr.routine_id
+    LEFT JOIN slack_outbox post
+      ON post.dedupe_key = 'look_around_post:' || rr.id::text
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND p.expires_at > now()
+      AND rr.id = p.routine_run_id AND rr.state <> 'open'
+      AND (post.id IS NULL OR post.status = 'sent')
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox card
+        WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text)
+      AND ${lookAroundKeptFrom(sql`CASE WHEN ${keptFromGuests()}
+        THEN coalesce(post.channel_id, ${liveHome}) ELSE r.channel_id END`)}`);
 }
 
 /**
  * The ids, as a subquery, of the look-around proposals opened by `upTo` that
- * went up in the channel or are to: a proposal is of its card's channel, else
- * of its run's post's, else of the one it would go to.
+ * went up in the channel or are to.
  */
 export const lookAroundProposalsIn = (
   place: { agentId: string; teamId: string; channelId: string },
@@ -515,13 +530,7 @@ export const lookAroundProposalsIn = (
   JOIN slack_installations i ON i.id = r.installation_id
   WHERE p.source_kind = 'look_around' AND p.agent_id = ${place.agentId}::uuid
     AND i.team_id = ${place.teamId}
-    AND ${place.channelId}::text = coalesce(
-      (SELECT o.channel_id FROM slack_outbox o
-        WHERE o.dedupe_key = 'look_around_proposal:' || p.id::text),
-      (SELECT o.channel_id FROM slack_outbox o
-        WHERE o.dedupe_key = 'look_around_post:' || rr.id::text),
-      CASE WHEN ${keptFromGuests()} THEN ${homeOf()} END,
-      r.channel_id)
+    AND ${place.channelId}::text = ${lookAroundChannel()}
     ${madeBy("p.opened_at", upTo)})`;
 
 /** Deletes the look-around proposals among `ids`, a subquery, alone. */
@@ -573,7 +582,7 @@ export async function withdrawStoppedLookArounds(
  * which its task is opened under and judged on. No row for a thread's
  * proposal or with no such conversation. Before its card is sent there is
  * none either, but for one that never went up: its place is its routine's
- * channel, with no card.
+ * channel, with no card, unless it is kept from there (`lookAroundKeptFrom`).
  */
 export const lookAroundPlace = () => sql`(
   SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
@@ -593,7 +602,8 @@ export const lookAroundPlace = () => sql`(
   JOIN conversations c ON c.agent_id = p.agent_id AND c.team_id = i.team_id
     AND c.channel_id = coalesce(card.channel_id, r.channel_id)
   WHERE rr.id = p.routine_run_id AND (card.id IS NOT NULL
-    OR p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})))`;
+    OR p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})
+      AND NOT ${lookAroundKeptFrom(sql`c.channel_id`)}))`;
 
 /**
  * What the turns that read a look-around run's channels read, as one set

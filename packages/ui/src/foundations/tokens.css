@@ -405,7 +405,7 @@
     --werft-switch-height: 1.25rem;
     /* A checkbox and a radio. */
     --werft-check-size: 1rem;
-    /* A dropdown at the end of a setting row, all of one width. */
+    /* The one dropdown at the end of a setting row, the same on every row. */
     --werft-setting-control-width: 16rem;
 
     /*

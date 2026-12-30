@@ -49,6 +49,12 @@ describe("subscribeConsoleEvents", () => {
             "event: sessions",
             `data: ${JSON.stringify({ items: [{ session_id: 1 }] })}`,
             "",
+            "event: talk",
+            `data: ${JSON.stringify({ agent_id: change.session_id })}`,
+            "",
+            "event: talk",
+            "data: {}",
+            "",
             "event: something_newer",
             "data: {}",
             "",
@@ -68,6 +74,7 @@ describe("subscribeConsoleEvents", () => {
     });
     expect(got).toEqual([
       { event: "sessions", data: { items: [change] } },
+      { event: "talk", data: { agent_id: change.session_id } },
       { event: "resync", data: {} },
     ]);
   });

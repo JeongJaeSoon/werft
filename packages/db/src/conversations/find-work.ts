@@ -184,7 +184,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const s = sessionAlias("sessions");
   const wordless = alone(place) ? sql`false` : sql`(${toldSession(s)})`;
   const title = sql`CASE WHEN NOT ${wordless}
-    THEN ${toldTitle("sessions", sql`first.sources`)} END`;
+    THEN ${toldTitle("sessions", sql`first.sources`, db, place.viewers)} END`;
   // The person's own words, where the task was opened from them.
   const request = sql`CASE WHEN NOT ${wordless} THEN ${shownText(
     sql`coalesce(${s}.task_request ->> 'text', first.message)`,

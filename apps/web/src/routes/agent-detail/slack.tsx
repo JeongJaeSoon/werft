@@ -22,6 +22,7 @@ import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
 import { SlackSearchSection } from "./slack/search.tsx";
 import {
+  isLive,
   SECTION,
   SECTION_LABEL,
   SECTION_TARGET,
@@ -80,14 +81,20 @@ export default function SlackTab({
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
   const manages = useManagesAgent();
-  // Whoever may pick a home for an installed agent does so before anything
-  // else in the tab. A failed refetch keeps the last data, so the step
-  // follows the data.
+  // Whoever may pick a home for an installed agent with no channel yet does so
+  // before anything else in the tab; one with channels may go without a home.
+  // A failed refetch keeps the last data, so the step follows the data.
   const homeStep =
     manages &&
     installed &&
     bindings.data !== undefined &&
-    !bindings.data.items.some((binding) => binding.home);
+    !bindings.data.items.some(
+      (binding) =>
+        binding.home ||
+        (binding.surface_kind !== "dm" &&
+          binding.status !== "pending_approval" &&
+          isLive(binding)),
+    );
   const [wasConnected, setWasConnected] = useState(installed);
   useEffect(() => {
     if (installed) setWasConnected(true);

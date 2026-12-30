@@ -812,6 +812,7 @@ domains:
       - tests/github-writes.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
+      - tests/loaded-tools.golden.
       - tests/log-shape.
       - tests/message-keys.
       - tests/module-load.

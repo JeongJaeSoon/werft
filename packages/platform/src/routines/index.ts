@@ -23,6 +23,7 @@ export {
 } from "./routine-schedule.ts";
 export {
   clockNote,
+  instantOf,
   localDateTimeAt,
   resolvedTimeZone,
   zonedTimeText,

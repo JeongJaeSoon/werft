@@ -713,6 +713,7 @@ export async function drainSlackOutbox(
           input.row.kind === "budget_notice" ||
           input.row.kind === "file_post" ||
           input.row.kind === "thread_post" ||
+          input.row.kind === "routine_notice" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {

@@ -493,10 +493,11 @@ describe("the owner sessions table's status", () => {
     );
     expect(
       Array.from(parts.children)
-        .slice(0, 6)
+        .slice(0, 7)
         .map((part) => [part.textContent, part.getAttribute("aria-hidden")]),
     ).toEqual([
-      ["실패 복구 필요", null],
+      ["실패", null],
+      [" 복구 필요", null],
       ["·", "true"],
       // Letters stand for the face of an agent whose character is not known.
       [`RH${AGENT}`, null],

@@ -129,6 +129,7 @@ export {
   armingPlaceGone,
   createPostgresFollowUpStore,
   heldNow,
+  lockFollowUpThread,
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
@@ -172,12 +173,14 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
-  deleteProposalRows,
   keptFromGuests,
   liveHome,
+  lookedAtChannels,
+} from "./look-around-channels.ts";
+export {
+  deleteProposalRows,
   lookAroundProposalsIn,
   lookAroundSources,
-  lookedAtChannels,
   offered,
   withdrawStoppedLookArounds,
   withdrawUnpostedLookArounds,
@@ -196,6 +199,11 @@ export {
 } from "./message-threads.ts";
 export { postSubject } from "./post-subject.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
+export {
+  cancelFollowUpOfSession,
+  followUpSetForTurn,
+  lockFollowUpsOfSession,
+} from "./session-follow-up.ts";
 export { adoptSessionParent } from "./session-parents.ts";
 export { emptyInputTextOf } from "./session-purge.ts";
 export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
@@ -225,6 +233,7 @@ export {
   endFollowUpsOfClosed,
   holdFollowUpsOfStop,
 } from "./stopped-follow-ups.ts";
+export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,

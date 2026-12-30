@@ -93,8 +93,8 @@ const agentsNamed = ({ hiddenAgentIds }: ModelCallReader, text: string) =>
  * `text` in the title a session `s` is served with. The one it has is looked
  * through first: that is cheap, and it has all the served one does.
  */
-const titled = (text: string) =>
-  sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s"), text)}`;
+const titled = (db: Database, { viewer }: ModelCallReader, text: string) =>
+  sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s", { db, viewer }), text)}`;
 
 /** A text looked for, and the conversations whose channel's name has it. */
 export type Wanted = { text: string; channelsNamed: readonly string[] };
@@ -107,12 +107,13 @@ export const wantedOf = ({
 
 /** The text in one of a call's names as the reader is told them, in any case. */
 export function named(
+  db: Database,
   reader: ModelCallReader,
   { text, channelsNamed }: Wanted,
 ): SQL {
   return sql`(${hasText(sql`c.model`, text)} OR ${hasText(sql`c.connection_id`, text)}
     OR c.agent_id IN (${agentsNamed(reader, text)})
-    OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(text)})
+    OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(db, reader, text)})
     OR c.conversation_id = ANY(${listed(channelsNamed)}))`;
 }
 
@@ -151,7 +152,7 @@ export function readPeriod<Row>(
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${and(wanted && named(reader, wanted), inPlace) ?? sql`true`}`;
+      AND ${and(wanted && named(tx, reader, wanted), inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -341,7 +342,7 @@ async function namesIn(
       UNION ALL SELECT 'agent', id::text FROM (${agentsNamed(reader, text)}) a
       UNION ALL SELECT 'place', s.id::text FROM ${sessions} s
         WHERE s.id = ANY(${listed(seen.map((place) => place.session))})
-          AND ${titled(text)}`,
+          AND ${titled(db, reader, text)}`,
   );
   const namesOf = (part: string) =>
     found.filter((row) => row.part === part).map(({ name }) => name);

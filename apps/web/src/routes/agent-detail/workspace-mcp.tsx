@@ -353,10 +353,17 @@ function ServerRow({
     </>
   );
   // The agent's own account, once it has one: another never stands in for it.
-  const stands =
+  const own =
     server.agent_connection && server.agent_connection.state !== "none"
-      ? server.agent_connection.state
-      : server.state;
+      ? server.agent_connection
+      : null;
+  const stands = own?.state ?? server.state;
+  // Counted as the account lists them; null where nobody has read them.
+  const toolCount = server.unchecked
+    ? null
+    : own
+      ? (own.tool_count ?? (server.tool_count || null))
+      : server.tool_count;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
@@ -388,9 +395,9 @@ function ServerRow({
               oneLine
               facts={[
                 state,
-                server.unchecked
+                toolCount === null
                   ? t("workspaceMcp.unchecked.toolsUnread")
-                  : `${t("workspaceMcp.tools", { count: String(server.tool_count) })}${blockedText}`,
+                  : `${t("workspaceMcp.tools", { count: String(toolCount) })}${blockedText}`,
               ]}
             />
           }
@@ -441,9 +448,9 @@ function ServerRow({
         </TableCell>
         <TableCell>{state}</TableCell>
         <TableCell className="whitespace-normal">
-          {server.unchecked
+          {toolCount === null
             ? t("workspaceMcp.unchecked.toolsUnread")
-            : `${server.tool_count}${blockedText}`}
+            : `${toolCount}${blockedText}`}
         </TableCell>
         <TableCell variant="switch" keepOnPhone>
           <Switch

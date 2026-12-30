@@ -13,8 +13,14 @@ export {
   recordChannelFindings,
   turnsOfRunsReads,
 } from "./look-around-channels.ts";
+export { lookAroundKeptFrom, lookAroundRowKept } from "./look-around-kept.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
 export { UNREAD_TOLD_WITHIN } from "./look-around-reads.ts";
+export {
+  leaveRoutineContinue,
+  routineDigestHandled,
+  takeRoutineContinue,
+} from "./routine-digest-writes.ts";
 export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,
@@ -26,7 +32,9 @@ export {
 } from "./routine-store.ts";
 export {
   lockRoutinesOfChannel,
+  pausedReasonOf,
   pauseRoutinesOfChannel,
+  type StoredPause,
 } from "./shared-channel-routines.ts";
 export { updatesRoutine } from "./updates-routine.ts";
 

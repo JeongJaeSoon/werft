@@ -48,7 +48,15 @@ const change = (sessionId: string): ConsoleSessionChange => ({
   open_request_ids: [],
 });
 
-function harness(seen: (caller: Caller, id: string) => boolean = () => true) {
+const noDm = async () => {
+  throw new Error("no DM here");
+};
+
+/** `hidden` holds `<user> <agent>` for each agent a person is not told of. */
+function harness(
+  seen: (caller: Caller, id: string) => boolean = () => true,
+  hidden: ReadonlySet<string> | "unread" = new Set(),
+) {
   const feed = new FakeFeed();
   const windows = new Windows();
   const reads: string[][] = [];
@@ -71,6 +79,15 @@ function harness(seen: (caller: Caller, id: string) => boolean = () => true) {
     permissionsChanged: (workspaceId) => revoked.push(workspaceId),
     feed,
     changes,
+    hiddenAgentRefs: async (caller, { agentIds }) => {
+      if (hidden === "unread") throw new Error("down");
+      return {
+        agentIds: new Set(
+          agentIds.filter((id) => hidden.has(`${caller.actor?.userId} ${id}`)),
+        ),
+        releaseIds: new Set(),
+      };
+    },
     logger: { warn() {} },
     schedule: windows.schedule,
   });
@@ -95,6 +112,58 @@ describe("the console notifier", () => {
     expect(ours).toEqual([{ event: "resync", data: {} }]);
     expect(theirs).toEqual([]);
     expect(reads).toEqual([]);
+  });
+  test("[보안] word of a DM goes to its person's own sign-ins alone, in every tab, and to no key they made", async () => {
+    const { feed, listen, notifier, reads } = harness();
+    const [workspace, person, agent] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const as = (kind: string, ownerId: string, userId: string) =>
+      listen({
+        ownerId,
+        actor: { userId, principal: { kind } },
+      } as unknown as Caller);
+    const tabs = [as("user", workspace, person), as("user", workspace, person)];
+    const others = [
+      as("user", workspace, randomUUID()),
+      as("user", randomUUID(), person),
+      as("api_key", workspace, person),
+    ];
+    feed.tell(`talk:${workspace}:${person}:${agent}`);
+    await notifier.settled();
+    const word = [{ event: "talk", data: { agent_id: agent } }] as const;
+    expect(tabs).toEqual([[...word], [...word]]);
+    expect(others).toEqual([[], [], []]);
+    expect(reads).toEqual([]);
+  });
+  test("[보안] word of a DM names its agent to no one who may not be told of it any more", async () => {
+    const [workspace, person, agent, other] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const caller = {
+      ownerId: workspace,
+      actor: { userId: person, principal: { kind: "user" } },
+    } as unknown as Caller;
+    const heard = async (hidden: ReadonlySet<string> | "unread") => {
+      const { feed, listen, notifier } = harness(undefined, hidden);
+      const got = listen(caller);
+      feed.tell(`talk:${workspace}:${person}:${agent}`);
+      await notifier.settled();
+      return got;
+    };
+    // Their DM is still theirs to read, so the screen reads it again.
+    expect(await heard(new Set([`${person} ${agent}`]))).toEqual([
+      { event: "resync", data: {} },
+    ]);
+    expect(await heard("unread")).toEqual([]);
+    expect(await heard(new Set([`${person} ${other}`]))).toEqual([
+      { event: "talk", data: { agent_id: agent } },
+    ]);
   });
   test("the first change after a quiet spell goes out at once", async () => {
     const { feed, owners, notifier, listen, reads } = harness();
@@ -212,6 +281,7 @@ describe("the console notifier", () => {
         changesFor: async (_owner, ids, callers) =>
           callers.map(() => ids.map(change)),
       },
+      hiddenAgentRefs: noDm,
       logger: { warn() {} },
       schedule: windows.schedule,
     });
@@ -252,6 +322,7 @@ function slowHarness(owners: string[] = ["ws"]) {
         return callers.map(() => ids.map(change));
       },
     },
+    hiddenAgentRefs: noDm,
     logger: { warn: (_message, fields) => warned.push(fields) },
     schedule: windows.schedule,
   });
@@ -369,6 +440,7 @@ describe("the console route wiring", () => {
     const stream = consoleRoutes({
       db: {} as never,
       authorization: {} as never,
+      hiddenAgentRefs: noDm,
       notifier: { listen: feed.listen.bind(feed), wait: async () => {} },
       logger: { info() {}, warn() {} },
       shutdown: { stopWaiting },

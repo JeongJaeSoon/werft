@@ -13,6 +13,7 @@ import type {
   ApprovalPlace,
   RequestPlace,
 } from "../sessions/ports/session-share-store.ts";
+import { UNATTENDED_REFUSAL } from "../sessions/unattended.ts";
 import type {
   AnswerMembership,
   ChannelMemberCheckable,
@@ -226,7 +227,7 @@ describe("a private channel request, judged by the approver table", () => {
     ],
   };
   // The requester left the channel; one owner of the workspace remains.
-  const viaTable = (answer: AnswerMembership) => {
+  const viaTable = (answer: AnswerMembership, asked = place) => {
     const of = (userId: string): AnswerMembership =>
       userId === ADMIN ? answer : "not_member";
     const plain = (userId: string) => {
@@ -243,7 +244,7 @@ describe("a private channel request, judged by the approver table", () => {
       turnNoApprover(
         {
           sessions: {
-            turnPlace: async () => place,
+            turnPlace: async () => asked,
             approverCandidatePages: async function* () {
               yield [
                 { userId: REQUESTER, role: "member", agentRelation: null },
@@ -266,6 +267,24 @@ describe("a private channel request, judged by the approver table", () => {
     expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
     expect(registered.map((input) => input.noApprover)).toEqual([
       { place: "private_channel" },
+    ]);
+  });
+
+  test("a routine's work is refused though an owner could answer, and told how to go on", async () => {
+    const { instance, registered } = viaTable("member", {
+      ...place,
+      unattended: true,
+    });
+    const refused = await instance
+      .registerPending(principal, request)
+      .catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      status: 409,
+      code: "NO_APPROVER",
+      message: UNATTENDED_REFUSAL,
+    });
+    expect(registered.map((input) => input.noApprover)).toEqual([
+      { place: "private_channel", unattended: true },
     ]);
   });
 

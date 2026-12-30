@@ -49,6 +49,7 @@ import {
   setHiddenDeletion,
   settleHideRequests,
   stopTopicConversationTurns,
+  tellTalksOfTopics,
 } from "../conversations/index.ts";
 import {
   type CreatedAtCursor,
@@ -554,6 +555,7 @@ export function createPostgresConversationHiding(
         return all.filter(({ id, giverId }) => goes.has(giverId ?? id));
       },
     );
+    await tellTalksOfTopics(tx, topicsWithCodeChannelsAt(place));
     const sessionIds = held.map((session) => session.id);
     await cancelWaitingRequests(tx, {
       sessionIds,
@@ -686,6 +688,10 @@ export function createPostgresConversationHiding(
             return refused({ outcome: "wrong_state", state: row.state });
           }
           await unhide(tx, hiddenId);
+          await tellTalksOfTopics(
+            tx,
+            topicsWithCodeChannelsAt(placeOfHidden(act.workspaceId, row)),
+          );
           const now = await dbNow(tx);
           await leaveReceipt(tx, act, "restore_conversation", row.session_id, {
             hidden_id: hiddenId,

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -51,6 +52,31 @@ function gzipCopies(): Plugin {
 }
 
 /**
+ * Names the build in its page, for an open page to tell that the server has a
+ * later one (src/new-version.ts). The page names its scripts and styles by
+ * content hash, so its digest changes with any of them.
+ */
+function buildName(): Plugin {
+  return {
+    name: "build-name",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (html) => [
+        {
+          tag: "meta",
+          attrs: {
+            // WEB_BUILD_META_NAME of the contracts, which control-host reads.
+            name: "werft-build",
+            content: `${Date.now()}-${createHash("sha256").update(html).digest("hex").slice(0, 16)}`,
+          },
+        },
+      ],
+    },
+  };
+}
+
+/**
  * `--mode demo`: the read-only demo (src/demo/main.tsx) that answers from
  * fixtures, for the dev server only. DEMO_FIXTURES points it at a fixture
  * file, else the placeholder in src/demo/fixtures.json.
@@ -83,6 +109,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     fontLicenses(),
     gzipCopies(),
+    buildName(),
     ...(mode === "demo" ? [demoEntry()] : []),
   ],
   // packages/ui resolves through a workspace symlink; without this a second

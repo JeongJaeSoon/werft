@@ -57,7 +57,8 @@ describe("merging a pull request", () => {
           `\\| \\*\\*${name}\\*\\* \\| [^|]+ \\| [^|]*\`contents: write\`[^|]*\`pull_requests: read\``,
         ),
       );
-      expect(page).toContain(whoever);
+      const work = pageOf("integrations/github-work", locale);
+      expect(work).toContain(whoever);
       // Beyond the switch, a branch is kept by the repository's own rules.
       const off = page
         .split("\n\n")
@@ -71,7 +72,7 @@ describe("merging a pull request", () => {
       expect(off).toHaveLength(1);
       // Approved one at a time, on a card that names the pull request.
       expect(
-        page
+        work
           .split("\n\n")
           .some(
             (paragraph) =>
@@ -81,14 +82,14 @@ describe("merging a pull request", () => {
               ),
           ),
       ).toBe(true);
-      expect(page).not.toContain("not_own_pull_request");
+      expect(page + work).not.toContain("not_own_pull_request");
     },
   );
 
   test.each(["ko", "en", "ja"] as const)(
     "the GitHub page lists every tool of the server (%s)",
     (locale) => {
-      const page = pageOf("integrations/github", locale);
+      const page = pageOf("integrations/github-work", locale);
       for (const tool of Object.keys(GITHUB_MCP_TOOLS)) {
         expect(page).toContain(`\`${tool}\``);
       }

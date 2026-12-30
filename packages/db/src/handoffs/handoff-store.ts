@@ -8,6 +8,7 @@ import {
   type HandoffAnswer,
   type HandoffCallStore,
   type HandoffConfirmationStore,
+  type HandoffReturns,
   type HandoffStore,
   type HandoffToOpen,
   type HandoffWriting,
@@ -80,6 +81,11 @@ export type HandoffStoreParts = HandoffEndParts & {
   takeWords: TakeWords;
   /** Tells a session's thread that what came back was not brought there. */
   tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
+  /** Tells it that what came back waits for the agent's budget. */
+  tellBudget(
+    tx: Database,
+    returns: Pick<HandoffReturns, "sessionId" | "turnSequence">,
+  ): Promise<unknown>;
   /**
    * Holds a conversation's turn, so that a stop of it comes before or after:
    * whether it runs still, and no emergency stop holds.
@@ -476,6 +482,10 @@ export function createPostgresHandoffStore(
       for (const ref of back) {
         await db.transaction((tx) => giveUpReturn(tx, ref, reason));
       }
+    },
+
+    async tellReturnsWaitForBudget(returns) {
+      await db.transaction((tx) => parts.tellBudget(tx, returns));
     },
 
     ask: (sessionId, writing) =>

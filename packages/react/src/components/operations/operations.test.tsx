@@ -321,6 +321,13 @@ describe("ToolDetail", () => {
       ["최대", "1.7초"],
       ["합친 시간", "1.7초"],
     ]);
+    const { duration } = OPERATIONS_MESSAGES.ko.format;
+    expect([0, 0.4, 59.8, 60].map(duration)).toEqual([
+      "0분",
+      "1초",
+      "59초",
+      "1분",
+    ]);
   });
 
   test("which calls and their order are asked for with the two switches", async () => {

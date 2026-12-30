@@ -26,6 +26,7 @@ import {
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const HOUR = 3_600_000;
 const ISSUES: LookAroundSource = {
@@ -778,6 +779,50 @@ describe("which places a look-around run read, and what its channel is told", ()
       [`look_around_unread:${runId}`],
     );
     expect(rows).toEqual([{ channel_id: "C0HOME", members_only: true }]);
+
+    // Those it read, and its routine's own, are all public or it is not told.
+    const known = (channelId: string, kind: string | null) =>
+      client.query(
+        `UPDATE surface_bindings SET surface_kind = $2, status =
+           CASE WHEN $2::text IS NULL THEN 'pending_approval' ELSE 'ready' END
+         WHERE external_surface_id = $1`,
+        [channelId, kind],
+      );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         listen, ceiling_actions, ceiling_disclosure, status)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C2',
+         'public_channel', 'on', false, 'mention', '{}', 'full', 'ready')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    await client.query(
+      `UPDATE look_around_channels SET state = 'read', reason = NULL,
+         turn_id = gen_random_uuid() WHERE run_id = $1`,
+      [runId],
+    );
+    const outbox = createPostgresSlackOutboxStore(db);
+    const claim = () => outbox.claim({ limit: 10, leaseMs: 30_000 });
+    for (const channelId of ["C1", "C2"]) {
+      for (const kind of ["private_channel", null]) {
+        await client.query("DELETE FROM slack_outbox");
+        await known(channelId, kind);
+        await post();
+        expect(await said()).toEqual([]);
+        await known(channelId, "public_channel");
+        await post();
+        expect(await said()).toHaveLength(1);
+        await known(channelId, kind);
+        expect(await claim()).toEqual([]);
+        await known(channelId, "public_channel");
+        const [row] = await claim();
+        if (row === undefined) throw new Error("not claimed");
+        await known(channelId, kind);
+        expect(await outbox.beginSend(row)).toBe(false);
+        await known(channelId, "public_channel");
+        expect(await outbox.beginSend(row)).toBeTruthy();
+      }
+    }
   });
 
   test("a run that did not open names the place taken from the agent alone, and past tasks are told of once", async () => {

@@ -84,6 +84,7 @@ function waitItem(wait: WaitListed): WaitItem {
     end_reason: wait.endReason,
     target: {
       kind: target.kind,
+      ...(target.dueAt && { due_at: target.dueAt.toISOString() }),
       repository: target.repository,
       pull_request_number: target.pullRequestNumber,
       commit_sha: target.commitSha,
@@ -162,9 +163,10 @@ export function createStoppedWaitService({
         agent_name: wait.agentName,
         reason: wait.reason,
         ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
-        repository: wait.repository,
+        repository: wait.repository ?? "",
         pull_request_number: wait.pullRequestNumber,
         commit_sha: wait.commitSha,
+        ...(wait.dueAt && { due_at: wait.dueAt.toISOString() }),
         stopped_at: wait.stoppedAt.toISOString(),
       }));
     },

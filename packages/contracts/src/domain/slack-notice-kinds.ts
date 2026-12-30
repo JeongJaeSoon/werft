@@ -228,6 +228,7 @@ export const SLACK_NOTICE_KINDS = {
   taskChannelShared: own("note"),
   replyUndelivered: turn("not_done"),
   returnsUnconfirmed: log("not_done"),
+  returnsBudget: log("not_done"),
 
   // Work and its thread.
   taskClosingWait: going("waiting"),
@@ -370,7 +371,13 @@ export const SLACK_NOTICE_KINDS = {
   routineSkippedMakerUnseen: log("not_done"),
   routineRunInterrupted: turn("stopped"),
   routineRunTokenMax: turn("stopped"),
+  // The overnight digest is a card; its notice is only the row's name.
+  "routine.digest": log("note"),
+  "routine.not_done": turn("your_turn"),
+  "routine.not_continued": own("not_done"),
   routineServerDown: log("not_done"),
+  routineBudgetShort: log("not_done"),
+  routineBudgetShortOnce: log("not_done"),
   routinePaused: own("done"),
   routineAlreadyPaused: own("note"),
   routineDeleted: own("note"),
@@ -588,6 +595,7 @@ export const SLACK_NOTICE_KINDS = {
   "ending.closed": dm("log", "note"),
   "ending.expired": dm("log", "stopped"),
   "ending.cut_off": dm("log", "stopped"),
+  "ending.unconfirmed": dm("log", "waiting"),
   "isolation.lowered": dm("log", "note"),
   "session.signals": dm("log", "note"),
   "addresses.cancelled": dm("log", "note"),

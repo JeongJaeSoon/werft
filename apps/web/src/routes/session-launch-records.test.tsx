@@ -6,6 +6,7 @@ import type {
 import { sessionsEn, sessionsJa, sessionsKo } from "@werft-ai/react";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { unfoldDetails } from "../test-support/session-parts.ts";
 
 const { renderAt, screen, waitFor } = await appHarness();
 
@@ -117,6 +118,7 @@ describe("the session's isolation level and launch records", () => {
         routes(detail({ isolation_level: "highest", docker: "on" })),
         locale,
       );
+      await unfoldDetails();
       const link = await screen.findByRole("link", {
         name: new RegExp(`^${guide}`),
       });
@@ -176,11 +178,19 @@ describe("the session's isolation level and launch records", () => {
     });
   }
 
-  test("lists the records on the info tab for a reader who may read them", async () => {
+  test("lists the records in the details' fold for a reader who may read them, read once it is open", async () => {
+    let asked = 0;
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...routes(detail({ launch_records_readable: true })),
-      [RECORDS]: () => json(200, records),
+      [RECORDS]: () => {
+        asked += 1;
+        return json(200, records);
+      },
     });
+    await screen.findByText("자세한 정보");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(0);
+    await unfoldDetails();
     expect(
       await screen.findByText("MCP 서버: docs", { exact: false }),
     ).toBeTruthy();
@@ -198,12 +208,8 @@ describe("the session's isolation level and launch records", () => {
         return json(200, records);
       },
     });
-    await screen.findByRole("button", { name: "세션 끝내기" });
-    await waitFor(() =>
-      expect(
-        document.querySelector('[data-slot="session-info"]'),
-      ).not.toBeNull(),
-    );
+    await unfoldDetails();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(asked).toBe(0);
     expect(screen.queryByText("MCP 서버: docs", { exact: false })).toBeNull();
   });

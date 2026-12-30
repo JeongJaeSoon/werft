@@ -17,6 +17,7 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMcpAccountAskStore,
   createPostgresMemberNoticeStore,
+  createPostgresSessionLinkStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionStops,
   createPostgresSessionToolsStore,
@@ -137,6 +138,7 @@ import {
 } from "./slack-proposal-start.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
+import { slackRunContinuer } from "./slack-run-continue.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
 import { slackWaitRearmer } from "./slack-wait-rearm.ts";
@@ -868,6 +870,12 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routineDrafts: routineProposals,
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    continues: slackRunContinuer({
+      ...deps,
+      links,
+      threads: createPostgresSessionLinkStore(deps.db),
+      codeChannels: deps.channelReads.codeChannels,
+    }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     home: slackHome(deps),

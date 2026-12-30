@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   type InputWait,
-  PENDING_REQUEST_KIND_VALUES,
   type PendingRequest,
   pendingQuestionSchema,
   permissionClassifierSchema,
@@ -17,6 +16,7 @@ import type {
   PendingRequestDisplayReader,
   PendingRequestStore,
   RequestPlace,
+  SessionViewer,
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
@@ -80,6 +80,7 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { confirms } from "./confirm-reads.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
+import { inputWaitOf } from "./input-wait.ts";
 import {
   closeParkedGroup,
   continuationMessage,
@@ -345,35 +346,6 @@ export async function cancelParkedRequests(
   return cancelled.length;
 }
 
-type InputWaitRow = {
-  sessionId: string;
-  requestId: string;
-  kind: string;
-  createdAt: Date;
-  parkAt: Date | null;
-  parkedAt: Date | null;
-  expiresAt: Date;
-};
-
-function inputWaitOf(
-  state: InputWait["state"],
-  rows: InputWaitRow[],
-): InputWait {
-  const earliest = (dates: Date[]) =>
-    dates.reduce((a, b) => (b < a ? b : a)).toISOString();
-  const parkAts = rows.flatMap((row) => row.parkAt ?? []);
-  return {
-    state,
-    since: earliest(rows.map((row) => row.createdAt)),
-    kinds: PENDING_REQUEST_KIND_VALUES.filter((kind) =>
-      rows.some((row) => row.kind === kind),
-    ),
-    request_ids: rows.map((row) => row.requestId),
-    park_at: parkAts.length === 0 ? null : earliest(parkAts),
-    expires_at: earliest(rows.map((row) => row.expiresAt)),
-  };
-}
-
 /**
  * Each session's `input_wait`, read from the rows the pending list shows: a
  * parked row makes it `parked`, a park the platform is draining `parking`,
@@ -553,6 +525,7 @@ const OLDEST_FIRST = [
 function openRows(
   db: Database,
   sources: PendingRequestSources,
+  viewer: SessionViewer | null,
   where: SQL | undefined,
   limit?: number,
   order: readonly SQL[] = OLDEST_FIRST,
@@ -561,9 +534,12 @@ function openRows(
     db
       .select({
         sessionId: pendingRequests.sessionId,
-        // As the session's own reads serve it: withheld once Slack deleted
-        // the message it was made from.
-        sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        // As the session's own reads serve it; read only for a viewer.
+        sessionTitle: sql<string | null>`${
+          viewer === null
+            ? sql`NULL::text`
+            : sources.servedTitle("sessions", { db, viewer })
+        }`,
         agentId: agentIdOfRelease(sessions.agentReleaseId),
         agentName: agentNameOfRelease(sessions.agentReleaseId),
         requestId: pendingRequests.requestId,
@@ -932,6 +908,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        null,
         and(
           eq(pendingRequests.sessionId, sessionId),
           answerable(DB_NOW),
@@ -952,6 +929,7 @@ export function createPostgresPendingRequests(
         const rows = await openRows(
           db,
           sources,
+          null,
           and(
             eq(pendingRequests.sessionId, sessionId),
             eq(sessions.ownerId, ownerId),
@@ -975,6 +953,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        null,
         and(
           eq(pendingRequests.sessionId, sessionId),
           eq(sessions.ownerId, ownerId),
@@ -1001,6 +980,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        viewer,
         and(
           eq(sessions.ownerId, ownerId),
           answerable(DB_NOW),

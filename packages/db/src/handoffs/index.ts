@@ -49,3 +49,4 @@ export {
   emptyHandoffWordsOfSource,
   forgetHandoffsOfTurns,
 } from "./handoff-words.ts";
+export { tellSilentHandoffs } from "./silent-handoffs.ts";

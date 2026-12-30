@@ -534,17 +534,22 @@ describe("the read tools' store on PostgreSQL", () => {
         runtimeId: watching.runtimeId,
         decision: {
           ...decision,
-          sources: [{ kind: "code", repository: "app" }],
+          sources: [
+            { kind: "code", repository: "app" },
+            { kind: "channel" },
+            { kind: "channel", channel: "#releases" },
+          ],
         },
         sources,
       });
       expect(
         rowsOf(
           await db.execute(sql`
-            SELECT routine_draft -> 'sources' AS sources
+            SELECT routine_draft -> 'sources' AS sources,
+              routine_draft -> 'askedChannels' AS asked
             FROM conversation_turns WHERE id = ${watching.turnId}::uuid`),
         ),
-      ).toEqual([{ sources }]);
+      ).toEqual([{ sources, asked: [null, "#releases"] }]);
     });
 
     test("the turn's first decision is its record: no other decision, tool call or end changes it, and its end closes the permit", async () => {

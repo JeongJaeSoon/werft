@@ -134,6 +134,7 @@ import {
   createRoutineProposalViewPress,
   type RoutineProposalViewer,
 } from "./slack-routine-proposal-window.ts";
+import { type RunContinuer, runContinuePress } from "./slack-run-continue.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { noticeToReader, startFreshPressNotice } from "./slack-stopped-work.ts";
@@ -180,6 +181,7 @@ export type SlackInteractionDeps = WorkPressDeps & {
   routineDrafts?: RoutineProposalViewer;
   /** Ends a wait for whoever pressed [Turn off] on its line. */
   waits?: WaitTurner;
+  continues?: RunContinuer;
   /** Arms again what a restart ended for whoever pressed [Wait again]. */
   rearm?: WaitRearmer;
   /** What agents wrote each other, to whoever pressed and may read it. */
@@ -332,6 +334,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const presses = new Map<string, ReturnType<typeof createWaitPress>>([
     [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
     [SLACK_INTERACTION_ACTIONS.waitRearm, createRearmPress(pressHost, deps)],
+    [
+      SLACK_INTERACTION_ACTIONS.routineContinue,
+      runContinuePress(pressHost, deps),
+    ],
     [
       SLACK_INTERACTION_ACTIONS.handoffView,
       createHandoffPress(pressHost, { ...deps, channelLeftFor }),

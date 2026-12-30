@@ -50,9 +50,11 @@ export const githubAppUsageSchema = z
      * Agents with GitHub on whose active release names one of them (for a
      * reviewer connection, those that turn review on). A release without
      * GitHub settings reaches every repository the workspace ceiling allows and is
-     * not counted, so this is a lower bound.
+     * not counted: `agent_count_exact` says whether there is none.
      */
     agent_count: z.number().int().nonnegative(),
+    /** Absent from an API older than this field. */
+    agent_count_exact: z.boolean().optional(),
     /** Sessions not yet ended on one of them. */
     active_session_count: z.number().int().nonnegative(),
     /** People link their accounts with it. */

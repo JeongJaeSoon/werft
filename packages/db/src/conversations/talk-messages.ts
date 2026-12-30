@@ -267,6 +267,11 @@ export async function talkThreads(
   limit: number,
 ): Promise<TalkThread[]> {
   const s = sessionAlias("sessions");
+  const viewer = {
+    userId: conversation.personUserId,
+    apiKeyId: null,
+    agentIds: [],
+  };
   const rows = rowsOf<{
     topic_id: ConversationTopicId;
     session_id: SessionId;
@@ -279,7 +284,8 @@ export async function talkThreads(
     stays_private: boolean;
   }>(
     await tx.execute(sql`
-      SELECT work.topic_id, ${s}.id AS session_id, ${taskTitle(s)} AS title,
+      SELECT work.topic_id, ${s}.id AS session_id,
+        ${taskTitle(tx, s, viewer)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
@@ -296,11 +302,7 @@ export async function talkThreads(
         SELECT t.id, t.sources FROM turns t WHERE t.session_id = ${s}.id AND t.status = 'completed'
           AND NOT ${handedUnknownMemory(sql`t.session_id`)}
         ORDER BY t.sequence DESC LIMIT 1) done ON true
-      WHERE ${sessionVisibleTo(tx, {
-        userId: conversation.personUserId,
-        apiKeyId: null,
-        agentIds: [],
-      })}
+      WHERE ${sessionVisibleTo(tx, viewer)}
         AND NOT ${sessionCleanedUp(sql`${s}.id`)}
       ORDER BY ${s}.updated_at DESC, ${s}.id
       LIMIT ${limit}`),

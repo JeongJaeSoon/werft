@@ -3,6 +3,15 @@ export const agentRoutinesKo = {
   "agent.routines.title": "루틴",
   "agent.routines.intro": "정해진 시각마다 새 세션을 열어 하는 일입니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
+  "agent.routines.digest.title": "밤사이 루틴 모음",
+  "agent.routines.digest.hint":
+    "밤사이 실행한 루틴의 결과와 비용을 채널마다 한 번 더 모아 올립니다. 그 채널에 있는 사람은 비용도 봅니다.",
+  "agent.routines.digest.hours": "모으는 시간",
+  "agent.routines.digest.hoursHint":
+    "끝나는 시각에 올립니다. 시간대는 {zone}입니다.",
+  "agent.routines.digest.starts_at": "모으기 시작하는 시각",
+  "agent.routines.digest.ends_at": "끝나고 올리는 시각",
+  "agent.routines.digest.saved": "모음 설정을 저장했습니다.",
   "agent.routines.counts": "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
   "agent.routines.loading": "루틴을 불러오는 중",
@@ -146,11 +155,15 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.provider_refused":
     "모델 연결에 문제가 있어 이번 회차를 건너뛰었습니다. 워크스페이스 오너에게 알려 주세요.",
   "agent.routines.run.reason.membership_unconfirmed":
-    "봇이 채널에 있는지 확인하지 못했습니다",
+    "채널에 누가 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.guest_instructions":
     "게스트가 만든 루틴이라 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
   "agent.routines.run.reason.writer_unconfirmed":
     "만든 사람이 멤버인지 확인할 수 없어 멈췄습니다. 멤버가 확인하고 저장하면 다시 돕니다.",
+  "agent.routines.state.budget": "예산으로 멈춤",
+  "agent.routines.held.budget_refused":
+    "예산이 모자라 회차가 돌지 않습니다. 예산이 풀리면 다시 돕니다.",
+  "agent.routines.held.budget_zero": "월 예산이 없어 회차가 돌지 않습니다.",
   "agent.routines.held.read": "할 일 확인하기",
   "agent.routines.held.title": "할 일을 확인하고 저장하세요",
   "agent.routines.held.hint":
@@ -165,12 +178,17 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.packages_unread":
     "저장소의 패키지를 확인하지 못했거나, 에이전트의 GitHub 설정에서 저장소가 꺼져 있었습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
+  "agent.routines.run.reason.no_sources": "볼 곳이 없어 열지 않음",
+  "agent.routines.sources.none":
+    "아직 고른 곳이 없습니다. 볼 채널을 고르면 다음 실행부터 봅니다.",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
   "agent.routines.run.reason.awaited_input":
     "회차가 승인이나 답을 기다려 닫았습니다",
   "agent.routines.run.reason.source_deleted":
     "근거가 된 글이 지워져 닫았습니다",
+  "agent.routines.run.refusedUnanswered":
+    "승인이나 답이 필요해 실행하지 않은 호출 {count}건",
   "agent.routines.run.pausedForInput":
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
@@ -257,6 +275,8 @@ export const agentRoutinesKo = {
     "홈 채널이 없어 Slack에 올리지 못했습니다. 홈 채널을 정하면 다음 실행부터 올립니다.",
   "agent.routines.unposted.home_off":
     "홈 채널에서 에이전트를 꺼 두어 Slack에 올리지 못했습니다. 켜면 다음 실행부터 올립니다.",
+  "agent.routines.unposted.home_archived":
+    "홈 채널이 Slack에서 보관되어 올리지 못했습니다. 홈 채널을 새로 고르면 다음 실행부터 올립니다.",
   "agent.routines.unposted.home_outsiders":
     "홈 채널에 게스트나 다른 회사 사람이 있어 Slack에 올리지 않았습니다. 다른 채널에서 본 내용이 들어 있습니다.",
   "agent.routines.unposted.home_unconfirmed":
@@ -318,6 +338,15 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.intro":
     "Work it does by opening a new session at each scheduled time.",
   "agent.routines.openProposals": "Open proposals {count}",
+  "agent.routines.digest.title": "Overnight digest",
+  "agent.routines.digest.hint":
+    "Posts the results and costs of the routines that ran overnight once more, together, in each channel. People in the channel see the costs too.",
+  "agent.routines.digest.hours": "Hours covered",
+  "agent.routines.digest.hoursHint":
+    "Posted when they end. The time zone is {zone}.",
+  "agent.routines.digest.starts_at": "Covers runs from",
+  "agent.routines.digest.ends_at": "Ends and is posted at",
+  "agent.routines.digest.saved": "Digest setting saved.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -465,11 +494,16 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.provider_refused":
     "This run was skipped because of a problem with the model connection. Please let a workspace owner know.",
   "agent.routines.run.reason.membership_unconfirmed":
-    "Could not confirm the bot is in the channel",
+    "Could not check who is in the channel",
   "agent.routines.run.reason.guest_instructions":
     "Stopped because a guest made this routine. It runs again once a member checks and saves it.",
   "agent.routines.run.reason.writer_unconfirmed":
     "Stopped because it can't be confirmed that a member made this routine. It runs again once a member checks and saves it.",
+  "agent.routines.state.budget": "Stopped by the budget",
+  "agent.routines.held.budget_refused":
+    "The budget is short, so no run goes through. Runs go again once the budget has room.",
+  "agent.routines.held.budget_zero":
+    "The agent has no monthly budget, so no run goes through.",
   "agent.routines.held.read": "Check the task",
   "agent.routines.held.title": "Check the task and save it",
   "agent.routines.held.hint":
@@ -484,12 +518,17 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.packages_unread":
     "Could not check the repository's packages, or the repository was off in the agent's GitHub settings",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
+  "agent.routines.run.reason.no_sources": "Nothing to look at, not started",
+  "agent.routines.sources.none":
+    "Nothing chosen yet. Choose channels to watch and the next run looks at them.",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
   "agent.routines.run.reason.awaited_input":
     "Closed: the run waited for an approval or an answer",
   "agent.routines.run.reason.source_deleted":
     "Closed: a message the run was based on was deleted",
+  "agent.routines.run.refusedUnanswered":
+    "Calls not run because they needed approval or an answer: {count}",
   "agent.routines.run.pausedForInput":
     "Paused to wait for an approval or an answer. It goes on once an agent manager answers.",
   "agent.routines.run.skippedBehindInput":
@@ -579,6 +618,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "There is no home channel, so it wasn't posted to Slack. Set one and the next run posts there.",
   "agent.routines.unposted.home_off":
     "The agent is off in the home channel, so it wasn't posted to Slack. Turn it on and the next run posts there.",
+  "agent.routines.unposted.home_archived":
+    "The home channel is archived in Slack, so it wasn't posted. Choose a new home channel and the next run posts there.",
   "agent.routines.unposted.home_outsiders":
     "It wasn't posted to Slack because the home channel has guests or people from another company, and it includes what the agent saw in other channels.",
   "agent.routines.unposted.home_unconfirmed":
@@ -642,6 +683,15 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.intro":
     "決めた時刻ごとに新しいセッションを開いて行う作業です。",
   "agent.routines.openProposals": "未対応の提案 {count}",
+  "agent.routines.digest.title": "夜間ルーティンのまとめ",
+  "agent.routines.digest.hint":
+    "夜間に実行したルーティンの結果と費用を、チャンネルごとにもう一度まとめて投稿します。そのチャンネルにいる人には費用も見えます。",
+  "agent.routines.digest.hours": "まとめる時間",
+  "agent.routines.digest.hoursHint":
+    "終わる時刻に投稿します。タイムゾーンは{zone}です。",
+  "agent.routines.digest.starts_at": "まとめ始める時刻",
+  "agent.routines.digest.ends_at": "終わって投稿する時刻",
+  "agent.routines.digest.saved": "まとめの設定を保存しました。",
   "agent.routines.counts":
     "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
@@ -789,11 +839,15 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.provider_refused":
     "モデル接続に問題があるため、今回の実行をスキップしました。ワークスペースオーナーに知らせてください。",
   "agent.routines.run.reason.membership_unconfirmed":
-    "ボットがチャンネルにいるか確認できませんでした",
+    "チャンネルに誰がいるか確認できませんでした",
   "agent.routines.run.reason.guest_instructions":
     "ゲストが作ったルーティンのため停止しました。メンバーが確認して保存すると、再び動きます。",
   "agent.routines.run.reason.writer_unconfirmed":
     "作った人がメンバーか確認できないため停止しました。メンバーが確認して保存すると、再び動きます。",
+  "agent.routines.state.budget": "予算により停止",
+  "agent.routines.held.budget_refused":
+    "予算が足りないため、実行されません。予算が使えるようになると再び実行します。",
+  "agent.routines.held.budget_zero": "月間予算がないため、実行されません。",
   "agent.routines.held.read": "タスクを確認",
   "agent.routines.held.title": "タスクを確認して保存してください",
   "agent.routines.held.hint":
@@ -808,11 +862,16 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.packages_unread":
     "リポジトリのパッケージを確認できなかったか、エージェントの GitHub 設定でリポジトリがオフでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
+  "agent.routines.run.reason.no_sources": "確認する場所がないため実行せず",
+  "agent.routines.sources.none":
+    "まだ選ばれていません。見るチャンネルを選ぶと、次の実行から確認します。",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",
   "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
   "agent.routines.run.reason.source_deleted":
     "根拠になったメッセージが削除されたため閉じました",
+  "agent.routines.run.refusedUnanswered":
+    "承認または回答が必要なため実行しなかった呼び出し: {count}件",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":
@@ -898,6 +957,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "ホームチャンネルがないため、Slack に投稿できませんでした。設定すると、次の実行から投稿します。",
   "agent.routines.unposted.home_off":
     "ホームチャンネルでエージェントがオフのため、Slack に投稿できませんでした。オンにすると、次の実行から投稿します。",
+  "agent.routines.unposted.home_archived":
+    "ホームチャンネルが Slack でアーカイブされたため、投稿できませんでした。ホームチャンネルを選び直すと、次の実行から投稿します。",
   "agent.routines.unposted.home_outsiders":
     "ホームチャンネルにゲストまたは他社の人がいるため、Slack に投稿しませんでした。ほかのチャンネルで確認した内容が含まれています。",
   "agent.routines.unposted.home_unconfirmed":

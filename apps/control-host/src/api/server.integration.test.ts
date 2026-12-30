@@ -14,6 +14,7 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  restoreExecutionAtomic,
   revokeApiKey,
   revokeExecutionAtomic,
 } from "@werft-ai/db";
@@ -217,24 +218,6 @@ async function issueKey(
   });
   expect(issued.plaintext).toStartWith("werft_");
   return issued;
-}
-
-async function cli(
-  script: string,
-  args: string[],
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const child = Bun.spawn(["bun", "run", script, ...args], {
-    cwd: `${import.meta.dir}/../..`,
-    env: { ...Bun.env, DATABASE_URL: databaseUrl },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { exitCode, stdout, stderr };
 }
 
 // Where a server fetches the list of malicious packages in place of the
@@ -587,9 +570,9 @@ integration("API server on PostgreSQL", () => {
           (await call(plaintext, "GET", `/sessions/${sessionId}`)).status,
         ).toBe(200);
 
-        // An operator's execution revocation, as the removed command left it:
-        // the session stops, its owner, whose key still works, cannot bring
-        // it back, and the restore command does.
+        // An execution revocation, as the removed command left it: the session
+        // stops, its owner, whose key still works, cannot bring it back, and
+        // a restore lifts it.
         expect(
           await revokeExecutionAtomic(db, {
             sessionId,
@@ -611,14 +594,13 @@ integration("API server on PostgreSQL", () => {
         expect(await resumed.json()).toMatchObject({
           error: { code: "FORBIDDEN" },
         });
-        const restored = await cli("src/cli/grants.ts", [
-          "restore",
-          sessionId,
-          "--reason",
-          "integration",
-        ]);
-        expect(restored.exitCode, restored.stderr).toBe(0);
-        expect(restored.stdout).toStartWith(`restored ${sessionId} `);
+        expect(
+          await restoreExecutionAtomic(db, {
+            sessionId,
+            reason: "integration",
+            now: new Date(),
+          }),
+        ).toMatchObject({ outcome: "restored" });
       } finally {
         server.kill("SIGTERM");
         exitCode = await server.exited;

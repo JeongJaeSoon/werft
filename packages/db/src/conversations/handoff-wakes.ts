@@ -93,17 +93,18 @@ function endOf({ state, end_reason: endReason }: EndedWake) {
   return wokenConversationTurn({ decided: state === "decided", endReason });
 }
 
+type GiverTopic = Pick<
+  FollowUpRecord,
+  "workspaceId" | "agentId" | "topicId" | "armedTurnId"
+>;
+
 export function createPostgresTopicHandoffWakes(
   db: Database,
   parts: AskerKindParticipation & {
     /** Tells the topic's thread that what came back was not brought there. */
-    tellUnconfirmed(
-      tx: Database,
-      topic: Pick<
-        FollowUpRecord,
-        "workspaceId" | "agentId" | "topicId" | "armedTurnId"
-      >,
-    ): Promise<void>;
+    tellUnconfirmed(tx: Database, topic: GiverTopic): Promise<void>;
+    /** Tells it that what came back waits for the agent's budget. */
+    tellBudget(tx: Database, topic: GiverTopic): Promise<void>;
   },
 ) {
   async function dueInThread(returns: TopicReturns): Promise<DueTopicReturns> {
@@ -116,6 +117,7 @@ export function createPostgresTopicHandoffWakes(
     );
     const told = returnsAtOnce(returns);
     return {
+      asked: true,
       ...(row === undefined
         ? { channelId: null, binding: null }
         : boundOf(row)),
@@ -162,10 +164,13 @@ export function createPostgresTopicHandoffWakes(
           for (const one of returns.back) await giveUpReturn(tx, one, reason);
           return { outcome: "given_up" };
         };
+        // What the budget keeps comes however late there is room for it.
+        const budgetShort = input.block === "budget_refused";
+        const late = returns.late && !budgetShort;
         const waitFor = (
           on: Extract<FollowUpWake, { outcome: "wait" }>["on"],
         ): Promise<TopicReturnsJudged> | TopicReturnsJudged =>
-          returns.late ? giveUp() : { outcome: "wait", on };
+          late ? giveUp() : { outcome: "wait", on };
 
         const [at] = rowsOf<
           Pick<WokenPlace, "kind" | "channel_state" | "team_id" | "channel_id">
@@ -183,6 +188,12 @@ export function createPostgresTopicHandoffWakes(
           agent_id: giverAgentId,
           conversation_id: returns.conversationId as ConversationId,
           topic_id: topicId as ConversationTopicId,
+        };
+        const giverTopic: GiverTopic = {
+          workspaceId,
+          agentId: giverAgentId,
+          topicId: thread.topic_id,
+          armedTurnId: returns.giverTurnId as ConversationTurnId,
         };
         const place = await lockWokenPlace(
           tx,
@@ -212,14 +223,7 @@ export function createPostgresTopicHandoffWakes(
             return giveUp();
           }
           if (input.sharing === null) {
-            if (returns.late) {
-              await parts.tellUnconfirmed(tx, {
-                workspaceId,
-                agentId: giverAgentId,
-                topicId: thread.topic_id,
-                armedTurnId: returns.giverTurnId as ConversationTurnId,
-              });
-            }
+            if (late) await parts.tellUnconfirmed(tx, giverTopic);
             return waitFor("sharing");
           }
           if (
@@ -262,6 +266,9 @@ export function createPostgresTopicHandoffWakes(
         if (!usage.allowed) return giveUp("asker_gone");
         // A pause, the rollout, the budget or the provider: any may be put right.
         if (!place.active || place.rollout !== "on" || input.block !== null) {
+          if (place.active && place.rollout === "on" && budgetShort) {
+            await parts.tellBudget(tx, giverTopic);
+          }
           return waitFor("connection");
         }
         if (input.turn === null) return { outcome: "would_wake" };
@@ -270,6 +277,8 @@ export function createPostgresTopicHandoffWakes(
           thread,
           { armedTurnId: returns.giverTurnId, sources: place.sources, live },
           input.turn,
+          // Only what a person asked for is handed on: the answer is theirs.
+          { kind: "user", userId: asker.userId },
         );
         const { turnId } = issued;
         await recordWake(tx, {

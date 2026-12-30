@@ -87,6 +87,9 @@ function harness(
             })),
         ),
     },
+    hiddenAgentRefs: async () => {
+      throw new Error("no DM here");
+    },
     logger: { warn() {} },
   });
   const revoked = options.revoked;

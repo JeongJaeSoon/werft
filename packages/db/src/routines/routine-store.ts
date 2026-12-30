@@ -4,6 +4,7 @@ import {
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
+  type RoutineRunReadReason,
   type RoutineRunReason,
   type RoutineSchedule,
   type RoutineSkipReason,
@@ -72,6 +73,7 @@ import {
   sessionParts,
   sessionProviderTokens,
   turnAwaitsInput,
+  unansweredInRun,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -149,6 +151,7 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
+  marks: LookAroundRunMark[] | null;
 };
 
 // The receipt each console move writes.
@@ -219,14 +222,19 @@ function runOf(row: RunRow): RoutineRunRecord {
  * A run's reason as it is read. No run fails with none stored but one closed
  * on a deleted source (`finishRun`), and those from before reasons were kept;
  * `sourceDeleted` is whether its session was stopped on one by the run's end.
+ * A time skipped with an empty list of marks had no place to look at.
  */
 const runReason = (
-  row: Pick<RunRow, "state" | "reason">,
+  row: Pick<RunRow, "state" | "reason" | "marks">,
   sourceDeleted: boolean,
-): RoutineRunReason | null =>
-  row.state === "failed" && row.reason === null && sourceDeleted
-    ? "source_deleted"
+): RoutineRunReadReason | null => {
+  if (row.state === "failed" && row.reason === null && sourceDeleted) {
+    return "source_deleted";
+  }
+  return row.reason === "unchanged" && row.marks?.length === 0
+    ? "no_sources"
     : row.reason;
+};
 
 /**
  * A skip's reason as it is stored: an older api, up meanwhile or put back,
@@ -666,6 +674,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           FROM routine_runs s JOIN routines r ON r.id = s.routine_id
           WHERE s.routine_id = ${run.routineId}::uuid
             AND s.state = 'skipped' AND s.scheduled_at < ${at}
+            -- Before a place was chosen there was nothing to miss.
+            AND s.marks IS DISTINCT FROM '[]'::jsonb
             AND s.scheduled_at > coalesce((
               SELECT max(p.scheduled_at) FROM routine_runs p
               WHERE p.routine_id = ${run.routineId}::uuid
@@ -858,6 +868,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
+          unanswered_calls: number;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
           place_reads: RoutineRunRead["placeReads"];
@@ -904,6 +915,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
                 )})
                 AS paused_for_input,
+              ${unansweredInRun({
+                sessionId: sql`u.session_id`,
+                from: sql`u.turn_sequence`,
+                until: sql`(SELECT min(later.turn_sequence)
+                  FROM routine_runs later
+                  WHERE later.session_id = u.session_id
+                    AND later.turn_sequence > u.turn_sequence)`,
+                agentId: sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
+              })} AS unanswered_calls,
               (SELECT json_build_object(
                   'open', count(*) FILTER (WHERE p.state = 'open'
                     AND p.expires_at > now()),
@@ -924,6 +944,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_refused', count(*) FILTER (WHERE
                     p.withdrawn_reason = 'unposted'
                     -- Closed by Werft, never offered to Slack.
+                    AND coalesce(card.status, post.status) = 'failed'
                     AND coalesce(card.error_code, post.error_code, '')
                       NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')),
                   'unread', jsonb_array_length(u.unread_targets))
@@ -956,7 +977,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           (row): RoutineRunRead => ({
             ...runOf(row),
             reason: runReason(
-              { state: row.state, reason: row.told_reason },
+              { ...row, reason: row.told_reason },
               row.source_deleted,
             ),
             sessionId: row.session_visible ? row.session_id : null,
@@ -964,6 +985,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
+            unansweredCalls: row.unanswered_calls,
             proposals: row.proposals,
             channels: row.channels,
             placeReads: row.place_reads,

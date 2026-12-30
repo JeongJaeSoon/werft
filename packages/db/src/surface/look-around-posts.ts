@@ -26,7 +26,7 @@ import {
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { UNREAD_TOLD_WITHIN } from "../routines/index.ts";
+import { lookAroundKeptFrom, UNREAD_TOLD_WITHIN } from "../routines/index.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -169,9 +169,11 @@ type Untold = Pick<
 /**
  * Posts what look-around runs that are over proposed, at the top of each
  * routine's channel, or, of a run that watched any other channel, of the
- * agent's home channel, for members alone: a run's one proposal as its card
- * there; more than one under one post listing them, the most important first,
- * each card in its thread once the post is in Slack, in that order. A proposal
+ * agent's home channel, for members alone, and only while the routine's channel
+ * and those it read are all known to be public (`lookAroundKeptFrom`): a run's
+ * one proposal as its card there; more than one under one post listing them,
+ * the most important first, each card in its thread once the post is in Slack,
+ * in that order. A proposal
  * open past its time, of a run still open, of one whose session was cleaned up,
  * of an agent with no Slack app in the install, or whose run's post is not in
  * Slack is not posted, nor does it take one of the `limit` places. A run's
@@ -225,6 +227,7 @@ export function createPostgresLookAroundPosts(
           FROM (SELECT ${keptFromGuests()} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE r.kind = 'look_around' AND r.state <> 'deleted'
+          AND NOT ${lookAroundKeptFrom(sql`place.channel_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox o
             WHERE o.dedupe_key = 'look_around_unread:' || rr.id::text
               OR o.dedupe_key = 'look_around_post:' || rr.id::text

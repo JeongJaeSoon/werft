@@ -151,6 +151,24 @@ export function budgetTakesAgentWork(
 }
 
 /**
+ * Whether it takes work a person asked for: not once the whole of it is used,
+ * or a call was refused as larger than what is left.
+ */
+export function budgetTakesAskedWork(
+  read: {
+    limit: { costUsd: number };
+    usage: { costUsd: { stopped: boolean }; shortOfPercent: number | null };
+  } | null,
+): boolean {
+  return (
+    read !== null &&
+    read.limit.costUsd > 0 &&
+    !read.usage.costUsd.stopped &&
+    read.usage.shortOfPercent !== 100
+  );
+}
+
+/**
  * How an agent's budget, as read, stands for its own work: `takes` it,
  * `short` (the month's use has stopped that work, which passes), or `none`
  * (a budget of 0, which only a person raises).

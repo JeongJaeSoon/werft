@@ -433,7 +433,7 @@ const updateSession = (
   { servedTitle }: PackageSecurityParts,
 ): SQL => sql`
   SELECT jsonb_build_object('session_id', ${sessions.id},
-    'title', ${servedTitle("sessions")},
+    'title', ${servedTitle("sessions", { db, viewer })},
     'agent_id', ${agentIdOfRelease(sessions.agentReleaseId)},
     'status', ${sessions.status}, 'checks', u.checks,
     'pull_request', CASE WHEN o.url IS NOT NULL THEN

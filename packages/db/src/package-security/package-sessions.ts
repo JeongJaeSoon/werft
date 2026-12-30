@@ -4,7 +4,7 @@ import { sessionVisibleTo } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionRepositoryAttachments, sessions } from "../schema.ts";
-import { sessionCleanedUp } from "../sessions/index.ts";
+import { sessionCleanedUp, type TitleReader } from "../sessions/index.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 
 const LISTED_SESSIONS = 100;
@@ -12,7 +12,7 @@ const LISTED_SESSIONS = 100;
 /** What the screen shows of what conversations and routines keep. */
 export type PackageSecurityParts = {
   /** The session's title as a reader is served it. */
-  servedTitle(session: "sessions"): SQL;
+  servedTitle(session: "sessions", reader: TitleReader): SQL;
   /** The row of the routine that updates the repository's packages. */
   updatesRoutine(workspaceId: string, repositoryId: SQL): SQL;
 };
@@ -73,7 +73,7 @@ export async function readPackageSessions(
       ) n
       LEFT JOIN LATERAL (
         SELECT ${sessions.id} AS session_id, took.at,
-          ${servedTitle("sessions")} AS title,
+          ${servedTitle("sessions", { db, viewer: reader.viewer })} AS title,
           ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id
         FROM took JOIN ${sessions} ON ${sessions.id} = took.id
         WHERE took.seen

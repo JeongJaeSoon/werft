@@ -31,6 +31,7 @@ import {
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
+import { publishForNotice } from "../testing/notice-locale-cases.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
@@ -635,6 +636,22 @@ describe("a guest's pause of a channel's agent account", () => {
         agent_account: true,
         agent_account_guest_paused_at: at,
       },
+    ]);
+  });
+
+  test("the channel's line is in its publisher's language", async () => {
+    const { agentId, admin, installationId } = await toldWorld();
+    await publishForNotice(client, agentId, {
+      card: null,
+      publisher: { locale: "ja" },
+    });
+    await set(admin, agentId, "C0GUEST", true);
+    await pauses().pause({ installationId, channelId: "C0GUEST" });
+    const lines = (await told()).filter(
+      ({ kind }) => kind === "channel_scope_notice",
+    );
+    expect(lines.map(({ text }) => text)).toEqual([
+      SLACK_NOTICE_MESSAGES.ja.agentAccountGuestPaused,
     ]);
   });
 

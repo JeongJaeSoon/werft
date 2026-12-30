@@ -37,6 +37,8 @@ import {
   sessionOutcomes,
   sessionPackageNotices,
   sessionPackageVersions,
+  sessionShares,
+  sessionShareTargets,
   sessions,
   slackApps,
   slackMemberNotices,
@@ -315,6 +317,42 @@ describe("the repositories with updates", () => {
     expect(await updates()).toMatchObject([{ underWay: false, session: null }]);
     expect(JSON.stringify(rows)).not.toContain("their-lib");
     expect(JSON.stringify(rows)).not.toContain("/pull/7");
+  });
+
+  test("[보안] tell a routine's name only to those inside its agent", async () => {
+    const taker = await session(true);
+    await take(taker, "lib");
+    await lockfiles(["lib"]);
+    await store.startedUpdate(taker.sessionId, repositoryId);
+    await db
+      .update(sessions)
+      .set({ requesterKind: "routine" })
+      .where(eq(sessions.id, taker.sessionId));
+    // Outside its agent, and shown the session by name.
+    const outside = await person(db, world.workspaceId, "member");
+    await db.insert(sessionShares).values({
+      sessionId: taker.sessionId,
+      ownerId: world.workspaceId,
+      workspaceId: world.workspaceId,
+      scope: "people",
+    });
+    await db.insert(sessionShareTargets).values(
+      [idOf(outside), world.ownerUserId].map((userId) => ({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: taker.sessionId,
+        userId,
+      })),
+    );
+    const titleFor = async (userId: string) =>
+      (
+        await store.updates({
+          ...reader(),
+          viewer: { ...world.viewer, userId },
+        })
+      ).repositories.map((row) => row.session?.title);
+    expect(await titleFor(world.ownerUserId)).toEqual(["session"]);
+    expect(await titleFor(idOf(outside))).toEqual([null]);
   });
 
   test("hold and count nothing that only another repository's sessions took", async () => {

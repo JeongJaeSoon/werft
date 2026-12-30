@@ -972,7 +972,15 @@ function RemoveApp({
     <>
       {t("github.apps.removeUsage", {
         pinned: read.pinned_repository_count,
-        agents: read.agent_count,
+        // At least none says nothing: then only that the count is not whole.
+        agents: t(
+          read.agent_count_exact
+            ? "github.apps.removeAgents.exact"
+            : read.agent_count > 0
+              ? "github.apps.removeAgents.atLeast"
+              : "github.apps.removeAgents.unknown",
+          { count: read.agent_count },
+        ),
         sessions: read.active_session_count,
       })}
       {read.user_link ? ` ${t("github.apps.removeUserLink")}` : ""}{" "}
@@ -1076,13 +1084,17 @@ function Installations({
     const connected = installation.detail?.connected;
     if (connected) {
       const at = dateOf(connected.at, locale);
-      return connected.by ? `${connected.by.display_name} · ${at}` : at;
+      return connected.by
+        ? `${connected.by.display_name} · ${at}`
+        : t("github.table.connectedAt", { at });
     }
     const created = installation.detail?.created_at;
     return created
       ? t("github.table.installedAt", { at: dateOf(created, locale) })
       : "—";
   };
+
+  const named = ({ installation }: Row) => !!installation.detail?.connected?.by;
 
   return section(
     <div className="flex flex-col gap-2">
@@ -1103,7 +1115,11 @@ function Installations({
                 {t("github.table.app")}
               </TableHead>
               <TableHead scope="col" ratio={1.2}>
-                {t("github.table.connectedBy")}
+                {t(
+                  rows.every(named)
+                    ? "github.table.connectedBy"
+                    : "github.table.connected",
+                )}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("github.table.status")}
@@ -1114,7 +1130,8 @@ function Installations({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ connection, installation }) => {
+            {rows.map((row) => {
+              const { connection, installation } = row;
               const label = `${installation.account} · ${connection.name}`;
               const moved = [
                 type(installation),
@@ -1132,9 +1149,11 @@ function Installations({
                       <RowLines>
                         <span>{moved.filter(Boolean).join(" · ")}</span>
                         <span>
-                          {t("github.table.connectedLine", {
-                            by: connectedBy(installation),
-                          })}
+                          {named(row)
+                            ? t("github.table.connectedLine", {
+                                by: connectedBy(installation),
+                              })
+                            : connectedBy(installation)}
                         </span>
                       </RowLines>
                     }

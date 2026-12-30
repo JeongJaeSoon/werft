@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -12,8 +12,14 @@ import { createPostgresSlackAppStore } from "../surface/slack-apps.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 
-const { agentReleases, agents, secretValues, slackAppCleanups, slackApps } =
-  schema;
+const {
+  agentReleases,
+  agents,
+  receipts,
+  secretValues,
+  slackAppCleanups,
+  slackApps,
+} = schema;
 const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 
 let client: PGlite;
@@ -104,6 +110,40 @@ test("deleting an agent alone cuts its Slack app off and leaves the app in Slack
       .from(slackApps)
       .where(eq(slackApps.id, slackAppId)),
   ).toEqual([{ state: "created" }]);
+});
+
+test("the app of a deleted agent is listed as one, and an owner deletes it with a receipt", async () => {
+  const listed = async () =>
+    (await store().listMade(workspaceId)).map(({ app, agent }) => [
+      app.id,
+      agent?.deleted,
+    ]);
+  expect(await listed()).toEqual([[slackAppId, false]]);
+  await deleteAgent();
+  expect(await listed()).toEqual([[slackAppId, true]]);
+
+  const owner = await person(db, workspaceId, "owner");
+  const deleted = await store().deleteApp({
+    workspaceId,
+    slackAppId,
+    actor: { principal: owner, action: "binding.manage" },
+  });
+  expect(deleted.outcome).toBe("deleted");
+  expect(await listed()).toEqual([]);
+  expect(await db.select().from(slackAppCleanups)).toHaveLength(1);
+  expect(
+    await db
+      .select({ actor: receipts.actor })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "delete_slack_app"),
+        ),
+      ),
+  ).toEqual([
+    { actor: expect.objectContaining({ actor_user_id: idOf(owner) }) },
+  ]);
 });
 
 test("an app deleted just before its agent is still taken out of Slack, its bot token revoked", async () => {
