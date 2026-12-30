@@ -35,6 +35,7 @@ export type SlackWerftWord =
   | "resumed"
   | "wentOn"
   | "over"
+  | "heldForWords"
   | "changedAgain"
   | "sourceDeleted"
   | "done"
@@ -85,6 +86,7 @@ const ko = {
   // the work went on, or there is nothing left to do of it.
   wentOn: "이어서 하고 있어요",
   over: "이제 하지 않아도 돼요",
+  heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
   changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
@@ -138,6 +140,8 @@ export const SLACK_WERFT_LINE: Readonly<
     resumed: "{at} に再開しました",
     wentOn: "続きを進めています",
     over: "もう対応しなくて大丈夫です",
+    heldForWords:
+      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
     changedAgain: "その後、設定がまた変わりました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
@@ -185,6 +189,8 @@ export const SLACK_WERFT_LINE: Readonly<
     resumed: "Turned back on at {at}",
     wentOn: "Carrying on with it",
     over: "You no longer need to do this",
+    heldForWords:
+      "Paused. Write again, and it goes to the agent with your message",
     changedAgain: "The setting was changed again since",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",

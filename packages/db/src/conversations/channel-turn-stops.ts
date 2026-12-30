@@ -182,9 +182,12 @@ async function stopConversationTurnsOf(
   return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
 }
 
-// Each turn's permit before the turn, as a provider call and a turn's end
-// take them. Under the queue's lock, taken by the caller.
-async function endOpenTurns(
+/**
+ * Ends those of the turns `open` that have not decided. Each turn's permit
+ * before the turn, as a provider call and a turn's end take them. Under the
+ * queue's lock, taken by the caller.
+ */
+export async function endOpenTurns(
   tx: Database,
   open: readonly string[],
   reason: ConversationTurnEndReason = EMERGENCY_STOPPED,

@@ -190,7 +190,7 @@ export function useAgentStopOnSession(id: string): {
           data-status="agent-emergency-stopped"
           title={t("agent.estop.noticeText")}
           meta={stopLine(t, stop, at)}
-          // The one way on, shown off until the agent is on again.
+          // A paused session's one way on, shown off until the agent is on.
           action={
             <>
               <Text
@@ -201,16 +201,18 @@ export function useAgentStopOnSession(id: string): {
               >
                 {why}
               </Text>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="border-border-strong"
-                disabled={true}
-                aria-describedby={whyId}
-              >
-                {t("session.control.resume")}
-              </Button>
+              {paused ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="border-border-strong"
+                  disabled={true}
+                  aria-describedby={whyId}
+                >
+                  {t("session.control.resume")}
+                </Button>
+              ) : null}
             </>
           }
         />

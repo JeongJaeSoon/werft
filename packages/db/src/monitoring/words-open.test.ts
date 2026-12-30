@@ -938,6 +938,29 @@ describe("[보안] the words of what read only what every owner may open leave W
       WHERE turn_id = ${drafting}::uuid`);
     expect(await now()).toEqual([false, false]);
   });
+
+  test("of a session told a reminder, while what the turn that set it read is open", async () => {
+    const topic = await hidingThread(db, world, thread());
+    const [told, beside] = [await taskBeside(topic), await taskBeside(topic)];
+    // Set once the task was begun: no turn that gave it work leads there.
+    const setting = await turnOf(topic, null, sql`now() + interval '1 minute'`);
+    const now = async () => [await session(told), await session(beside)];
+    expect(await now()).toEqual([true, true]);
+    await db.execute(sql`
+      INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+        source_ts, due_at, state, ended_at, told_turn_id)
+      SELECT gen_random_uuid(), ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${topic.conversationId}::uuid,
+        ${topic.topicId}::uuid, ${setting}::uuid, 'user',
+        ${idOf(world.member)}, '1.1', now() + interval '1 hour', 'woken',
+        now(), t.id
+      FROM turns t WHERE t.session_id = ${told}::uuid`);
+    expect(await now()).toEqual([false, true]);
+    await db.execute(sql`UPDATE conversation_turn_permits SET read_tools = '{}'
+      WHERE turn_id = ${setting}::uuid`);
+    expect(await now()).toEqual([true, true]);
+  });
 });
 
 // What is not in these lists is not judged: `words-open.ts` is to tell who may
@@ -994,6 +1017,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "agent_handoffs.giver_session_id",
         "agent_handoffs.giver_turn_id",
         "agent_handoffs.receiver_session_id",
+        "conversation_follow_ups.told_turn_id",
         "conversation_turns.routed_session_id",
         "session_carried_turns.from_session_id",
         "sessions.forked_from_session_id",

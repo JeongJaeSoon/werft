@@ -576,6 +576,10 @@ export const turns = pgTable(
     // Public turn_id: 1-based position within the session, not the global id.
     sequence: integer().notNull(),
     message: text().notNull(),
+    // How much of the message, from its start, its person wrote, in UTF-16
+    // units; what follows the platform added for the agent. Null where nothing
+    // is known to be added, as on turns from before the column.
+    ownMessageLength: integer("own_message_length"),
     status: text().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),

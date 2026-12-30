@@ -1,3 +1,4 @@
+import { TURN_EMERGENCY_STOPPED_REASON } from "../worker-protocol/turn-reasons.ts";
 import type {
   EngineEvent,
   EngineEventCategory,
@@ -203,17 +204,24 @@ export const UNSAVED_LEFT_FOR = [
 ] as const;
 export type UnsavedLeftFor = (typeof UNSAVED_LEFT_FOR)[number];
 
+/** Or an emergency stop cut the session off before it was saved. */
+const UNSAVED_FOR = [
+  ...UNSAVED_LEFT_FOR,
+  TURN_EMERGENCY_STOPPED_REASON,
+] as const;
+export type UnsavedFor = (typeof UNSAVED_FOR)[number];
+
 /**
  * What an `unsaved_work_dropped` event says: when the checkpoint the session
- * goes on from was saved, null for a session never saved, and why its worker
- * went; an event older than `left_for` is of saves that kept failing.
+ * goes on from was saved, null for a session never saved, and why it was not
+ * saved again; an event older than `left_for` is of saves that kept failing.
  * `repository` is whether the session had one to commit and push to: one that
  * had none says so, and an event older than the field reads as one that had.
  * Null for anything else.
  */
 export function unsavedWorkOf(data: unknown): {
   savedAt: string | null;
-  leftFor: UnsavedLeftFor;
+  leftFor: UnsavedFor;
   repository: boolean;
 } | null {
   const record = asRecord(data);
@@ -227,8 +235,7 @@ export function unsavedWorkOf(data: unknown): {
   return {
     savedAt: typeof record.saved_at === "string" ? record.saved_at : null,
     leftFor:
-      UNSAVED_LEFT_FOR.find((why) => why === record.left_for) ??
-      "saves_failing",
+      UNSAVED_FOR.find((why) => why === record.left_for) ?? "saves_failing",
     repository: record.repository !== false,
   };
 }

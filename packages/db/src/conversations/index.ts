@@ -105,6 +105,7 @@ export {
 export { endFloorsOf } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
+export { followUpWorkStopped } from "./follow-up-rest.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
   type BoundRow,
@@ -220,6 +221,10 @@ export {
   ownDmTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export {
+  endFollowUpsOfClosed,
+  holdFollowUpsOfStop,
+} from "./stopped-follow-ups.ts";
 export {
   createPostgresTaskProposalStore,
   openIntroductionProposals,
