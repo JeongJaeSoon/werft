@@ -26,6 +26,7 @@ import {
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { memoryFileToldTo, userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
+import { conversationVoiceKindOf } from "../conversations/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -36,7 +37,6 @@ import {
 } from "../schema.ts";
 import {
   conversationMemory,
-  creditedRequesterKindOf,
   markMemoryMounted,
   memoryOfNext,
   memorySessionOf,
@@ -308,17 +308,12 @@ export function createMemoryStoreWith(
         ceiling: MemoryAccess;
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return [];
-      const { requesterKind, requesterId } = turn;
       const reach = {
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
         requesterKind:
-          requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
-        askerKind: await creditedRequesterKindOf(db, workspaceId, {
-          requesterKind,
-          requesterId,
-          requesterAuth: null,
-        }),
+          requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
+        askerKind: await conversationVoiceKindOf(db, turnId),
       } as const;
       return conversationMemory(db, agent, conversationId, reach, readers);
     },
