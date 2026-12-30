@@ -626,6 +626,36 @@ describe("에이전트 상세 탭", () => {
     await within(glance).findByText("$0.00");
   });
 
+  test("먼저 말한 일의 세 수를 기간과 함께 한 줄로 보인다", async () => {
+    renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      [`GET ${PATH}/spoke-first`]: () =>
+        json(200, {
+          window_days: 30,
+          counts: { spoke_first: 1200, answered: 5, quieted: 0 },
+        }),
+    });
+    expect((await screen.findByText(/먼저 말함/)).textContent).toBe(
+      "지난 30일: 먼저 말함 1,200번, 사람이 답함 5번, 조용히 시킴 0번",
+    );
+  });
+
+  test("들어간 채널이 없는 에이전트에는 먼저 말한 일의 줄이 없다", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      ...costed(0),
+      [`GET ${PATH}/spoke-first`]: () =>
+        json(200, { window_days: 30, counts: null }),
+    });
+    await screen.findByText("$0.00");
+    expect(
+      api.calls.filter((call) => call.path === `${PATH}/spoke-first`),
+    ).toHaveLength(1);
+    expect(screen.queryAllByText(/먼저 말함/)).toHaveLength(0);
+  });
+
   test("합계에 비용을 모르는 턴이 있으면 값 옆에 일부 미집계를 붙이고, 다 셌으면 붙이지 않는다", async () => {
     let complete = false;
     const { services } = renderAt(DETAIL, {

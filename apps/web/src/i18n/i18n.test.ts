@@ -101,6 +101,11 @@ import {
 } from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
+import {
+  agentSpokeFirstEn,
+  agentSpokeFirstJa,
+  agentSpokeFirstKo,
+} from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
@@ -945,6 +950,7 @@ describe("i18n", () => {
         agentDockerKo,
         agentIsolationKo,
         agentOverviewKo,
+        agentSpokeFirstKo,
         agentAdminsKo,
         agentBudgetKo,
         agentBudgetsKo,
@@ -1037,6 +1043,7 @@ describe("i18n", () => {
         agentDockerJa,
         agentIsolationJa,
         agentOverviewJa,
+        agentSpokeFirstJa,
         agentAdminsJa,
         agentBudgetJa,
         agentBudgetsJa,
@@ -1129,6 +1136,7 @@ describe("i18n", () => {
         agentDockerEn,
         agentIsolationEn,
         agentOverviewEn,
+        agentSpokeFirstEn,
         agentAdminsEn,
         agentBudgetEn,
         agentBudgetsEn,

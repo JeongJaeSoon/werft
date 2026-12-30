@@ -1,8 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { isApiError } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentSessionsQuery, usageAgentCostsQuery } from "@werft-ai/core";
+import {
+  agentSessionsQuery,
+  queryKeysOf,
+  usageAgentCostsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   costWithUnknownPrice,
@@ -73,6 +77,7 @@ export function OverviewTab({
   return (
     <>
       <Figures agentId={agent.id} />
+      <SpokeFirst agentId={agent.id} />
       <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-8">
           <NewestSessions agentId={agent.id} />
@@ -262,6 +267,35 @@ function Figure({
           )
         : card}
     </li>
+  );
+}
+
+/** How what it said first was received; nothing for one in no channel. */
+function SpokeFirst({ agentId }: { readonly agentId: string }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const { data } = useQuery({
+    queryKey: [...queryKeysOf(client).agent(agentId), "spoke-first"],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/spoke-first", {
+          params: { path: { id: agentId } },
+        }),
+      ),
+    retry: false,
+  });
+  if (!data?.counts) return null;
+  const { spoke_first, answered, quieted } = data.counts;
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <Text variant="sub">
+      {t("agent.spokeFirst", {
+        days: data.window_days,
+        first: number.format(spoke_first),
+        answered: number.format(answered),
+        quieted: number.format(quieted),
+      })}
+    </Text>
   );
 }
 
