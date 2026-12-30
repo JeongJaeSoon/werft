@@ -216,6 +216,37 @@
           "status": "sent"
         }
       ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ 메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
+          "text": "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
+          "threadTs": "100.000100",
+          "username": "Werft · Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
     ]
   ],
   "run-started-thread": [

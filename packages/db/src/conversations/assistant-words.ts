@@ -31,7 +31,14 @@ async function assistantsTurn(tx: Database, turnId: ConversationTurnId) {
   );
   return turn === undefined || turn.person_id === null
     ? null
-    : { ...turn, place: { personId: turn.person_id, topicId: turn.topic_id } };
+    : {
+        ...turn,
+        place: {
+          personId: turn.person_id,
+          topicId: turn.topic_id,
+          conversationTurnId: turnId,
+        },
+      };
 }
 
 /** Keeps the web addresses the person wrote in what the turn is to answer. */

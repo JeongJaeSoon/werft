@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { parseUserId } from "@werft-ai/contracts";
 import type { AssistantRoutineCalls, RoutinePerson } from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
+import { lockedDeletedSource } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
 import {
@@ -9,6 +10,7 @@ import {
   isAssistantSession,
   runningTurnAskedInPersonBy,
 } from "../sessions/index.ts";
+import { requestsBehind } from "../surface/index.ts";
 import { createPostgresPersonRoutineStore } from "./person-routine-store.ts";
 
 /** The person a session of the assistant is for; null of any other session. */
@@ -31,6 +33,11 @@ async function personOf(
     : { ...row, userId: parseUserId(row.userId) };
 }
 
+const keyOfPlace = (place: string) => {
+  const [team_id, channel_id, ts] = place.split("/");
+  return { team_id, channel_id, ts };
+};
+
 export function createPostgresAssistantRoutineCalls(
   db: Database,
 ): AssistantRoutineCalls {
@@ -50,10 +57,19 @@ export function createPostgresAssistantRoutineCalls(
         const person = await personOf(tx, call.sessionId);
         if (person === null) return null;
         const { workspaceId, userId } = person;
-        if (!(await runningTurnAskedInPersonBy(tx, call, userId))) return null;
+        const turn = await runningTurnAskedInPersonBy(tx, call, userId);
+        if (turn === null) return null;
+        const cameOf = await requestsBehind(tx, call.sessionId, turn);
+        const deleted = await lockedDeletedSource(tx, {
+          workspaceId,
+          sessionId: null,
+          sources: { direct: cameOf.map(keyOfPlace), inherited: [] },
+          throughTurn: null,
+        });
+        if (deleted !== null) return null;
         return make({
           person,
-          store: createPostgresPersonRoutineStore(tx),
+          store: createPostgresPersonRoutineStore(tx, cameOf),
           audit: () => ({
             principal: {
               ownerId: workspaceId,

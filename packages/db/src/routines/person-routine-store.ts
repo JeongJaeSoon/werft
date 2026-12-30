@@ -140,6 +140,7 @@ async function set(
 }
 
 const deletedSet = sql`state = 'deleted', deleted_at = now(), name = '',
+  came_of = NULL,
   instructions = '', asked_on = NULL, paused_reason = NULL, next_run_at = NULL`;
 
 /** The login or Slack account the person is asking on; null for any other. */
@@ -212,9 +213,50 @@ async function recordResult(
   );
 }
 
+/** SQL: a draft waits that goes with the message once it is deleted. */
+export const draftCameOf = (mark: {
+  workspaceId: SQL;
+  teamId: SQL;
+  channelId: SQL;
+  ts: SQL;
+}): SQL => sql`EXISTS (
+  SELECT 1 FROM person_routines pr
+  WHERE pr.workspace_id = ${mark.workspaceId} AND pr.state = 'draft'
+    AND pr.came_of @> ARRAY[${mark.teamId} || '/' || ${mark.channelId}
+      || '/' || ${mark.ts}])`;
+
+/**
+ * Deletes the drafts that came of the message, but for those their person
+ * saved. Answers whose they were, each once.
+ */
+export async function deleteDraftsOf(
+  tx: Database,
+  workspaceId: string,
+  place: string,
+): Promise<RoutinePerson[]> {
+  const people = rowsOf<Pick<RoutineRow, "agent_id" | "user_id">>(
+    await tx.execute(sql`
+      WITH gone AS (
+        UPDATE person_routines SET ${deletedSet}
+        WHERE workspace_id = ${workspaceId}::uuid AND state = 'draft'
+          AND came_of @> ARRAY[${place}::text]
+        RETURNING agent_id, user_id)
+      SELECT DISTINCT agent_id, user_id FROM gone ORDER BY 1, 2`),
+  );
+  return people.map((row) => ({
+    workspaceId,
+    agentId: row.agent_id,
+    userId: row.user_id,
+  }));
+}
+
+/** `cameOf`: the messages the turn that writes through it came of. */
 export function createPostgresPersonRoutineStore(
   db: Database,
+  cameOf: readonly string[] = [],
 ): PersonRoutineStore {
+  const thisTurns = sql`ARRAY(
+    SELECT jsonb_array_elements_text(${JSON.stringify(cameOf)}::jsonb))`;
   const read = async (person: RoutinePerson, only: SQL) =>
     rowsOf<RoutineRow & { last_run: RunRow | null }>(
       await db.execute(sql`
@@ -232,19 +274,25 @@ export function createPostgresPersonRoutineStore(
     tx: Database,
     person: RoutinePerson,
     input: Parameters<PersonRoutineStore["draft"]>[1],
-    as: { state: SQL; askedOn: RequesterAuth | null; nextRunAt: number | null },
+    as: {
+      state: SQL;
+      askedOn: RequesterAuth | null;
+      nextRunAt: number | null;
+      cameOf: SQL;
+    },
   ) => {
     const [row] = rowsOf<RoutineRow>(
       await tx.execute(sql`
         INSERT INTO person_routines (id, workspace_id, agent_id, user_id, name,
           instructions, asked_on, replaces_id, schedule, time_zone, state,
-          next_run_at)
+          next_run_at, came_of)
         VALUES (${input.id}::uuid, ${person.workspaceId}::uuid,
           ${person.agentId}::uuid, ${person.userId}::uuid, ${input.name},
           ${input.instructions},
           ${as.askedOn === null ? null : JSON.stringify(as.askedOn)}::jsonb,
           ${input.replacesId}::uuid, ${JSON.stringify(input.schedule)}::jsonb,
-          ${input.timeZone}, ${as.state}, ${instant(as.nextRunAt)}::timestamptz)
+          ${input.timeZone}, ${as.state}, ${instant(as.nextRunAt)}::timestamptz,
+          ${as.cameOf})
         ON CONFLICT (id) DO NOTHING
         RETURNING *`),
     );
@@ -293,7 +341,12 @@ export function createPostgresPersonRoutineStore(
           tx,
           person,
           { ...input, replacesId: null },
-          { state: sql`'on'`, askedOn, nextRunAt: input.nextRunAt },
+          {
+            state: sql`'on'`,
+            askedOn,
+            nextRunAt: input.nextRunAt,
+            cameOf: sql`NULL`,
+          },
         );
         if (made !== null) return changed(tx, made, "create_routine", audit);
         const held = await heldOf(tx, person, input.id);
@@ -308,6 +361,9 @@ export function createPostgresPersonRoutineStore(
           state: sql`'draft'`,
           askedOn: null,
           nextRunAt: null,
+          cameOf: sql`${thisTurns} || coalesce((SELECT came_of
+            FROM person_routines WHERE id = ${input.overId ?? null}::uuid
+              AND ${ownOf(person)}), '{}')`,
         });
         if (made !== null) return made;
         const held = await heldOf(tx, person, input.id);
@@ -364,7 +420,15 @@ export function createPostgresPersonRoutineStore(
         const words = wordsSet(save);
         // A draft its person edited still waits for them to start it.
         if (held.state === "draft") {
-          return { routine: await set(tx, routineId, words), receiptId: null };
+          const same = sql`(name, instructions, schedule, time_zone)
+            = (${save.name}, ${save.instructions},
+              ${JSON.stringify(save.schedule)}::jsonb, ${save.timeZone})`;
+          const routine = await set(
+            tx,
+            routineId,
+            sql`${words}, came_of = CASE WHEN ${same} THEN came_of END`,
+          );
+          return { routine, receiptId: null };
         }
         const routine = await set(
           tx,
@@ -383,6 +447,8 @@ export function createPostgresPersonRoutineStore(
           routineId,
           sql`schedule = ${JSON.stringify(times.schedule)}::jsonb,
             time_zone = ${times.timeZone}, revision = revision + 1,
+            came_of = CASE WHEN came_of IS NOT NULL
+              THEN came_of || ${thisTurns} END,
             next_run_at = ${instant(draft ? null : times.nextRunAt)}::timestamptz`,
         );
         return draft

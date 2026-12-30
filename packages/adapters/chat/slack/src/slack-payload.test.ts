@@ -1373,6 +1373,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "server_down", name, count: 4 },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },
+            { kind: "drafts_deleted" },
           ] as const
         ).map((notice) =>
           sent(

@@ -18,6 +18,7 @@ export {
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";
+export { directKeysOf } from "./asked-places.ts";
 export {
   askedSlackScopes,
   lockAskedSlackScopes,
@@ -433,6 +434,7 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export {
+  type DeletedSource,
   endSourceDeletedSession,
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
@@ -610,7 +612,9 @@ export {
 export {
   assistantsPerson,
   createPostgresAssistantWebAddresses,
+  dropDeletedWebAddresses,
   dropWebAddressesOfTopics,
+  dropWebReadsOfSession,
   keepPersonsAddresses,
   keepSaidAddresses,
   keepSaidDigests,

@@ -6,10 +6,11 @@ import {
 import {
   type PersonRoutinePassDeps,
   ROUTINE_RUN_GRACE_MS,
+  type RoutinePerson,
   type SurfaceOutboxStatus,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -22,6 +23,56 @@ import {
 /** One line per run of a person's routine: the run's row keys it. */
 export const personRoutineRunKey = (runId: string) =>
   `person-routine-run:${runId}`;
+
+/**
+ * Where a person's Slack DM with the assistant is, and the language of a line
+ * there; no channel where none of it is known. Null for a person it has none
+ * with now.
+ */
+export async function assistantsDm(
+  db: Database,
+  person: RoutinePerson,
+  of: { conversationId: SQL; releaseId: SQL },
+) {
+  const [dm] = rowsOf<{
+    slack_app_id: string;
+    installation_id: string;
+    slack_user_id: string;
+    channel_id: string | null;
+    locale: UserLocale | null;
+  }>(
+    await db.execute(sql`
+      SELECT a.id AS slack_app_id, inst.id AS installation_id,
+        la.external_user_id AS slack_user_id,
+        (SELECT o.slack_channel_id FROM conversation_topics o
+          WHERE o.conversation_id = ${of.conversationId}
+            AND o.slack_team_id = la.external_tenant
+            AND o.slack_channel_id IS NOT NULL
+            AND ${dmTopicLinkedSince({
+              topic: sql`o`,
+              workspaceId: sql`la.workspace_id`,
+              personUserId: sql`la.user_id`,
+            })}
+          ORDER BY o.created_at DESC, o.id LIMIT 1) AS channel_id,
+        ${noticeLocale(
+          of.releaseId,
+          sql`(SELECT u.locale FROM users u WHERE u.id = la.user_id)`,
+        )} AS locale
+      FROM linked_accounts la
+      ${agentAppInstallJoin({
+        workspaceId: sql`la.workspace_id`,
+        agentId: sql`${person.agentId}::uuid`,
+        teamId: sql`la.external_tenant`,
+      })}
+      WHERE la.workspace_id = ${person.workspaceId}::uuid
+        AND la.user_id = ${person.userId}::uuid
+        AND la.provider = 'slack' AND la.status = 'active'
+        AND NOT ${slackDmTurnedOff(sql`${person.agentId}::uuid`)}
+      ORDER BY la.created_at, la.id
+      LIMIT 1`),
+  );
+  return dm ?? null;
+}
 
 /**
  * The first line of a run of a person's routine, at the top of their Slack DM
@@ -72,44 +123,11 @@ export function createPostgresPersonRunLines(
           }
         : "none";
     }
-    const [dm] = rowsOf<{
-      slack_app_id: string;
-      installation_id: string;
-      slack_user_id: string;
-      channel_id: string | null;
-      locale: UserLocale | null;
-    }>(
-      await db.execute(sql`
-        SELECT a.id AS slack_app_id, inst.id AS installation_id,
-          la.external_user_id AS slack_user_id,
-          (SELECT o.slack_channel_id FROM conversation_topics o
-            WHERE o.conversation_id = ${conversationId}::uuid
-              AND o.slack_team_id = la.external_tenant
-              AND o.slack_channel_id IS NOT NULL
-              AND ${dmTopicLinkedSince({
-                topic: sql`o`,
-                workspaceId: sql`la.workspace_id`,
-                personUserId: sql`la.user_id`,
-              })}
-            ORDER BY o.created_at DESC, o.id LIMIT 1) AS channel_id,
-          ${noticeLocale(
-            sql`${releaseId}`,
-            sql`(SELECT u.locale FROM users u WHERE u.id = la.user_id)`,
-          )} AS locale
-        FROM linked_accounts la
-        ${agentAppInstallJoin({
-          workspaceId: sql`la.workspace_id`,
-          agentId: sql`${routine.agentId}::uuid`,
-          teamId: sql`la.external_tenant`,
-        })}
-        WHERE la.workspace_id = ${routine.workspaceId}::uuid
-          AND la.user_id = ${routine.userId}::uuid
-          AND la.provider = 'slack' AND la.status = 'active'
-          AND NOT ${slackDmTurnedOff(sql`${routine.agentId}::uuid`)}
-        ORDER BY la.created_at, la.id
-        LIMIT 1`),
-    );
-    if (dm === undefined) return "none";
+    const dm = await assistantsDm(db, routine, {
+      conversationId: sql`${conversationId}::uuid`,
+      releaseId: sql`${releaseId}`,
+    });
+    if (dm === null) return "none";
     let channelId = dm.channel_id;
     if (channelId === null) {
       const opened = await deps.openDm({

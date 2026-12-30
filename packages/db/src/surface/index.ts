@@ -37,6 +37,7 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
+export { requestsBehind } from "./file-origins.ts";
 export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
 export { replyLate, sessionAnswerLate } from "./late-answers.ts";

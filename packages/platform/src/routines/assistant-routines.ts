@@ -114,6 +114,7 @@ export function createAssistantRoutines(deps: {
           name: normalizeSessionTitle(words.name),
           instructions: words.instructions,
           replacesId,
+          overId: isDraft ? replaces : null,
         });
         // One draft at a time waits to take a routine's place.
         for (const { routine: earlier } of own) {

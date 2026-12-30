@@ -25,6 +25,7 @@ CREATE TABLE "person_routines" (
 	"instructions" text NOT NULL,
 	"asked_on" jsonb,
 	"replaces_id" uuid,
+	"came_of" text[],
 	"revision" integer DEFAULT 0 NOT NULL,
 	"schedule" jsonb NOT NULL,
 	"time_zone" text NOT NULL,
@@ -45,4 +46,5 @@ ALTER TABLE "person_routines" ADD CONSTRAINT "person_routines_assistant_fk" FORE
 CREATE UNIQUE INDEX "person_routine_runs_open_uniq" ON "person_routine_runs" USING btree ("routine_id") WHERE "person_routine_runs"."state" = 'open';--> statement-breakpoint
 CREATE UNIQUE INDEX "person_routine_runs_session_uniq" ON "person_routine_runs" USING btree ("session_id") WHERE "person_routine_runs"."session_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "person_routines_person_idx" ON "person_routines" USING btree ("agent_id","user_id");--> statement-breakpoint
+CREATE INDEX "person_routines_draft_came_of_idx" ON "person_routines" USING gin ("came_of") WHERE "person_routines"."state" = 'draft';--> statement-breakpoint
 CREATE INDEX "person_routines_due_idx" ON "person_routines" USING btree ("next_run_at") WHERE "person_routines"."state" = 'on' AND "person_routines"."next_run_at" IS NOT NULL;

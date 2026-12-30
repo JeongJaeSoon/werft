@@ -120,10 +120,17 @@ export interface PersonRoutineStore {
     input: PersonRoutineWords & { id: string; nextRunAt: number | null },
     audit: RoutineAudit,
   ): Promise<PersonRoutineChange>;
-  /** Keeps what the assistant wrote as a draft, which no pass runs. */
+  /**
+   * Keeps what the assistant wrote as a draft, which no pass runs. It goes with
+   * the messages it came of, and with those of the draft it is written over.
+   */
   draft(
     person: RoutinePerson,
-    input: PersonRoutineWords & { id: string; replacesId: string | null },
+    input: PersonRoutineWords & {
+      id: string;
+      replacesId: string | null;
+      overId?: string | null;
+    },
   ): Promise<PersonRoutineRecord>;
   /**
    * Starts a draft as `revision` shows it, or turns a paused one on again.

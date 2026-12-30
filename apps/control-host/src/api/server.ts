@@ -1590,11 +1590,7 @@ if (titleEgressUrl === null) {
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
 const slackDeps = { ...slackReads, slack: slackBotApi, access, consoleOrigin };
-const slackFiles = wireSlackTurns(
-  { ...slackDeps, secretKey },
-  checkpoints.outputs,
-  skillObjects,
-);
+const slackFiles = wireSlackTurns(slackDeps, checkpoints.outputs, skillObjects);
 const webReads = wireWebReads({
   ...slackReads,
   objectStoreUrl,
@@ -1671,10 +1667,7 @@ const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const conversationReadToolStore = createPostgresConversationReadToolStore(
-  db,
-  secretKey,
-);
+const readToolStore = createPostgresConversationReadToolStore(db, secretKey);
 const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackLookups,
@@ -1682,7 +1675,7 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   ...slackReads,
   tools,
   ...proposalStarts,
-  store: conversationReadToolStore,
+  store: readToolStore,
   slack: slackBotApi,
   door: slackChannelMembers,
   work: work.deps,
@@ -1699,7 +1692,7 @@ const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
   memory: agentMemory.conversationFolders,
-  earlierReads: conversationReadToolStore.earlierReads,
+  earlierReads: readToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   ...turnHandOut(db, conversationCallStore, fold),
   everyTurnTools: conversationReads.everyTurnTools,
@@ -1751,14 +1744,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(
-      db,
-      logger,
-      access,
-      authorization,
-      workspaceMcp,
-      secretKey,
-    ),
+    ...wireMcpEgress(slackReads, access, authorization, workspaceMcp),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
   },

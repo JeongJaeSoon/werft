@@ -19,9 +19,11 @@ import {
   agents,
   sessions,
   webAddresses,
+  webReadGrants,
   writtenWebAddresses,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { topicTurnAskedInDeleted } from "./asked-places.ts";
 import { isAssistantSession } from "./assistant-session.ts";
 import type { WebAddressKind } from "./schema-web-reads.ts";
 import {
@@ -30,10 +32,10 @@ import {
   webAddressDigester,
 } from "./web-address-key.ts";
 
-/** Whose addresses they are, and the session or topic they came up in. */
+/** Whose addresses they are, and the session or topic's turn they came up in. */
 type Place = { personId: string } & (
-  | { sessionId: string; topicId?: undefined }
-  | { topicId: string; sessionId?: undefined }
+  | { sessionId: string; topicId?: undefined; conversationTurnId?: undefined }
+  | { topicId: string; conversationTurnId: string; sessionId?: undefined }
 );
 
 /**
@@ -48,7 +50,12 @@ async function keep(
   place: Place,
   rows: readonly { kind: WebAddressKind; digest: Buffer }[],
 ): Promise<void> {
-  const sorted = [...rows].sort(
+  // What a session stopped on a deleted message still comes upon is not met.
+  const stopped =
+    place.sessionId !== undefined &&
+    (await stoppedOnDeleted(tx, place.sessionId));
+  const kept = stopped ? rows.filter(({ kind }) => kind !== "met") : rows;
+  const sorted = [...kept].sort(
     (a, b) =>
       a.kind.localeCompare(b.kind) || Buffer.compare(a.digest, b.digest),
   );
@@ -61,11 +68,23 @@ async function keep(
           personId: place.personId,
           sessionId: place.sessionId ?? null,
           topicId: place.topicId ?? null,
+          conversationTurnId: place.conversationTurnId ?? null,
           ...row,
         })),
       )
       .onConflictDoNothing();
   }
+}
+
+async function stoppedOnDeleted(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [session] = await tx
+    .select({ at: sessions.sourceDeletedAt })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return session != null && session.at !== null;
 }
 
 /** SQL: the topic of `w` is one the session was opened from, was gone on with from, or is the thread of. */
@@ -108,7 +127,7 @@ async function metAmong(
       FROM ${webAddresses} w
       WHERE w.person_id = ${place.personId}::uuid AND w.kind = 'met'
         AND w.digest = ANY(${hex([...byRow.keys()].map((one) => Buffer.from(one, "hex")))})
-        AND ${within}`),
+        AND ${within} AND NOT ${topicTurnAskedInDeleted(sql`w.conversation_turn_id`)}`),
   );
   return new Set(rows.flatMap((row) => byRow.get(row.digest) ?? []));
 }
@@ -452,6 +471,26 @@ async function drop(tx: Database, rows: SQL): Promise<number> {
 /** `drop` for the topics `topics` selects, with their words. */
 export const dropWebAddressesOfTopics = (tx: Database, topics: SQL) =>
   drop(tx, sql`w.topic_id IN (${topics})`);
+
+/** `drop` for what came up in the topics by a message that is deleted. */
+export const dropDeletedWebAddresses = (
+  tx: Database,
+  topicIds: readonly string[],
+) =>
+  drop(
+    tx,
+    sql`w.topic_id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
+      AND ${topicTurnAskedInDeleted(sql`w.conversation_turn_id`)}`,
+  );
+
+/** `drop` for a session that reads no more, with the pages it was let read. */
+export const dropWebReadsOfSession = (db: Database, sessionId: string) =>
+  db.transaction(async (tx) => {
+    await tx
+      .delete(webReadGrants)
+      .where(eq(webReadGrants.sessionId, sessionId));
+    await drop(tx, sql`w.session_id = ${sessionId}::uuid`);
+  });
 
 /** `drop` for a session, with its content. */
 export const dropWebAddressesOfSession = (db: Database, sessionId: string) =>

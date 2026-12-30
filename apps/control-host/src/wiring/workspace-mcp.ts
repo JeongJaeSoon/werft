@@ -29,19 +29,21 @@ export const wireAgentMcp = (
 
 /** Whose connection a call to a workspace server uses, and what it reads for that. */
 export function wireMcpEgress(
-  db: Database,
-  logger: StructuredLogger,
+  {
+    db,
+    logger,
+    secretKey,
+  }: { db: Database; logger: StructuredLogger; secretKey: SecretBox },
   access: Pick<
     ReturnType<typeof wireAuthorization>,
     "channelGuests" | "guestPauses"
   >,
   authorization: AuthorizationPolicy,
   { credentialFor }: Pick<WorkspaceMcpService, "credentialFor">,
-  box: SecretBox,
 ) {
   return {
     credentialFor,
-    store: createPostgresWorkspaceMcpEgressStore(db, box),
+    store: createPostgresWorkspaceMcpEgressStore(db, secretKey),
     confirms: {
       store: createPostgresMcpConfirmStore(db),
       authorization,

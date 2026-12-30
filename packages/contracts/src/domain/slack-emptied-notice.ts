@@ -276,6 +276,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineRunInterrupted: "routineRunStopped",
     routineRunTokenMax: "routineRunStopped",
     routineServerDown: "routineRunSkipped",
+    routineDraftsDeleted: "own",
     "schedule.routine_stopped": "routineStopped",
     "schedule.look_back": "followUpCancelled",
     followUpServerDown: "reminderSkipped",

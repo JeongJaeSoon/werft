@@ -18,6 +18,7 @@ export {
   openedByPersonRoutine,
   withPersonRoutine,
 } from "./person-routine-names.ts";
+export { deleteDraftsOf, draftCameOf } from "./person-routine-store.ts";
 export {
   createPostgresRoutineProposalStarts,
   expireRoutineProposalOf,

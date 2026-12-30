@@ -79,6 +79,12 @@ export const personRoutines = pgTable(
     replacesId: uuid("replaces_id").references(
       (): AnyPgColumn => personRoutines.id,
     ),
+    /**
+     * The Slack messages a draft goes with once one of them is deleted, each
+     * as `requestsBehind` names it. Null where the words are their person's:
+     * written by them, or a draft they saved changes to.
+     */
+    cameOf: text("came_of").array(),
     // Counts the saves, so one of an older read is refused.
     revision: integer().notNull().default(0),
     schedule: jsonb().$type<RoutineSchedule>().notNull(),
@@ -99,6 +105,9 @@ export const personRoutines = pgTable(
       foreignColumns: [agents.workspaceId, agents.id, agents.kind],
     }),
     index("person_routines_person_idx").on(table.agentId, table.userId),
+    index("person_routines_draft_came_of_idx")
+      .using("gin", table.cameOf)
+      .where(sql`${table.state} = 'draft'`),
     index("person_routines_due_idx")
       .on(table.nextRunAt)
       .where(sql`${table.state} = 'on' AND ${table.nextRunAt} IS NOT NULL`),

@@ -28,7 +28,7 @@ export const assistantKo = {
     "대화에서 “매일 아침 9시에 오늘 할 일 정리해 줘”처럼 말하면 비서가 초안을 씁니다.",
   "assistant.routines.drafts": "시작을 기다리는 루틴",
   "assistant.routines.draftsHow":
-    "비서가 쓴 초안입니다. 모두 읽고 시작을 누르면 그때부터 돕니다.",
+    "비서가 쓴 초안입니다. 모두 읽고 시작을 누르면 그때부터 돕니다. 초안을 만든 글을 삭제하면 초안도 삭제됩니다.",
   "assistant.routines.mine": "내 루틴",
   "assistant.routines.replaces":
     "시작하면 “{name}” 루틴이 이 내용으로 바뀝니다.",
@@ -118,7 +118,7 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
     "Say something like “Every morning at 9, sum up what I have to do” in the talk, and the assistant writes a draft.",
   "assistant.routines.drafts": "Waiting for you to start them",
   "assistant.routines.draftsHow":
-    "The assistant drafted these. Read all of it and press Start; it runs from then on.",
+    "The assistant drafted these. Read all of it and press Start; it runs from then on. A draft is deleted with the message it was made from.",
   "assistant.routines.mine": "My routines",
   "assistant.routines.replaces":
     "Starting it gives the routine “{name}” these words.",
@@ -212,7 +212,7 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
     "会話で「毎朝9時に今日やることをまとめて」のように話すと、アシスタントが下書きを作ります。",
   "assistant.routines.drafts": "開始を待っているルーティン",
   "assistant.routines.draftsHow":
-    "アシスタントが書いた下書きです。すべて読んで開始を押すと、そこから動きます。",
+    "アシスタントが書いた下書きです。すべて読んで開始を押すと、そこから動きます。もとになったメッセージを削除すると、下書きも削除されます。",
   "assistant.routines.mine": "自分のルーティン",
   "assistant.routines.replaces":
     "開始すると、ルーティン「{name}」がこの内容に変わります。",

@@ -45,6 +45,12 @@ export const webAddresses = pgTable(
     sessionId: uuid("session_id").references(() => sessions.id),
     /** No foreign key: `deleteTopicContents` takes these away with the rest. */
     topicId: uuid("topic_id"),
+    /**
+     * The topic's turn the address came up in: one row for each, as the
+     * address stays met by the others once the message of one is deleted. A
+     * session needs none, as it does no more work once one of its is.
+     */
+    conversationTurnId: uuid("conversation_turn_id"),
     kind: text().$type<WebAddressKind>().notNull(),
     digest: bytea().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -56,7 +62,7 @@ export const webAddresses = pgTable(
       .on(table.sessionId, table.kind, table.digest)
       .where(sql`${table.sessionId} IS NOT NULL`),
     uniqueIndex("web_addresses_topic_uniq")
-      .on(table.topicId, table.kind, table.digest)
+      .on(table.topicId, table.kind, table.digest, table.conversationTurnId)
       .where(sql`${table.topicId} IS NOT NULL`),
     index("web_addresses_person_idx").on(table.personId, table.digest),
     check(
@@ -65,7 +71,7 @@ export const webAddresses = pgTable(
     ),
     check(
       "web_addresses_place_check",
-      sql`num_nonnulls(${table.sessionId}, ${table.topicId}) = 1`,
+      sql`num_nonnulls(${table.sessionId}, ${table.topicId}) = 1 AND num_nulls(${table.topicId}, ${table.conversationTurnId}) <> 1`,
     ),
     check(
       "web_addresses_digest_check",
