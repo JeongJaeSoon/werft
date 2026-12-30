@@ -263,6 +263,9 @@ test("nor is one a search gives back that its own input held", async () => {
   await one.searched(`${A} https://other.example/`);
   expect(await one.met(A)).toBe(false);
   expect(await one.met("https://other.example/")).toBe(true);
+  const next = await session();
+  await next.searched(A);
+  expect(await next.met(A)).toBe(true);
 });
 
 test("nor one on a host, or with a value behind its ?, that went into a tool of the session", async () => {
@@ -275,10 +278,13 @@ test("nor one on a host, or with a value behind its ?, that went into a tool of 
   expect(await one.met(onHost)).toBe(false);
   expect(await one.met(withValue)).toBe(false);
   expect(await one.met(neither)).toBe(true);
-  // Another session put neither in.
+  // A search answers with pages it knows, and not with what it is given.
+  await one.searched(withValue);
+  expect(await one.met(withValue)).toBe(true);
+  // Another session put no value in; the host was the assistant's before.
   const next = await session();
   await next.answered(`${onHost} ${withValue}`);
-  expect(await next.met(onHost)).toBe(true);
+  expect(await next.met(onHost)).toBe(false);
   expect(await next.met(withValue)).toBe(true);
 });
 
@@ -373,13 +379,19 @@ test("a source an answer quotes may be met again in the next session", async () 
 test("[보안] what is kept is no address, and is not the same for two people", async () => {
   const digests = async () => {
     const one = await session(`read ${A}`);
-    await one.given({ note: "short" });
+    await one.given({ note: "short", made: "https://made.example/x" });
     const rows = await db
       .select()
       .from(webAddresses)
       .where(eq(webAddresses.personId, dm.userId));
-    expect(JSON.stringify(rows)).not.toContain("a.example");
-    return rows.map((row) => Buffer.from(row.digest).toString("hex"));
+    const shown = JSON.stringify(rows, (_, value) =>
+      typeof value === "bigint" ? String(value) : value,
+    );
+    expect(shown).not.toMatch(/(a|made)\.example/);
+    return rows.flatMap(({ digest, beginnings }) => [
+      Buffer.from(digest).toString("hex"),
+      ...(beginnings ?? []).map(String),
+    ]);
   };
   const first = await digests();
   dm = await world.person();
@@ -427,16 +439,20 @@ test("[보안] a session's and a talk's go when they are deleted, and of those t
           count(topic_id)::int AS of_topic
         FROM web_addresses WHERE person_id = ${dm.userId}::uuid`),
     )[0];
-  expect(await left()).toEqual({ of_session: 3, of_topic: 2 });
+  expect(await left()).toEqual({ of_session: 3, of_topic: 3 });
   await purge(one.sessionId);
-  expect(await left()).toEqual({ of_session: 0, of_topic: 2 });
+  expect(await left()).toEqual({ of_session: 0, of_topic: 3 });
   expect(await written()).toHaveLength(1);
   await deleteTalk();
   expect(await left()).toEqual({ of_session: 0, of_topic: 0 });
   const rows = await written();
   expect(rows).toHaveLength(2);
   for (const row of rows) {
-    expect(Object.keys(row).sort()).toEqual(["digest", "person_id"]);
+    expect(Object.keys(row).sort()).toEqual([
+      "beginnings",
+      "digest",
+      "person_id",
+    ]);
   }
 });
 
@@ -463,6 +479,37 @@ test("[보안] an address the assistant wrote in a deleted session or talk is me
   await others.answered(`${MADE} ${said}`);
   expect(await others.met(MADE)).toBe(true);
   expect(await others.met(said)).toBe(true);
+});
+
+const PART = "https://made.example/x";
+
+test.each([
+  ["the one that had met a part of it first", [true, false]],
+  ["the other first", [false, true]],
+])(
+  "[보안] of an address two deleted sessions wrote, all that was the assistant's in one stays: %s",
+  async (_, sessions) => {
+    for (const metPart of sessions) {
+      const one = await session();
+      if (metPart) await one.searched(PART);
+      await one.given({ note: MADE });
+      await purge(one.sessionId);
+    }
+    const next = await session();
+    await next.linked(PART);
+    expect(await next.met(PART)).toBe(false);
+  },
+);
+
+test("[보안] and so of one two answers of a deleted talk hold", async () => {
+  for (const text of ["and?", `see ${PART}`]) {
+    const { turnId } = await dm.writeOnWeb(text);
+    await keepAnsweredAddresses(db, testBox, turnId, `see ${MADE}`);
+  }
+  await deleteTalk();
+  const next = await session();
+  await next.linked(PART);
+  expect(await next.met(PART)).toBe(false);
 });
 
 test("[보안] what stays of deleted sessions goes with their person", async () => {
@@ -495,8 +542,8 @@ test("[보안] what stays of deleted sessions goes with the assistant, and nothi
     VALUES (${otherWorkspace}::uuid, ${`ws-${otherWorkspace}`}, 'other')`);
   const elsewhere = idOf(await person(db, otherWorkspace, "member"));
   await db.execute(sql`
-    INSERT INTO written_web_addresses (person_id, digest)
-    SELECT ${elsewhere}::uuid, digest FROM written_web_addresses
+    INSERT INTO written_web_addresses (person_id, digest, beginnings)
+    SELECT ${elsewhere}::uuid, digest, beginnings FROM written_web_addresses
     WHERE person_id = ${dm.userId}::uuid`);
   const agentId = randomUUID();
   await fixtureAgent(db, {

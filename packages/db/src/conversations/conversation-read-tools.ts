@@ -25,6 +25,7 @@ import {
   storedSourceSet,
   withDirectSources,
 } from "@werft-ai/platform";
+import { textsIn } from "@werft-ai/system/web-addresses";
 import { type SQL, sql } from "drizzle-orm";
 import {
   sessionVisibleTo,
@@ -381,8 +382,10 @@ export function createPostgresConversationReadToolStore(
                 SET state = 'voided_by_delete', ended_at = clock_timestamp()
                 WHERE id = ${turnId}::uuid`,
           );
-          if (state === "decided" && "body" in decision) {
-            await keepAnsweredAddresses(tx, box, turnId, decision.body);
+          // A draft and a brief are shown to the person as an answer is.
+          if (state === "decided") {
+            const { values } = textsIn(decision);
+            await keepAnsweredAddresses(tx, box, turnId, values.join("\n"));
           }
           // An introduction's tasks are its own row's, beside its words.
           if (state === "decided" && decision.tool === "introduce") {

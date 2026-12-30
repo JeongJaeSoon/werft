@@ -29,7 +29,7 @@ import {
   fromSessions,
   fromTurns,
   handedFilesOf,
-  keepSaidDigests,
+  keepSaid,
   type WebAddressBox,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -289,7 +289,7 @@ export function createPostgresSentFiles(
         const { sessionId } = turn;
         const personId = await assistantsPerson(tx, sessionId);
         if (personId !== null && addresses !== undefined) {
-          await keepSaidDigests(tx, box, { personId, sessionId }, addresses);
+          await keepSaid(tx, box, { personId, sessionId }, addresses);
         }
         const untold = personId !== null && addresses === undefined;
         for (const one of found) {

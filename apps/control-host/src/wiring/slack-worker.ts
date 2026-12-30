@@ -13,6 +13,7 @@ import {
   type SessionService,
   type SurfaceBindingStore,
   type SurfaceCardSettleStore,
+  type SurfacePostedWords,
 } from "@werft-ai/platform";
 import {
   type CodeChannelGate,
@@ -307,7 +308,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
 
 export interface SlackOutboundDeps {
   /** Reads what the line under an agent's post says. */
-  posts: Param<typeof createSlackPostFoot>["posts"];
+  posts: Param<typeof createSlackPostFoot>["posts"] & SurfacePostedWords;
   apiUrl: string;
   /** What the delivery's Slack calls send through; the global fetch when unset. */
   fetch?: typeof fetch;
@@ -341,6 +342,7 @@ export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
     delivery: createRowDelivery({
       slack: api,
       logger,
+      words: posts,
       foot,
       botToken,
       consoleOrigin: deps.consoleOrigin,

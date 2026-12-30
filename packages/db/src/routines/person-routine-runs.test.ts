@@ -484,3 +484,51 @@ test("[보안] an address in the instructions is its person's word, in each run'
     ),
   ).toBe(false);
 });
+
+describe("the line of a run", () => {
+  const slackOf = async ({ userId }: Dm) =>
+    rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT external_user_id AS id FROM linked_accounts
+        WHERE user_id = ${userId}::uuid AND status = 'active'`),
+    )[0]?.id;
+  const channels = async () =>
+    rowsOf<{ channel_id: string }>(
+      await db.execute(sql`
+        SELECT channel_id FROM slack_outbox
+        WHERE workspace_id = ${world.workspaceId}::uuid ORDER BY seq`),
+    ).map((row) => row.channel_id);
+
+  test("goes to its own person's DM, whoever linked an account before", async () => {
+    await person();
+    const mine = await person();
+    await routines.made(mine);
+    await pass();
+    expect(await channels()).toEqual([`D${await slackOf(mine)}`]);
+  });
+
+  test("goes nowhere for a person whose account is linked no more", async () => {
+    const mine = await person();
+    await db.execute(sql`
+      UPDATE linked_accounts SET status = 'revoked', revoked_at = now(),
+        revoked_reason = 'unlinked'
+      WHERE user_id = ${mine.userId}::uuid`);
+    await routines.made(mine);
+    await pass();
+    expect(await channels()).toEqual([]);
+  });
+
+  test("opens no session once its person paused the routine", async () => {
+    const mine = await person();
+    const routine = await routines.made(mine);
+    await pass();
+    await routines.store.pause(
+      routines.personOf(mine),
+      routine.id,
+      routines.auditOf(mine),
+    );
+    await delivered();
+    await pass();
+    expect((await runs(routine.id))[0]?.sessionId ?? null).toBeNull();
+  });
+});

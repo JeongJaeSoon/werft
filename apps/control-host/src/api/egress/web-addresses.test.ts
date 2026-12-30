@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import type { AssistantWebAddresses } from "@werft-ai/platform";
-import {
-  givenDigests,
-  webAddressDigests,
-} from "@werft-ai/system/web-addresses";
+import { givenDigests } from "@werft-ai/system/web-addresses";
 import { createEgressAuthorizer } from "./egress-authorizer.ts";
 
 const bearer = crypto.randomUUID();
@@ -49,7 +46,7 @@ test("what an answer held is kept for the session the grant was for", async () =
   const report = {
     source: "search",
     given: givenDigests({ query: "page" }),
-    found: [webAddressDigests(PAGE)],
+    found: [PAGE],
   };
   const keepFound = async (input: Kept) => void kept.push(input);
   const ref = Buffer.from(JSON.stringify(SESSION)).toString("base64url");
@@ -63,22 +60,26 @@ test("what an answer held is kept for the session the grant was for", async () =
     { sessionId: SESSION.session_id, ...report } as Kept,
     { sessionId: SESSION.session_id, ...report } as Kept,
   ]);
-  // An API from before keeps none, and an address itself is no digest.
+  // An API from before keeps none, and what is no address is refused.
   expect(
     (await asked("/web-addresses", { ...SESSION, ...report })).status,
   ).toBe(404);
-  const plain = { ...SESSION, source: "tool", found: [{ exact: PAGE }] };
-  expect((await asked("/web-addresses", plain, { keepFound })).status).toBe(
-    400,
-  );
+  for (const wrong of [
+    "page.example",
+    `${PAGE}&more=${"1".repeat(4_096)}`,
+    { exact: PAGE },
+  ]) {
+    const body = { ...SESSION, source: "tool", found: [wrong] };
+    const { status } = await asked("/web-addresses", body, { keepFound });
+    expect(status).toBe(400);
+  }
   expect(kept).toHaveLength(2);
 });
 
-test("[보안] a report that cannot be kept fails, and no digest is logged", async () => {
-  const found = [webAddressDigests(PAGE)];
+test("[보안] a report that cannot be kept fails, and no address is logged", async () => {
   const { status, logged } = await asked(
     "/web-addresses",
-    { ...SESSION, source: "tool", found },
+    { ...SESSION, source: "tool", found: [PAGE] },
     {
       keepFound: async () => {
         throw new Error("the database is away");
@@ -87,9 +88,7 @@ test("[보안] a report that cannot be kept fails, and no digest is logged", asy
   );
   expect(status).toBeGreaterThanOrEqual(500);
   expect(logged).not.toBe("[]");
-  for (const digest of [found[0]?.exact, found[0]?.loose, found[0]?.host]) {
-    expect(logged).not.toContain(digest);
-  }
+  expect(logged).not.toContain("page.example");
 });
 
 test("a call says what goes into its tool, however much that is", async () => {

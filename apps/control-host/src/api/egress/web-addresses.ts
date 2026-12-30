@@ -5,8 +5,8 @@ import { problem } from "./http.ts";
 
 /**
  * Where the egress proxy tells of the web addresses in an answer whose grant
- * said to (`notes_addresses`), before it hands the answer on. Digests alone:
- * neither they nor the body goes to a log.
+ * said to (`notes_addresses`), before it hands the answer on. Neither an
+ * address nor the body goes to a log.
  */
 export const EGRESS_WEB_ADDRESSES_PATH = "/web-addresses";
 
@@ -14,12 +14,12 @@ export const EGRESS_WEB_ADDRESSES_PATH = "/web-addresses";
 export const MAX_DIGESTS_BODY_BYTES = 1024 * 1024;
 
 const digest = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const address = { exact: digest, loose: digest, host: digest };
+const address = z.string().max(4_096).refine(URL.canParse);
 
 /** What goes into a tool, as `givenDigests` of `@werft-ai/system` makes it. */
 export const givenSchema = z
   .object({
-    addresses: z.array(z.object(address).strict()),
+    addresses: z.array(address),
     values: z.array(digest),
   })
   .strict();
@@ -32,9 +32,7 @@ const reportSchema = z.preprocess(
       attempt_id: z.string().min(1).max(256),
       source: z.enum(["search", "tool"]),
       given: givenSchema.optional(),
-      found: z.array(
-        z.object({ ...address, values: z.array(digest) }).strict(),
-      ),
+      found: z.array(address),
     })
     .strict(),
 );

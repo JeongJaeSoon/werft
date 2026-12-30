@@ -1,12 +1,9 @@
-import type {
-  GivenDigests,
-  WebAddressDigests,
-} from "@werft-ai/system/web-addresses";
+import type { GivenDigests } from "@werft-ai/system/web-addresses";
 
 /**
- * What the egress proxy tells of the web addresses in an assistant's session:
- * digests alone, which are logged and shown nowhere. Of any other session
- * nothing is kept.
+ * What the egress proxy tells of the web addresses in an assistant's session.
+ * They are logged and shown nowhere, and kept as digests alone. Of any other
+ * session nothing is kept.
  */
 export interface AssistantWebAddresses {
   /** What the assistant puts into a tool, kept before the tool runs. */
@@ -19,6 +16,6 @@ export interface AssistantWebAddresses {
     sessionId: string;
     source: "search" | "tool";
     given?: GivenDigests | undefined;
-    found: readonly WebAddressDigests[];
+    found: readonly string[];
   }): Promise<void>;
 }

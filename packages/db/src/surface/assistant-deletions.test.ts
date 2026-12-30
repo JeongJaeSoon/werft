@@ -25,6 +25,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { keepAskedAddresses } from "../conversations/assistant-words.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresSessionPurge } from "../index.ts";
+import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresAssistantRoutineCalls } from "../routines/assistant-routine-calls.ts";
 import * as schema from "../schema.ts";
@@ -34,14 +36,19 @@ import {
   keepMetAddresses,
   sessionMetAddress,
 } from "../sessions/web-addresses.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { callGateway } from "../testing/assistant-calls.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { idOf, person } from "../testing/people.ts";
 import { personRoutines } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
 import { testBox } from "../testing/web-address-key.ts";
+import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { requestsBehind } from "./file-origins.ts";
+import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 let client: PGlite;
@@ -145,6 +152,12 @@ const own = async (of = dm) =>
   (await routines.store.ofPerson(routines.personOf(of)))
     .map(({ routine }) => routine.name)
     .sort();
+const place = (sessionId: string) => ({
+  personId: dm.userId as string,
+  sessionId,
+});
+const met = (sessionId: string, address = A) =>
+  sessionMetAddress(db, testBox, place(sessionId), address);
 const told = async () =>
   (await dm.posted())
     .filter(({ kind }) => kind === "routine_notice")
@@ -394,12 +407,6 @@ describe("a routine's draft", () => {
 });
 
 describe("a web address", () => {
-  const place = (sessionId: string) => ({
-    personId: dm.userId as string,
-    sessionId,
-  });
-  const met = (sessionId: string, address = A) =>
-    sessionMetAddress(db, testBox, place(sessionId), address);
   const kept = async () =>
     (
       await db
@@ -542,9 +549,321 @@ describe("a web address", () => {
     expect(await met(first.sessionId, "https://found.example/")).toBe(false);
     // What it gave a tool is kept: that is never read by.
     await keepGivenOfSession(db, testBox, first.sessionId, {
-      addresses: [webAddressDigests("https://given.example/")],
+      addresses: ["https://given.example/"],
       values: [],
     });
     expect(await kept()).toContain("given");
   });
+});
+
+/** The same as asked(), before Slack has the message. */
+const unmirrored = (text = "a routine") => work.askedFor(dm, text);
+describe("what is made before Slack has the message", () => {
+  test("a draft goes once the message is there and deleted", async () => {
+    const opened = await unmirrored();
+    const at = await working(opened.sessionId);
+    await at.in(1);
+    await at.draft("Morning");
+    const { ts } = await dm.mirrored(opened.messageId);
+    expect(await requestsBehind(db, opened.sessionId, 1)).toEqual([
+      `${dm.place.teamId}/${dm.place.channelId}/${ts}`,
+    ]);
+    await deleted(ts);
+    expect(await own()).toEqual([]);
+    expect(await told()).toHaveLength(1);
+  });
+
+  test("a draft of a later message", async () => {
+    const first = await asked();
+    const at = await working(first.sessionId);
+    const { receipt, turnId } = await dm.writeOnWeb("and this");
+    await dm.askedForWork(turnId, first.sessionId);
+    await work.effects(dm).route(turnId);
+    await at.in(2);
+    await at.draft("second");
+    const { ts } = await dm.mirrored(receipt.inputId);
+    await deleted(ts);
+    expect(await own()).toEqual([]);
+  });
+
+  test("a draft it wrote over", async () => {
+    const first = await asked();
+    const at = await working(first.sessionId);
+    await at.in(1);
+    const id = await at.draft("first");
+    const second = await unmirrored("change it");
+    const then = await working(second.sessionId);
+    await then.in(1);
+    await then.draft("second", id);
+    const { ts } = await dm.mirrored(second.messageId);
+    await deleted(ts);
+    expect(await own()).toEqual([]);
+  });
+
+  test("a draft whose time it changed", async () => {
+    const first = await asked();
+    const at = await working(first.sessionId);
+    await at.in(1);
+    const id = await at.draft("first");
+    const second = await unmirrored("an hour later");
+    const then = await working(second.sessionId);
+    await then.in(1);
+    await tools.reschedule(then.call, id, {
+      schedule: WORDS.schedule,
+      time_zone: "Asia/Tokyo",
+    });
+    const { ts } = await dm.mirrored(second.messageId);
+    await deleted(ts);
+    expect(await own()).toEqual([]);
+  });
+
+  test("its addresses, those its session found, and its reads", async () => {
+    const first = await unmirrored(`read ${A}`);
+    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
+      webAddressDigests("https://found.example/"),
+    ]);
+    await db.insert(webReadGrants).values({
+      tokenHash: Buffer.from(randomUUID()),
+      sessionId: first.sessionId,
+      attemptId: "a",
+      address: A,
+      network: "public",
+      expiresAt: new Date(Date.now() + 30_000),
+    });
+    const { ts } = await dm.mirrored(first.messageId);
+    expect(await met(first.sessionId)).toBe(true);
+    await deleted(ts);
+    const second = await asked("and then?");
+    expect(await met(second.sessionId)).toBe(false);
+    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    const left = await db
+      .select()
+      .from(webAddresses)
+      .where(eq(webAddresses.personId, dm.userId));
+    expect(left).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(webReadGrants)
+        .where(eq(webReadGrants.sessionId, first.sessionId)),
+    ).toEqual([]);
+    const [s] = await db
+      .select()
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, first.sessionId as never));
+    expect(s?.sourceDeletedAt).not.toBeNull();
+  });
+});
+
+describe("a deletion told before the message's place is known", () => {
+  const early = async (messageId: string) => {
+    const ts = world.nextTs();
+    await deleted(ts);
+    const [inst] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT id FROM slack_installations WHERE team_id = ${dm.place.teamId}`),
+    );
+    await db.transaction((tx) =>
+      mirrorPosted(
+        tx,
+        {
+          workspaceId: world.workspaceId,
+          inputId: messageId as never,
+          installationId: inst?.id as string,
+          channelId: dm.place.channelId,
+          threadTs: "",
+        },
+        ts,
+      ),
+    );
+    return ts;
+  };
+  test("takes the draft, and tells its person once", async () => {
+    const first = await unmirrored();
+    const at = await working(first.sessionId);
+    await at.in(1);
+    await at.draft("Morning");
+    const ts = await early(first.messageId);
+    expect(await own()).toEqual([]);
+    await deleted(ts);
+    expect(await told()).toHaveLength(1);
+  });
+  test("takes its address, for whatever is asked next", async () => {
+    const first = await unmirrored(`read ${A}`);
+    await early(first.messageId);
+    expect(
+      await db
+        .select({ kind: webAddresses.kind })
+        .from(webAddresses)
+        .where(eq(webAddresses.personId, dm.userId)),
+    ).toEqual([]);
+    const second = await asked("and then?");
+    expect(await met(second.sessionId)).toBe(false);
+  });
+  test("takes what its session found", async () => {
+    const first = await unmirrored(`read ${A}`);
+    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
+      webAddressDigests("https://found.example/"),
+    ]);
+    const found = await db
+      .select()
+      .from(webAddresses)
+      .where(eq(webAddresses.sessionId, first.sessionId));
+    await early(first.messageId);
+    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+    // Nor is what it still comes upon kept.
+    await keepMetAddresses(db, testBox, place(first.sessionId), "search", [
+      webAddressDigests("https://found.example/"),
+    ]);
+    expect(
+      await db
+        .select({ kind: webAddresses.kind })
+        .from(webAddresses)
+        .where(eq(webAddresses.sessionId, first.sessionId)),
+    ).toEqual([]);
+    // Nor read, if one was on its way in meanwhile.
+    await db.insert(webAddresses).values(found);
+    expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+  });
+});
+
+test("a person who linked another Slack account since is told nothing in the DM before", async () => {
+  const { sessionId, ts } = await asked();
+  const at = await working(sessionId);
+  await at.in(1);
+  await at.draft("Morning");
+  await db.execute(sql`
+    UPDATE linked_accounts SET status = 'revoked', revoked_at = now(), revoked_reason = 'unlinked'
+    WHERE user_id = ${dm.userId}::uuid AND provider = 'slack'`);
+  await db.execute(sql`
+    INSERT INTO linked_accounts
+    SELECT (jsonb_populate_record(la, jsonb_build_object(
+      'id', gen_random_uuid(), 'status', 'active', 'revoked_at', NULL, 'revoked_reason', NULL, 'external_user_id', 'UNEWACCOUNT',
+      'created_at', now() + interval '1 hour',
+      'linked_at', now() + interval '1 hour',
+      'verified_at', now() + interval '1 hour'))).*
+    FROM linked_accounts la
+    WHERE la.user_id = ${dm.userId}::uuid AND la.provider = 'slack'`);
+  await deleted(ts);
+  expect(await own()).toEqual([]);
+  expect(await told()).toEqual([]);
+});
+
+describe("a conversation an owner deletes for good", () => {
+  const topicOf = async (inputId: string) => {
+    const [row] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        SELECT topic_id::text AS id FROM conversation_inputs
+        WHERE id = ${inputId}::uuid`),
+    );
+    if (row === undefined) throw new Error("no message");
+    return row.id;
+  };
+  /** Hides the thread's conversation, and carries its deletion out. */
+  async function deletedForGood(topicId: string, sessionId: string) {
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.sessionId, sessionId));
+    await db.execute(sql`
+      UPDATE worker_launches SET slot_released_at = now()
+      WHERE session_id = ${sessionId}::uuid`);
+    const owner = await person(db, world.workspaceId, "owner");
+    await markDeletionsReplayed(db, await servedBy(db));
+    const hidden = await createPostgresConversationHiding(db, "disabled").hide({
+      workspaceId: world.workspaceId,
+      userId: idOf(owner),
+      viewer: { userId: idOf(owner), apiKeyId: null, agentIds: [] },
+      all: true,
+      principal: owner,
+      receiptId: randomUUID(),
+      ref: { by: "id", id: topicId },
+      reason: "sensitive",
+      keep: [],
+    });
+    if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+    await db.execute(sql`
+      UPDATE hidden_conversations SET state = 'delete_scheduled',
+        delete_after = now() - interval '1 second',
+        delete_reason = 'personal_data',
+        delete_by_user_id = ${idOf(owner)}::uuid
+      WHERE id = ${hidden.hiddenId}::uuid`);
+    const deletion = createPostgresConversationDeletion(db, "disabled");
+    const purge = createPostgresSessionPurge(db, "disabled");
+    const pass = () =>
+      deletion.run((error) => {
+        throw error;
+      });
+    await pass();
+    for (const claim of (await purge.claim()).claimed) {
+      await purge.finish(claim, {
+        rows: await purge.rows(claim.sessionId),
+        objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
+      });
+    }
+    await pass();
+    const [row] = rowsOf<{ state: string }>(
+      await db.execute(sql`
+        SELECT state FROM hidden_conversations
+        WHERE id = ${hidden.hiddenId}::uuid`),
+    );
+    expect(row?.state).toBe("deleted");
+  }
+
+  test.each(["in Slack", "not in Slack yet"])(
+    "takes the drafts its person left as they were, with its message %s, and its addresses, and tells them once",
+    async (where) => {
+      // Where the person's DM is, is known from what it has already.
+      await asked("hello");
+      const text = `read ${A}`;
+      const mirrored = where === "in Slack";
+      const first = await (mirrored ? asked(text) : unmirrored(text));
+      const at = await working(first.sessionId);
+      await at.in(1);
+      const { store, personOf, auditOf } = routines;
+      await at.draft("untouched");
+      await at.draft("untouched too");
+      const saved = await at.draft("saved");
+      const found = await store.find(personOf(dm), saved);
+      if (found === null) throw new Error("no draft");
+      await store.save(
+        personOf(dm),
+        saved,
+        { ...found.routine, name: "Mine", nextRunAt: null },
+        auditOf(dm),
+      );
+      await store.start(
+        personOf(dm),
+        await at.draft("started"),
+        { revision: 0, nextRunAt: Date.now() + 86_400_000 },
+        auditOf(dm),
+      );
+      const other = await (mirrored
+        ? asked("another one")
+        : unmirrored("another one"));
+      const beside = await working(other.sessionId);
+      await beside.in(1);
+      await beside.draft("of another thread");
+      const talk = await topicOf(first.messageId);
+      for (const { sessionId } of [first, other]) {
+        await keepMetAddresses(db, testBox, place(sessionId), "search", [
+          webAddressDigests("https://found.example/"),
+        ]);
+      }
+
+      await deletedForGood(first.topicId, first.sessionId);
+      expect(await own()).toEqual(["Mine", "of another thread", "started"]);
+      expect(await told()).toHaveLength(1);
+      expect(await met(first.sessionId, "https://found.example/")).toBe(false);
+      expect(await met(other.sessionId, "https://found.example/")).toBe(true);
+      // The message itself is in the talk, which is there yet.
+      expect(await met(other.sessionId)).toBe(true);
+
+      await deletedForGood(talk, other.sessionId);
+      expect(await own()).toEqual(["Mine", "started"]);
+      expect(await told()).toHaveLength(2);
+      const next = await asked("and then?");
+      expect(await met(next.sessionId)).toBe(false);
+    },
+  );
 });

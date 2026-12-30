@@ -111,7 +111,11 @@ test("[보안] whoever reads the rows alone cannot check a guessed address, in a
   const one = await session();
   await one.given();
   const live = await db
-    .select({ digest: webAddresses.digest, kind: webAddresses.kind })
+    .select({
+      digest: webAddresses.digest,
+      beginnings: webAddresses.beginnings,
+      kind: webAddresses.kind,
+    })
     .from(webAddresses)
     .where(eq(webAddresses.personId, dm.userId));
   expect(new Set(live.map(({ kind }) => kind))).toEqual(
@@ -119,31 +123,52 @@ test("[보안] whoever reads the rows alone cannot check a guessed address, in a
   );
   await purge(one.place.sessionId);
   const left = await db
-    .select({ digest: writtenWebAddresses.digest })
+    .select({
+      digest: writtenWebAddresses.digest,
+      beginnings: writtenWebAddresses.beginnings,
+    })
     .from(writtenWebAddresses)
     .where(eq(writtenWebAddresses.personId, dm.userId));
   expect(left).toHaveLength(1);
-  const kept = [...live, ...left].map(({ digest }) => hexOf(digest));
+  const kept = [...live, ...left].flatMap(({ digest, beginnings }) => [
+    hexOf(digest).slice(0, 16),
+    ...(beginnings ?? []).map((one) =>
+      BigInt.asUintN(64, one).toString(16).padStart(16, "0"),
+    ),
+  ]);
 
   const guessed = [ASKED, MADE]
     .flatMap((address) => {
-      const { exact, loose, host } = webAddressDigests(address);
-      return [exact, loose, host];
+      const { exact, letters, host } = webAddressDigests(address);
+      const root = webAddressDigests(new URL("/", address).href).exact;
+      return [
+        exact,
+        host,
+        `host ${root}`,
+        `host ${new URL(address).host}`,
+      ].concat(Array.from(letters, (_, at) => letters.slice(0, at + 1)));
     })
     .concat(givenDigests({ note: MADE }).values);
   const plain = guessed.flatMap((digest) => [
-    digest,
+    Buffer.from(digest, "base64url").toString("hex").slice(0, 16),
+    createHash("sha256").update(digest).digest("hex").slice(0, 16),
     ...[one.place.personId, one.place.sessionId].map((salt) =>
-      createHash("sha256").update(`${salt}\n${digest}`).digest("hex"),
+      createHash("sha256")
+        .update(`${salt}\n${digest}`)
+        .digest("hex")
+        .slice(0, 16),
     ),
   ]);
   expect(kept.filter((digest) => plain.includes(digest))).toEqual([]);
   // With the key, the same guesses are found.
   const digester = await webAddressDigester(db, testBox);
-  const keyed = guessed.flatMap((digest) => [
-    hexOf(digester.ofPerson(one.place, digest)),
-    hexOf(digester.ofSession(one.place.sessionId, digest)),
-  ]);
+  const keyed = guessed
+    .flatMap((digest) => [
+      digester.ofPerson(one.place, digest),
+      digester.ofSession(one.place.sessionId, digest),
+      ...digester.beginnings(one.place, digest).slice(-1),
+    ])
+    .map((digest) => hexOf(digest).slice(0, 16));
   expect(kept.filter((digest) => keyed.includes(digest))).toEqual(kept);
 });
 

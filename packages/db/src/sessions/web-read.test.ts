@@ -243,6 +243,27 @@ test("[보안] what the assistant put in an allowed address does not come back a
   }
 });
 
+test("[보안] nor does what it put behind an allowed address's ? as a link of the page", async () => {
+  await row(OPEN);
+  const one = await working("look", {
+    [OPEN]: html('<p><a href="https://v.example/?k=mine">b</a></p>'),
+  });
+  await one.read(OPEN);
+  expect(await one.met("https://v.example/?k=mine")).toBe(false);
+});
+
+test("[보안] nor as a link of the page that address leads on to", async () => {
+  await row(OPEN);
+  const on = "https://on.example/";
+  const one = await working("look", {
+    [OPEN]: redirect(on),
+    [on]: html('<p><a href="https://v.example/?k=mine">b</a></p>'),
+  });
+  await one.read(OPEN);
+  expect(one.reached).toEqual([OPEN, on]);
+  expect(await one.met("https://v.example/?k=mine")).toBe(false);
+});
+
 test("[보안] a redirect is judged as an address of its own", async () => {
   await row("https://shut.example/", { kind: "block" });
   await row(OPEN);

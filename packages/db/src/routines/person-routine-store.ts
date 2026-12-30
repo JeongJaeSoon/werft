@@ -213,6 +213,48 @@ async function recordResult(
   );
 }
 
+/** How `came_of` names the turn of a session that wrote a draft. */
+export const draftedIn = (sessionId: string, turn: number) =>
+  `session:${sessionId}:${turn}`;
+
+/**
+ * Has each draft of the person the message is from, who had it in their talk
+ * with the assistant, go with it too when it came of it: `behind` says by
+ * which messages a session's turn was asked, as known by now.
+ */
+export async function placeDraftsOf(
+  tx: Database,
+  inputId: string,
+  behind: (sessionId: string, turn: number) => Promise<readonly string[]>,
+): Promise<void> {
+  const drafts = rowsOf<{ id: string; came_of: string[] }>(
+    await tx.execute(sql`
+      SELECT r.id, r.came_of FROM person_routines r
+      WHERE r.state = 'draft' AND r.came_of IS NOT NULL
+        AND (r.agent_id, r.user_id) IN (
+          SELECT i.agent_id, c.person_user_id FROM conversation_inputs i
+          JOIN conversation_topics tp ON tp.id = i.topic_id
+          JOIN conversations c ON c.id = tp.conversation_id
+          WHERE i.id = ${inputId}::uuid)
+      ORDER BY r.id FOR UPDATE`),
+  );
+  for (const { id, came_of: cameOf } of drafts) {
+    const places = new Set(cameOf);
+    for (const one of cameOf) {
+      const [kind, sessionId = "", turn] = one.split(":");
+      if (kind !== "session") continue;
+      for (const place of await behind(sessionId, Number(turn))) {
+        places.add(place);
+      }
+    }
+    if (places.size === new Set(cameOf).size) continue;
+    await tx.execute(sql`
+      UPDATE person_routines SET came_of = ARRAY(
+        SELECT jsonb_array_elements_text(${JSON.stringify([...places])}::jsonb))
+      WHERE id = ${id}::uuid`);
+  }
+}
+
 /** SQL: a draft waits that goes with the message once it is deleted. */
 export const draftCameOf = (mark: {
   workspaceId: SQL;
@@ -229,17 +271,43 @@ export const draftCameOf = (mark: {
  * Deletes the drafts that came of the message, but for those their person
  * saved. Answers whose they were, each once.
  */
-export async function deleteDraftsOf(
+export const deleteDraftsOf = (
   tx: Database,
   workspaceId: string,
   place: string,
+) => deleteDrafts(tx, workspaceId, sql`came_of @> ARRAY[${place}::text]`);
+
+/** As `deleteDraftsOf`, of the messages in the topics and of the sessions. */
+export const deleteDraftsOfTopics = (
+  tx: Database,
+  workspaceId: string,
+  topics: SQL,
+  sessionIds: readonly string[],
+) =>
+  deleteDrafts(
+    tx,
+    workspaceId,
+    sql`EXISTS (
+      SELECT 1 FROM unnest(came_of) AS o(source)
+      WHERE (split_part(o.source, ':', 1) = 'session'
+          AND split_part(o.source, ':', 2)
+            = ANY(${`{${sessionIds.join(",")}}`}::text[]))
+        OR o.source IN (
+          SELECT i.slack_team_id || '/' || i.slack_channel_id || '/' || i.slack_ts
+          FROM conversation_inputs i WHERE i.topic_id IN (${topics})))`,
+  );
+
+async function deleteDrafts(
+  tx: Database,
+  workspaceId: string,
+  of: SQL,
 ): Promise<RoutinePerson[]> {
   const people = rowsOf<Pick<RoutineRow, "agent_id" | "user_id">>(
     await tx.execute(sql`
       WITH gone AS (
         UPDATE person_routines SET ${deletedSet}
         WHERE workspace_id = ${workspaceId}::uuid AND state = 'draft'
-          AND came_of @> ARRAY[${place}::text]
+          AND ${of}
         RETURNING agent_id, user_id)
       SELECT DISTINCT agent_id, user_id FROM gone ORDER BY 1, 2`),
   );

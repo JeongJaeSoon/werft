@@ -1027,6 +1027,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "session_stops.running_turn_id",
         "sessions.claude_session_id",
         "slack_outbox.conversation_turn_id",
+        "web_addresses.conversation_turn_id",
       ].sort(),
     );
   });

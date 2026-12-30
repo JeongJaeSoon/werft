@@ -314,6 +314,46 @@ describe("a session of the assistant", () => {
   });
 });
 
+test("[보안] a session of the assistant is read with its person's own key, and with nobody else's, an owner's included", async () => {
+  const dm = await world.person();
+  const sessionId = await asked(dm);
+  const keyOf = async (creatorId: string) => {
+    const keyId = randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: world.workspaceId,
+      workspaceId: world.workspaceId,
+      kind: "personal",
+      name: "key",
+      scopes: ["sessions:read"],
+      createdByUserId: creatorId,
+    });
+    return callerFor(
+      {
+        kind: "api_key",
+        id: keyId,
+        owner_id: world.workspaceId,
+        workspace_id: world.workspaceId,
+        scopes: ["sessions:read"],
+      },
+      { kind: "api" },
+      randomUUID(),
+      { creatorId, kind: "personal" },
+    );
+  };
+  const owner = await person(db, world.workspaceId, "owner");
+  const colleague = await world.person();
+  expect(await may(await keyOf(dm.userId), "session.read", sessionId)).toBe(
+    "ok",
+  );
+  for (const other of [colleague.userId, idOf(owner)]) {
+    expect(await may(await keyOf(other), "session.read", sessionId)).toBe(
+      "not_found",
+    );
+  }
+});
+
 describe("the assistant and other agents", () => {
   test("a turn of the assistant hands no work on, and an agent's may", async () => {
     const turnOf = async (of: typeof world) => {

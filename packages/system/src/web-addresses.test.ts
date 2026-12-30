@@ -105,16 +105,16 @@ test("a JSON value is read to its end, and JSON in its texts too", () => {
 describe("what an address is compared by", () => {
   const of = (address: string) => webAddressDigests(address);
 
-  test("exact is to the character, loose passes over escapes and case", () => {
+  test("exact is to the character, letters pass over escapes and case", () => {
     const one = of("https://a.example/p?q=Quarterly%20numbers");
     for (const other of [
       "https://a.example/p?q=quarterly+numbers",
       "https://a.example/P?q=quarterly%2520numbers",
     ]) {
       expect(of(other).exact).not.toBe(one.exact);
-      expect(of(other).loose).toBe(one.loose);
+      expect(of(other).letters).toBe(one.letters);
     }
-    expect(of("https://a.example/p?q=quarterly").loose).not.toBe(one.loose);
+    expect(of("https://a.example/p?q=quarterly").letters).not.toBe(one.letters);
   });
 
   test("a value put into a tool is the one behind an address's ?", () => {
@@ -134,9 +134,65 @@ describe("what an address is compared by", () => {
       { text: "keep a.example/b?c=1, for later" },
       { fields: { "https://a.example/b?c=1": true } },
     ]) {
-      const { addresses } = givenDigests(input);
-      expect(addresses.map(({ exact }) => exact)).toContain(of(address).exact);
-      expect(addresses.map(({ host }) => host)).toContain(of(address).host);
+      expect(givenDigests(input).addresses).toEqual([address]);
     }
   });
+});
+
+describe("a long text", () => {
+  const LONG = 200_000;
+  test.each([
+    ...[..."()[].,;:!?*_~`'\"<>\\/=&#%@-+|{}a0가。）\n "],
+    "&amp;",
+    "%25",
+    "%2F",
+    "a.",
+    "http://",
+    "https://a.example/",
+    "&#47;",
+  ])("of %j is read in time its length alone sets", (one) => {
+    const run = one.repeat(LONG / one.length);
+    for (const text of [run, `https://a.example/${run}`]) {
+      const from = performance.now();
+      webAddressesIn(text, { bare: true });
+      writtenAddressesIn([text]);
+      expect(performance.now() - from).toBeLessThan(2_000);
+    }
+  });
+});
+
+test("an address run together with the next is read apart, and one in another's path or query with it", () => {
+  const [one, two] = ["https://a.example/x", "https://b.example/y"];
+  expect([...webAddressesIn(`[${one}](${one})[z](${two})`)].sort()).toContain(
+    two,
+  );
+  expect(webAddressesIn(`${one}](edited)`)).toContain(one);
+  expect([...webAddressesIn(`${one}/${two}?to=${two}`)]).toEqual([
+    `${one}/${two}?to=${two}`,
+  ]);
+});
+
+test("what the assistant wrote holds an address within another's value, whole, and no part of one alone", () => {
+  const to = "https://b.example/y?z=1";
+  const written = (text: string) => [...writtenAddressesIn([text])].sort();
+  expect(written(`see ${to} now`)).toEqual([to]);
+  for (const inside of [to, encodeURIComponent(to), "b.example/y?z=1"]) {
+    const address = `https://a.example/?to=${inside}`;
+    expect(written(address)).toEqual([address, to]);
+  }
+  expect(written("https://a.example/?to=b.example/y&n=1")).toContain(
+    "https://b.example/y",
+  );
+});
+
+test("what the assistant wrote holds an address as it shows without its formatting", () => {
+  for (const text of [
+    "https:**/**/a.example/x",
+    "https:&#47;/a.example/x",
+    "https:&#x2f;/a.ex\u200bample/x",
+    "https&colon;&sol;&sol;a&period;example/x",
+    "https:\\/\\/a.example/x",
+  ]) {
+    expect([...writtenAddressesIn([text])]).toContain("https://a.example/x");
+  }
 });

@@ -3,7 +3,8 @@
 From this release a workspace can turn on one assistant. Nothing changes while it is not turned on, and the assistant's Slack app is not made.
 
 - **Turn it on once every api, scheduler, worker and egress proxy runs this release.** Do not turn it on during the upgrade.
-- **Do not go back to `vPREVIOUS` once the assistant is on.** If you must, delete the assistant first. Deleting it also ends the routines each person set with it. If it was never turned on, you can go back to `vPREVIOUS`.
+- **To go back to `vPREVIOUS` once the assistant is on, stop the assistant first.** Click **Emergency stop** in its settings, and do not turn it on again while you are on `vPREVIOUS`. `vPREVIOUS` treats the assistant as any other agent and would open sessions without the assistant's rules. While it is stopped no new session opens, and each session there is seen only by its own person. Turn it on again after you are back on this release.
+- Do not delete the assistant in order to go back. That ends everyone's talks and removes their memory and routines. If it was never turned on, you can go back to `vPREVIOUS` as you are.
 
 #### Release that renames the Werft app in Slack [#slack의-werft-앱-이름이-바뀌는-릴리스]
 

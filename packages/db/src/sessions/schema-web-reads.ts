@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   check,
   index,
@@ -53,6 +54,8 @@ export const webAddresses = pgTable(
     conversationTurnId: uuid("conversation_turn_id"),
     kind: text().$type<WebAddressKind>().notNull(),
     digest: bytea().notNull(),
+    /** Of one the assistant wrote, its beginnings: one cut short is still its. */
+    beginnings: bigint({ mode: "bigint" }).array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -65,6 +68,9 @@ export const webAddresses = pgTable(
       .on(table.topicId, table.kind, table.digest, table.conversationTurnId)
       .where(sql`${table.topicId} IS NOT NULL`),
     index("web_addresses_person_idx").on(table.personId, table.digest),
+    index("web_addresses_beginnings_idx")
+      .using("gin", table.beginnings)
+      .where(sql`${table.beginnings} IS NOT NULL`),
     check(
       "web_addresses_kind_check",
       sql`${table.kind} IN (${sql.raw(sqlList(WEB_ADDRESS_KINDS))})`,
@@ -77,12 +83,16 @@ export const webAddresses = pgTable(
       "web_addresses_digest_check",
       sql`octet_length(${table.digest}) = 32`,
     ),
+    check(
+      "web_addresses_beginnings_check",
+      sql`(${table.kind} IN ('given', 'said')) = (${table.beginnings} IS NOT NULL)`,
+    ),
   ],
 );
 
 /**
  * The addresses the assistant wrote (`given`, `said`) in sessions and topics
- * since deleted: whose, and the digest `webAddresses` held. No column may say
+ * since deleted: whose, and the digests `webAddresses` held. No column may say
  * which session or when. A row goes with its person, or with the assistant.
  */
 export const writtenWebAddresses = pgTable(
@@ -92,9 +102,14 @@ export const writtenWebAddresses = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     digest: bytea().notNull(),
+    beginnings: bigint({ mode: "bigint" }).array().notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.personId, table.digest] }),
+    index("written_web_addresses_beginnings_idx").using(
+      "gin",
+      table.beginnings,
+    ),
     check(
       "written_web_addresses_digest_check",
       sql`octet_length(${table.digest}) = 32`,

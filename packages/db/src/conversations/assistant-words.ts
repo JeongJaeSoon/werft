@@ -1,10 +1,11 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import { type AnswerParts, askedWordsOf } from "@werft-ai/platform";
+import { writtenAddressesIn } from "@werft-ai/system/web-addresses";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   keepPersonsAddresses,
-  keepSaidAddresses,
+  keepSaid,
   type WebAddressBox,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -70,12 +71,21 @@ export async function keepStartedAddresses(
 }
 
 /** Keeps the web addresses the assistant wrote in the turn's answer. */
-export async function keepAnsweredAddresses(
+export const keepAnsweredAddresses = (
   tx: Database,
   box: WebAddressBox,
   turnId: ConversationTurnId,
   answer: string,
+) => keepTurnsAddresses(tx, box, turnId, [...writtenAddressesIn([answer])]);
+
+/** As `keepAnsweredAddresses`, of an answer read elsewhere. */
+export async function keepTurnsAddresses(
+  tx: Database,
+  box: WebAddressBox,
+  turnId: ConversationTurnId,
+  addresses: readonly string[],
 ): Promise<void> {
+  if (addresses.length === 0) return;
   const turn = await assistantsTurn(tx, turnId);
-  if (turn !== null) await keepSaidAddresses(tx, box, turn.place, [answer]);
+  if (turn !== null) await keepSaid(tx, box, turn.place, addresses);
 }

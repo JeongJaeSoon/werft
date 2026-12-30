@@ -6,10 +6,12 @@ CREATE TABLE "web_addresses" (
 	"conversation_turn_id" uuid,
 	"kind" text NOT NULL,
 	"digest" "bytea" NOT NULL,
+	"beginnings" bigint[],
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "web_addresses_kind_check" CHECK ("web_addresses"."kind" IN ('met','given','said','host','value')),
 	CONSTRAINT "web_addresses_place_check" CHECK (num_nonnulls("web_addresses"."session_id", "web_addresses"."topic_id") = 1 AND num_nulls("web_addresses"."topic_id", "web_addresses"."conversation_turn_id") <> 1),
-	CONSTRAINT "web_addresses_digest_check" CHECK (octet_length("web_addresses"."digest") = 32)
+	CONSTRAINT "web_addresses_digest_check" CHECK (octet_length("web_addresses"."digest") = 32),
+	CONSTRAINT "web_addresses_beginnings_check" CHECK (("web_addresses"."kind" IN ('given', 'said')) = ("web_addresses"."beginnings" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "web_read_grants" (
@@ -25,6 +27,7 @@ CREATE TABLE "web_read_grants" (
 CREATE TABLE "written_web_addresses" (
 	"person_id" uuid NOT NULL,
 	"digest" "bytea" NOT NULL,
+	"beginnings" bigint[] NOT NULL,
 	CONSTRAINT "written_web_addresses_person_id_digest_pk" PRIMARY KEY("person_id","digest"),
 	CONSTRAINT "written_web_addresses_digest_check" CHECK (octet_length("written_web_addresses"."digest") = 32)
 );
@@ -36,5 +39,7 @@ ALTER TABLE "web_read_grants" ADD CONSTRAINT "web_read_grants_session_id_session
 CREATE UNIQUE INDEX "web_addresses_session_uniq" ON "web_addresses" USING btree ("session_id","kind","digest") WHERE "web_addresses"."session_id" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "web_addresses_topic_uniq" ON "web_addresses" USING btree ("topic_id","kind","digest","conversation_turn_id") WHERE "web_addresses"."topic_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "web_addresses_person_idx" ON "web_addresses" USING btree ("person_id","digest");--> statement-breakpoint
+CREATE INDEX "web_addresses_beginnings_idx" ON "web_addresses" USING gin ("beginnings") WHERE "web_addresses"."beginnings" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "written_web_addresses_beginnings_idx" ON "written_web_addresses" USING gin ("beginnings");--> statement-breakpoint
 CREATE INDEX "web_read_grants_session_idx" ON "web_read_grants" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX "web_read_grants_expires_idx" ON "web_read_grants" USING btree ("expires_at");

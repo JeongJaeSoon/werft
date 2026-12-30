@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AttemptId, SessionId } from "@werft-ai/contracts";
 import type { SentFilesTurn } from "@werft-ai/platform";
-import { webAddressDigests } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,10 +23,7 @@ import { testBox } from "../testing/web-address-key.ts";
 import { createPostgresSentFiles } from "./slack-sent-files.ts";
 
 const WRITTEN = "https://report.example/made-up";
-const told = [webAddressDigests(WRITTEN)].map(({ exact, loose }) => ({
-  exact,
-  loose,
-}));
+const told = [WRITTEN];
 
 let client: PGlite;
 let db: Database;
@@ -119,7 +115,7 @@ test("[보안] an address the assistant wrote in a file is its own words when a 
   await createPostgresAssistantWebAddresses(db, testBox).keepFound({
     sessionId: assistant.sessionId,
     source: "tool",
-    found: [WRITTEN, other].map(webAddressDigests),
+    found: [WRITTEN, other],
   });
   const place = { personId, sessionId: assistant.sessionId };
   expect(await sessionMetAddress(db, testBox, place, WRITTEN)).toBe(false);

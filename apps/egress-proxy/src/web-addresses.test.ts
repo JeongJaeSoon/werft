@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { approvalInputHash } from "@werft-ai/system/approval-input-hash";
-import {
-  givenDigests,
-  webAddressDigests,
-} from "@werft-ai/system/web-addresses";
+import { givenDigests } from "@werft-ai/system/web-addresses";
 import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
 import { startCredentialProxy } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -22,7 +19,7 @@ afterEach(() => {
 type Told = {
   source: string;
   given?: ReturnType<typeof givenDigests>;
-  found: Array<{ exact: string }>;
+  found: string[];
 };
 
 /**
@@ -121,7 +118,7 @@ function before(
     told,
     lines,
     sent: () => sent,
-    found: () => told.flatMap((one) => one.found.map(({ exact }) => exact)),
+    found: () => told.flatMap((one) => one.found),
     call: (args?: unknown, more: Record<string, unknown> = {}) =>
       post("/mcp/notes", {
         jsonrpc: "2.0",
@@ -139,7 +136,6 @@ function before(
   };
 }
 
-const exact = (address: string) => webAddressDigests(address).exact;
 const result = (text: string, more = {}) => ({
   jsonrpc: "2.0",
   id: 1,
@@ -164,18 +160,18 @@ const streamed = (parts: string[], end: "close" | "cut" = "close") =>
   );
 
 describe("what goes into a tool", () => {
-  test("is told by digest, inside a text too, before the call is let through", async () => {
+  test("is told, inside a text too and a value by digest, before the call is let through", async () => {
     const proxy = before(() => Response.json(result("ok")));
     const args = { page: { text: `see ${NOTE} later` }, tags: ["Alpha"] };
     expect((await proxy.call(args)).status).toBe(200);
     expect(proxy.asked).toHaveLength(2);
     expect(proxy.asked[0]?.given).toBeUndefined();
     const given = proxy.asked[1]?.given as ReturnType<typeof givenDigests>;
-    expect(given.addresses.map((one) => one.exact)).toEqual([exact(NOTE)]);
+    expect(given.addresses).toEqual([NOTE]);
     for (const value of givenDigests(args).values) {
       expect(given.values).toContain(value);
     }
-    expect(JSON.stringify(proxy.asked)).not.toContain("note.example");
+    expect(JSON.stringify(given.values)).not.toContain("Alpha");
     expect(proxy.sent()).toBe(1);
   });
 
@@ -259,9 +255,8 @@ describe("the addresses a tool answers with", () => {
     const text = await (await proxy.call()).text();
     expect(performance.now()).toBeGreaterThan(toldAt);
     expect(text).toBe(await answer().text());
-    expect(proxy.found()).toEqual([exact(PAGE)]);
+    expect(proxy.found()).toEqual([PAGE]);
     expect(proxy.told[0]?.source).toBe("tool");
-    expect(JSON.stringify(proxy.told)).not.toContain("page.example");
   });
 
   test("are not told of an error, which may repeat the call", async () => {
@@ -279,7 +274,6 @@ describe("the addresses a tool answers with", () => {
     const logged = proxy.lines.join("\n");
     expect(logged).toContain("went untold");
     expect(logged).not.toContain("page.example");
-    expect(logged).not.toContain(exact(PAGE));
   });
 
   test("go untold of an answer too long to read, or cut off", async () => {
@@ -348,15 +342,13 @@ describe("the addresses a web search finds", () => {
     );
     const answer = await (await proxy.ask()).text();
     expect(answer.length).toBeGreaterThan(400_000);
-    expect(proxy.found()).toEqual([exact(PAGE)]);
+    expect(proxy.found()).toEqual([PAGE]);
     expect(proxy.told.map(({ source }) => source)).toEqual([
       "search",
       "search",
     ]);
     // What it was asked comes first, and is known before its answer.
-    expect(proxy.told[0]?.given?.addresses.map((one) => one.exact)).toEqual([
-      exact(NOTE),
-    ]);
+    expect(proxy.told[0]?.given?.addresses).toEqual([NOTE]);
     expect(proxy.told[0]?.found).toEqual([]);
   });
 

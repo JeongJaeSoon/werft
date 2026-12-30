@@ -3,8 +3,6 @@ import {
   type GivenDigests,
   givenDigests,
   textsIn,
-  type WebAddressDigests,
-  webAddressDigests,
   webAddressesIn,
   webAddressOf,
 } from "@werft-ai/system/web-addresses";
@@ -14,9 +12,9 @@ import type { ProxyLogger } from "./logger.ts";
 /**
  * The web addresses in an answer whose grant says to tell of them
  * (`notes_addresses`): of a model call, what its web searches found; of an MCP
- * call, what the tool answered with. The authorizer is told, by digest, before
- * the worker is handed what holds them. Untold, the answer goes on as it is:
- * the assistant then reads none of those pages.
+ * call, what the tool answered with. The authorizer is told before the worker
+ * is handed what holds them. Untold, the answer goes on as it is: the
+ * assistant then reads none of those pages.
  */
 
 /** An answer, or one event of a stream, is read up to this. */
@@ -38,8 +36,8 @@ function jsonOf(text: string): unknown {
 }
 
 /**
- * What an MCP call, as it is sent, puts into its tool: its addresses by
- * digest, and the digest an approval of the call is kept under. `body` is as
+ * What an MCP call, as it is sent, puts into its tool, and the digest an
+ * approval of the call is kept under. `body` is as
  * `mcpCallOf` let it through: it has no name another parser could take for
  * the arguments.
  */
@@ -237,14 +235,14 @@ export function createAddressNotes(options: {
       addresses: noted.given.flatMap(({ addresses }) => addresses),
       values: noted.given.flatMap(({ values }) => values),
     };
-    const reportOf = (found: readonly WebAddressDigests[]) =>
+    const reportOf = (found: readonly string[]) =>
       JSON.stringify({
         ...grant.charged,
         source,
         ...(noted.given.length === 0 ? {} : { given }),
         found,
       });
-    let body = reportOf([...noted.found].map(webAddressDigests));
+    let body = reportOf([...noted.found]);
     if (body.length > MAX_REPORT_BYTES) body = reportOf([]);
     let status: number | null = null;
     for (let tried = 0; tried < TELL_TRIES; tried++) {

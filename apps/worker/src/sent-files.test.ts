@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  SENT_FILE_ADDRESSES_PER_CALL,
+  SENT_FILE_ADDRESSES_CHARS_PER_CALL,
   type SentFilesRequest,
   type SentFilesResponse,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
-import { webAddressDigests } from "@werft-ai/system/web-addresses";
 import { pathRefusal, sentFileCheck } from "./sent-files.ts";
 
 const SCOPE = { session_id: randomUUID() } as unknown as WorkerScope;
@@ -118,10 +117,10 @@ describe("the check of the files a turn's agent picked", () => {
     expect(JSON.stringify([asked, warned])).not.toContain(VALUE);
   });
 
-  test("where addresses are noted, tells the digests of those in the files, all before the files are clear", async () => {
+  test("where addresses are noted, tells those in the files, all before the files are clear", async () => {
     const many = Array.from(
-      { length: SENT_FILE_ADDRESSES_PER_CALL + 1 },
-      (_, at) => `https://example.com/${at}\n`,
+      { length: SENT_FILE_ADDRESSES_CHARS_PER_CALL / 32 + 1 },
+      (_, at) => `https://example.com/${String(at).padStart(12, "0")}\n`,
     );
     const { asked, run } = stage({
       objects: { "a.csv": many.join("") },
@@ -133,11 +132,15 @@ describe("the check of the files a turn's agent picked", () => {
     expect(first?.found).toBeUndefined();
     expect(last?.found?.[0]).toEqual({ id: "id-a.csv", found: "clear" });
     const told = [...(first?.addresses ?? []), ...(last?.addresses ?? [])];
-    for (const line of many) {
-      const { exact, loose } = webAddressDigests(line.trim());
-      expect(told).toContainEqual({ exact, loose });
+    // The file's name reads as an address too.
+    expect(told.filter((one) => one.includes("example.com"))).toEqual(
+      many.map((line) => line.trim()),
+    );
+    for (const call of [first, last]) {
+      expect(call?.addresses?.join("").length).toBeLessThanOrEqual(
+        SENT_FILE_ADDRESSES_CHARS_PER_CALL,
+      );
     }
-    expect(JSON.stringify(asked)).not.toContain("example.com");
   });
 
   test("where addresses are noted and one call of them fails, no file is told clear", async () => {

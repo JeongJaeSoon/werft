@@ -69,25 +69,27 @@ export const SENT_FILE_FOUND_VALUES = [
 ] as const;
 export type SentFileFound = (typeof SENT_FILE_FOUND_VALUES)[number];
 
-const addressDigestSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+/** The longest web address a file's check tells of. */
+const SENT_FILE_ADDRESS_CHARS = 4_096;
 
-/** How many addresses one call tells of, within a request's bytes; the rest go in calls before it. */
-export const SENT_FILE_ADDRESSES_PER_CALL = 500;
+/** What the addresses one call tells of come to at most; the rest go in calls before it. */
+export const SENT_FILE_ADDRESSES_CHARS_PER_CALL = 32 * 1024;
 
 /**
  * A completed turn's worker asks which files its agent picked, and once more
- * with `found`, what it made of each. Asked to note addresses, it tells the
- * digests of those written in the files too, the last of them with `found`.
+ * with `found`, what it made of each. Asked to note addresses, it tells of
+ * those written in the files too, the last of them with `found`.
  */
 export const sentFilesRequestSchema = workerScopeSchema
   .extend({
     addresses: z
       .array(
         z
-          .object({ exact: addressDigestSchema, loose: addressDigestSchema })
-          .strict(),
+          .string()
+          .regex(/^https:\/\/./)
+          .max(SENT_FILE_ADDRESS_CHARS),
       )
-      .max(SENT_FILE_ADDRESSES_PER_CALL)
+      .max(SENT_FILE_ADDRESSES_CHARS_PER_CALL / 8)
       .optional(),
     found: z
       .array(

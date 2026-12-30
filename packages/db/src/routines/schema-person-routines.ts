@@ -81,8 +81,10 @@ export const personRoutines = pgTable(
     ),
     /**
      * The Slack messages a draft goes with once one of them is deleted, each
-     * as `requestsBehind` names it. Null where the words are their person's:
-     * written by them, or a draft they saved changes to.
+     * as `requestsBehind` names it, and the session's turns that wrote it
+     * (`draftedIn`), as a message may be put in Slack later. Null where the
+     * words are their person's: written by them, or a draft they saved
+     * changes to.
      */
     cameOf: text("came_of").array(),
     // Counts the saves, so one of an older read is refused.

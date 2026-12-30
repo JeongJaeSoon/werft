@@ -64,7 +64,19 @@ export type WebAddressDigester = {
   ofPerson(place: { personId: string }, digest: string): Buffer;
   /** What went into a tool is compared within its session alone. */
   ofSession(sessionId: string, digest: string): Buffer;
+  /**
+   * One for each beginning of `text`, the shortest first and the last its
+   * whole; `after` goes on from the beginning a digest is of.
+   */
+  beginnings(
+    place: { personId: string },
+    text: string,
+    after?: Buffer,
+  ): Buffer[];
 };
+
+/** The beginning of a text a longer one is found by. */
+export const beginningOf = (digest: Buffer): bigint => digest.readBigInt64BE();
 
 /**
  * Throws without the key, or with one that does not open: an address nobody
@@ -88,5 +100,15 @@ export async function webAddressDigester(
   return {
     ofPerson: ({ personId }, digest) => keyed(personId, digest),
     ofSession: keyed,
+    beginnings({ personId }, text, after = keyed(personId, "beginning")) {
+      let last = after;
+      return Array.from({ length: text.length }, (_, at) => {
+        last = createHmac("sha256", key)
+          .update(last)
+          .update(text.charAt(at))
+          .digest();
+        return last;
+      });
+    },
   };
 }

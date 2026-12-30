@@ -107,10 +107,10 @@ test("every Slack read of the api goes through what hears a private channel", ()
 // tools an earlier attempt already used.
 test("the conversation turns are given the read-tool store's earlier reads", () => {
   expect(given("createConversationRuntimeTurns", "earlierReads")).toEqual([
-    "conversationReadToolStore.earlierReads",
+    "readToolStore.earlierReads",
   ]);
-  expect(madeOf("conversationReadToolStore")).toEqual([
-    "createPostgresConversationReadToolStore(\n  db,\n  secretKey,\n)",
+  expect(madeOf("readToolStore")).toEqual([
+    "createPostgresConversationReadToolStore(db, secretKey)",
   ]);
 });
 

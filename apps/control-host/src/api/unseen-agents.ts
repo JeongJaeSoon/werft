@@ -65,6 +65,19 @@ export const ASSISTANT_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
   "revokeAgentIdentity",
 ]);
 
+/**
+ * What the assistant remembers of a person, who may use it without reading it
+ * as an agent: these answer by whose memory it is, whatever the role.
+ */
+const OWN_MEMORY_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
+  "listMemoryFiles",
+  "getMemoryFile",
+  "editMemoryFile",
+  "deleteMemoryFileLines",
+  "previewMemoryFiles",
+  "deleteMemoryFiles",
+]);
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
@@ -87,14 +100,14 @@ export function refuseUnseenAgents(
     // `/agents/counts` and its like are no agent.
     const id = context.req.param("id") ?? "";
     const operation = keyRouteOf(context.req.method, context.req.path);
-    if (
-      (operation === null || !ASSISTANT_OPERATIONS.has(operation)) &&
-      (await is.assistant(context.get("ownerId"), id))
-    ) {
-      throw NOT_FOUND();
-    }
+    const known = operation !== null && ASSISTANT_OPERATIONS.has(operation);
+    const ownMemory = known && OWN_MEMORY_OPERATIONS.has(operation);
+    const assistant =
+      (!known || ownMemory) && (await is.assistant(context.get("ownerId"), id));
+    if (assistant && !known) throw NOT_FOUND();
     if (
       UUID.test(id) &&
+      !assistant &&
       (operation === null || !JUDGED_BY_ITSELF.has(operation))
     ) {
       await requireAllowedUnrecorded(
