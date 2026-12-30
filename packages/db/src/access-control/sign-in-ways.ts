@@ -12,7 +12,7 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import {
   addressGivenAway,
-  listedBefore,
+  keptByList,
   unprovenOf,
 } from "./company-accounts.ts";
 import { confirmsPerson, passwordOpenTo } from "./login-settings.ts";
@@ -241,8 +241,7 @@ export async function toConnectOnceDeleted(
 ): Promise<
   { userId: string; displayName: string; email: string; stuck: boolean }[]
 > {
-  const listed = await listedBefore(db, providerId);
-  const before = listed.flatMap(({ userId, has }) => (has ? [] : [userId]));
+  const before = await keptByList(db, providerId);
   const people = await db
     .selectDistinct({
       userId: users.id,

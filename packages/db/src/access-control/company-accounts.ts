@@ -281,23 +281,79 @@ export async function holdAsTheyReturn(
 }
 
 /**
- * Whose accounts the provider has, and of each person whether one is known to
- * be theirs, is not off and has their address.
+ * Whose address the provider's list alone may keep an account from being taken
+ * by, so that it is to be held before the list is forgotten: whose account
+ * there is not one known to be theirs that is not off and has the address, and,
+ * while it is followed, whose address an account there has that is not theirs.
+ * Whether they are in, and their role, do not matter.
  */
-export const listedBefore = (db: Database, providerId: string) =>
-  db
-    .select({
-      userId: users.id,
-      has: sql<boolean>`bool_or(${isWhole(
+export async function keptByList(
+  db: Database,
+  providerId: string,
+): Promise<string[]> {
+  const at = eq(loginDirectoryPeople.providerId, providerId);
+  const apart = await db
+    .select({ userId: users.id })
+    .from(loginDirectoryPeople)
+    .innerJoin(users, eq(users.id, loginDirectoryPeople.userId))
+    .where(at)
+    .groupBy(users.id)
+    .having(
+      sql`NOT bool_and(${isWhole(
         sql`login_directory_people`,
         sql`login_directory_people.user_id`,
       )})`,
+    );
+  const shared = await db
+    .select({
+      userId: users.id,
+      of: loginDirectoryPeople.userId,
+      id: loginDirectoryPeople.id,
+      providerId: loginDirectoryPeople.providerId,
+      issuer: loginProviders.issuer,
+      externalId: loginDirectoryPeople.externalId,
     })
     .from(loginDirectoryPeople)
-    .innerJoin(users, eq(users.id, loginDirectoryPeople.userId))
-    .where(eq(loginDirectoryPeople.providerId, providerId))
-    .groupBy(users.id)
-    .orderBy(asc(users.id));
+    .innerJoin(
+      loginDirectories,
+      eq(loginDirectories.providerId, loginDirectoryPeople.providerId),
+    )
+    .innerJoin(
+      loginProviders,
+      eq(loginProviders.id, loginDirectoryPeople.providerId),
+    )
+    .innerJoin(
+      users,
+      sql`${users.email} = ANY(${loginDirectoryPeople.addresses})`,
+    )
+    .where(
+      and(
+        at,
+        eq(loginProviders.enabled, true),
+        or(
+          // Another member's is known by its id, off or deleted as well.
+          ne(loginDirectoryPeople.userId, users.id),
+          and(
+            isNull(loginDirectoryPeople.userId),
+            isNull(loginDirectoryPeople.deletedAt),
+            // One that is off signs nobody in while theirs is on.
+            sql`NOT (${loginDirectoryPeople.active} IS FALSE AND EXISTS (
+              SELECT 1 FROM login_directory_people w
+              WHERE w.provider_id = ${loginDirectoryPeople.providerId}
+                AND w.user_id = ${users.id} AND w.active))`,
+          ),
+        ),
+      ),
+    );
+  const kept = new Set(apart.map(({ userId }) => userId));
+  for (const { userId, of, ...account } of shared) {
+    if (kept.has(userId)) continue;
+    if (of !== null || (await listedAsAnother(db, account, userId))) {
+      kept.add(userId);
+    }
+  }
+  return [...kept].sort();
+}
 
 /**
  * Forgets the list of a provider that is deleted, and keeps what it was to
@@ -308,10 +364,13 @@ export async function forgetList(
   tx: Database,
   providerId: string,
 ): Promise<void> {
-  const before = await listedBefore(tx, providerId);
+  const had = await tx
+    .selectDistinct({ userId: loginDirectoryPeople.userId })
+    .from(loginDirectoryPeople)
+    .where(eq(loginDirectoryPeople.providerId, providerId));
   await unlinkedAtOnce(
     tx,
-    before.map(({ userId }) => userId),
+    had.flatMap(({ userId }) => userId ?? []).sort(),
     providerId,
   );
   await tx
@@ -635,10 +694,17 @@ export async function listedAsAnother(
  */
 export async function addressGivenAway(
   db: Database,
+  who: { address: string; userId: string },
+): Promise<string | null> {
+  // The lists first: one forgotten between the two reads has held the address.
+  const byList = await givenAwayByList(db, who);
+  return (await addressHeldAt(db, who.userId)) ?? byList;
+}
+
+async function givenAwayByList(
+  db: Database,
   { address, userId }: { address: string; userId: string },
 ): Promise<string | null> {
-  const heldAt = await addressHeldAt(db, userId);
-  if (heldAt !== null) return heldAt;
   const accounts = await db
     .select({
       id: loginDirectoryPeople.id,
@@ -683,7 +749,8 @@ export async function addressGivenAway(
   if (gone) return gone.providerId;
   for (const account of accounts) {
     if (account.userId !== null) continue;
-    // One that is off signs nobody in while theirs, with the address, is on.
+    // One that is off signs nobody in while theirs, with the address, is on
+    // (`keptByList` goes by the same).
     const idle =
       account.active === false &&
       theirs.some(

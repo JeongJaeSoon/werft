@@ -36,8 +36,8 @@ import {
   companyAccountOff,
   directoryActs,
   keepUnprovenApart,
+  keptByList,
   listedAsAnother,
-  listedBefore,
   onAsAnother,
   signedInByAnother,
 } from "./company-accounts.ts";
@@ -760,6 +760,8 @@ export async function leaveCompany(
     .from(loginDirectoryPeople)
     .where(and(its, areIn))
     .orderBy(loginDirectoryPeople.userId);
+  // Ahead of the accounts, which say whose address is to be held.
+  await forgetDirectoryWord(tx, providerId);
   await tx
     .delete(loginDirectoryPeople)
     .where(and(its, or(isNull(loginDirectoryPeople.userId), areIn)));
@@ -768,7 +770,6 @@ export async function leaveCompany(
     left.flatMap(({ userId }) => userId ?? []),
     providerId,
   );
-  await forgetDirectoryWord(tx, providerId);
   await tx
     .update(loginDirectoryPeople)
     .set({
@@ -781,13 +782,15 @@ export async function leaveCompany(
 /**
  * Forgets what the provider said, as it is no longer followed: nobody's access
  * changes, and nothing keeps anybody out. The ids it was given stay its, a
- * member's account that was deleted stays known as one, and the address of
- * whoever has none there that is on and has it is held.
+ * member's account that was deleted stays known as one, and every address its
+ * list kept from being taken is held (`keptByList`). Every way to forget a list
+ * comes by here first, with the provider's row held, and on where it was.
  */
 export async function forgetDirectoryWord(
   tx: Database,
   providerId: string,
 ): Promise<void> {
+  await holdAddress(tx, await keptByList(tx, providerId), providerId);
   const its = eq(loginDirectoryPeople.providerId, providerId);
   // When it was heard goes with what was: it is asked again as from the start.
   await tx
@@ -806,15 +809,8 @@ export async function forgetDirectoryWord(
         isNull(loginDirectoryPeople.userId),
       ),
     );
-  const before = await listedBefore(tx, providerId);
   await tx
     .update(loginDirectoryPeople)
     .set({ active: null, acted: null })
     .where(its);
-  // Nothing else says from here on that theirs was off, or another's address.
-  await holdAddress(
-    tx,
-    before.flatMap(({ userId, has }) => (has ? [] : [userId])),
-    providerId,
-  );
 }

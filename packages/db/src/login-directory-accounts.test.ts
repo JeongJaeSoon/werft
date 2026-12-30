@@ -1156,13 +1156,38 @@ describe("the new account of a member, at a service that vouches for no address"
     },
   );
 
-  test.each([
-    ["the address it is listed with", () => address, true],
-    ["another address", () => MOVED, false],
-    ["none", () => null, false],
+  const alone = async (_d: Followed): Promise<unknown> => {};
+  test.each<
+    [string, () => string | null, boolean, (d: Followed) => Promise<unknown>]
+  >([
+    ["the address it is listed with", () => address, true, alone],
+    ["another address", () => MOVED, false, alone],
+    ["none", () => null, false, alone],
+    [
+      "one that two of its accounts have",
+      () => address,
+      false,
+      (d) =>
+        d.add(
+          account({ externalId: "e-3", userName: "3", addresses: [address] }),
+        ),
+    ],
+    [
+      "that of an account another member signed in with",
+      () => address,
+      false,
+      async (d) => {
+        const second = await person(db, w.workspaceId, "member");
+        await signsInAs(second, d.provider.issuer, "e-1");
+        await db
+          .update(loginMethods)
+          .set(deletedBy(idOf(second)))
+          .where(eq(loginMethods.userId, idOf(second)));
+      },
+    ],
   ])(
-    "one the list has under another id than it signs in by, connected by them, is theirs only where the provider vouches for its address: %s",
-    async (_which, vouched, theirs) => {
+    "one the list has under another id than it signs in by, connected by them, is theirs only where the provider vouches for its address, which nobody else's is known to be: %s",
+    async (_which, vouched, theirs, beside) => {
       const d = await directory(db, key, admin, "scim");
       await press(true);
       const at = await d.add(account({ externalId: "e-1", userName: address }));
@@ -1172,6 +1197,7 @@ describe("the new account of a member, at a service that vouches for no address"
       await says(false);
       expect(await accessOf(db, w.member)).toBe("in");
       await says(true);
+      await beside(d);
       const session = await byPassword();
       expect(await connects(d.provider, session, "s-1", null, vouched())).toBe(
         "linked",

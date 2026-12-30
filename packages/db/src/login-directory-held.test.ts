@@ -7,14 +7,17 @@ import type { PGlite } from "@electric-sql/pglite";
 import { type Caller, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { addressGivenAway } from "./access-control/company-accounts.ts";
 import {
+  bootstrapAdmin,
   consumePasswordReset,
   createWebSession,
   issueOperatorPasswordReset,
   signInWithExternalIdentity,
 } from "./access-control/identity.ts";
+import { disableLoginProvidersAsOperator } from "./access-control/login-providers.ts";
 import { toConnectOnceDeleted } from "./access-control/sign-in-ways.ts";
 import {
   createPostgresInviteStore,
@@ -29,6 +32,7 @@ import {
   loginMethods,
   loginProviders,
   memberships,
+  unlinkedMembers,
   users,
 } from "./schema.ts";
 import { deletedBy } from "./soft-delete.ts";
@@ -46,7 +50,8 @@ import {
 } from "./testing/login-directory.ts";
 import { seedLoginProvider } from "./testing/login-provider.ts";
 import { allowFor } from "./testing/member-manage-allow.ts";
-import { acting, idOf } from "./testing/people.ts";
+import { acting, idOf, person as member } from "./testing/people.ts";
+import { liveSetupLinkHash } from "./testing/setup-link.ts";
 
 const HOUR = 3_600_000;
 const MOVED = "moved@example.invalid";
@@ -123,15 +128,22 @@ const providerNow = async (issuer: string) => {
 
 type Said = { subject: string; accountId: string | null };
 /** How a service signs an account in that its list has under `id`. */
-type Service = { issuer: () => string; as: (id: string) => Said };
+type Service = {
+  kind: "scim" | "google";
+  issuer: () => string;
+  as: (id: string) => Said;
+};
 const BY_ID: Service = {
+  kind: "scim",
   issuer: () => `https://${randomUUID()}.example.invalid`,
   as: (id) => ({ subject: id, accountId: null }),
 };
 const BY_ITS_OWN: Service = {
+  kind: "scim",
   issuer: () => `https://login.microsoftonline.com/${randomUUID()}/v2.0`,
   as: (id) => ({ subject: `sub-${id}`, accountId: id }),
 };
+const GOOGLE: Service = { ...BY_ID, kind: "google" };
 /** `in` as the member, or what else came of it. */
 async function enters(issuer: string, said: Said, email = address) {
   const provider = await providerNow(issuer);
@@ -232,6 +244,34 @@ async function byOperatorLink() {
   });
 }
 
+/** No owner is left in, as the server's operator may then recover one. */
+const nobodyIsIn = () =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.update(memberships).set({ disabledAt: new Date() });
+  });
+async function byRecovery() {
+  await nobodyIsIn();
+  await bootstrapAdmin(db, {
+    requestId: randomUUID(),
+    setupTokenHash: await liveSetupLinkHash(db),
+    userId: randomUUID(),
+    email: address,
+    displayName: "Kim",
+    passwordHash: `argon2id$${randomUUID()}`,
+    loginMethodId: randomUUID(),
+    workspaceId: randomUUID(),
+    workspaceSlug: "acme",
+    workspaceName: "Acme",
+    receiptId: randomUUID(),
+  });
+  await db
+    .update(memberships)
+    .set({ disabledAt: null })
+    .where(eq(memberships.userId, idOf(admin)));
+  keeper = w.member;
+}
+
 const rowOf = async (who: Caller = w.member) => {
   const { items } = await createPostgresInviteStore(db).listMembers(
     w.workspaceId,
@@ -243,7 +283,16 @@ const rowOf = async (who: Caller = w.member) => {
 /** One service of the company's, through being deleted and registered anew. */
 async function serviceOf(service: Service) {
   const issuer = service.issuer();
-  let d: Followed | null = await directory(db, key, keeper, "scim", issuer);
+  const isGoogle = service.kind === "google";
+  const follow = () => directory(db, key, keeper, service.kind, issuer);
+  let d: Followed | null = await follow();
+  let company = 1;
+  const audit = () => ({
+    userId: idOf(keeper),
+    workspaceId: w.workspaceId,
+    receiptId: randomUUID(),
+    requestId: randomUUID(),
+  });
   const listed = new Map<string, string>();
   // Entra's ids are UUIDs, and one that is not says nothing.
   const ids = new Map<string, string>();
@@ -266,6 +315,34 @@ async function serviceOf(service: Service) {
     });
   const place = (at: string, over: ReturnType<typeof said>) =>
     live((now) => now.store.changePerson(now.providerId, at, () => over));
+  const hears = (
+    id: string,
+    over: { active?: boolean; address?: string; deleted?: boolean } = {},
+  ) =>
+    live((now) =>
+      now.hears(
+        google(
+          numberOf(id),
+          [over.address ?? address],
+          over.active ?? true,
+          over.deleted,
+        ),
+      ),
+    );
+  const follows = () =>
+    live((now) =>
+      isGoogle
+        ? now.connect(`C-${company}`)
+        : now.admin.setScimToken({
+            providerId: now.providerId,
+            tokenHash: randomBytes(32),
+            audit: audit(),
+          }),
+    );
+  const unfollows = () =>
+    live((now) =>
+      now.admin.disconnect({ providerId: now.providerId, audit: audit() }),
+    );
   return {
     issuer,
     as: (id: string) => service.as(numberOf(id)),
@@ -276,6 +353,7 @@ async function serviceOf(service: Service) {
     },
     /** The list has the account, on or off, with the member's address. */
     async says(id: string, over: { active?: boolean; address?: string } = {}) {
+      if (isGoogle) return void (await hears(id, over));
       const at = listed.get(id);
       if (at !== undefined) return void (await place(at, said(id, over)));
       const added = await live((now) =>
@@ -284,6 +362,10 @@ async function serviceOf(service: Service) {
       if (added && typeof added === "object") listed.set(id, added.id);
     },
     async renumbers(id: string, to: string) {
+      if (isGoogle) {
+        await hears(id, { active: false, deleted: true });
+        return void (await hears(to));
+      }
       const at = listed.get(id);
       if (at === undefined || listed.has(to)) return;
       await place(at, said(to));
@@ -291,29 +373,27 @@ async function serviceOf(service: Service) {
       listed.set(to, at);
     },
     async removes(id: string) {
+      if (isGoogle) {
+        return void (await hears(id, { active: false, deleted: true }));
+      }
       const at = listed.get(id);
       if (at === undefined) return;
       await live((now) => now.store.removePerson(now.providerId, at));
       listed.delete(id);
     },
-    unfollows: () =>
-      live((now) =>
-        now.admin.disconnect({
-          providerId: now.providerId,
-          audit: now.audit(),
-        }),
-      ),
-    follows: () =>
-      live((now) =>
-        now.admin.setScimToken({
-          providerId: now.providerId,
-          tokenHash: randomBytes(32),
-          audit: now.audit(),
-        }),
-      ),
+    unfollows,
+    follows,
+    /** Another Google company is connected; elsewhere, it is followed anew. */
+    async movesCompany() {
+      company += 1;
+      if (!isGoogle) await unfollows();
+      await follows();
+    },
     turnsOff: () =>
+      live((now) => store().disable({ id: now.providerId, audit: audit() })),
+    operatorTurnsOff: () =>
       live((now) =>
-        store().disable({ id: now.providerId, audit: now.audit() }),
+        disableLoginProvidersAsOperator(db, { id: now.providerId }),
       ),
     turnsOn: () =>
       live((now) =>
@@ -324,7 +404,7 @@ async function serviceOf(service: Service) {
       ),
     async deletes() {
       await live(async (now) => {
-        const of = () => ({ id: now.providerId, audit: now.audit() });
+        const of = () => ({ id: now.providerId, audit: audit() });
         await store().disable(of());
         const gone = await store().delete(of());
         if (gone.outcome !== "deleted") throw new Error(gone.outcome);
@@ -334,7 +414,7 @@ async function serviceOf(service: Service) {
     },
     async registersAnew(followed = true) {
       if (d !== null) return;
-      if (followed) d = await directory(db, key, keeper, "scim", issuer);
+      if (followed) d = await follow();
       else await seedLoginProvider(db, { issuer });
     },
     acts: () => live((now) => now.store.actOnNews()),
@@ -381,6 +461,41 @@ const BACK: Record<string, () => Promise<unknown>> = {
   "an owner turns them on": turnsOn,
   "they take an invite": byInvite,
   "they use the server operator's link": byOperatorLink,
+  "the server's operator recovers them as an owner": byRecovery,
+};
+
+/** Every way what a provider said is forgotten. */
+const FORGOTTEN: [string, Service, (at: At) => Promise<unknown>][] = [
+  ["followed no more", BY_ID, (at) => at.unfollows()],
+  ["followed no more, Google", GOOGLE, (at) => at.unfollows()],
+  ["turned off", BY_ID, (at) => at.turnsOff()],
+  ["turned off, Google", GOOGLE, (at) => at.turnsOff()],
+  ["turned off by the operator", BY_ID, (at) => at.operatorTurnsOff()],
+  ["deleted", BY_ID, (at) => at.deletes()],
+  ["connected to another company", GOOGLE, (at) => at.movesCompany()],
+];
+/** Whose the member's address is there too, or instead, while they are in. */
+const SHARED: Record<string, (at: At) => Promise<unknown>> = {
+  "another account has their address, and theirs another": async (at) => {
+    await at.says("e-0", { address: MOVED });
+    await at.says("e-1");
+  },
+  "another account has their address beside theirs": (at) => at.says("e-1"),
+};
+/** Each of the two, and from then on in whatever order. */
+const STARTS: Record<string, (at: At) => Promise<unknown>> = {
+  ...APART,
+  ...Object.fromEntries(
+    Object.entries(SHARED).flatMap(([shared, makes]) =>
+      FORGOTTEN.map(([how, , forget]) => [
+        `${shared}; ${how}`,
+        async (at: At) => {
+          await makes(at);
+          await forget(at);
+        },
+      ]),
+    ),
+  ),
 };
 
 /** What may happen from then on, to accounts `e-1` to `e-3` at either. */
@@ -393,8 +508,10 @@ type Step =
         | "unfollows"
         | "follows"
         | "turnsOff"
+        | "operatorTurnsOff"
         | "turnsOn"
         | "deletes"
+        | "movesCompany"
         | "registersAnew";
       at: 0 | 1;
     }
@@ -429,8 +546,10 @@ const step: fc.Arbitrary<Step> = fc.oneof(
         "unfollows" as const,
         "follows" as const,
         "turnsOff" as const,
+        "operatorTurnsOff" as const,
         "turnsOn" as const,
         "deletes" as const,
+        "movesCompany" as const,
         "registersAnew" as const,
       ),
       at,
@@ -449,7 +568,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 );
 
 describe("whoever came back apart from their company account", () => {
-  const RUNS = 120;
+  const RUNS = 160;
   const PARTS = 4;
   test.each(Array.from({ length: PARTS }, (_, i) => i + 1))(
     "has no account but the one they connected, in whatever order things happen (part %i)",
@@ -459,8 +578,8 @@ describe("whoever came back apart from their company account", () => {
         fc.asyncProperty(
           fc.record({
             primary: fc.boolean(),
-            service: fc.constantFrom(BY_ID, BY_ITS_OWN),
-            apart: fc.constantFrom(...Object.keys(APART)),
+            service: fc.constantFrom(BY_ID, BY_ITS_OWN, GOOGLE),
+            apart: fc.constantFrom(...Object.keys(STARTS)),
             back: fc.constantFrom(...Object.keys(BACK)),
             signedIn: fc.boolean(),
           }),
@@ -505,7 +624,7 @@ describe("whoever came back apart from their company account", () => {
                     .filter((name) => !own.has(name)),
                 ).toEqual([]);
               };
-              await APART[start.apart]?.(first);
+              await STARTS[start.apart]?.(first);
               await BACK[start.back]?.();
               await onlyTheirs();
               for (const one of steps) {
@@ -654,6 +773,7 @@ describe("whoever comes back apart from their company account", () => {
           .where(eq(memberships.userId, w.userId)),
       byOperatorLink,
     ],
+    ["the operator recovers them as an owner", nobodyIsIn, byRecovery],
   ])(
     "had an account at a provider deleted since: once off, %s and their address is held",
     async (_how, ends, back) => {
@@ -669,6 +789,17 @@ describe("whoever comes back apart from their company account", () => {
       expect(await enters(elsewhere.issuer, said)).toBe("address_held");
     },
   );
+
+  test("the primary owner, let in by the operator's link while the company has them off: their address lets nobody in elsewhere", async () => {
+    await primaryIs(w.member);
+    const [first, other] = [await serviceOf(BY_ID), await serviceOf(BY_ID)];
+    await first.says("e-0");
+    await first.says("e-0", { active: false });
+    expect(await accessOf(db, w.member)).toBe("blocked:login_provider");
+    await byOperatorLink();
+    expect(await accessOf(db, w.member)).toBe("in");
+    expect(await enters(other.issuer, other.as("e-1"))).toBe("address_held");
+  });
 
   test("an account on the list signs in by its id once it is followed no more", async () => {
     const first = await serviceOf(BY_ID);
@@ -701,6 +832,141 @@ describe("whoever comes back apart from their company account", () => {
     expect(await accessOf(db, w.member)).toBe("in");
     expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
   });
+});
+
+describe("whoever is in as what their provider said is forgotten", () => {
+  beforeEach(() => begins(), 60_000);
+  afterEach(() => client.close());
+  /** Open again to sign in at, followed or not. */
+  const opens = async (at: At) => {
+    await at.registersAnew(false);
+    await at.turnsOn();
+  };
+
+  const shapes: Record<string, (at: At) => Promise<unknown>> = {
+    ...SHARED,
+    "their account has another address": (at) =>
+      at.says("e-0", { address: MOVED }),
+    "an account of another member has their address beside theirs": async (
+      at,
+    ) => {
+      const second = await member(db, w.workspaceId, "member");
+      await at.says("e-1", { address: addressOf(second) });
+      await at.says("e-1");
+    },
+    "one of another member's had it as it was deleted there": async (at) => {
+      const second = await member(db, w.workspaceId, "member");
+      await at.says("e-1", { address: addressOf(second) });
+      await at.says("e-1");
+      await at.removes("e-1");
+    },
+  };
+  test.each(
+    FORGOTTEN.flatMap(([how, service, forget]) =>
+      Object.entries(shapes).flatMap(([shape, makes]) =>
+        ["a member", "the primary owner"].map(
+          (who) => [shape, how, who, service, makes, forget] as const,
+        ),
+      ),
+    ),
+  )(
+    "%s, %s: their address lets nobody in anywhere, and the account they connect does (%s)",
+    async (_shape, _how, who, service, makes, forget) => {
+      if (who === "the primary owner") await primaryIs(w.member);
+      const [first, other] = [await serviceOf(service), await serviceOf(BY_ID)];
+      await first.says("e-0");
+      await makes(first);
+      expect(await enters(first.issuer, first.as("e-1"))).toBe("address_held");
+      await forget(first);
+      expect(await accessOf(db, w.member)).toBe("in");
+      expect((await rowOf())?.toConnect).toBe(true);
+      await opens(first);
+      const { issuer } = await seedLoginProvider(db, {
+        issuer: BY_ID.issuer(),
+      });
+      for (const at of [first.issuer, other.issuer, issuer]) {
+        expect(await enters(at, first.as("e-1"))).toBe("address_held");
+      }
+      expect(await connects(other.issuer, other.as("e-2"))).toBe("linked");
+      expect(await enters(other.issuer, other.as("e-2"))).toBe("in");
+    },
+  );
+
+  test.each(
+    FORGOTTEN.flatMap(([how, service, forget]) =>
+      [
+        "none has it",
+        "one that is off has it",
+        "one had it and is deleted",
+      ].map((beside) => [how, beside, service, forget] as const),
+    ),
+  )(
+    "%s: whose address their own account alone has is taken by it as before (of the others, %s)",
+    async (_how, beside, service, forget) => {
+      const [first, other] = [await serviceOf(service), await serviceOf(BY_ID)];
+      const another = beside !== "none has it";
+      if (another) await first.says("e-1", { address: MOVED, active: false });
+      await first.says("e-0");
+      if (another) await first.says("e-1", { active: false });
+      if (beside === "one had it and is deleted") await first.removes("e-1");
+      await forget(first);
+      expect((await rowOf())?.toConnect).toBe(false);
+      await first.deletes();
+      expect(await enters(other.issuer, other.as("e-2"))).toBe("in");
+    },
+  );
+
+  test("one that had it and is deleted does not count either before their own is said again", async () => {
+    const [first, other] = [await serviceOf(BY_ID), await serviceOf(BY_ID)];
+    await first.says("e-0");
+    await first.unfollows();
+    await first.follows();
+    await first.says("e-1");
+    await first.removes("e-1");
+    await first.unfollows();
+    expect((await rowOf())?.toConnect).toBe(false);
+    expect(await enters(other.issuer, other.as("e-2"))).toBe("in");
+  });
+
+  test("their address is known to be held whichever read of it the list is forgotten between", async () => {
+    let reads = 0;
+    for (let nth = 1; nth === 1 || reads >= nth; nth++) {
+      const first = await serviceOf(BY_ID);
+      await db.delete(unlinkedMembers);
+      await first.says("e-0");
+      await first.says("e-0", { address: MOVED });
+      reads = 0;
+      const between = new Proxy(db, {
+        get: (target, name) =>
+          name === "select" || name === "$count"
+            ? (...args: unknown[]) => {
+                reads += 1;
+                const read = Reflect.apply(target[name], target, args);
+                return reads === nth ? after(read, first.unfollows) : read;
+              }
+            : Reflect.get(target, name),
+      });
+      const who = { address, userId: w.userId };
+      expect(await addressGivenAway(between, who)).toBe(first.d.providerId);
+      await first.deletes();
+    }
+    expect(reads).toBeGreaterThan(1);
+  });
+  /** The query, asked once `first` is done. */
+  function after(query: object, first: () => Promise<unknown>): object {
+    return new Proxy(query, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (typeof value !== "function") return value;
+        if (name === "then") {
+          return (...on: unknown[]) =>
+            first().then(() => Reflect.apply(value, target, on));
+        }
+        return (...args: unknown[]) =>
+          after(Reflect.apply(value, target, args), first);
+      },
+    });
+  }
 });
 
 describe("who has to connect an account themselves once a provider is deleted", () => {

@@ -263,8 +263,8 @@ export async function unfollow(tx: Database, id: string): Promise<boolean> {
  * provider.
  *
  * A sign-in holds the provider row FOR SHARE until its session is written
- * (signInWithExternalIdentity), so this UPDATE waits for it and the
- * statement after it, with a snapshot of its own, sees that session. A
+ * (signInWithExternalIdentity), so the lock here waits for it and the
+ * statements after it, with snapshots of their own, see that session. A
  * sign-in that comes after reads the row turned off and makes none. No order
  * of the two leaves a session of a provider that is off.
  */
@@ -272,6 +272,10 @@ async function turnOff(
   tx: Database,
   id: string,
 ): Promise<{ row: Row; sessionsRevoked: number } | null> {
+  if ((await lockedProvider(tx, id)) === null) return null;
+  // While it is on, as its list counts until then; and ahead of the sessions,
+  // as a member's disable takes the two.
+  await forgetDirectoryWord(tx, id);
   const [row] = await tx
     .update(loginProviders)
     .set({
@@ -282,8 +286,6 @@ async function turnOff(
     .where(and(eq(loginProviders.id, id), notDeleted(loginProviders)))
     .returning();
   if (!row) return null;
-  // Ahead of the sessions, as a member's disable takes the two.
-  await forgetDirectoryWord(tx, id);
   const revoked = await tx
     .update(webSessions)
     .set({ revokedAt: DB_NOW })
