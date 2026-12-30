@@ -10,6 +10,10 @@ import {
 
 const { render } = await setupDom();
 
+/** The title's line: the icon and the heading, then what stands beside them. */
+const lineOf = (heading: HTMLElement) =>
+  heading.closest("[data-slot=page-title]")?.parentElement ?? null;
+
 describe("PageHeader", () => {
   test("제목은 페이지의 h1이고 설명이 그 h1의 설명으로 이어진다", () => {
     const { getByRole } = render(
@@ -87,7 +91,7 @@ describe("PageHeader", () => {
     const nav = getByRole("navigation", { name: "위치" });
     const heading = getByRole("heading", { level: 1, name: "2.1.0" });
     // Above the title in the same column; the actions stay the page's own.
-    expect(nav.nextElementSibling).toBe(heading);
+    expect(nav.nextElementSibling === lineOf(heading)).toBe(true);
     expect(nav.contains(getByRole("button", { name: "주 버튼" }))).toBe(false);
     // The title names the page: no crumb repeats it or claims to be it.
     expect([...nav.querySelectorAll("li")].map((li) => li.textContent)).toEqual(
@@ -108,7 +112,8 @@ describe("PageHeader", () => {
   test("경로가 없으면 제목이 첫 줄이다", () => {
     const { getByRole } = render(<PageHeader title="세션" />);
     const heading = getByRole("heading", { level: 1, name: "세션" });
-    expect(heading.parentElement?.firstElementChild).toBe(heading);
+    const line = lineOf(heading);
+    expect(line?.parentElement?.firstElementChild === line).toBe(true);
   });
 
   test("위에서 넘겨받은 경로를 제목 위에 그리고, 자기 breadcrumb이 있으면 그것이 대신한다", () => {
@@ -123,9 +128,11 @@ describe("PageHeader", () => {
       </PageBreadcrumbProvider>,
     );
     const nav = inherited.getByRole("navigation", { name: "셸 경로" });
-    expect(nav.nextElementSibling).toBe(
-      inherited.getByRole("heading", { level: 1, name: "결제 담당" }),
-    );
+    const heading = inherited.getByRole("heading", {
+      level: 1,
+      name: "결제 담당",
+    });
+    expect(nav.nextElementSibling === lineOf(heading)).toBe(true);
     inherited.unmount();
 
     const own = render(
@@ -191,6 +198,6 @@ describe("PageHeader", () => {
     const heading = getByRole("heading", { level: 1, name: "결제 담당" });
     const tag = getByText("활성");
     expect(heading.contains(tag)).toBe(false);
-    expect(heading.nextElementSibling === tag).toBe(true);
+    expect(lineOf(heading)?.contains(tag)).toBe(true);
   });
 });

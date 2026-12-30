@@ -333,34 +333,38 @@ export function SideNavSections({
       )}
     </SideNavLink>
   );
-  if (items.length < 4) return <>{children}</>;
+  const listed = items.length >= 4;
   return (
+    // One tree with and without the list: sections that come with a read must
+    // not start the page's own parts again.
     <SideNavLayout
-      className={FOLDED_BAR_CLEARANCE}
+      className={listed ? FOLDED_BAR_CLEARANCE : undefined}
       nav={
-        <SideNav
-          aria-label={label}
-          closeLabel={closeLabel}
-          current={items.find((item) => item.id === current)?.label}
-          // Closing the sheet sends focus to its button; take it back to the
-          // section the link jumped to.
-          onPick={() =>
-            document
-              .getElementById(jumped.current ?? "")
-              ?.focus({ preventScroll: true })
-          }
-        >
-          {groups
-            .filter((group) => group.items.length > 0)
-            .map((group, index) => (
-              <SideNavGroup
-                key={group.label ?? `group-${index}`}
-                label={group.label}
-              >
-                {group.items.map(link)}
-              </SideNavGroup>
-            ))}
-        </SideNav>
+        listed && (
+          <SideNav
+            aria-label={label}
+            closeLabel={closeLabel}
+            current={items.find((item) => item.id === current)?.label}
+            // Closing the sheet sends focus to its button; take it back to the
+            // section the link jumped to.
+            onPick={() =>
+              document
+                .getElementById(jumped.current ?? "")
+                ?.focus({ preventScroll: true })
+            }
+          >
+            {groups
+              .filter((group) => group.items.length > 0)
+              .map((group, index) => (
+                <SideNavGroup
+                  key={group.label ?? `group-${index}`}
+                  label={group.label}
+                >
+                  {group.items.map(link)}
+                </SideNavGroup>
+              ))}
+          </SideNav>
+        )
       }
     >
       {children}
