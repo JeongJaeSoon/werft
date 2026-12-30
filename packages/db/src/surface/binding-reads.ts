@@ -1,10 +1,20 @@
 import type { SurfaceBindingRecord } from "@werft-ai/platform";
-import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+} from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { heardListen } from "./dm-rows.ts";
+import { codeChannels } from "./schema-code-channels.ts";
 import {
   bindingColumns,
   channelOf,
@@ -65,6 +75,47 @@ export async function agentsBoundTo(
       row.channelId === null ? [] : [[row.channelId, row.agentId] as const],
     ),
   );
+}
+
+export async function listBindings(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  limit: number,
+): Promise<SurfaceBindingRecord[]> {
+  if (!UUID.test(agentId) || !UUID.test(workspaceId)) return [];
+  const rows = await db
+    .select({ ...bindingColumns, codeChannelId: codeChannels.id })
+    .from(surfaceBindings)
+    .leftJoin(
+      codeChannels,
+      and(
+        eq(codeChannels.installationId, surfaceBindings.installationId),
+        eq(codeChannels.channelId, surfaceBindings.externalSurfaceId),
+      ),
+    )
+    .where(
+      and(
+        eq(surfaceBindings.workspaceId, workspaceId),
+        eq(surfaceBindings.agentId, agentId.toLowerCase()),
+        isNull(surfaceBindings.revokedAt),
+        or(
+          isNull(codeChannels.archivedAt),
+          isNotNull(surfaceBindings.emergencyStoppedAt),
+          surfaceBindings.home,
+        ),
+      ),
+    )
+    .orderBy(
+      desc(surfaceBindings.home),
+      asc(surfaceBindings.createdAt),
+      asc(surfaceBindings.id),
+    )
+    .limit(limit);
+  return rows.map(({ codeChannelId, ...row }) => ({
+    ...recordOf(row),
+    codeChannel: codeChannelId !== null,
+  }));
 }
 
 // Live, or revoked with a stop it still marks: the stop outlives it.
