@@ -76,11 +76,14 @@ async function pass(options: {
     }),
     lookMs: 60_000,
   });
+  const warnings = () => records.filter(({ level }) => level === "warn").length;
+  // Stopping would cut a real fetch short.
+  while (!published && warnings() === 0) await Bun.sleep(5);
   await polling.stop();
   return {
     fetched,
     at: (await readPackageAdvisoryListAt(db))?.toISOString() ?? null,
-    warnings: records.filter(({ level }) => level === "warn").length,
+    warnings: warnings(),
   };
 }
 
@@ -150,6 +153,40 @@ test("a published file past the size a list can have is read no further", async 
     file.stop();
   }
 }, 20_000);
+
+test("stopping cuts a fetch short with no warning, leaves the list in use, and the next start makes it again", async () => {
+  await pass({ bundled: listOf(2, 20), published: () => listOf(2, 20) });
+  await due();
+  const asked = Promise.withResolvers<void>();
+  const silent = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch() {
+      asked.resolve();
+      return new Promise<Response>(() => {});
+    },
+  });
+  try {
+    const { logger, records } = recordingLogger();
+    const polling = startPackageAdvisories({
+      db,
+      logger,
+      url: silent.url.href,
+      bundled: join(folder, "none"),
+    });
+    await asked.promise;
+    await polling.stop();
+    expect(records).toEqual([]);
+  } finally {
+    await silent.stop(true);
+  }
+  expect((await readPackageAdvisoryListAt(db))?.toISOString()).toBe(DAY(2));
+  expect(await pass({ published: () => listOf(3, 20) })).toEqual({
+    fetched: 1,
+    at: DAY(3),
+    warnings: 0,
+  });
+}, 10_000);
 
 test("the list in use published again is no failure", async () => {
   const list = listOf(2, 20);
