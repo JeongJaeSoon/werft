@@ -15,20 +15,28 @@ import type {
   SessionId,
   TaskProposalId,
 } from "@werft-ai/contracts";
-import { createTalkRecordTool } from "@werft-ai/platform";
+import {
+  createTalkRecordTool,
+  routineRunCaller,
+  type SurfaceOutboxKind,
+  surfaceOutboxFrom,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkReadStore } from "../index.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { goesOnFromUpdate } from "../sessions/index.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
+import { routineInput } from "../testing/routines.ts";
 import { createPostgresTalkRecordStore } from "./context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
+import { POST_WRITERS } from "./post-writers.ts";
 import { createPostgresTaskProposalStore } from "./task-proposals.ts";
 import { takeWords, updatesToldTo, worksReadBy } from "./work-reads.ts";
 
@@ -94,9 +102,50 @@ const plainTurn = async () => (await dm.writeInSlack("go on")).turnId;
 const toldOf = (turnId: ConversationTurnId, workId: string) =>
   takeWords(db, { turnId }, { sessions: [workId] });
 
+const UPDATE = { work_id: randomUUID(), channel_ids: [], told_words: true };
+
+/** A look-around's run that `sessionId` did, and what it proposed. */
+async function lookedAround(sessionId: string | null, told = false) {
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput(
+      { ...world, sessionId: "" },
+      {
+        kind: "look_around",
+        sources: [{ id: randomUUID(), kind: "past_tasks" }],
+        ...(told && { toldUpdates: [UPDATE] }),
+      },
+    ),
+  );
+  const [runId, proposalId] = [randomUUID(), randomUUID()];
+  await db.insert(schema.routineRuns).values({
+    id: runId,
+    routineId: routine.id,
+    scheduledAt: new Date(),
+    state: "ended",
+    endedAt: new Date(),
+    sessionId,
+    ...(sessionId !== null && { turnSequence: 1 }),
+  });
+  await db.insert(schema.taskProposals).values({
+    id: proposalId as TaskProposalId,
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    sourceKind: "look_around",
+    routineRunId: runId,
+    targetKey: `issue:${proposalId}`,
+    draft: { goal: "update it", doneWhen: "done", repository: null },
+    state: "open",
+    expiresAt: new Date(Date.now() + 86_400_000),
+  } as never);
+  return { routineId: routine.id, runId, proposalId };
+}
+
 /** A post of the agent's in another channel, as `of` wrote it. */
 async function postBy(
-  of: { sessionId: string } | { turnId: ConversationTurnId },
+  of:
+    | { sessionId: string }
+    | { turnId: ConversationTurnId }
+    | { kind: SurfaceOutboxKind; dedupeKey: string; body?: object },
 ) {
   const place = {
     teamId: world.teamId,
@@ -118,6 +167,12 @@ async function postBy(
       "turnId" in of ? `conversation_reply:${of.turnId}` : randomUUID(),
     status: "sent",
     slackTs: place.ts,
+    ...("kind" in of && {
+      kind: of.kind,
+      dedupeKey: of.dedupeKey,
+      body: { text: "lib 2.3.0 is held", ...of.body } as never,
+      ...(of.kind === "handoff_line" && { progressKey: randomUUID() }),
+    }),
   });
   return { inputId: null, place };
 }
@@ -177,6 +232,130 @@ describe("[보안] a turn that reads what was made of a package update is told o
       await store().addDirectSources(turnId, [other, post], []);
       expect(await worksReadBy(db, turnId)).toEqual({ channels: [] });
     }
+  });
+
+  /** Whether a turn given the post is told of an update, read or found. */
+  const tells = async (post: Awaited<ReturnType<typeof postBy>>) => {
+    const asked = await Promise.all(
+      [await world.person(), await world.person()].map((one) =>
+        one.writeInSlack("go on"),
+      ),
+    );
+    const [read, found] = asked.map(({ turnId }) => turnId);
+    if (read === undefined || found === undefined) throw new Error("no turn");
+    expect(await store().addDirectSources(read, [post], [])).toBe(true);
+    expect(
+      await store().keepUpdatesTold(found, {
+        posts: [post.place],
+      }),
+    ).toBe(true);
+    const told = [
+      (await updatesToldTo(db, read)) !== null,
+      (await updatesToldTo(db, found)) !== null,
+    ];
+    expect(told[0]).toBe(told[1] as boolean);
+    // What a search found is kept nowhere.
+    const [kept] = await db
+      .select({ sources: schema.conversationTurns.sources })
+      .from(schema.conversationTurns)
+      .where(eq(schema.conversationTurns.id, found));
+    expect(JSON.stringify(kept)).not.toContain(post.place.ts);
+    return told[0];
+  };
+
+  test("in what a look-around put up, by the session of its run", async () => {
+    const { sessionId } = await threadWork(true, [], true);
+    const plain = await threadWork(false, [], true);
+    const posts = async (from: string | null, told = false) => {
+      const { runId, proposalId } = await lookedAround(from, told);
+      return Promise.all(
+        [
+          ["look_around_proposal", `look_around_proposal:${proposalId}`],
+          ["look_around_post", `look_around_post:${runId}`],
+          ["look_around_post", `look_around_unread:${runId}`],
+        ].map(async ([kind, dedupeKey]) =>
+          tells(
+            await postBy({ kind, dedupeKey } as Parameters<typeof postBy>[0]),
+          ),
+        ),
+      );
+    };
+    // The line of places it could not read says nothing of what it did.
+    expect(await posts(sessionId)).toEqual([true, true, false]);
+    expect(await posts(plain.sessionId)).toEqual([false, false, false]);
+    expect(await posts(null)).toEqual([false, false, false]);
+    // Each names the routine, which may itself be made of an update.
+    expect(await posts(null, true)).toEqual([true, true, true]);
+  });
+
+  test("in a line that names a routine made of one", async () => {
+    const kind = "routine_notice";
+    const lines = async (told: boolean) => {
+      const { routineId, runId } = await lookedAround(null, told);
+      return Promise.all(
+        [
+          { dedupeKey: `routine-run:${runId}` },
+          { dedupeKey: `routine-run-down:${runId}` },
+          { dedupeKey: `routine-run-held:${runId}` },
+          { dedupeKey: `routine-paused:${runId}` },
+          { dedupeKey: randomUUID(), body: { routine_id: routineId } },
+          { dedupeKey: randomUUID(), body: { resume_routine_id: routineId } },
+        ].map(async (line) => tells(await postBy({ kind, ...line }))),
+      );
+    };
+    expect(await lines(true)).toEqual(Array(6).fill(true));
+    expect(await lines(false)).toEqual(Array(6).fill(false));
+  });
+
+  test("in a hand-off's line, by who handed the work and by the sessions it shows", async () => {
+    const { sessionId } = await threadWork(true, [], true);
+    const plain = await threadWork(false, [], true);
+    const told = (await (await world.person()).writeInSlack("go on")).turnId;
+    await toldOf(told, sessionId);
+    const line = async (
+      giver: Partial<typeof schema.handoffLines.$inferInsert>,
+    ) => {
+      const id = randomUUID();
+      await db
+        .insert(schema.handoffLines)
+        .values({ id, workspaceId: world.workspaceId, ...giver });
+      const dedupeKey = `handoff_line:${id}:3`;
+      return tells(await postBy({ kind: "handoff_line", dedupeKey }));
+    };
+    const turn = { giverTurnSequence: 1 };
+    const from = (id: string) => ({ giverSessionId: id as SessionId, ...turn });
+    expect(await line(from(sessionId))).toBe(true);
+    expect(await line({ giverTurnId: told })).toBe(true);
+    expect(
+      await line({
+        ...from(plain.sessionId),
+        shown: [sessionId as SessionId],
+      }),
+    ).toBe(true);
+    expect(await line({ giverTurnId: await plainTurn() })).toBe(false);
+  });
+
+  test("whatever kind of post an agent writes says who wrote it", () => {
+    const kinds = Object.keys(POST_WRITERS) as SurfaceOutboxKind[];
+    expect(
+      kinds.filter(
+        (kind) =>
+          surfaceOutboxFrom({ kind, body: {} }) === "agent" &&
+          POST_WRITERS[kind] === "werft",
+      ),
+    ).toEqual([]);
+  });
+
+  test("a turn that is over is told of none", async () => {
+    const { turnId } = await dm.writeOnWeb("is it held?");
+    await dm.decided(turnId, "It is.");
+    const routineIds = [(await lookedAround(null, true)).routineId];
+    const store_ = store();
+    expect(await store_.keepUpdatesTold(turnId, { routineIds })).toBe(false);
+    expect(await updatesToldTo(db, turnId)).toBeNull();
+    const running = await plainTurn();
+    expect(await store_.keepUpdatesTold(running, { routineIds })).toBe(true);
+    expect(await updatesToldTo(db, running)).toEqual({ channels: [] });
   });
 
   test("in the direct message's record", async () => {
@@ -249,6 +428,85 @@ describe("[보안] whose words close to guests whoever takes them", () => {
       false,
     ]);
     expect(await goesOnFromUpdate(db, id)).toBe(true);
+  });
+});
+
+describe("[보안] a routine's run holds the updates the routine was made of", () => {
+  const runs = async (
+    toldUpdates?: (typeof UPDATE)[],
+    instructions = "check it",
+  ) => {
+    const routine = await createPostgresRoutineStore(db).create(
+      routineInput(
+        { ...world, sessionId: "" },
+        { instructions, ...(toldUpdates && { toldUpdates }) },
+      ),
+    );
+    return {
+      routine,
+      caller: routineRunCaller(
+        routine,
+        { bindingId: randomUUID(), channelKind: null, ceiling: {} } as never,
+        randomUUID(),
+      ),
+    };
+  };
+  const opened = async (caller: ReturnType<typeof routineRunCaller>) =>
+    (
+      await work.createSession(caller, {
+        idempotencyKey: randomUUID(),
+        body: { message: "check it" },
+      } as never)
+    ).session_id;
+
+  test("in the session it opens and in one it goes on in, whose memory they are too", async () => {
+    for (const [toldUpdates, holds] of [
+      [[UPDATE], true],
+      [undefined, false],
+    ] as const) {
+      const { caller } = await runs(toldUpdates && [...toldUpdates]);
+      const into = await opened((await runs()).caller);
+      expect(await markOf(into)).toEqual([false, null]);
+      await work.appendMessage(caller, into, {
+        idempotencyKey: randomUUID(),
+        body: { message: "check it", mode: "enqueue" },
+      } as never);
+      for (const id of [await opened(caller), into]) {
+        expect((await markOf(id))[0]).toBe(holds);
+        expect(await goesOnFromUpdate(db, id)).toBe(holds);
+      }
+    }
+  });
+
+  test("and those the turns that read its channels were told of, for the run that is to start", async () => {
+    const { sessionId } = await threadWork(true, [], true);
+    const told = await plainTurn();
+    await toldOf(told, sessionId);
+    const { routine, caller } = await runs();
+    const read = async (state: "open" | "ended") => {
+      const runId = randomUUID();
+      await db.insert(schema.routineRuns).values({
+        id: runId,
+        routineId: routine.id,
+        scheduledAt: new Date(Date.now() + (state === "open" ? 1 : 2)),
+        state,
+        ...(state === "ended" && { endedAt: new Date() }),
+      });
+      await db.insert(schema.lookAroundChannels).values({
+        runId,
+        sourceId: randomUUID(),
+        channelId: "C0WATCHED",
+        turnId: told,
+        state: "turn_queued",
+      } as never);
+    };
+    await read("ended");
+    const before = await opened(caller);
+    expect([await goesOnFromUpdate(db, before)]).toEqual([false]);
+    await read("open");
+    const after = await opened(caller);
+    expect(await markOf(after)).toEqual([true, []]);
+    expect(await goesOnFromUpdate(db, after)).toBe(true);
   });
 });
 
@@ -398,6 +656,29 @@ describe("[보안] a turn of a topic holds what an earlier one of it was told", 
       .set({ closedToGuests: false })
       .where(eq(schema.sessions.id, sessionId));
     expect(await holds()).toEqual([false, true, true, false]);
+  });
+
+  test("one made after it too, where that one is over first", async () => {
+    const { sessionId } = await threadWork(true, [], true);
+    const [over, first, told] = [
+      await plainTurn(),
+      await plainTurn(),
+      await plainTurn(),
+    ];
+    await dm.decided(over, "Hello.");
+    await toldOf(told, sessionId);
+    const holds = async () =>
+      Promise.all(
+        [over, first].map(
+          async (turnId) => (await updatesToldTo(db, turnId)) !== null,
+        ),
+      );
+    // Its answer is not there to go on from yet.
+    expect(await holds()).toEqual([false, false]);
+    await dm.decided(told, "It is held.");
+    expect(await holds()).toEqual([false, true]);
+    await dm.decided(first, "As said.");
+    expect(await holds()).toEqual([false, true]);
   });
 
   test("and so do a task its proposal starts, and a turn told of that proposal", async () => {

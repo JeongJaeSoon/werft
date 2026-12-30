@@ -4,8 +4,8 @@ import type {
   SessionId,
 } from "@werft-ai/contracts";
 import {
+  type PostPlace,
   readSources,
-  type SourceKey,
   sourceSetOf,
   type WorkReadStore,
 } from "@werft-ai/platform";
@@ -32,13 +32,14 @@ import {
   tellRunningSession,
   turnAskersOf,
   turnStopped,
+  updatesToldRoutine,
   updatesToldTurn,
   updateWorkClosedToGuests,
   type WordsOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { addTurnSources } from "./answer-posts.ts";
-import { TURN_OF_POST } from "./input-texts.ts";
+import { writersOfPosts } from "./post-writers.ts";
 
 type Works = Parameters<WorkReadStore["keepForTurn"]>[1];
 
@@ -106,25 +107,23 @@ async function channelOf(tx: Database, id: string): Promise<string | null> {
   return row?.channelId ?? null;
 }
 
+type HeldUpdate = { id: string; channels: string[] | null; words: boolean };
+
 /**
- * Keeps that words are handed to a turn or a session, as they are: of the
- * sessions `from.sessions`, asked now, and of the package updates the
- * conversation turns `from.turns` were told of. Of any of an update, whoever
- * takes the words is closed to guests as it is.
+ * The package updates the words of `from` hold: those of its sessions, asked
+ * now, and those its conversation turns and routines were told of.
  */
-export async function takeWords(
+export async function updatesHeld(
   tx: Database,
-  to: Told,
   from: WordsOf,
-): Promise<void> {
+): Promise<HeldUpdate[]> {
   const turnIds = from.turns ?? [];
-  if (from.sessions.length === 0 && turnIds.length === 0) return;
+  const routineIds = from.routines ?? [];
+  if (from.sessions.length + turnIds.length + routineIds.length === 0) {
+    return [];
+  }
   const s = sessionAlias("s");
-  const works = rowsOf<{
-    id: string;
-    channels: string[] | null;
-    words: boolean;
-  }>(
+  return rowsOf<HeldUpdate>(
     await tx.execute(sql`
       WITH told AS (
         SELECT ${s}.id, ${channelsOfWork(s)} AS channels,
@@ -137,13 +136,30 @@ export async function takeWords(
         SELECT r.work_id, r.channel_ids, r.told_words
         FROM jsonb_array_elements_text(
           ${JSON.stringify(turnIds)}::jsonb) AS heard(id)
-        CROSS JOIN LATERAL (${updatesToldTurn(sql`heard.id::uuid`)}) r)
+        CROSS JOIN LATERAL (${updatesToldTurn(sql`heard.id::uuid`)}) r
+        UNION ALL
+        SELECT r.work_id, r.channel_ids, r.told_words
+        FROM jsonb_array_elements_text(
+          ${JSON.stringify(routineIds)}::jsonb) AS named(id)
+        CROSS JOIN LATERAL (${updatesToldRoutine(sql`named.id::uuid`)}) r)
       SELECT id, bool_or(words) AS words,
         CASE WHEN bool_and(channels IS NOT NULL) THEN ARRAY(
           SELECT DISTINCT unnest(each_one.channels) FROM told each_one
           WHERE each_one.id = told.id) END AS channels
       FROM told GROUP BY id`),
   );
+}
+
+/**
+ * Keeps that the words of `from` are handed to a turn or a session, as they
+ * are. Of any of an update, whoever takes them is closed to guests as it is.
+ */
+export async function takeWords(
+  tx: Database,
+  to: Told,
+  from: WordsOf,
+): Promise<void> {
+  const works = await updatesHeld(tx, from);
   if (works.length === 0) return;
   await keep(
     tx,
@@ -173,26 +189,31 @@ const channelsOf = (
   return [...channels];
 };
 
-/** The sessions and the conversation turns that wrote those of `keys` agents did. */
+/** Who wrote those of `posts` agents did (`POST_WRITERS`). */
 export async function writersOf(
   tx: Database,
   workspaceId: string,
-  keys: readonly SourceKey[],
-): Promise<{ sessions: string[]; turns: string[] }> {
-  const posts = keys.flatMap(({ place }) => place ?? []);
-  if (posts.length === 0) return { sessions: [], turns: [] };
-  const rows = rowsOf<{ session_id: string | null; turn_id: string | null }>(
+  posts: readonly Pick<PostPlace, "channelId" | "ts">[],
+): Promise<Required<WordsOf>> {
+  if (posts.length === 0) return { sessions: [], turns: [], routines: [] };
+  const rows = rowsOf<{
+    session_id: string | null;
+    turn_id: string | null;
+    routine_id: string | null;
+  }>(
     await tx.execute(sql`
-      SELECT DISTINCT o.session_id, ${TURN_OF_POST} AS turn_id
-      FROM jsonb_to_recordset(${JSON.stringify(posts)}::jsonb)
-        AS post("channelId" text, ts text)
-      JOIN slack_outbox o ON o.channel_id = post."channelId"
-        AND o.slack_ts = post.ts
-      WHERE o.workspace_id = ${workspaceId}::uuid`),
+      WITH o AS (
+        SELECT put.* FROM jsonb_to_recordset(${JSON.stringify(posts)}::jsonb)
+          AS post("channelId" text, ts text)
+        JOIN slack_outbox put ON put.channel_id = post."channelId"
+          AND put.slack_ts = post.ts
+        WHERE put.workspace_id = ${workspaceId}::uuid)
+      ${writersOfPosts()}`),
   );
   return {
-    sessions: rows.flatMap((row) => row.session_id ?? []),
-    turns: rows.flatMap((row) => row.turn_id ?? []),
+    sessions: [...new Set(rows.flatMap((row) => row.session_id ?? []))],
+    turns: [...new Set(rows.flatMap((row) => row.turn_id ?? []))],
+    routines: [...new Set(rows.flatMap((row) => row.routine_id ?? []))],
   };
 }
 

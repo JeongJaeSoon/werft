@@ -17,6 +17,7 @@ import {
   workTurnEnded,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { turnsOfRunsReads } from "../routines/index.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
 import { attachAskedSession } from "./account-ask-pass.ts";
 import { takenUpStands } from "./connection-wait-rule.ts";
@@ -191,7 +192,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     attachAsked: attachAskedSession,
 
     async takeWords(tx, sessionId, of) {
-      if (of !== undefined) await takeWords(tx, { sessionId }, of);
+      if (of === undefined) return;
+      const found = await turnsOfRunsReads(tx, of.routines ?? []);
+      const turns = [...(of.turns ?? []), ...found];
+      await takeWords(tx, { sessionId }, { ...of, turns });
     },
 
     async handedOnEnded(tx, from) {

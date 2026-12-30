@@ -92,6 +92,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     sources: null,
     updatesRepositoryId: null,
     includesDependabotAlerts: false,
+    closedToGuests: false,
     state: "on",
     pausedReason: null,
     nextRunAt: DUE,

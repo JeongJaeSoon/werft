@@ -284,6 +284,16 @@ export interface ConversationReadToolStore {
     written: readonly WrittenPost[],
     answersOf?: readonly ConversationTurnId[],
   ): Promise<boolean>;
+  /**
+   * Keeps that the turn is given these posts of the agent's, or told of these
+   * routines, before it is: it holds what who wrote them does of a package
+   * update. The posts themselves are not kept. False when it is no longer
+   * running.
+   */
+  keepUpdatesTold(
+    turnId: ConversationTurnId,
+    from: { posts?: readonly PostPlace[]; routineIds?: readonly string[] },
+  ): Promise<boolean>;
   /** Whether the turn's sources overflowed. */
   readTooMuch(turnId: ConversationTurnId): Promise<boolean>;
   /**

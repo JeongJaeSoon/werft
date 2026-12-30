@@ -16,6 +16,7 @@ import type {
   RoutineProposalStartStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { updatesHeld } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agentTeamChanges } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -175,7 +176,16 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           return "team_changed";
         }
         const { draft } = proposal;
+        const told = await updatesHeld(tx, {
+          sessions: [],
+          turns: [proposal.turn_id],
+        });
         const made = {
+          toldUpdates: told.map((update) => ({
+            work_id: update.id,
+            channel_ids: update.channels,
+            told_words: update.words,
+          })),
           id: randomUUID(),
           workspaceId: proposal.workspace_id,
           agentId: proposal.agent_id,

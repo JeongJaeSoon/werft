@@ -199,6 +199,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.written.push(written);
       return state.running;
     },
+    async keepUpdatesTold() {
+      return true;
+    },
     async readTooMuch() {
       return state.tooMuch;
     },

@@ -32,6 +32,7 @@ function routineOf(): RoutineRecord {
     sources: null,
     updatesRepositoryId: null,
     includesDependabotAlerts: false,
+    closedToGuests: false,
     state: "on",
     pausedReason: null,
     nextRunAt: AT,

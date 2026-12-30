@@ -15,7 +15,7 @@ const DB = "packages/db/src";
 
 /** It asks the judgment, by one of these, of the turn whose words it takes. */
 const ASKS =
-  /channelReads\.standing\(|talkReading\(|webTaskCarried\(|takeWords\(|updatesToldTurn\(|turnToldOfUpdate\(|updateWorkClosedToGuests\(/;
+  /channelReads\.standing\(|talkReading\(|webTaskCarried\(|takeWords\(|updatesHeld\(|updatesToldTurn\(|turnToldOfUpdate\(|updateWorkClosedToGuests\(/;
 
 const HANDS_WORDS_ON =
   /\.createSession\(|\.appendMessage\(|\bopenThreadTask\(|\bcontinueThreadWork\(|\bthreads\.(?:open|append)\(|INSERT INTO (?:task|routine)_proposals|insert\((?:agentHandoffs|taskProposals|routineProposals)\)/g;
@@ -47,12 +47,10 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
   ],
   [`${PLATFORM}/routines/routine-pass.ts`]: [
     2,
-    "the routine's instructions, which a person registered and guests read on its page",
+    "the acceptance takes the updates its routine was made of, which it says by its actor (handed-participation.ts)",
   ],
-  [`${DB}/routines/routine-proposal-starts.ts`]: [
-    1,
-    "a routine's draft, whose instructions a person registers and guests read on its page",
-  ],
+  // What the routine it makes is made of is read from its proposing turn.
+  [`${DB}/routines/routine-proposal-starts.ts`]: [1, "asks"],
   [`${PLATFORM}/sessions/session-forks.ts`]: [
     1,
     "holds what the session it forks does, which is asked through the fork",

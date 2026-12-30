@@ -7,10 +7,11 @@ import type {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 
-/** Where words come from: sessions, and conversation turns told of others'. */
+/** Where words come from: sessions, and turns and routines told of others'. */
 export type WordsOf = {
   sessions: readonly string[];
   turns?: readonly string[];
+  routines?: readonly string[];
 };
 
 /** What a turn that takes another agent's words is stored with. */
@@ -145,21 +146,26 @@ export const wokeTheTurn = async (
 
 /**
  * Whose words an input to a session says; undefined for a person's own. A turn
- * nobody wrote for says it in its own words, which hold what it was told of.
+ * nobody wrote for says it in its own words, which hold what it was told of,
+ * and a routine's run in the routine's.
  */
 export const wordsSaid = (
   {
     wokenBy,
     conversationTurnId,
-  }: Pick<AppendMessageInput, "wokenBy" | "conversationTurnId">,
+    principal,
+  }: Pick<AppendMessageInput, "wokenBy" | "conversationTurnId" | "principal">,
   handed: HandedInput | null | undefined,
-): WordsOf | undefined =>
-  wokenBy === undefined || conversationTurnId === undefined
-    ? handed?.wordsOf
-    : {
-        sessions: handed?.wordsOf.sessions ?? [],
-        turns: [...(handed?.wordsOf.turns ?? []), conversationTurnId],
-      };
+): WordsOf | undefined => {
+  const turn = wokenBy === undefined ? undefined : conversationTurnId;
+  const routine = principal.actor?.routineId;
+  if (turn === undefined && routine === undefined) return handed?.wordsOf;
+  return {
+    sessions: handed?.wordsOf.sessions ?? [],
+    turns: [...(handed?.wordsOf.turns ?? []), ...(turn ? [turn] : [])],
+    routines: routine === undefined ? [] : [routine],
+  };
+};
 
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({

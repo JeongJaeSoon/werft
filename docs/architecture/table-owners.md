@@ -177,7 +177,7 @@
 | `look_around_marks` | `routines` | Wache. 둘러보기가 보는 저장소의 바뀜 표지(기본 브랜치의 최신 커밋, 이슈와 PR의 마지막 바뀜, 끝난 CI 실행)를 저장소와 종류마다 한 줄. api가 GitHub에서 읽어 쓰고, slack이 회차를 열지 정할 때 읽는다. 읽지 못하면 비운다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
-| `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
+| `routines` | `routines` | Wache. 루틴(정해진 시각마다 실행). 제안한 턴이 전해 받은 패키지 업데이트가 있으면 그 작업의 id와 채널을 `told_updates`에 적는다. 그 루틴은 게스트에게 보이지 않는다. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `isolation_checks` | `scheduler` | Kiel. 격리 확인의 결과. scheduler가 docker 문 확인과 chart의 격리 확인 Job의 결과를 한 줄씩 더하고, API가 종류마다 마지막 줄을 읽는다. 고치거나 지우지 않는다. 노드의 이름은 있지만 주소는 없다 |
 | `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `key_custody` | `secrets` | Kiel. 저장한 값을 무엇으로 봉해 두었는지 적는 한 줄. master key로만 봉해 온 설치에는 줄이 없다. 키를 옮긴 뒤에는 앞의 키도 함께 남겨, 늦게 들어온 값을 마저 옮길 수 있다. `secrets/key-custody.ts`만 읽고 쓴다 |

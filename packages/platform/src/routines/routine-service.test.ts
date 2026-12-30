@@ -153,6 +153,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     sources: null,
     updatesRepositoryId: null,
     includesDependabotAlerts: false,
+    closedToGuests: false,
     state: "on",
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
@@ -1390,6 +1391,70 @@ describe("the channels a look-around routine watches", () => {
       guest: { dms: true, publicIn: [] },
     });
     expect(await kinds()).toEqual(["past_tasks"]);
+  });
+
+  test("[보안] a routine no guest is to know of is not there for a guest, nor counted, whatever they may do, and a member has it as before", async () => {
+    const made = routine({ createdByUserId: READER, closedToGuests: true });
+    const other = routine();
+    const { service, authorization, moves, saves } = world(
+      [
+        readAgent(READER),
+        startIn(BINDING, READER),
+        `routine.manage agent ${AGENT} ${READER}`,
+        `routine.resume agent ${AGENT} ${READER}`,
+        `routine.pause agent ${AGENT} ${READER}`,
+      ],
+      [made, other],
+    );
+    const listed = async () => {
+      const { items, on_count } = await service.list(person(READER), AGENT);
+      return { ids: items.map(({ id }) => id), on_count };
+    };
+    const { schedule } = made;
+    const preview = async () =>
+      (
+        await service.preview(person(READER), AGENT, {
+          binding_id: BINDING,
+          schedule: schedule as never,
+          time_zone: made.timeZone,
+        })
+      ).on_count;
+    expect(await listed()).toEqual({ ids: [made.id, other.id], on_count: 2 });
+    expect(await preview()).toBe(3);
+    const detail = await service.get(person(READER), made.id, { limit: 1 });
+    expect(detail.routine.name).toBe(made.name);
+
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await listed()).toEqual({ ids: [other.id], on_count: 1 });
+    expect(await preview()).toBe(2);
+    const guest = person(READER);
+    const change = { name: "Mine", instructions: "mine", schedule } as never;
+    for (const [what, ask] of [
+      ["read", () => service.get(guest, made.id, { limit: 1 })],
+      ["pause", () => service.pause(guest, made.id)],
+      ["resume", () => service.resume(guest, made.id)],
+      ["edit", () => service.edit(guest, made.id, change)],
+      ["save", () => service.saveInstructions(guest, made.id, change)],
+      ["run", () => service.runNow(guest, made.id)],
+      ["watch", () => service.setChannels(guest, made.id, { channel_ids: [] })],
+      ["delete", () => service.remove(guest, made.id)],
+    ] as const) {
+      expect(await outcome(ask()), what).toBe(
+        await outcome(
+          service.get(guest, crypto.randomUUID(), {
+            limit: 1,
+          }),
+        ),
+      );
+    }
+    expect([moves, saves]).toEqual([[], []]);
+    const seen = await service.get(guest, other.id, { limit: 1 });
+    expect(seen.routine.instructions).toBe(other.instructions);
   });
 
   test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {

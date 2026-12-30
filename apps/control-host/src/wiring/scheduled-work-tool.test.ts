@@ -111,6 +111,7 @@ function wired() {
         followUps,
         store: {
           admit: async () => ({ outcome: "admitted", turn }),
+          keepUpdatesTold: async () => true,
           markInternalRead: async () => true,
           markNotesRead: async () => {},
         },

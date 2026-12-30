@@ -73,6 +73,8 @@ function setup() {
     sources: [] as SourceKey[],
     written: [] as WrittenPost[],
     searched: [] as unknown[],
+    /** The channels of the found posts whose writers' updates it was kept told of. */
+    found: [] as string[],
   };
   const reads = createChannelReads({
     now: () => NOW,
@@ -122,6 +124,10 @@ function setup() {
       async addDirectSources(_turnId, keys, written) {
         seen.sources.push(...keys);
         seen.written.push(...written);
+        return state.held;
+      },
+      async keepUpdatesTold(_turnId, { posts = [] }) {
+        seen.found.push(...posts.map(({ channelId }) => channelId));
         return state.held;
       },
     },
@@ -211,6 +217,7 @@ describe("[보안] a conversation turn searching the public channels", () => {
     ] as TurnChannelRead[]);
     // Where a post is goes neither to the turn's sources nor to the model.
     expect(s.seen.sources).toEqual([]);
+    expect(s.seen.found).toEqual(["C2", "C3", "C2"]);
     for (const days of [3, 2, 1])
       expect(text).not.toContain(tsOf(daysAgo(days)));
   });
@@ -357,6 +364,9 @@ describe("[보안] a conversation turn searching the public channels", () => {
       posts: [foundIn("C2", "support", 1, "a post")],
     };
     s.state.ended = true;
+    expect(await s.search("login")).toEqual({ outcome: "not_holder" });
+    s.state.ended = false;
+    s.state.held = false;
     expect(await s.search("login")).toEqual({ outcome: "not_holder" });
   });
 });

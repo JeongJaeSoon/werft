@@ -598,6 +598,7 @@ export {
   holdsUpdateWords,
   readOfUpdate,
   turnToldOfUpdate,
+  updatesToldRoutine,
   updatesToldTurn,
   updateWorkClosedToGuests,
 } from "./update-work.ts";

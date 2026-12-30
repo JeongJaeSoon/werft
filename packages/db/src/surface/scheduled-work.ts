@@ -50,6 +50,7 @@ export function createPostgresScheduledWork(db: Database) {
       const rows = rowsOf<{
         id: string;
         name: string;
+        closed: boolean;
         schedule: unknown;
         time_zone: string;
         next_run_at: Date | string | null;
@@ -68,7 +69,7 @@ export function createPostgresScheduledWork(db: Database) {
       }>(
         await db.execute(sql`
           SELECT r.id, r.name, r.schedule, r.time_zone, r.next_run_at,
-            r.state = 'paused' AS paused, r.channel_id,
+            r.told_updates IS NOT NULL AS closed, r.state = 'paused' AS paused, r.channel_id,
             b.surface_kind AS channel_kind, u.display_name AS made_by,
             EXISTS (SELECT 1 FROM routine_runs o
               WHERE o.routine_id = r.id AND o.state = 'open') AS running,
@@ -105,6 +106,7 @@ export function createPostgresScheduledWork(db: Database) {
         kind: "routine",
         id: row.id,
         name: row.name,
+        closedToGuests: row.closed,
         schedule: row.schedule,
         timeZone: row.time_zone,
         nextRunAt:

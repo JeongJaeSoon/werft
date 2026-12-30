@@ -561,7 +561,9 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
-        await participation.takeWords(tx, sessionId, passedOn?.wordsOf);
+        // What the turn that opens it was told of is asked through that turn.
+        const words = wordsSaid({ principal: input.principal }, passedOn);
+        await participation.takeWords(tx, sessionId, words);
         await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {

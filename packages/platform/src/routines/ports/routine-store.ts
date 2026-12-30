@@ -55,6 +55,11 @@ export type RoutineRecord = {
    * written from; null for none, and once a person changes them.
    */
   foundBySearch: AnswerChannelsRead | null;
+  /**
+   * An agent told of a package update proposed it: no guest is to know of it,
+   * whoever edited it since.
+   */
+  closedToGuests: boolean;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   installationId: string;
@@ -109,7 +114,19 @@ export type RoutineCreateInput = Pick<
       RoutineRecord,
       "foundBySearch" | "updatesRepositoryId" | "includesDependabotAlerts"
     >
-  >;
+  > & {
+    /** Those the turn that proposed it was told of; none for a person's own. */
+    toldUpdates?: RoutineToldUpdate[];
+  };
+
+/** A package update a routine holds what is said of, never the words. */
+export type RoutineToldUpdate = {
+  work_id: string;
+  /** Where it was said; null where that is not known. */
+  channel_ids: string[] | null;
+  /** False where only that there is such work was told. */
+  told_words: boolean;
+};
 
 export type RoutineRunRecord = {
   id: string;

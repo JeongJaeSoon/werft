@@ -28,6 +28,7 @@ import {
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
+  type RoutineToldUpdate,
   RoutineTransitionRefusedError,
   receiptActorOf,
   watchedChannels,
@@ -114,6 +115,7 @@ type RoutineRow = StoredPause & {
   name: string;
   instructions: string;
   found_by_search: AnswerChannelsRead | null;
+  told_updates: RoutineToldUpdate[] | null;
   schedule: RoutineSchedule;
   time_zone: RoutineTimeZone;
   installation_id: string;
@@ -173,6 +175,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     name: row.name,
     instructions: row.instructions,
     foundBySearch: row.found_by_search,
+    closedToGuests: row.told_updates !== null,
     schedule: row.schedule,
     timeZone: row.time_zone,
     installationId: row.installation_id,
@@ -376,7 +379,7 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
-        found_by_search, schedule, time_zone, installation_id,
+        found_by_search, told_updates, schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources,
         updates_repository_id, includes_dependabot_alerts, state, next_run_at,
         maker_checked, created_at)
@@ -385,6 +388,7 @@ export async function insertRoutine(
         ${input.name}, ${input.instructions},
         ${kind && input.createdByUserId}::uuid, ${kind},
         ${input.foundBySearch ? JSON.stringify(input.foundBySearch) : null}::jsonb,
+        ${input.toldUpdates?.length ? JSON.stringify(input.toldUpdates) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},

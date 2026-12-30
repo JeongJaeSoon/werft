@@ -509,6 +509,7 @@ export async function agentSummaries(
             eq(routines.workspaceId, workspaceId),
             inArray(routines.agentId, found),
             isNull(routines.deletedAt),
+            viewer.guest && isNull(routines.toldUpdates),
           ),
         )
         .groupBy(routines.agentId)

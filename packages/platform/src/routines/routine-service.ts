@@ -294,6 +294,31 @@ export function createRoutineService(deps: {
       id: agentId,
     });
 
+  /** Whether the caller is a guest of the agent's; one who cannot be told is. */
+  const isGuest = async (caller: Caller, agentId: string) => {
+    const viewer = await conversationViewerFor(authorization, caller, [
+      agentId,
+    ]);
+    // A key's own reading of sessions says whether its maker is.
+    return (
+      viewer.guest !== undefined ||
+      (caller.subject.principal?.kind === "user"
+        ? viewer.userId === null
+        : (await viewerFor(authorization, caller)).viewer.guest !== undefined)
+    );
+  };
+
+  /** `routines` of the agent without those the caller, a guest, is not to know of. */
+  const seenBy = async (
+    caller: Caller,
+    agentId: string,
+    routines: readonly RoutineRecord[],
+  ) =>
+    routines.some(({ closedToGuests }) => closedToGuests) &&
+    (await isGuest(caller, agentId))
+      ? routines.filter(({ closedToGuests }) => !closedToGuests)
+      : routines;
+
   /** `routines`: those it will be asked for, for the names of their channels. */
   const viewFor = async (
     caller: Caller,
@@ -304,16 +329,7 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: agentId,
     });
-    const viewer = await conversationViewerFor(authorization, caller, [
-      agentId,
-    ]);
-    // A person who cannot be told not to be a guest is taken for one; a key's
-    // own reading of sessions says whether its maker is.
-    const guest =
-      viewer.guest !== undefined ||
-      (caller.subject.principal?.kind === "user"
-        ? viewer.userId === null
-        : (await viewerFor(authorization, caller)).viewer.guest !== undefined);
+    const guest = await isGuest(caller, agentId);
     const toldName = await channelNamesFor(
       deps.channelNames,
       caller,
@@ -702,6 +718,8 @@ export function createRoutineService(deps: {
   const liveRoutine = async (caller: Caller, routineId: string) => {
     const routine = await store.find(caller.ownerId, routineId);
     if (routine === null || routine.state === "deleted") throw NOT_FOUND();
+    const seen = await seenBy(caller, routine.agentId.toLowerCase(), [routine]);
+    if (seen.length === 0) throw NOT_FOUND();
     return routine;
   };
 
@@ -911,7 +929,8 @@ export function createRoutineService(deps: {
         kind: "agent",
         id: agentId,
       });
-      const routines = await store.list(caller.ownerId, agentId);
+      const all = await store.list(caller.ownerId, agentId);
+      const routines = await seenBy(caller, agentId, all);
       const view = await viewFor(caller, agentId, routines);
       const reading: RoutineReads = {
         authorization: authorization.forOneRead?.() ?? authorization,
@@ -942,7 +961,8 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       await channelOf(caller, agentId, body.binding_id);
       const adding = scheduleOf(body.schedule, body.time_zone);
-      return countsOf(await store.list(caller.ownerId, agentId), adding);
+      const all = await store.list(caller.ownerId, agentId);
+      return countsOf(await seenBy(caller, agentId, all), adding);
     },
 
     /** Turns a routine on; however many the agent has, it is not refused. */

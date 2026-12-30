@@ -20,10 +20,12 @@ export const readOfUpdate = (r: SQL): SQL => sql`coalesce(${r}.of_update,
 
 /**
  * The updates the conversation turn `turnId` was told of, as rows of
- * `agent_work_reads`: by itself, or by an earlier turn of its topic, whose
- * answers and engine session it goes on from. The one judgment of whether a
- * turn holds an update's words: whatever starts work from a turn, proposes it,
- * hands it on or gives the turn's words to another asks this.
+ * `agent_work_reads`: by itself, or by another turn of its topic it goes on
+ * from the answers and engine session of: one made before it, or one over by
+ * the time this one is, since turns do not always run in the order they were
+ * made. The one judgment of whether a turn holds an update's words: whatever
+ * starts work from a turn, proposes it, hands it on or gives the turn's words
+ * to another asks this.
  */
 export const updatesToldTurn = (turnId: SQL): SQL => sql`
   SELECT told.* FROM agent_work_reads told
@@ -32,12 +34,25 @@ export const updatesToldTurn = (turnId: SQL): SQL => sql`
       UNION ALL
       SELECT earlier.id FROM conversation_turns own
       JOIN conversation_turns earlier ON earlier.topic_id = own.topic_id
-        AND (earlier.created_at, earlier.id) < (own.created_at, own.id)
+        AND ((earlier.created_at, earlier.id) < (own.created_at, own.id)
+          OR (earlier.id <> own.id AND earlier.ended_at <= CASE
+            WHEN own.state = 'running' THEN 'infinity'
+            ELSE coalesce(own.ended_at, own.created_at) END))
       WHERE own.id = ${turnId})
     AND ${readOfUpdate(sql`told`)}`;
 
 export const turnToldOfUpdate = (turnId: SQL): SQL =>
   sql`EXISTS (${updatesToldTurn(turnId)})`;
+
+/**
+ * The same of the routine `routineId`, which has them from the turn that
+ * proposed it. A person's own routine has none.
+ */
+export const updatesToldRoutine = (routineId: SQL): SQL => sql`
+  SELECT told.* FROM routines made
+  CROSS JOIN LATERAL jsonb_to_recordset(made.told_updates)
+    AS told(work_id uuid, channel_ids text[], told_words boolean)
+  WHERE made.id = ${routineId}`;
 
 /**
  * Whether the session, or task proposal, `workId` holds what an update says:

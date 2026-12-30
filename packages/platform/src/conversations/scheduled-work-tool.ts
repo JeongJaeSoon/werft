@@ -50,6 +50,8 @@ export type ScheduledWork = {
   | {
       kind: "routine";
       name: string;
+      /** No guest is to know of it. */
+      closedToGuests: boolean;
       schedule: unknown;
       timeZone: string;
       /** Null when it is paused. */
@@ -127,6 +129,9 @@ function whyOf({ outcome, reason, error }: RoutineLastRun) {
   return { why: error?.message ?? "the cause is not known" };
 }
 
+const toldToMembersAlone = (work: ScheduledWork) =>
+  work.kind === "routine" && work.closedToGuests;
+
 const refused = (reason: ScheduledWorkRefusal) =>
   ({ outcome: "refused", reason }) as const;
 
@@ -134,7 +139,8 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * What an agent does at set times, told, stopped and offered to be turned back
  * on in words, for a person's message in Slack. In a channel only what
  * everyone who reads it may see is told: the channel's own, and that of public
- * channels where no guest is known to read. In a channel another organization
+ * channels where no guest is known to read; there alone, a routine no guest is
+ * to know of. In a channel another organization
  * shares nothing is told, and the person is sent to a direct message. What is
  * not told is never stopped, nor said to be there. A stop is judged for the
  * person who said it, as they say it; turning back on, and stopping a look
@@ -143,7 +149,7 @@ const refused = (reason: ScheduledWorkRefusal) =>
 export function createScheduledWorkTool(deps: {
   store: Pick<
     ConversationReadToolStore,
-    "admit" | "markInternalRead" | "markNotesRead"
+    "admit" | "keepUpdatesTold" | "markInternalRead" | "markNotesRead"
   >;
   /** Whether a turn's requester is in its private channel now. */
   door: PlaceMembers;
@@ -201,7 +207,11 @@ export function createScheduledWorkTool(deps: {
       ]);
       return {
         covers: "all_the_asker_may_see",
-        items: all.filter((work) => work.public || ids.has(work.id)),
+        // The console leaves out for a guest what is for members alone.
+        items: all.filter(
+          (work) =>
+            ids.has(work.id) || (work.public && !toldToMembersAlone(work)),
+        ),
         unread,
       };
     }
@@ -211,7 +221,10 @@ export function createScheduledWorkTool(deps: {
           covers: "public_channels",
           items: all.filter((work) => here(work) || work.public),
         }
-      : { covers: "this_channel", items: all.filter(here) };
+      : {
+          covers: "this_channel",
+          items: all.filter((work) => here(work) && !toldToMembersAlone(work)),
+        };
   }
 
   /** Channel names by id: the model writes them out, and Slack shows no id it wrote. */
@@ -366,6 +379,13 @@ export function createScheduledWorkTool(deps: {
         if (
           covers !== "this_channel" &&
           !(await deps.store.markInternalRead(turn.turnId))
+        ) {
+          return { outcome: "not_holder" };
+        }
+        const routineIds = items.filter(toldToMembersAlone).map(({ id }) => id);
+        if (
+          routineIds.length > 0 &&
+          !(await deps.store.keepUpdatesTold(turn.turnId, { routineIds }))
         ) {
           return { outcome: "not_holder" };
         }

@@ -519,15 +519,32 @@ export function createPostgresConversationReadToolStore(
           UPDATE conversation_turns
           SET sources = ${stored === null ? null : JSON.stringify(stored)}::jsonb
           WHERE id = ${turnId}::uuid`);
-        const posted = await writersOf(tx, of.workspace_id, keys);
+        const posted = await writersOf(
+          tx,
+          of.workspace_id,
+          keys.flatMap(({ place }) => place ?? []),
+        );
         await takeWords(
           tx,
           { turnId },
-          {
-            sessions: posted.sessions,
-            turns: [...posted.turns, ...answersOf],
-          },
+          { ...posted, turns: [...posted.turns, ...answersOf] },
         );
+        return true;
+      });
+    },
+
+    keepUpdatesTold(turnId, { posts = [], routineIds = [] }) {
+      return db.transaction(async (tx) => {
+        // Held against the turn's end, as every read of it is.
+        const [turn] = rowsOf<{ workspace_id: string }>(
+          await tx.execute(sql`
+            SELECT workspace_id FROM conversation_turns
+            WHERE id = ${turnId}::uuid AND state = 'running' FOR SHARE`),
+        );
+        if (turn === undefined) return false;
+        const wrote = await writersOf(tx, turn.workspace_id, posts);
+        const routines = [...wrote.routines, ...routineIds];
+        await takeWords(tx, { turnId }, { ...wrote, routines });
         return true;
       });
     },
