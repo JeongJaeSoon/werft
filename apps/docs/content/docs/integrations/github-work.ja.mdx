@@ -235,7 +235,7 @@ curl -sS "$API/v1/sessions/$SID/pushes" -H "Authorization: Bearer $KEY" \
 - セッションの PR の一覧は `GET /v1/sessions/{id}/pull-requests` で読みます。
 - どちらの一覧も、そのセッションを見られる人と key だけが読めます。
 
-## レシート（receipt）で結果を追跡する [#receipts]
+## 実行したコマンドの結果を確認する [#receipts]
 
 メッセージ、セッション制御（`interrupt`・`pause`・`resume`・`close`・`terminate`・復旧判断）、push と PR、アカウント・キー管理などのコマンドはすべてレシート（`receipt`）を残します。レシートには実行者（`actor`）、操作（`operation`・`target_ref`）、結果（`status`・`result`・`error`）が入り、`sessions:read` スコープで参照します。
 
