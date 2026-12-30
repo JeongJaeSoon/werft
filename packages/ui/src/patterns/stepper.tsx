@@ -85,7 +85,7 @@ export function Stepper({
 
   return (
     <nav aria-label={label} data-slot="stepper" className={className}>
-      <ol className="flex flex-wrap items-center gap-x-5 gap-y-1 max-lg:gap-y-6 max-md:gap-y-5break-keep border-b pb-3 text-control">
+      <ol className="flex flex-wrap items-center gap-x-5 gap-y-1 max-lg:gap-y-6 max-md:gap-y-5 break-keep border-b pb-3 text-control">
         {steps.map((step, index) => {
           const state: StepState =
             index < currentIndex
