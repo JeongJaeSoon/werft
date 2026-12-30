@@ -370,6 +370,15 @@ export const DRAFTING_SPAWN_TASK = {
   ),
 };
 
+/** reply in a turn whose question calls whoever asked for the work. */
+export const CALLING_REPLY = {
+  description: `${DECISION_TOOL_DESCRIPTIONS.reply} When \`body\` asks the person something you must know before you can do what they asked, set \`needs_answer\`: they are called to it, so do not write their name or an @ yourself. Leave it out of every other answer: one that does what they asked, also when it ends in an offer or in words such as "let me know if you need anything else".`,
+  inputSchema: takes(
+    { body: text(CONVERSATION_TURN_TEXT_MAX) },
+    { needs_answer: { type: "boolean" } },
+  ),
+};
+
 const repositoryArgs = (
   fields: Record<string, unknown>,
   required: readonly string[],
@@ -575,6 +584,8 @@ export class ConversationTools {
     handoffs: readonly ConversationHandoffTool[] = [],
     /** spawn_task takes `unclear`, and says what it does. */
     draftsUnclear = false,
+    /** reply takes `needs_answer`, and says what it does. */
+    callsAsker = false,
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -621,10 +632,12 @@ export class ConversationTools {
       name: tool,
       ...(draftsUnclear && tool === "spawn_task"
         ? DRAFTING_SPAWN_TASK
-        : {
-            description: DECISION_TOOL_DESCRIPTIONS[tool],
-            inputSchema: DECISION_INPUT_SCHEMAS[tool],
-          }),
+        : callsAsker && tool === "reply"
+          ? CALLING_REPLY
+          : {
+              description: DECISION_TOOL_DESCRIPTIONS[tool],
+              inputSchema: DECISION_INPUT_SCHEMAS[tool],
+            }),
       call: (signal, input) => this.decideFor(key, tool, input, signal),
     }));
     const act: Record<ConversationActingTool, Omit<LocalTool, "name">> = {
@@ -655,7 +668,7 @@ export class ConversationTools {
     );
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-13:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}${draftsUnclear ? ";unclear" : ""}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-13:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")};${acting.join(",")};${handoffs.map(({ name }) => name).join(",")}${draftsUnclear ? ";unclear" : ""}${callsAsker ? ";calls" : ""}`,
       tools: [
         ...reads,
         ...repositories,

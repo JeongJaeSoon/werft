@@ -74,6 +74,7 @@ function conversation(given: Partial<ConversationRuntimeTurn>): Row {
     turnActingTools(turn),
     turn.handoff_tools ?? [],
     turn.draft_unclear_tasks === true,
+    turn.reply_calls_asker === true,
   );
   return {
     whole: tools.map(({ name, description, inputSchema }) =>
@@ -102,6 +103,7 @@ const called = (place: "channel" | "dm") =>
     handoff_tools: givingToolDefinitions(),
     channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
     tasks_read_files: true,
+    ...(place === "channel" ? { reply_calls_asker: true } : {}),
   });
 
 const PLACES: Record<string, () => Row> = {

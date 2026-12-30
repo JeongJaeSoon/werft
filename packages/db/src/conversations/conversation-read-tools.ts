@@ -366,6 +366,11 @@ export function createPostgresConversationReadToolStore(
                       ? decision.body
                       : null
                   },
+                  needs_answer = ${
+                    decision.tool === "reply" && decision.needs_answer === true
+                      ? true
+                      : null
+                  },
                   routine_draft = ${
                     decision.tool === "propose_routine"
                       ? JSON.stringify(routineDraftOf(decision, sources))

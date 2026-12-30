@@ -243,6 +243,45 @@ describe("ConversationTools", () => {
     ).toBe(true);
   });
 
+  test("reply takes `needs_answer` only in a turn whose question calls who asked, and sends it with the answer", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "turn_not_held" }));
+    const replyOf = (key: string, callsAsker?: boolean) => {
+      const server = t.server(
+        key,
+        ["reply", "no_reply"],
+        [],
+        [],
+        [],
+        [],
+        false,
+        callsAsker,
+      );
+      const tool = server.tools.find(({ name }) => name === "reply");
+      if (tool === undefined) throw new Error("no reply tool");
+      const { properties, required } = tool.inputSchema as {
+        properties: object;
+        required: string[];
+      };
+      return { server, tool, fields: Object.keys(properties), required };
+    };
+    const plain = replyOf("key-1");
+    const calling = replyOf("key-2", true);
+    expect(plain.fields).not.toContain("needs_answer");
+    expect(plain.tool.description).not.toContain("needs_answer");
+    expect(calling.fields).toContain("needs_answer");
+    // Most answers wait for none.
+    expect(calling.required).not.toContain("needs_answer");
+    // Sessions given another tool are not the same server.
+    expect(calling.server.binding).not.toBe(plain.server.binding);
+
+    const asked = { body: "Which format?", reason: "it waits on this" };
+    t.hold("key-2", turn);
+    await calling.tool.call(live, { ...asked, needs_answer: true });
+    expect(decisions).toEqual([
+      { turn, decision: { tool: "reply", ...asked, needs_answer: true } },
+    ]);
+  });
+
   test("a call goes for the turn holding its session, and none while no turn does", async () => {
     const { t, calls } = tools(() => ({ outcome: "read", text: '{"read":1}' }));
     expect(errorOf(await callOf(t, "key-1", "read_turns")).code).toBe(

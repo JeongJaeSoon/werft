@@ -433,6 +433,26 @@ describe("the read tools' store on PostgreSQL", () => {
       expect(await effects()).toEqual(before);
     });
 
+    test("a reply that needs an answer is kept as one, and no other is", async () => {
+      const reply = { tool: "reply", body: "Which?", reason: "asks" } as const;
+      for (const [needs_answer, kept] of [
+        [true, true],
+        [false, null],
+        [undefined, null],
+      ] as const) {
+        const turn = await leased(open, { sources: [read] });
+        await decide(turn, {
+          ...reply,
+          ...(needs_answer === undefined ? {} : { needs_answer }),
+        });
+        const [row] = await db
+          .select({ needsAnswer: conversationTurns.needsAnswer })
+          .from(conversationTurns)
+          .where(eq(conversationTurns.id, turn.turnId));
+        expect([needs_answer, row?.needsAnswer]).toEqual([needs_answer, kept]);
+      }
+    });
+
     test("a proposal is the turn's record with its words and the draft of the task it proposes, and has no effect of its own", async () => {
       const before = await effects();
       const turn = await leased(open, { sources: [read] });
