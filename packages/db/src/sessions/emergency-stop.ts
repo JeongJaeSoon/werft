@@ -131,12 +131,13 @@ export const stoppableSessions = (workspaceId: string) => ({
 /**
  * The sessions, each stopped in id order in the caller's transaction: its running turn fails as cut off, its
  * queued input is cancelled and its worker is fenced out, so nothing it does
- * after this is taken. One whose last save holds what ran is paused for
+ * after this is taken. One with a restore point is paused for
  * `emergency_stopped`, one already paused is marked so; neither resumes
- * while the stop holds. One that has work no save holds goes on without it
- * from a person's next message after the stop (leaveUnsavedAtStop). For the deletion of their agent (`cause`) the same,
- * under that reason, and the pause has none. Refused without the surface's
- * part, before any statement.
+ * while the stop holds. What no save holds is given up (leaveUnsavedAtStop),
+ * so a resume needs no recovery decision, and one with no save at all goes on
+ * from a person's next message after the stop. For the deletion of their
+ * agent (`cause`) the same, under that reason, and the pause has none.
+ * Refused without the surface's part, before any statement.
  */
 export async function stopSessionsWork(
   tx: Database,
@@ -469,21 +470,20 @@ async function stopSession(
   const idle = cut.length > 0 || session.status === "queued";
   const unsaved =
     cause === EMERGENCY_STOPPED
-      ? await leaveUnsavedAtStop(tx, session, now)
+      ? await leaveUnsavedAtStop(tx, session, cut, now)
       : null;
-  // A pause stands on a committed checkpoint that holds what ran
-  // (pauseBlocker), so one without could never settle paused: it takes work,
-  // its run cut and fenced, but no input while the stop holds
-  // (emergencyStopHolds), and goes on with a person's next message.
-  const pauses = !frees && unsaved === null && hasRestorePoint(session);
-  const into =
-    frees || unsaved !== null
+  // A pause stands on a committed checkpoint (pauseBlocker), so one with
+  // none could never settle paused: it takes work, its run cut and fenced,
+  // but no input while the stop holds (emergencyStopHolds), and goes on with
+  // a person's next message.
+  const pauses = !frees && hasRestorePoint(session);
+  const into = pauses
+    ? pendingKill
+      ? "pausing"
+      : "paused"
+    : frees || unsaved !== null
       ? "active"
-      : !pauses
-        ? from
-        : pendingKill
-          ? "pausing"
-          : "paused";
+      : from;
   await tx
     .update(sessions)
     .set({

@@ -473,8 +473,9 @@ export async function workLeftUnsaved(
  * What the new worker is told of that work: all a person asked for in it, and
  * its last request whoever made it, where that can still be read. A message
  * edited or deleted since is only left out: the work was done on it, and
- * nobody is to be asked for it again. So are those the turn's own input puts
- * first (`putFirst`). Of a session that was cut off, also what it was doing
+ * nobody is to be asked for it again. So are one an emergency stop cut off,
+ * which only a person's [Continue] gives again, and those the turn's own input
+ * puts first (`putFirst`). Of a session that was cut off, also what it was doing
  * outside that nobody could confirm.
  */
 async function unsavedWork(
@@ -501,6 +502,7 @@ async function unsavedWork(
         lte(turns.sequence, unsaved.turn),
         isNotNull(turns.deliveryStartedAt),
         ne(turns.status, "cancelled"),
+        sql`${turns.terminalReason} IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}`,
         or(personWaitsOnTurn, eq(turns.sequence, unsaved.turn)),
       ),
     )

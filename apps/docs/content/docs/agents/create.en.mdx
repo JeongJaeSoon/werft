@@ -135,7 +135,7 @@ This agent's managers, the team members of its managing team and additional team
 When the agent stops:
 
 - Running turns stop where they are, and sessions take no new input.
-- A session whose checkpoint holds all of its work is paused. The stop waits for no save, so a session with work not saved yet loses that work and is not paused. A session that needs recovery or has stopped already is left as it is.
+- A session with a checkpoint is paused. The stop waits for no save, so what was done after the last save is not kept. A session that needs recovery or has stopped already is left as it is.
 - A tool call that was cut off shows as "Stopped" on the session screen.
 - Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
 - Until it is turned on again, the agent takes no new session or conversation, from Slack channels and routines included.
@@ -143,7 +143,7 @@ When the agent stops:
 - A band under the agent's header shows who stopped it, when, and why.
 - Work already done outside (a push, for example) is not undone.
 
-To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session that had work not saved yet starts with a person's next message, with no **Resume**: from its last save if it has one, and as a new start if it has none. What was not kept, and why, is shown once on the session screen and under the first answer in the thread, and the agent is told too. Either way, no request that was cut off is run again by itself. What the agent was [waiting for](/sessions/waiting-and-resume) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; it goes on from its last save once someone who can control the session presses **Resume** on the session screen, and takes no one's messages before that. A session with no checkpoint makes a new start with a person's next message, with no **Resume**. If work was not saved, what was not kept, and why, is shown once on the session screen and under the first answer in the thread, and the agent is told too. Either way, no request that was cut off is run again by itself. What the agent was [waiting for](/sessions/waiting-and-resume) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
 
 This action is console-only and is not for API keys or scripts.
 

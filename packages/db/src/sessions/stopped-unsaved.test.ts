@@ -5,7 +5,10 @@ import type { Caller, WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -17,13 +20,14 @@ import {
 } from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { STOP_REACHES, stoppableThread } from "../testing/emergency-stops.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   deliverTurn,
   finalizeTurn,
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
-import { newWorkspaceAdmin } from "../testing/people.ts";
+import { idOf, newWorkspaceAdmin, person } from "../testing/people.ts";
 import {
   claimedSession,
   claimLaunch,
@@ -34,30 +38,36 @@ import { stoppedUnsavedLine } from "./cut-off-input.ts";
 
 /*
  * An emergency stop waits for no save. What a session had not saved is given
- * up as it is stopped, so a person's next message after it goes on at once:
- * its page, the answer to that message and its agent each hear once of what is
- * gone, and nothing the stop cut runs again by itself.
+ * up as it is stopped, so nobody has to choose how to recover it: one that has
+ * a save is paused and goes on once it is resumed, one that has none with a
+ * person's next message. Its page, the answer to that message and its agent
+ * each hear once of what is gone, and nothing the stop cut runs again by
+ * itself.
  */
 
 let client: PGlite;
 let db: Database;
 let gateway: WorkerGateway;
 let owner: Caller;
+/** May write to the session, and no more. */
+let writer: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
   owner = await newWorkspaceAdmin(db);
+  writer = await person(db, owner.ownerId, "member");
+  await joinFixtureTeam(db, owner.ownerId, idOf(writer), "member");
 });
 
 afterEach(() => client.close());
 
 type Worker = Awaited<ReturnType<typeof claimedSession>>;
 
-async function says(worker: Worker, message: string) {
+async function says(worker: Worker, message: string, principal = owner) {
   const sent = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: owner,
+    principal,
     sessionId: worker.sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
@@ -66,6 +76,18 @@ async function says(worker: Worker, message: string) {
   });
   return sent.outcome;
 }
+
+const resumes = async (worker: Worker) =>
+  (
+    await createPostgresSessionControl(db).resumeAtomic({
+      principal: owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: (await rowOf(worker)).revision,
+      now: new Date(),
+    })
+  ).outcome;
 
 /** What had run when the stop came, and whether a save held any of it. */
 const SCENES: [
@@ -89,6 +111,17 @@ const SCENES: [
         await says(worker, "the second request");
         await deliverTurn(gateway, worker);
         await finalizeTurn(gateway, worker, "2", null);
+      },
+    },
+  ],
+  [
+    "with a turn running after its last save",
+    {
+      saved: true,
+      run: async (worker) => {
+        await finalizeTurn(gateway, worker, "1", 0);
+        await says(worker, "the second request");
+        await deliverTurn(gateway, worker);
       },
     },
   ],
@@ -157,20 +190,21 @@ const answersSay = async () =>
 
 describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
   test.each(SCENES)(
-    "a session %s goes on from a person's next message, and each hears once what is gone",
+    "a session %s goes on, once resumed where it has a save, and each hears once what is gone",
     async (_, { saved, run }) => {
       const { worker, place } = await working(run);
       await place.stop(reach);
 
-      expect(await rowOf(worker)).toMatchObject({
-        admissionState: "active",
-        pauseReason: null,
-      });
+      expect(await rowOf(worker)).toMatchObject(
+        saved
+          ? { admissionState: "pausing", pauseReason: "emergency_stopped" }
+          : { admissionState: "active", pauseReason: null },
+      );
       const pauses = await db
         .select()
         .from(receipts)
         .where(eq(receipts.operation, "pause"));
-      expect(pauses).toEqual([]);
+      expect(pauses.length).toBe(saved ? 1 : 0);
       expect(await says(worker, "while it holds")).toBe("emergency_stopped");
       const cutOff = await turnsOf(worker);
       expect(cutOff.filter(({ status }) => status === "running")).toEqual([]);
@@ -179,9 +213,9 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
 
       // Turning it on starts nothing, and nothing waits for a decision.
       expect(await rowOf(worker)).toMatchObject({
-        admissionState: "active",
+        admissionState: saved ? "paused" : "active",
         status: "idle",
-        pauseReason: null,
+        pauseReason: saved ? "emergency_stopped" : null,
         checkpointRevision: saved ? 0 : null,
       });
       expect(await turnsOf(worker)).toEqual(cutOff);
@@ -193,8 +227,26 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
       ];
       expect(await dropped(worker)).toMatchObject(told);
 
-      expect(await says(worker, "go on now")).toBe("accepted");
+      if (saved) {
+        // Nobody's words go on with it before that.
+        for (const by of [writer, owner]) {
+          expect(await says(worker, "before the resume", by)).toBe("rejected");
+        }
+        expect((await rowOf(worker)).admissionState).toBe("paused");
+        expect(await turnsOf(worker)).toEqual(cutOff);
+        expect(await resumes(worker)).toBe("accepted");
+      } else {
+        expect(await says(worker, "go on now", writer)).toBe("accepted");
+      }
       const next = await claimLaunch(db, gateway, worker.sessionId);
+      if (saved) {
+        await gateway.ready(next.worker.principal, {
+          ...next.worker.scope,
+          restored_revision: 0,
+        });
+        expect(await turnsOf(worker)).toEqual(cutOff);
+        expect(await says(worker, "go on now", writer)).toBe("accepted");
+      }
       expect(next.claimed.restore?.revision).toBe(saved ? 0 : undefined);
       const { input } = await gateway.nextInput(
         next.worker.principal,
@@ -204,6 +256,16 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
       expect(input?.turn_id).toBe(String(first));
       expect(input?.message).toContain(stoppedUnsavedLine(saved));
       expect(input?.message).toContain("go on now");
+      // What the stop cut off is not handed over as a request again.
+      const cut = cutOff.at(-1);
+      if (cut?.reason === "emergency_stopped") {
+        const asked = [
+          "first input",
+          "the second request",
+          "the third request",
+        ];
+        expect(input?.message).not.toContain(asked[cut.sequence - 1] ?? "?");
+      }
       await finalizeTurn(gateway, next.worker, String(first), saved ? 1 : 0);
 
       await says(worker, "and more");
@@ -236,7 +298,7 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
     },
   );
 
-  test("a session whose last save holds what ran is paused, and tells of nothing gone", async () => {
+  test("a session whose last save holds what ran tells of nothing gone", async () => {
     const { worker, place } = await working((at) =>
       finalizeTurn(gateway, at, "1", 0),
     );

@@ -365,17 +365,18 @@ export async function leaveUnsaved(
 
 /**
  * The same for a session an emergency stop cut off, which waits for no save:
- * the last turn a worker was handed is given up where a turn that ended is
- * not in the last save, and where there is no save at all. The stop's own
- * update writes `set` with the rest, and `tell` puts it on the stream after
- * it; the thread hears of it under the next answer, since no post goes out
- * while the stop holds. Null, and nothing written, for a session that is
- * saved or that `failsToSave` leaves to a person. Called with the session row
- * held, once the stop has ended its running turns.
+ * the last turn a worker was handed is given up where the stop `cut` it, where
+ * a turn that ended is not in the last save, and where there is no save at
+ * all. The stop's own update writes `set` with the rest, and `tell` puts it on
+ * the stream after it; the thread hears of it under the next answer, since no
+ * post goes out while the stop holds. Null, and nothing written, for a session
+ * that is saved or that `failsToSave` leaves to a person. Called with the
+ * session row held, once the stop has ended its running turns.
  */
 export async function leaveUnsavedAtStop(
   tx: Database,
   session: SessionRow,
+  cut: readonly { sequence: number }[],
   now: Date,
 ): Promise<{
   set: Partial<typeof sessions.$inferInsert>;
@@ -385,10 +386,6 @@ export async function leaveUnsavedAtStop(
     session.contextRestartRequestedAt !== null ||
     storedPendingReasonHoldsWork(session.checkpointPendingReason)
   ) {
-    return null;
-  }
-  const saved = hasRestorePoint(session);
-  if (saved && !contextGap(session, await contextCoverage(tx, session))) {
     return null;
   }
   const [last] = await tx
@@ -409,6 +406,13 @@ export async function leaveUnsavedAtStop(
     session.contextResetTurnSequence ?? 0,
   );
   if (last === undefined || last.sequence <= settled) return null;
+  if (
+    hasRestorePoint(session) &&
+    !cut.some(({ sequence }) => sequence === last.sequence) &&
+    !contextGap(session, await contextCoverage(tx, session))
+  ) {
+    return null;
+  }
   const savedAt = await savedAtOf(tx, session);
   await tx.insert(sessionEndings).values({
     receiptId: randomUUID(),
