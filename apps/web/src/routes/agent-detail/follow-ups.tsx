@@ -25,6 +25,7 @@ import {
 } from "../../components/watched-wait.tsx";
 import {
   askerText,
+  comesDue,
   type FollowUp,
   followUpSince,
   followUpState,
@@ -289,7 +290,7 @@ function FollowUpStatus({ followUp }: { readonly followUp: FollowUp }) {
 /** Its next reminder; for a held or an ended one, since when and why. */
 function FollowUpWhen({ followUp }: { readonly followUp: FollowUp }) {
   const { t, locale } = useI18n();
-  if (followUp.state === "pending") {
+  if (comesDue(followUp)) {
     return (
       <span className="flex flex-wrap gap-x-1">
         {t("agent.followUps.nextReminder")}

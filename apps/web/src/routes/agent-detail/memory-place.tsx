@@ -120,7 +120,7 @@ export function MemoryPlacePicker({
       </PopoverAnchor>
       <PopoverContent
         align="start"
-        className="w-75 p-2 text-control"
+        className="w-75 rounded-menu p-2 text-control"
         aria-label={t("agent.memory.files.place.list")}
       >
         <PlaceList

@@ -354,7 +354,7 @@ describe("Field", () => {
     );
     expect(
       small.classList.contains(
-        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
       ),
     ).toBe(true);
     expect(
@@ -364,7 +364,7 @@ describe("Field", () => {
     ).toBe(true);
     expect(buttonVariants()).toContain("h-[var(--werft-control-height)]");
     expect(buttonVariants({ size: "sm" })).toContain(
-      "h-[var(--werft-control-height-sm)]",
+      "h-[var(--werft-button-sm-height)]",
     );
   });
 

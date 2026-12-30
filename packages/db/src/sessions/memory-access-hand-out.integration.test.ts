@@ -72,6 +72,7 @@ import { idOf, person, teamPerson } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
+import { closeWithoutSurface } from "./close-participation.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { closeSessionRow } from "./recovery-control.ts";
@@ -170,6 +171,7 @@ function gatewayAt(
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
             stoppedOutside: async () => {},
+            workClosed: async () => {},
             routineRunTokensDue: async () => () => false,
             tellWaitEnded: async () => {},
           }),
@@ -3032,6 +3034,7 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
         expectedRevision: row?.revision ?? 0,
         reason: "work is done",
         now: new Date(),
+        work: closeWithoutSurface,
       });
     };
     expect((await close()).outcome).toBe("accepted");

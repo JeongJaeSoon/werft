@@ -119,6 +119,27 @@ export type AccountWaitsParticipation = {
   ): Promise<number>;
 };
 
+/** The part the reminders of the session's thread have in a stop of its work. */
+export type RemindersParticipation = {
+  /**
+   * Has the reminders that wait for a person's words now (`waitsForWord`) say
+   * nothing more until those: a turn one woke ends, and what it had yet to
+   * post is taken back. Called with the session's row held, once the stop or
+   * the denial is written.
+   */
+  remindersStopped(tx: Database, sessionId: string): Promise<void>;
+};
+
+/** The part what a session set for later has in the close of its work. */
+export type ClosedWorkParticipation = {
+  /**
+   * Ends the thread's reminders that a stop of the work holds: nobody's words
+   * reach them any more. Called with the session's row held, once it is
+   * `closed`, wherever that is written (closed-session.test.ts).
+   */
+  workClosed(tx: Database, sessionId: string): Promise<void>;
+};
+
 /** The words of another agent's an input is; undefined for any other input. */
 export async function agentsWords(
   tx: Database,

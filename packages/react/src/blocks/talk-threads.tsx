@@ -5,6 +5,7 @@ import {
   ItemCount,
   TALK_BESIDE_QUERY,
   TOUCH_CLASS,
+  TOUCH_GAP,
   useMediaQuery,
   useTimeFormat,
 } from "@werft-ai/ui";
@@ -102,7 +103,7 @@ export function ThreadLines({
   return (
     <div
       data-side={side}
-      className="mt-0.5 flex w-full min-w-0 flex-wrap items-center gap-x-3 data-[side=self]:justify-end"
+      className={`mt-0.5 flex w-full min-w-0 flex-wrap items-center gap-x-3 data-[side=self]:justify-end ${TOUCH_GAP}`}
     >
       {children}
     </div>

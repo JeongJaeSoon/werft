@@ -228,7 +228,7 @@ export function MemoryTree({
           type="button"
           variant="link"
           size="sm"
-          className="px-1 max-md:min-h-11"
+          className="px-1"
           aria-expanded={every}
           onClick={() => setEvery(!every)}
         >
@@ -291,7 +291,6 @@ export function MemoryTree({
       {picked === null ? (
         <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1.5">
           <SegmentedControl
-            size="sm"
             aria-label={t("agent.memory.files.shown")}
             value={fresh ? "fresh" : "all"}
             onValueChange={(value) => onFresh(value === "fresh")}
@@ -309,7 +308,7 @@ export function MemoryTree({
             type="button"
             variant="link"
             size="sm"
-            className="px-0 max-md:min-h-11"
+            className="px-0"
             onClick={() => onPick(new Set())}
           >
             {t("agent.memory.files.pickMany")}
@@ -424,7 +423,7 @@ function GroupTitle({
 }
 
 const ROW_BUTTON =
-  "flex min-h-8.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11";
+  "flex min-h-8.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11";
 
 function PageRow({
   Icon,
@@ -622,7 +621,7 @@ function TreeFolder({
                 type="button"
                 variant="link"
                 size="sm"
-                className="relative h-auto px-0 text-caption max-md:after:absolute max-md:after:-inset-x-1 max-md:after:-inset-y-3"
+                className="h-auto px-0 text-caption"
                 onClick={() => onPick(new Set(ids))}
               >
                 {t("agent.memory.files.unplacedPickAll")}

@@ -315,7 +315,7 @@ function SkillRow({
       ? t(unavailable.note)
       : null;
   return (
-    <TableRow className="max-md:flex-wrap max-md:gap-y-1">
+    <TableRow className="as-rows:flex-wrap as-rows:gap-y-1">
       <TableCell summary={version?.description || undefined}>
         <span className="flex min-w-0 items-center gap-2">
           {version ? <SkillSourceIcon source={version.source} /> : null}
@@ -338,7 +338,7 @@ function SkillRow({
       <TableCell
         keepOnPhone={true}
         data-label={t("agentSkills.version")}
-        className={`${PHONE_LINE} max-md:order-last max-md:group-data-[stack]/table:pl-[var(--werft-space-4)]`}
+        className={`${PHONE_LINE} as-rows:order-last as-rows:pl-[var(--werft-space-4)]`}
       >
         <VersionChoice
           item={item}

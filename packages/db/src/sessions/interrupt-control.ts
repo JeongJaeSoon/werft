@@ -39,6 +39,7 @@ import {
 import type {
   AccountWaitsParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
 } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import {
@@ -217,7 +218,8 @@ export function createPostgresTurnInterrupts(
   sources: ContinuationSources &
     OutsideStopParticipation &
     AccountWaitsParticipation &
-    HandingSessionParticipation,
+    HandingSessionParticipation &
+    RemindersParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
@@ -229,6 +231,9 @@ export function createPostgresTurnInterrupts(
   }
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("the interrupts need the part of the work handed on");
+  }
+  if (typeof sources.remindersStopped !== "function") {
+    throw new Error("the interrupts need the part of the thread's reminders");
   }
   return {
     async interruptAtomic(
@@ -401,6 +406,7 @@ export function createPostgresTurnInterrupts(
             await goesOnWithWaiting(tx, sessionId, by, sources);
           }
         }
+        if (stops) await sources.remindersStopped(tx, sessionId);
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: open ? "accepted" : "succeeded",

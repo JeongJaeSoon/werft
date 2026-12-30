@@ -233,7 +233,7 @@ export function AttachBox({
           type="button"
           variant="ghost"
           size="icon"
-          className="flex-none rounded-row max-md:size-10 max-md:rounded-xl"
+          className="flex-none rounded-row"
           aria-label={t("attach.add")}
           title={refused?.why ?? t("attach.add")}
           disabled={refused !== undefined}
@@ -384,7 +384,7 @@ function AttachedCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="flex-none max-md:size-10"
+            className="flex-none"
             aria-label={t("attach.remove", { name })}
             onClick={onRemove}
           >

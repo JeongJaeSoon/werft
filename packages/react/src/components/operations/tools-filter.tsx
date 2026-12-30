@@ -1,4 +1,9 @@
-import { NativeSelect, NativeSelectOption, SearchInput } from "@werft-ai/ui";
+import {
+  FilterBar,
+  NativeSelect,
+  NativeSelectOption,
+  SearchInput,
+} from "@werft-ai/ui";
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ToolSort, ToolsFilterMessages } from "./messages.ts";
@@ -64,7 +69,7 @@ export function ToolsFilter({
     return () => clearTimeout(timer);
   }, [text]);
   return (
-    <div data-slot="tools-filter" className="flex flex-wrap items-center gap-2">
+    <FilterBar>
       <SearchInput
         aria-label={messages.search}
         type="search"
@@ -74,24 +79,20 @@ export function ToolsFilter({
           typed.current = true;
           setText(event.currentTarget.value);
         }}
-        wrapperClassName="max-w-none flex-[1_1_100%] sm:w-60 sm:flex-none"
       />
-      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none [&>[data-slot=native-select-wrapper]]:w-full">
-        <NativeSelect
-          aria-label={messages.sort}
-          value={sort}
-          onChange={(event) =>
-            onSortChange(event.currentTarget.value as ToolSort)
-          }
-          className="truncate"
-        >
-          {SORTS.map((id) => (
-            <NativeSelectOption key={id} value={id}>
-              {messages.by[id]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </div>
-    </div>
+      <NativeSelect
+        aria-label={messages.sort}
+        value={sort}
+        onChange={(event) =>
+          onSortChange(event.currentTarget.value as ToolSort)
+        }
+      >
+        {SORTS.map((id) => (
+          <NativeSelectOption key={id} value={id}>
+            {messages.by[id]}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+    </FilterBar>
   );
 }

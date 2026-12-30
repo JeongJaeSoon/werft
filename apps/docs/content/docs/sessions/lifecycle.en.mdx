@@ -1,13 +1,44 @@
 ---
-title: "Session status and lifecycle"
-description: Understand session status, admission_state, wait_reason, turn states, interrupt, attention, usage APIs, and blocked destinations.
+title: "Session state and control"
+description: Read session and turn state over the HTTP API, and interrupt, pause and end sessions.
 ---
 
-This page explains how HTTP API developers read and control session `status`, `admission_state`, turn lifecycles, `interrupt`, `attention`, usage summaries, the home timeline, and blocked egress destinations.
+How HTTP API developers read a session's run state (`status`), input state (`admission_state`) and turn lifecycle, and interrupt, pause and end it. For creating a session and answering it, see the [API guide](/reference/api-guide).
+
+## Example session [#example-session]
+
+Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The examples below use the `API` and `KEY` shell variables from [Your first session with the API](/getting-started/quickstart) along with `WERFT_AGENT_ID`, which holds the agent ID ([Create and set up an agent](/agents/create)).
+
+<Callout>
+The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on the [development server](/run-server/dev-server). On a server running a real model, send ordinary instructions instead.
+</Callout>
+
+```bash
+created=$(curl -sS "$API/v1/sessions" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"start","steps":[],"final":"started"}' \
+    '{agent_id: env.WERFT_AGENT_ID, repository_id: "sample-app", message: $m}')")
+echo "$created" | jq .
+SID=$(echo "$created" | jq -r .session_id)
+```
+
+```text
+{
+  "session_id": "…",
+  "turn_id": "1",
+  "receipt_id": "…",
+  "receipt_status": "accepted",
+  "status": "queued"
+}
+```
+
+Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 ## Reading session state
 
-Session detail (`GET /v1/sessions/{id}`) reports two states: `status` (current execution) and `admission_state` (whether new input is accepted). `revision` increments only on control changes such as `pause`, `resume`, or `close` (not on turn completion); pass it as `expected_revision` on control requests. The example below inspects the session from [Start a session](/sessions/start) (`SID`).
+Session detail (`GET /v1/sessions/{id}`) reports two states: `status` (current execution) and `admission_state` (whether new input is accepted). `revision` increments only on control changes such as `pause`, `resume`, or `close` (not on turn completion); pass it as `expected_revision` on control requests. The example below inspects the session from [Example session](#example-session) (`SID`).
 
 The list and count endpoints accept the same state filters. For example, `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` returns sessions that match at least one value from each filter. `agent_id` works the same way on both endpoints. Keep the filters and pass `next_cursor` as `cursor` for the next page. Use the same filters with `GET /v1/sessions/counts` to count sessions across all pages.
 
@@ -47,7 +78,7 @@ While `admission_state` is `active`, `status` comes from the session's turns: a 
 | `pausing` → `paused` | Checkpointing and stopping worker (messages return `409 SESSION_PAUSED`) |
 | `resuming` | New worker restoring from checkpoint |
 | `stopping` → `stopped` | Being stopped, or stopped, by an emergency stop or a revoked execution permission |
-| `recovery_required` | Waits for a person. With `continues_from_save` set, the next message goes on from the last checkpoint ([Turn states and interruptions](#turn-states)); without it, a recovery decision is needed ([Close](/sessions/close)) |
+| `recovery_required` | Waits for a person. With `continues_from_save` set, the next message goes on from the last checkpoint ([Turn states and interruptions](#turn-states)); without it, a recovery decision is needed ([Recovery decision](#recovery-decision)) |
 | `closing` → `closed` | Closing or permanently closed |
 
 ### `wait_reason` and `wait_position`
@@ -64,6 +95,58 @@ Whatever it waits for, when something a person asked for in Slack has not starte
 
 In session detail (not list), `wait_position` gives the queue rank (`place: 1` receives the next free slot). The scheduler favors owners with the fewest active sessions, so order may differ from arrival order. Ranks are counted up to `counted` (50); sessions beyond that or long runs skipped because their share of slots is busy report `place: null` or `wait_position: null`.
 
+## List and inspect sessions [#list]
+
+Only sessions visible to the caller are returned. To read the next page, pass the response's `next_cursor` as the `cursor` query parameter.
+
+```bash
+curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
+curl -sS "$API/v1/sessions/counts?relation=started" -H "Cookie: $WERFT_COOKIE" | jq -c
+curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .repository
+```
+
+```text
+{"id":"sample-app","full_name":"agent/sample-app","branch":"main"}
+```
+
+Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GET /v1/sessions/counts`](/reference/http-api/sessions/countSessions), [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
+
+| Query parameter | Description |
+| --- | --- |
+| `limit`, `cursor` | Page size and cursor from `next_cursor` |
+| `status` | Filter by session status |
+| `relation` | `all` (default), `started` (yours), `shared` (explicitly shared), `assigned` (agents you manage) |
+| `q` | Case-insensitive title substring or session ID prefix |
+| `agent_id` | Filter to sessions of a specific agent |
+| `last_turn_cut_off` | With `status=idle`, split sessions cut off by lease loss (`true`) from normal idle (`false`) |
+| `finished_since`, `failed_since` | Sessions whose last turn completed (`finished_since`) or failed (`failed_since`) at or after this time, by the rules of the figures on [Overview](/sessions/start#overview) |
+| `long_wait` | With `true`, sessions waiting over 30 minutes for an answer |
+
+`GET /v1/sessions/counts` (HTTP API only; send the login cookie `$WERFT_COOKIE`, see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one, because an API key is refused with `403` `web_session_required`) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). It takes the same `status`, `admission_state`, `relation`, `agent_id`, `finished_since`, `failed_since`, `long_wait`, and `q` filters as the list and counts what the list would show. For an owner who can list every session in the workspace, the response also carries `out_of_view`: the sessions the caller cannot read, which `counts` leaves out, counted per status with the same filters. It holds numbers only, and is absent when `q`, `finished_since`, `failed_since`, or `long_wait` is sent. The console writes this number under the list as "N sessions you can't see". In the console session list, the **All**, **Idle**, and **Failed** tabs show `1,000+` once their count passes 1,000. Each session includes `agent` (the agent and the settings the session uses), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and, for Slack-originated sessions, `slack_permalink` and `slack_channel` (the starting channel's `name` and `is_private`; see [who sees a private channel's name](/integrations/slack)). `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
+
+For a session forked from another session's checkpoint, the detail's `forked_from` holds the session it was forked from and that checkpoint's `revision`, and `forks` lists up to the 20 most recent sessions forked from this one (a session the caller cannot see has its name and link hidden, or is left out of the list).
+
+`wakeup`, in the list and the detail, shows a wakeup the agent set for itself to check back later, as the session's latest worker holds it. `{ "state": "next", "at": ... }` means that worker is running and the wakeup is still set; `at` is the earliest one. `{ "state": "paused", "at": ... }` means a wakeup did not run: the worker ended with it still set, or the worker dropped it (the session went idle, a person stopped its turn, …) and no turn has started since. A wakeup does not carry over to a new worker, so send the session a message to go on. The first input a new worker takes starts with a line naming the times that did not run, so the agent can set them again if it still needs them. It is `null` when none is set, for a closed session, and once those records were archived.
+
+## Share scope and carrying on [#share-api]
+
+Any signed-in person who can view a session can read its share scope ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)). Reading and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) both require web login. An API key gets `403 FORBIDDEN` (`reason_code: web_session_required`).
+
+Over the API, send the first `message` and `share_scope` (`private` by default, `workspace` for the responsible team) to [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession). A person's API key can only open a new session that person alone sees, and an agent key cannot call it. `GET` on the same address reads the words that would come along. Read the carried words with `GET /v1/sessions/{id}/carried-turns` on the new session. `carry_on` in the session detail says whether you can continue it now.
+
+Who each scope lets in is in [Share scope](/sessions/start#공유-범위).
+
+## Rename a session [#rename]
+
+Only the creator, agent managers, and workspace owners can rename a session: in the web console with the **Rename** button under the session title, or via `PATCH /v1/sessions/{id}` with the login cookie (no `Idempotency-Key` required; an API key is refused with `403` `web_session_required`). The session detail's `renamable` says whether the caller can rename it now; read with an API key it is always `false`. Renaming emits a `status` SSE event carrying the updated `title`.
+
+```bash
+curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
+  -H 'Content-Type: application/json' -d '{"title":"Fix payment test"}' | jq '{id, title}'
+```
+
+Reference: [`PATCH /v1/sessions/{id}`](/reference/http-api/sessions/updateSession)
+
 ## Turn states and interruptions [#turn-states]
 
 ```bash
@@ -74,11 +157,11 @@ Reference: [`GET /v1/sessions/{id}/turns`](/reference/http-api/messages-and-turn
 
 Unfinished states are `queued`, `running`, and `needs_input`; terminal states are `completed`, `failed`, `interrupted`, `cancelled`, and `outcome_unknown`. `completed` only means the engine exited cleanly—judge task completion from `assistant` and `tool_result` events, not from the `result` event. A `failed` turn's `error_code` is the code of the error that ended it: `PROVIDER_BUSY` when the model was too busy to answer, for example. The logs and the metrics carry the same code. It is `null` when no code fits the failure.
 
-- **Worker loss**: A worker losing its lease ends the turn as `failed` (`terminal_reason: worker_ownership_lost`, receipt `WORKER_OWNERSHIP_LOST`); other worker loss (OOM, forced kill, node loss, overdue drain) ends it as `failed` (`terminal_reason: worker_gone`). The session remains `idle` to continue from the last checkpoint; for a cut-off turn that is not run again, the console says so over the message box, with **Continue** (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, mirrored in Slack). Once it goes on from either, the button goes from the other too, and a line stays where the turn was cut off, saying that the work goes on. Clicking Continue repeatedly queues only one turn; if another turn already follows, the API returns `409 CONTROL_SUPERSEDED`. If the cut-off turn's Slack message was changed, Continue is refused with `409 REQUEST_STALE` (`reason_code: source_edited`), and the message is not prepended to the next turn either. Changes and deletions that Werft has seen are taken into account. A change made while Werft was off may not be. A follow-up turn prepends the cut-off turn's input once (`prepended_turn_id`) unless deleted or created via Continue. The cut-off input of a routine saved by a guest, or by someone who can't be confirmed as a member, is not prepended; if an input was cut off before it, that one is. If the cut-off turn left a trace of reaching outside, its input is not run again, since the same work could be done twice. The agent of the next turn is told that the request was cut off and may already have done something outside; send the request again if it is still needed. When you use **Continue**, the agent is told to check first for anything already done, and to ask once before doing again what it has no way to check. The console and Slack say so beside the button, and the turn has `may_have_reached_outside` in the API. Only worker loss during a requested stop (`terminate`, `close`, revoked execution permission, or that turn's `interrupt`) leaves the turn `outcome_unknown`. After `terminate` or `close` the session is `closed` ([What was under way outside](/sessions/close#what-was-under-way-outside)); otherwise the next item applies.
+- **Worker loss**: A worker losing its lease ends the turn as `failed` (`terminal_reason: worker_ownership_lost`, receipt `WORKER_OWNERSHIP_LOST`); other worker loss (OOM, forced kill, node loss, overdue drain) ends it as `failed` (`terminal_reason: worker_gone`). The session remains `idle` to continue from the last checkpoint; for a cut-off turn that is not run again, the console says so over the message box, with **Continue** (`POST /v1/sessions/{id}/turns/{turn_id}/continue`, mirrored in Slack). Once it goes on from either, the button goes from the other too, and a line stays where the turn was cut off, saying that the work goes on. Clicking Continue repeatedly queues only one turn; if another turn already follows, the API returns `409 CONTROL_SUPERSEDED`. If the cut-off turn's Slack message was changed, Continue is refused with `409 REQUEST_STALE` (`reason_code: source_edited`), and the message is not prepended to the next turn either. Changes and deletions that Werft has seen are taken into account. A change made while Werft was off may not be. A follow-up turn prepends the cut-off turn's input once (`prepended_turn_id`) unless deleted or created via Continue. The cut-off input of a routine saved by a guest, or by someone who can't be confirmed as a member, is not prepended; if an input was cut off before it, that one is. If the cut-off turn left a trace of reaching outside, its input is not run again, since the same work could be done twice. The agent of the next turn is told that the request was cut off and may already have done something outside; send the request again if it is still needed. When you use **Continue**, the agent is told to check first for anything already done, and to ask once before doing again what it has no way to check. The console and Slack say so beside the button, and the turn has `may_have_reached_outside` in the API. Only worker loss during a requested stop (`terminate`, `close`, revoked execution permission, or that turn's `interrupt`) leaves the turn `outcome_unknown`. After `terminate` or `close` the session is `closed` ([What was under way outside](/sessions/start#unconfirmed-work)); otherwise the next item applies.
 - **Going on from the last checkpoint after a cut-off**: When part of the work was not saved as the session was cut off, the session does not stop as long as it has a checkpoint it can trust. Its next turn starts with the conversation and files of that checkpoint, and the files changed after it are gone. What was already pushed and the pull requests already opened stay, and no turn since is run again. The next turn's input opens with what people asked for after the checkpoint and a line telling the agent to look first at what is already done outside.
   - **Work that could not be confirmed waits for a person's message.** When the session was cut off before the result of a push, a GitHub tool or an MCP tool that changes something came back, or the turn is `outcome_unknown`, Werft checks on GitHub, by reading only, for up to 15 minutes whether the work was done. Once all of it is confirmed the session goes on at once. When there is no way to check, or it is still unknown after 15 minutes, the person who asked is told once and no turn starts until a person sends the next message. While it waits, `status` is `idle` and `admission_state` is `recovery_required`. A message goes on without waiting for the check, and messages already in line run in the order they came. The agent is given the lists of what GitHub confirmed as done and of what could not be confirmed, and is told to ask once before it does again any work it has no way to check.
-  - `continues_from_save` in the session detail shows this state: `saved_at` is when the checkpoint it goes on from was made, `waits` whether it waits for a person's message, and `unconfirmed_work` what could not be confirmed. A message sent with a personal key counts as that person's. One sent with an agent key does not take a waiting session on; an agent key uses a [recovery decision](/sessions/close#recovery-decision).
-  - A session with no checkpoint, or none that can be trusted, and one whose checkpoint could not be opened do not go on this way. Neither do sessions a person ended, an owner stopped, an emergency stop holds, or that are hidden. The exception is a session whose worker reported what it could not save and left by itself: even with no checkpoint ever made, it does not stop, and makes a new start with the next message. That is when saves keep failing and the worker gives its execution slot back, when the session reaches its cost or token limit, when its model is taken off the model connection, when the worker image is replaced, and when its server shuts down between turns (a node drain, for one). The thread and the session say what was not kept and why the worker went, and the agent is told with the next turn. A session at its limit starts once an owner raises the [session limit](/usage-and-limits). None of this applies while the outcome of a turn is unknown.
+  - `continues_from_save` in the session detail shows this state: `saved_at` is when the checkpoint it goes on from was made, `waits` whether it waits for a person's message, and `unconfirmed_work` what could not be confirmed. A message sent with a personal key counts as that person's. One sent with an agent key does not take a waiting session on; an agent key uses a [recovery decision](#recovery-decision).
+  - A session with no checkpoint, or none that can be trusted, and one whose checkpoint could not be opened do not go on this way. Neither do sessions a person ended, an owner stopped, an emergency stop paused, or that are hidden. The exception is a session whose worker reported what it could not save and left by itself: even with no checkpoint ever made, it does not stop, and makes a new start with the next message. That is when saves keep failing and the worker gives its execution slot back, when the session reaches its cost or token limit, when its model is taken off the model connection, when the worker image is replaced, and when its server shuts down between turns (a node drain, for one). The thread and the session say what was not kept and why the worker went, and the agent is told with the next turn. A session at its limit starts once an owner raises the [session limit](/usage-and-limits). None of this applies while the outcome of a turn is unknown.
 - **Stopped before its first answer**: A session that stopped before it answered has nothing saved, and goes on in a new context with the next message. In Slack, keep talking to the agent in the same thread; in the console, **Start in a new context** puts the first request in the message box. A person sends it: the request that stopped never runs again by itself. The agent is told that the earlier attempt was cut off, and whether nobody could confirm what it did outside. Over the API, `stopped_before_answer` in the session detail says so, and a message sent with a person's sign-in or personal key goes on.
 - **When a server shuts down**: When a worker gets a termination signal (a node drain, a deleted Pod, a spot reclaim whose notice was turned into a termination signal), the running turn finishes the model request it sent, stops before its next tool, and ends `interrupted` (`terminal_reason: worker_drained`) with a checkpoint. Its receipt is `succeeded`. A new `queued` turn of the same owner carries it on from that checkpoint in another worker, with no person, and the console shows **Carried on elsewhere as its server shut down**. A turn that calls no tool, one with background tasks, and one that cannot leave a checkpoint do not stop; if such a turn does not end by itself within the termination grace, it becomes a cut-off turn as above. If saving after the stop fails both times, or the engine does not stop within 5 seconds (a blocked object store, for one), no turn carries it on and it becomes a cut-off turn as above (`worker_gone`). The request stays, so you can go on from it, and a muted Slack work thread is also told that the work could not be saved. If a server shutdown stops the carrying turn before any tool finishes three times in a row, there is no fourth: the session waits for a person. The console and the Slack thread (a muted one too, and whatever it reports) say why, and your reply goes on from the last checkpoint with the count back at zero. A tool that ran and failed counts as finished; one refused by the stop does not.
 - **What remains when another server carries on**: When a session goes on in a new server (after a slot handover, a server shutdown, or a wait for an answer), only the files of the working folder (workspace) come back from the checkpoint, without the paths `.gitignore` leaves out. Files in the home folder (`$HOME`) and `/tmp`, and programs that were running, do not come along. The agent is told so once, ahead of the first input on the new server. Keep files you want to keep inside the working folder.
@@ -87,10 +170,10 @@ Unfinished states are `queued`, `running`, and `needs_input`; terminal states ar
 - **Cut-off turn retry**: If the cut-off turn left no trace of reaching outside (a mark of a call let out to an allowed address, or an accepted MCP tool call), the platform queues a new turn with its input as it is, and after 30 seconds (60 seconds if it is cut off a second time) the next worker continues it from the last checkpoint. One request runs at most 3 times, the first run included. The 3 sets where running again by itself ends; it is not a count of the work taken, and a person's **Continue** and new messages are taken whatever the count. A linked Slack thread gets one line on the first cut-off, "The turn was cut off. Trying again."; if the third run is cut off too, the last turn gets "The turn was cut off, and trying again did not get it going." and the **Continue** button. This is the same whoever started the session (a person, an API key, an agent or a routine). A turn is not run again when whoever asked for it can no longer use the agent (their user or membership turned off, the API key revoked or expired, the routine turned off, the Slack bot taken off the allowed list), when the agent is deleted, or while the session is pausing. A cut-off turn that left a trace is not run again by itself either. A turn begun before the time an operator writes at the end of an upgrade (`cut_turn_retry_since`, [step 4 of the Compose upgrade](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)) is taken as having left a trace; with no value, no turn is run again. So is a turn whose worker, as it started, could not bind its token for outgoing calls to its own address (the bind failed or got no answer), or whose token was revoked after another address used it, since that turn's calls may have gone out unmarked. What the turn did after the last checkpoint may remain, so check it.
 - **Stalled turns**: Per-turn tool calls are not counted; long turns pause before the next tool and continue. If neither streaming model chunks nor tool output arrive for `turn_stall_after_sec` (default 30 min; excludes human-answer waits and pre-engine queue; a single slow tool call counts), the turn ends `failed` (`terminal_reason: turn_stalled`) with a Slack thread notice—or `outcome_unknown` if the engine ignores the stop grace period. A turn is not ended this way while a tool is running and its processes used at least 1 s of CPU time or read and wrote at least 1 MiB over a minute; the clock starts over instead (a tool only waiting on a network answer does not qualify). This exception ends once the turn time has passed.
 - **Storage server outage**: If the object store stops answering during a turn (a refused connection, a name that does not resolve, a timeout before the response head arrives, a connection cut before the response head arrives), the worker holds the transcript writes and keeps sending them; once the store is back they land in order and the turn ends as it would have. If it stays away for more than two minutes, the turn ends `failed` (`terminal_reason: storage_unavailable`) and the worker goes. From when the store stops answering until the turn actually ends can take up to about 3 minutes 30 seconds. A store that answers with a failure (a 5xx and the like) is not this case: as before, the checkpoint is blocked and new input is refused with `409 CHECKPOINT_UNAVAILABLE` (or `409 RECOVERY_REQUIRED` when the worker that went left the turn's outcome unknown). Files changed in that turn are not saved. The session remains `idle` to continue from the last checkpoint, with **Continue** as after worker loss, and the next turn prepends the cut-off turn's input once (not when that turn left a trace of reaching outside). Nothing runs it again by itself.
-- **Slack channel emergency stop**: Clicking **Emergency stop** with a reason (`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`) halts that channel across all installations of the agent in the same Slack team. Active turns end `failed` (`terminal_reason: emergency_stopped`), queued input is cancelled, and checkpointed sessions pause with `pause_reason: emergency_stopped`; messages and resume return `403 FORBIDDEN`, and a band on the session says which channel's emergency stop it is (`emergency_stop_channel`; "a private channel" instead of the name to anyone not in that private channel now). When an emergency stop of another channel, the agent or the workspace holds the session too, the band says all of them must be lifted (`emergency_stop_channel_only` is `false`). Sessions only you can see that started from a thread of that channel stop too. For work moved to a [code channel](/integrations/slack-use#code-channel), the original thread and the code channel count as one piece of work: stopping either channel stops all of its sessions, and they are released only when neither is stopped. Sessions started from another channel this work has no part in, a DM or the web do not stop. Re-enable with a reason via `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable` (`emergency_stop_binding_id`; for private channels, current channel members verified against a cache at most 5 min old can also re-enable; API keys cannot). Resume manually afterward; the next message skips prepending (`prepend_skip_reason: emergency_stopped`).
-- **Agent emergency stop**: Stops every session of the agent the same way, not just one channel. Pending approvals and questions are cancelled too. The session screen shows that the agent was emergency-stopped and why. After a manager turns the agent on again, press **Resume** to go on ([Emergency-stop an agent](/agents/create#emergency-stop)). An emergency stop of a channel, an agent or a workspace also drops the answers that were about to be given in Slack, and after it is turned on again no post from before the stop is answered unasked. While the stop holds, nothing new is posted and only the lines and cards already up are edited ([Slack posts under an emergency stop](/integrations/slack-use#turn-it-on-and-off)). A task asked for by a mention that had not started yet is cancelled too: its thread says so once ("Cancelled: the agent was emergency-stopped"), and mentioning the agent again starts it anew. If that line goes out only after everything is turned on again, it says the agent is available again instead. Proposals a look-around routine found but had not posted yet are not posted either.
+- **Slack channel emergency stop**: Clicking **Emergency stop** with a reason (`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`) halts that channel across all installations of the agent in the same Slack team. Active turns end `failed` (`terminal_reason: emergency_stopped`), queued input is cancelled, and checkpointed sessions pause with `pause_reason: emergency_stopped`. What was done after the last checkpoint is not kept. Once the channel is on again, a session with no checkpoint [makes a new start with the next message that comes](/agents/create#emergency-stop), with no resume. While the stop holds, messages and resume return `403 FORBIDDEN`, and a band on the session says which channel's emergency stop it is (`emergency_stop_channel`; "a private channel" instead of the name to anyone not in that private channel now). When an emergency stop of another channel, the agent or the workspace holds the session too, the band says all of them must be lifted (`emergency_stop_channel_only` is `false`). Sessions only you can see that started from a thread of that channel stop too. For work moved to a [code channel](/integrations/slack-use#code-channel), the original thread and the code channel count as one piece of work: stopping either channel stops all of its sessions, and they are released only when neither is stopped. Sessions started from another channel this work has no part in, a DM or the web do not stop. Re-enable with a reason via `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable` (`emergency_stop_binding_id`; for private channels, current channel members verified against a cache at most 5 min old can also re-enable; API keys cannot). Resume manually afterward; the next message skips prepending (`prepend_skip_reason: emergency_stopped`).
+- **Agent emergency stop**: Stops every session of the agent the same way, not just one channel. Pending approvals and questions are cancelled too. The session screen shows that the agent was emergency-stopped and why. After a manager turns the agent on again, a paused session goes on with **Resume**, and one with no checkpoint makes a new start with the next message ([Emergency-stop an agent](/agents/create#emergency-stop)). An emergency stop of a channel, an agent or a workspace also drops the answers that were about to be given in Slack, and after it is turned on again no post from before the stop is answered unasked. While the stop holds, nothing new is posted and only the lines and cards already up are edited ([Slack posts under an emergency stop](/integrations/slack-use#turn-it-on-and-off)). A task asked for by a mention that had not started yet is cancelled too: its thread says so once ("Cancelled: the agent was emergency-stopped"), and mentioning the agent again starts it anew. If that line goes out only after everything is turned on again, it says the agent is available again instead. Proposals a look-around routine found but had not posted yet are not posted either.
 - **Owner stop**: A session an owner stopped with a reason through the icon button in the session list (named by its `aria-label`, `Owner stop: <session title>`) is closed and cannot go on. Resume and the `start_fresh` recovery decision return `409 SESSION_CLOSED`. The session screen turns off the message box and shows "An owner stopped this session. Reason: …", an `Owner stop · <time>` line, and the **New session with this agent** button. A note in the message box's place says the session cannot be resumed. To carry on, open a new session.
-- **Workspace emergency stop**: A workspace owner clicks **Emergency-stop every agent** under **Settings > Organization > General** (`POST /v1/workspaces/{id}/emergency-stop`) and gives a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. To undo it, click **Turn on** in the same place and give a reason (`POST /v1/workspaces/{id}/reenable`). API keys are refused on both calls. Nothing goes on by itself afterward: a person resumes a paused session, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
+- **Workspace emergency stop**: A workspace owner clicks **Emergency-stop every agent** under **Settings > Organization > General** (`POST /v1/workspaces/{id}/emergency-stop`) and gives a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. To undo it, click **Turn on** in the same place and give a reason (`POST /v1/workspaces/{id}/reenable`). API keys are refused on both calls. Nothing goes on by itself afterward: a person resumes a paused session, one with no checkpoint starts with the next message that comes, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
 - **Writing to GitHub while stopped**: While an emergency stop of the agent, the channel or the workspace holds, or the session's execution is revoked, and in a session an owner stopped, the session writes nothing to GitHub through Werft. A push, opening, changing, closing or merging a pull request, a comment, a review and a workflow run are all refused with `409 SESSION_STOPPED` (`reason_code: session_stopped`), whether the agent, a person in the console or an API key asked. A request taken earlier is checked again just before it is sent. Once the stop is lifted they work again, but nothing that was refused goes out by itself: ask again if you still need it. In a session an owner stopped, only an owner closing its pull requests from the console with a reason goes through, and an emergency stop refuses that too ([Closing a frozen session's pull requests](/audit#outside-share-scope)). Reading works as before, and a person can act on GitHub with their own account.
 
 ## Interrupting a running turn (`interrupt`)
@@ -121,6 +204,87 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 Reference: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
 Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`.
+
+## Pause and resume [#pause-resume]
+
+`pause` saves a checkpoint of the working tree and transcript and stops the worker; `resume` restores it on a new worker. Both require the current `revision` as `expected_revision` (mismatch returns `409 REVISION_CONFLICT`).
+
+Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and [`heavy_token_use`](#heavy-token-use)). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
+
+A runnable walkthrough is in [section 6 of the API guide](/reference/api-guide#6-interrupt-pauseresume-terminate-and-checking-the-receipt). Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
+
+### Start over (`restart`) [#restart]
+
+`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
+
+```bash
+curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
+```
+
+The files stay. With `?discard_unsaved=true` it does what the session screen does. Tell whoever asks for it first that they may be lost.
+
+What stays and what is cleared is in [Start over](/sessions/start#restart).
+
+That line calls [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts), and **Wait again** calls [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait). Both take a web sign-in only and refuse API keys.
+
+## Sessions auto-paused for heavy token use [#heavy-token-use]
+
+Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Routines](/autonomy/routines)).
+
+- **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
+- **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an owner raises the budget in [Usage and budgets](/usage-and-limits).
+
+## End a session [#close]
+
+| Aspect | `close` | `terminate` | Recovery `close` |
+| --- | --- | --- | --- |
+| HTTP API | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` |
+| Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
+| Running turn | Finishes and commits checkpoint | Killed immediately (`outcome_unknown` possible) | Session already stopped |
+| Queued input | Cancelled on close | Cancelled immediately | Cancelled immediately |
+| Result state | `closed` (permanent) | `closed` at once (permanent) | `closed` (permanent) |
+
+All three end the session for good. To come back to it later, use [`pause`](#pause-resume).
+
+### `close` [#close-command]
+
+`close` waits for the active turn to finish and commit a checkpoint, cancels queued turns (`cancelled_turn_count`), and moves the session to `closed`.
+
+While draining, `admission_state` is `closing`. Open permission requests or questions hold the close (answer or `interrupt` to unblock; draining over 60 seconds sets `attention: CLOSE_BLOCKED`). Once `closed`, messages and `pause`/`resume`/`close`/`terminate` return `409 SESSION_CLOSED`, while `interrupt` on a finished turn returns `no_op: true`. To list and download `out/` artifacts, see [API guide section 11](/reference/api-guide#11-list-and-download-session-outputs).
+
+Reference: [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)
+
+### `terminate` [#terminate]
+
+`terminate` kills execution immediately without reverting external effects (`external_effects_reverted: false`).
+
+- The session is `closed` in the same request, whatever its state, and cannot be continued. Use `pause` when you mean to come back to it.
+- With no execution to stop, the receipt is `succeeded` at once. Otherwise it stays `accepted`, and `ending` in the session detail is `true`, until the execution is seen gone. If that is never seen, the receipt becomes `unknown`.
+- The turn it cut off may stay `outcome_unknown`. It is not run again, and no recovery decision waits on it.
+- If files may be unsaved, the workspace is kept for 14 days (`workspace_retained_until`).
+- A session that an earlier release terminated and left `stopped` can still be resumed. Terminating it again closes it.
+
+For what a cut-off turn was doing outside, see [Work that could not be confirmed after ending](/sessions/start#unconfirmed-work). Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
+
+### Recovery decision [#recovery-decision]
+
+A session whose detail has `continues_from_save` set needs no recovery decision: it [goes on from its last checkpoint](#turn-states) once a person sends the next message. Use the decisions below for a session only an agent key uses, and for one with no checkpoint to go on from.
+
+`outcome_unknown` is neither success nor failure. After checking external effects, submit one of five decisions with `sessions:recover`.
+
+| Decision | Effect |
+| --- | --- |
+| `abandon` | Marks the turn `cancelled` and allows resuming from the last checkpoint |
+| `confirm_completed` | Marks the turn done when the checkpoint covers it (`evidence_ref` required) |
+| `start_fresh` | Drops prior conversation and goes on in a new Claude Code session. Queued input runs; the request that stopped does not run again |
+| `retry_restore` | Retries restoring the same checkpoint after fixing the cause |
+| `close` | Closes the session permanently |
+
+`abandon` and `confirm_completed` require `target_turn_id`; other decisions reject it (`400`). If an `abandon` receipt returns `result.resumable: true`, call `resume`.
+
+Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery). Runnable examples are in [section 6](/reference/api-guide#6-interrupt-pauseresume-terminate-and-checking-the-receipt) and [section 7](/reference/api-guide#7-recovery-decisions-for-outcome_unknown-and-recovery_required) of the API guide.
+
+For a Slack task session in `recovery_required` whose execution stop is confirmed, if 14 days pass without activity or decision (always 14 days, not 7, even when task thresholds were reached; a human `abandon` resets the 14-day clock) or a post-task PR merges or closes with no open PR left, Werft records a system `abandon` (`recovery_decision` event, actor `{kind: system}`) and closes the session (`closed`), leaving the turn `outcome_unknown`. Any remaining workspace is kept for 14 days (`workspace_retained_until`, console **Workspace kept until …**) before reclamation.
 
 ## `attention` codes
 
@@ -161,51 +325,6 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Co
 
 Reference: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
-## The session screen in the web console [#console-screen]
-
-Click **All N ›** in the sidebar's **Sessions** heading to open **My sessions** (`/my-sessions`). It lists the sessions you started, 12 to a page, under the tabs **All**, **Waiting for an answer**, **In progress**, and **Ended**, with the page's total cost under the table. Picking a row shows its details beside the list (a sheet on a narrow screen), where you can also answer what it is waiting on. To find sessions others shared with you, set the relation filter on the owner side's **Sessions** screen to **Shared with me**. The **Watching** tab gathers what agents [watch](#follow-ups) because you asked, and a session being watched also says "Watching" in its status under the other tabs. When a wait stops in a session with no Slack thread, "Needs a look" and the reason show on its row, only to the person who asked.
-
-From the top, the web console's session screen has the way back to **My sessions**, the title with its status dot, and the progress line (steps, tool calls, time taken, total cost). The conversation and its input sit in the middle, and the session info panel beside them. The panel has three tabs.
-
-- **Outputs**: achievements and one list of rows: changed files (path and lines added and removed), pull requests and reviews, pushes, and `out/` files, in that order. The number beside the tab's name counts all these rows. This tab opens first.
-- **Activity**: **Steps** shows one row per turn with only the step, its state, and its time. A step cut off because the worker lost the session, and why the next step cannot start, show under that row. Checkpoints: where the workspace was saved, newest first as a timeline, ten more at a time; where a new attempt begins the timeline reads "Continues from #n" or "Fresh start", and a session without a repository does not count changed files. **Log** lists what happened in the session, newest first, grouped by day (Today, This week from Monday, then months). The session's start, messages and replies, runs of tool calls (with their count), and blocked addresses are lines with an icon. A routine's start, a watch, a reply the agent went on to by itself, a waiting approval or question, a failed turn and the session's end take up to two lines, with a kind tag and a state. Press an entry (Enter and Space work too) to read all of it; whatever did not fit on the first line, the person's name first, then shows below. Each item this session [watches](#follow-ups) has one **Watching** entry with when it was set, what it watches, who asked, and its state now; one that ended or stopped also gives when and why. A reply the agent went on to by itself, because what it waited for happened, is a **Went on** entry that says what happened. A routine's start names the routine, or reads "Deleted routine" for one that was deleted. A routine you may not read is called only a routine, without saying whether it was deleted. The session header and the conversation's routine line follow the same rule for a deleted routine.
-- **Details**: the title with **Rename**, the session ID with its copy button, the agent and the settings this session uses (and why, when they are not the current settings), the requester, where it started ("Slack #channel name" for a session started in Slack), the first message, when it started, the visibility (its creator gets **Change**), the execution isolation level, the token count, the cost, when the workspace is kept until, and a Slack task's **Closing rules**. When the workspace is set aside within 24 hours, a line above the conversation says so too. When [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) is going to delete the session, the date and how to keep it show there instead, from 7 days before. Sending the session a message before then, or writing in its Slack thread (for a closed session too), keeps it, and its unused time is counted from the start again. Under them the command buttons are **Pause** (**Resume** for a paused session), **Start over**, and **End session**.
-
-While the agent works and the message box is empty, the button in the box is **Stop this work**. It stops the running turn and leaves the session open. Once you type, it becomes **Send**.
-
-When a session that was cut off goes on from its last checkpoint, a small line above the message box says from when it goes on and what is gone. If something could not be confirmed, that is named too, with a **Check on GitHub** link for a push. There is no button to choose: send a message and it goes on. The conversation keeps a line such as "Went on from the save at 14:02".
-
-When there is no checkpoint to go on from and the result of a turn is unknown, a card above the message box says "It is unclear how far the last work got". Check the result, then choose. **Leave it and go on** does not run that turn again and takes the next message. **Start over** goes on without the earlier conversation. On a session that could not be restored from its checkpoint, people with the `sessions:recover` permission also see **Retry the restore**. The card shows only the choices the session can take.
-
-**End session** asks "End this session?" and says that it stops the agent and closes the session, that the record stays, that nothing it already did outside (commits, pushes) is undone, and that a closed session cannot be continued, so pause it instead to come back later. A failed turn reads in the conversation as one line, "The turn failed · reason (time)"; a closed session's header state reads **Done**, and the conversation ends with one line, "Session closed · time". Why the task closed goes under that line when there is a reason, and so does work under way at the close that nobody could confirm finished. When its closing rules close a task that had failed or was waiting on a recovery decision, its state reads **Failed** in the lists and the header, and a line above the conversation says why it closed.
-
-The grey line under the title runs the agent, who asked, where it started, and who may see it. A session a routine opened names "a routine" as who asked and "Routine · schedule" as where it started, and its conversation opens with one centred line, "Routine “name” started this · time", instead of the routine's instruction (without the name when the routine cannot be read). A session an agent's emergency stop paused keeps the red stop band (who, when, why) and a **Resume** button after the agent is turned on again, until it is resumed. Someone the session is shared with who cannot see the agent gets the band with when alone and no **Resume** button, and the band says so once the agent is on again. An `out/` text file's row in the **Outputs** tab gives its line count ("12 lines"), or its size when there is none.
-
-On a wide screen the panel stays open beside the conversation; on a narrow one, open it with **Open side panel** in the header. Add `?tab=activity` or `?tab=info` to the address to open that tab.
-
-## Overview [#overview]
-
-**Overview**, under Owner, puts what needs a person now and what the agents did today on one screen. Workspace owners see every agent; an agent's managers see only the agents they manage. Members who manage no agent have no Overview, and its address takes them to the inbox.
-
-- **Needs attention**: what has stopped comes first (a model connection's refused key, a routine that stopped itself, a spent budget), then what waits for a person (sessions waiting over 30 minutes for an answer, apps and channels to approve). Four rows show, and **Show N more** opens the rest. A row opens the screen where you fix it.
-- **Today**: counted from midnight on your own clock. Each card opens the list it counts.
-- **Agents**: the last active first, with today's work, this month's achievements and cost, and the budget used. "This month" follows UTC for achievements and the budget month time zone (UTC by default) for cost. A workspace with no achievement rules has no achievements column.
-- **Cost**: the last 30 days, one bar a day. Today is hatched because it is not over. On a phone each bar is a week. **Details** opens Usage for the same 30 days. Only workspace owners see this part and the seats.
-
-| Figure | What it counts |
-| --- | --- |
-| Finished | Sessions whose last turn completed today. Sessions running, in line, or waiting for an answer now are left out; one closed after it finished today counts. A session counts once. |
-| Without asking anyone | Finished sessions with no approval request or question today |
-| Messages answered | Messages answered in the conversation itself, without opening a session |
-| Failed | Sessions whose last turn failed today or ended with an unknown result. A turn a person stopped is not a failure. |
-| Running | Sessions running now |
-
-The totals for cost, seats, and achievements count everything, so they include sessions you cannot see. Finished, messages answered, failed, running, needs attention, and last active count only the sessions and conversations you can see. The lists that open from a figure, achievements included, hold only what you can see: the rest appears neither as a row nor by title or name.
-
-## Conversation log [#conversation-log]
-
-Conversations in channels and DMs are on the agent's **Conversation log** page. The list is grouped by day, and each row gives the first part of the message, who asked, when, where, and the outcome. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **General** page is visible to all and editable by workspace owners and the agent's managers. Workspace owners, the agent's managers and the people in its managing team open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
-
 ## Blocked destinations
 
 When the egress proxy blocks an unlisted host, the session log records `Blocked destination: api.example.com:443 (not on the allow list)` with `host:port` only (no path or payload). Duplicate blocks in the same turn or within the proxy's 5-second cache per attempt collapse into one entry.
@@ -216,6 +335,7 @@ Read entries via `GET /v1/sessions/{id}/egress-denials` (cursor-paginated). Only
 
 ## Next steps
 
-- [Waiting for approval and resuming](/sessions/waiting-and-resume): answer requests, pause, and resume
-- [Close](/sessions/close): close, terminate, and recovery decisions
-- [Usage and budgets](/usage-and-limits): agent monthly budgets and run settings
+- [API guide](/reference/api-guide): from creating a session to fetching its results
+- [Approve and answer from the inbox](/sessions/waiting-and-resume): permission requests and questions
+- [Receipts](/approvals/request#receipts): follow the result of a control command
+- [Usage and budgets](/usage-and-limits): an agent's monthly budget and session rules

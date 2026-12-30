@@ -18,6 +18,10 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant beside (@container (width >= 70rem));
 
+/* Inside a stacked table drawn as rows, for it does not hold its columns (table.tsx). */
+/* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+@custom-variant as-rows (&:is(:where([data-slot="table"])[data-narrow] *));
+
 /* The width from which a list of eight columns has each row on one line. */
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @custom-variant one-line (@container (width >= 63.75rem));
@@ -40,6 +44,7 @@
   --text-caption: var(--werft-text-xs);
   --text-description: var(--werft-text-note);
   --text-description--line-height: var(--werft-leading-body);
+  --text-button: var(--werft-text-button);
   --text-control: var(--werft-text-sm);
   --text-body: var(--werft-text-sm);
   --text-part: var(--werft-text-part);
@@ -122,6 +127,7 @@
   --font-mono: var(--werft-font-mono);
   --radius-control: var(--werft-radius-control);
   --radius-row: var(--werft-radius-row);
+  --radius-menu: var(--werft-radius-menu);
   --radius-card: var(--werft-radius-card);
   --shadow-card: var(--werft-shadow-card);
   --shadow-control: var(--werft-shadow-control);

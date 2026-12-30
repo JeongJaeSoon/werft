@@ -45,7 +45,7 @@ export interface Person {
 }
 
 const ROW =
-  "flex min-h-10 min-w-0 items-center gap-2 border-b py-1 text-control max-md:min-h-11";
+  "flex min-h-10 min-w-0 items-center gap-2 border-b py-1 text-control max-lg:min-h-11";
 const LIST = "ms-6 min-w-0 gap-0 border-t";
 
 /** What each of those chosen could do in the session, once it is theirs. */
@@ -374,7 +374,7 @@ export function PeoplePicks({
                 type="button"
                 disabled={disabled}
                 aria-label={t("session.shareChange.add", { name: person.name })}
-                className="flex min-h-10 w-full min-w-0 items-center gap-2 rounded-control border-0 bg-transparent px-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-md:min-h-11"
+                className="flex min-h-10 w-full min-w-0 items-center gap-2 rounded-control border-0 bg-transparent px-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-lg:min-h-11"
                 onClick={() => {
                   onAdd(person);
                   setTyped("");

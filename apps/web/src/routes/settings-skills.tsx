@@ -221,7 +221,7 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
   return (
     <TableRow>
       <TableCell
-        className="whitespace-normal md:py-2"
+        className="whitespace-normal py-2"
         summary={
           <TableFacts
             facts={[
@@ -256,7 +256,9 @@ function SkillRow({ skill }: { readonly skill: Skill }) {
       <TableCell variant="nowrap" keepOnPhone={waits}>
         {waits ? (
           <Badge variant="amber">
-            <span className="md:hidden">{t("skills.column.pending")}</span>
+            <span className="hidden as-rows:inline">
+              {t("skills.column.pending")}
+            </span>
             {t("skills.pendingCount", { count: skill.pending_count })}
           </Badge>
         ) : (

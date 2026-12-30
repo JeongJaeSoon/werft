@@ -43,6 +43,22 @@ export function followUpTurnInput(
   ].join("\n");
 }
 
+/**
+ * What the agent is told of a follow-up that was stopped with its work, among
+ * all that came in the meantime. `note` is null where it may not be told there.
+ */
+export const followUpToldText = (followUp: {
+  createdAt: Date;
+  dueAt: Date;
+  note: string | null;
+}): string =>
+  [
+    `A reminder you set yourself in this thread at ${followUp.createdAt.toISOString()}, to look here again at ${followUp.dueAt.toISOString()}, was stopped with your work. It reminded nobody, and does not come again.`,
+    followUp.note === null
+      ? "Your note is left out: it may not be told here."
+      : `Your note: ${followUp.note}`,
+  ].join("\n");
+
 /** What is read of a due follow-up's place outside the store's judgment. */
 export type FollowUpPlaceRead = {
   block: FollowUpBlock | null;

@@ -23,6 +23,7 @@ import {
 } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic, IDLE_RULE, PULL_REQUEST_EVENT } from "./close-control.ts";
+import { closeWithoutSurface } from "./close-participation.ts";
 
 let client: PGlite;
 let db: Database;
@@ -48,6 +49,7 @@ async function close(sessionId: string, by: Closer) {
     expectedRevision: revision,
     reason: null,
     now: new Date(),
+    work: closeWithoutSurface,
     ...(by === undefined ? {} : { by }),
     taskClosedReason: "completed",
   });
@@ -210,5 +212,26 @@ describe("closed_unfinished", () => {
       "sessions/emergency-stop.ts",
       "sessions/source-deletion.ts",
     ]);
+  });
+
+  test("whatever closes a session ends what its stop held there", () => {
+    const root = join(import.meta.dir, "..");
+    const without = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter(
+        (file) =>
+          file.endsWith(".ts") &&
+          !file.endsWith(".test.ts") &&
+          !file.startsWith("testing/"),
+      )
+      .filter((file) => {
+        const source = readFileSync(join(root, file), "utf8");
+        return (
+          /(?<!function )\b(?:closedSession|closeSessionRow)\(/.test(source) &&
+          !source.includes("workClosed(tx, ")
+        );
+      })
+      .sort();
+    // It closes what is hidden, whose reminders were cancelled as it was.
+    expect(without).toEqual(["sessions/purge-again.ts"]);
   });
 });

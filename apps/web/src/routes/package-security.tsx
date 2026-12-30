@@ -16,6 +16,7 @@ import {
   ConfirmDialog,
   cn,
   EmptyState,
+  FilterBar,
   Page,
   RefusalNote,
   SearchInput,
@@ -376,12 +377,7 @@ function Tab({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div
-        data-slot="list-toolbar"
-        className="flex flex-wrap items-center gap-2.5 max-md:*:w-full max-md:*:max-w-none max-md:[&_[data-slot=native-select-wrapper]]:w-full"
-      >
-        {filter}
-      </div>
+      <FilterBar>{filter}</FilterBar>
       {children}
     </div>
   );
@@ -593,7 +589,6 @@ function Installs() {
       filter={
         <SearchInput
           type="search"
-          wrapperClassName="max-w-none flex-none sm:w-60"
           aria-label={t("packageSecurity.search")}
           placeholder={t("packageSecurity.search")}
           maxLength={SEARCH_MAX}

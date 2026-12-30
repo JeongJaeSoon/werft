@@ -27,7 +27,7 @@ export function AuthPage({
   return (
     <Main className="auth-page px-4 py-8">
       <div
-        className="mx-auto flex w-full max-w-[22.5rem] flex-col gap-6 [--werft-control-height:--spacing(10)]"
+        className="mx-auto flex w-full max-w-[22.5rem] flex-col gap-6"
         data-status={status}
         role={alert ? "alert" : undefined}
       >

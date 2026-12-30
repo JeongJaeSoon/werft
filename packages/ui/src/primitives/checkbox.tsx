@@ -22,7 +22,7 @@ export function Checkbox({
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer group size-4 shrink-0 rounded-[4px] border border-muted-foreground bg-card transition-[background-color,border-color] enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground",
+        "peer group size-(--werft-check-size) shrink-0 rounded-[4px] border border-muted-foreground bg-card transition-[background-color,border-color] enabled:not-aria-invalid:data-[state=unchecked]:hover:bg-hover enabled:not-aria-invalid:data-[state=unchecked]:hover:border-foreground motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground",
         TOUCH_CLASS,
         className,
       )}
@@ -33,12 +33,12 @@ export function Checkbox({
         className="grid place-content-center text-current transition-none"
       >
         <Check
-          className="size-3.5 group-data-[state=indeterminate]:hidden"
+          className="size-[calc(var(--werft-check-size)-2px)] group-data-[state=indeterminate]:hidden"
           strokeWidth={1.5}
           aria-hidden="true"
         />
         <Minus
-          className="hidden size-3.5 group-data-[state=indeterminate]:block"
+          className="hidden size-[calc(var(--werft-check-size)-2px)] group-data-[state=indeterminate]:block"
           strokeWidth={1.5}
           aria-hidden="true"
         />

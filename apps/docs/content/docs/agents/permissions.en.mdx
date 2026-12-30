@@ -166,7 +166,7 @@ When work from a private channel [moved to a code channel](/integrations/slack-u
 
 When a person allows a tool call, the server checks that person's rights again as it passes the answer to the running session. If they can no longer approve, or their rights cannot be confirmed, the call does not run and the agent is told it needs a new approval. A call that already ran is not undone. A GitHub tool call is checked once more when the server receives it, just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
 
-Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
+Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/reference/api-guide#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Approve and answer from the inbox](/sessions/waiting-and-resume) for how to answer.
 
 ## Blocking a tool in a hurry
 
@@ -189,5 +189,5 @@ The message holds the agent's name, how many of each there were and when the cou
 
 - [Agent managers and agent members](/agents/managers): who changes an agent and who uses it
 - [Connect MCP servers](/agents/mcp-servers): add work tools and allow them one by one
-- [Waiting for approval and resuming](/sessions/waiting-and-resume): Answer permission requests and questions
+- [Approve and answer from the inbox](/sessions/waiting-and-resume): Answer permission requests and questions
 - [API key](/api-keys): Personal keys and agent keys

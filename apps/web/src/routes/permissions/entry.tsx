@@ -235,6 +235,7 @@ export function Rules({
             <div
               key={action}
               className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-b-0"
+              data-slot="rule-row"
             >
               <Text as="span">{actionName(t, action)}</Text>
               <SegmentedControl

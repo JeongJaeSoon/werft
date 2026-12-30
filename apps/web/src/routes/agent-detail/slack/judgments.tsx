@@ -54,7 +54,7 @@ import {
 } from "./queries.ts";
 import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
-const NUMBER = `${PHONE_LINE} max-md:text-left`;
+const NUMBER = `${PHONE_LINE} as-rows:text-left`;
 
 /**
  * The channel's judgments put off to a later batch: stopped before the model

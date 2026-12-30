@@ -6,6 +6,7 @@ import { MODEL_CALL_SORT_VALUES } from "@werft-ai/contracts";
 import {
   Button,
   cn,
+  FilterBar,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -168,7 +169,7 @@ function Facet({
   const find = m.findName(title);
   return (
     <details open>
-      <summary className="flex h-7 list-none max-md:h-11 items-center justify-between font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden [details:not([open])>&>svg]:-rotate-90">
+      <summary className="flex h-7 list-none max-lg:h-11 items-center justify-between font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring [&::-webkit-details-marker]:hidden [details:not([open])>&>svg]:-rotate-90">
         <span>
           {title}
           {picked.length > 0 ? (
@@ -392,15 +393,14 @@ export function CallTools({
   };
   const words = { all: m.all, succeeded: m.succeeded, failed: m.failed };
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
+    <FilterBar className="mb-3">
       {/* As wide as the filters under it, so the search starts where the list does. */}
-      <div className={cn("max-md:w-full", filtersOpen && "xl:mr-4 xl:w-52")}>
+      <div className={cn(filtersOpen && "xl:mr-4 xl:w-52")}>
         <Button
           type="button"
           variant="outline"
           aria-expanded={filtersOpen}
           onClick={onFiltersToggle}
-          className="max-md:w-full"
         >
           <SlidersHorizontal aria-hidden="true" />
           {m.filter}
@@ -416,13 +416,7 @@ export function CallTools({
         onTextChange={(text) => onPicksChange({ ...picks, text })}
         onEnter={onSearchEnter}
       />
-      <div
-        inert={byNumber}
-        className={cn(
-          "flex flex-wrap items-center gap-2 max-md:w-full",
-          byNumber && "opacity-40",
-        )}
-      >
+      <FilterBar inert={byNumber} className={cn(byNumber && "opacity-40")}>
         <SegmentedControl
           aria-label={m.result}
           value={quickOf(picks.result) ?? ""}
@@ -432,7 +426,6 @@ export function CallTools({
               result: QUICK_RESULTS[quick as QuickPick],
             })
           }
-          className="max-md:w-full max-md:*:flex-1 max-md:*:justify-center"
         >
           {(Object.keys(QUICK_RESULTS) as QuickPick[]).map((quick) => {
             const count = counts[quick];
@@ -451,7 +444,7 @@ export function CallTools({
           type="button"
           variant="outline"
           aria-pressed={picks.slow}
-          className="font-normal aria-pressed:bg-active aria-pressed:font-medium max-md:flex-1"
+          className="font-normal aria-pressed:bg-active aria-pressed:font-medium"
           onClick={() => onPicksChange({ ...picks, slow: !picks.slow })}
         >
           {m.slow}
@@ -459,23 +452,21 @@ export function CallTools({
             {filters === undefined ? null : wholeNumber(filters.slow)}
           </span>
         </Button>
-        <div className="max-md:flex-1 max-md:*:w-full">
-          <NativeSelect
-            aria-label={m.sort}
-            value={sort}
-            onChange={(event) =>
-              onSortChange(event.currentTarget.value as CallSort)
-            }
-          >
-            {MODEL_CALL_SORT_VALUES.map((by) => (
-              <NativeSelectOption key={by} value={by}>
-                {m.sorts[by]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
-      </div>
-    </div>
+        <NativeSelect
+          aria-label={m.sort}
+          value={sort}
+          onChange={(event) =>
+            onSortChange(event.currentTarget.value as CallSort)
+          }
+        >
+          {MODEL_CALL_SORT_VALUES.map((by) => (
+            <NativeSelectOption key={by} value={by}>
+              {m.sorts[by]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </FilterBar>
+    </FilterBar>
   );
 }
 
@@ -560,7 +551,6 @@ function CallSearch({
           onEnter(typed.trim());
         }
       }}
-      wrapperClassName="max-w-none flex-1 basis-40 max-md:basis-full"
     />
   );
 }

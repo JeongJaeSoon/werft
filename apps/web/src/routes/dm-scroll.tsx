@@ -58,11 +58,16 @@ export function DmScroll({
     list.scrollTop += list.scrollHeight - heightBefore.current;
     heightBefore.current = null;
   }, [pages]);
+  // A read of the newest under way is waited for, not cut, and one that cuts
+  // this page's read is followed by another try.
   const readEarlier = async () => {
-    heightBefore.current = list?.scrollHeight ?? null;
-    const next = await read.fetchNextPage();
-    if (next.isError) heightBefore.current = null;
-    return next;
+    for (;;) {
+      heightBefore.current = list?.scrollHeight ?? null;
+      const next = await read.fetchNextPage({ cancelRefetch: false });
+      if (next.isError) heightBefore.current = null;
+      if (next.isError || !next.hasNextPage) return next;
+      if ((next.data?.pages.length ?? 0) > pages) return next;
+    }
   };
 
   const seek = useEffectEvent(async (messageId: string) => {
