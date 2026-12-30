@@ -634,8 +634,7 @@ export function startCredentialProxy(
       onWithheld: async (told) => {
         await options.tellAgent?.(token, told);
       },
-      defaultBranch: async () =>
-        (await options.defaultBranchVersions?.(token, attemptId)) ?? null,
+      defaultBranch: () => options.defaultBranchVersions?.(token, attemptId),
       allowances: (read) => options.packageAllowances?.(token, read),
       async registryAt(registry, path) {
         const question = { registry, path, regrant: true };

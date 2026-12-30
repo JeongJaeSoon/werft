@@ -11,7 +11,7 @@ import { packageUnchecked } from "../credential-told.ts";
 import type { ProxyLogger } from "../logger.ts";
 import type { Told } from "../told-report.ts";
 import type { PackageAllowanceReader } from "./allowances.ts";
-import type { DefaultBranchVersions } from "./default-branch.ts";
+import type { DefaultBranchReader } from "./default-branch.ts";
 import {
   createPackageJudge,
   type EarlyWay,
@@ -82,7 +82,7 @@ export type PackageSession = {
   onInstalled(install: Unowned<PackageInstall>): void;
   /** Settled once the versions left out of a listing are kept as told. */
   onWithheld(told: readonly Told[]): Promise<void>;
-  defaultBranch(): Promise<DefaultBranchVersions | null>;
+  defaultBranch(): ReturnType<DefaultBranchReader> | undefined;
   allowances(
     read: "listing" | "download",
   ): ReturnType<PackageAllowanceReader> | undefined;
