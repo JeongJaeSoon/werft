@@ -258,39 +258,88 @@ export const heldWithTurn = (
                 AND writer.id::text = stopped.requester_id)
               OR ${controlledByWriter(db, sql`d.session_id`, sql`writer.id`)}))))`;
 
+/** The turn whose input turn `t` runs again or goes on with, by its sequence. */
+const runsFor = (t: SQL) => sql`CASE
+  WHEN ${t}.prepend_skip_reason IN ('retry', 'continuation')
+    THEN ${t}.prepended_turn
+  ELSE (${t}.requester_auth #>> '{carried_from,turn}')::int END`;
+
 /**
  * The turns of the session that go on with work a stop left unfinished, each
  * with the turn that was stopped, at work or waiting for an answer: the first
- * word that came since, and the next one too where that was taken out, or
- * handed out in vain. Starting over and taking one message out are no such
- * stop.
+ * word that came since, and the next one too where every run of that was
+ * handed out in vain, or it was taken out before it was done. A word came when
+ * it was first sent, however late a run of it is; one sent after the session
+ * was started over goes on with nothing from before.
+ *
+ * A stop is what a person or a key asked for. An interrupt of theirs has its
+ * idempotency key, which none of the platform's own has: not a denied call's,
+ * nor that of a right taken back, a person who left, a source deleted or a
+ * channel archived. A stop in a thread also takes back what waits for an
+ * answer; one that nobody asked for is a channel archived.
  */
 export async function wordsAfterStop(
   db: Database,
   sessionId: string,
 ): Promise<{ stopped: number; word: number }[]> {
   const [t, d] = [sql.raw("t"), sql.raw("d")];
+  const id = sql`${sessionId}::uuid`;
   return rowsOf(
     await db.execute(sql`
-      WITH d AS MATERIALIZED (
-        SELECT DISTINCT ON (w.sequence) w.sequence AS stopped,
-          st.created_at AS held_at, st.held_by
-        FROM session_stops st JOIN turns w ON w.session_id = st.session_id
-        WHERE st.session_id = ${sessionId}::uuid
-          AND st.kind <> 'restart' AND st.taken_out IS NULL
-          AND ((w.sequence::text = st.running_turn_id
-              AND w.status <> 'completed')
+      WITH RECURSIVE stop (stopped, held_at, held_by) AS (
+        SELECT w.sequence, coalesce(half.created_at, r.created_at), r.actor
+        FROM sessions s
+        JOIN idempotency_keys k ON k.principal = s.owner_id
+          AND k.operation = 'interrupt' AND k.resource = s.id::text
+        JOIN receipts r ON r.id = k.receipt_id
+        JOIN turns w ON w.session_id = s.id
+          AND w.sequence::text = r.target_ref ->> 'turn_id'
+        LEFT JOIN session_stops half ON half.session_id = s.id
+          AND half.idempotency_key = k.key
+        WHERE s.id = ${id} AND half.taken_out IS NULL
+          AND w.status <> 'completed'
+          AND (EXISTS (SELECT 1 FROM control_intents ci
+              WHERE ci.receipt_id = r.id)
             OR EXISTS (SELECT 1 FROM pending_requests pr
-              WHERE pr.turn_id = w.id AND pr.settled_at = st.created_at))
-        ORDER BY w.sequence, st.created_at)
+              WHERE pr.session_id = s.id AND pr.turn_id = w.id
+                AND pr.settled_at = r.created_at))
+        UNION ALL
+        SELECT w.sequence, st.created_at, st.held_by
+        FROM session_stops st
+        JOIN pending_requests pr ON pr.session_id = st.session_id
+          AND pr.parked_at < st.created_at
+          AND pr.settled_at >= date_trunc('milliseconds', st.created_at)
+        JOIN turns w ON w.id = pr.turn_id
+        WHERE st.session_id = ${id} AND st.kind = 'stop'
+          AND st.own_input_of IS NULL AND st.asked_by IS NOT NULL),
+      d AS MATERIALIZED (
+        SELECT DISTINCT ON (stopped) stopped, held_at, held_by FROM stop
+        ORDER BY stopped, held_at),
+      run (sequence, word) AS (
+        SELECT t.sequence, t.sequence FROM turns t
+        WHERE t.session_id = ${id} AND ${runsFor(t)} IS NULL
+        UNION ALL
+        SELECT t.sequence, run.word FROM run
+        JOIN turns t ON t.session_id = ${id}
+          AND ${runsFor(t)} = run.sequence),
+      word AS MATERIALIZED (
+        SELECT run.word AS sequence, bool_or(NOT ${handedInVain(t)}
+          AND (t.status = 'completed' OR NOT ${takenOut(t)})) AS taken_on
+        FROM run JOIN turns t ON t.session_id = ${id}
+          AND t.sequence = run.sequence
+        GROUP BY run.word)
       SELECT stopped, word FROM (
-        SELECT d.stopped, t.sequence AS word,
-          bool_or(NOT ${takenOut(t)} AND NOT ${handedInVain(t)}) OVER (
-            PARTITION BY d.stopped ORDER BY t.sequence
-            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS taken_on
-        FROM d JOIN turns t ON t.session_id = ${sessionId}::uuid
+        SELECT d.stopped, t.sequence AS word, bool_or(word.taken_on) OVER (
+          PARTITION BY d.stopped ORDER BY t.sequence
+          ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS taken_on
+        FROM d JOIN turns t ON t.session_id = ${id}
           AND t.created_at > d.held_at
-        WHERE ${spoken(t, d)}) said
+        JOIN word ON word.sequence = t.sequence
+        WHERE ${spoken(t, d)}
+          AND NOT EXISTS (SELECT 1 FROM session_stops over
+            WHERE over.session_id = ${id}
+              AND over.through_turn >= d.stopped
+              AND over.through_turn < t.sequence)) said
       WHERE taken_on IS NOT TRUE`),
   );
 }
