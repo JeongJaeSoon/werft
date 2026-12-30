@@ -62,6 +62,7 @@ export type CodeChannelHandoffs = Awaited<
 const PEOPLE = [
   { id: "U0ASKER", team_id: FOLLOW_UP_TEAM },
   { id: "U0MATE", team_id: FOLLOW_UP_TEAM },
+  { id: "U0ELSE", team_id: FOLLOW_UP_TEAM },
   { id: "U0BOT", team_id: FOLLOW_UP_TEAM, is_bot: true },
   { id: "U0GUEST", team_id: FOLLOW_UP_TEAM, is_restricted: true },
   { id: "U0PARTNER", team_id: "T0PARTNER" },

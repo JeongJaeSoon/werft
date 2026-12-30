@@ -137,7 +137,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効なオーナーがいなければ、コマンドを再実行して新しいリンクを受け取ります。CLI の owner id に workspace id を指定しないでください。
+リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効なオーナーがいなければ、コマンドを再実行して新しいリンクを受け取ります。
 
 `admin bootstrap-owner` が `usage: bun run src/main.ts <api|metrics> | …(got admin)` で終わるか、`scripts/test-ops.sh setup-link --email …` が使い方だけを出力する場合、そのイメージはこのコマンドがない古いものです。いまの release のイメージでインストールします。
 

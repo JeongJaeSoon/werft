@@ -7,6 +7,7 @@ import { refusedAnswer, type ToolAnswer } from "./tool-refusal.ts";
 /** What the follow-up tool tells the model it is for. */
 export const FOLLOW_UP_TOOL_DESCRIPTION = [
   "Sets a reminder: one time to look at this thread again by yourself, such as tomorrow at three. Werft starts a new turn of yours here then, and what you find you say in this thread. Use it when the person asks you to look, check or tell them again later, once; for something again and again, use propose_routine if you have it. To people it is a reminder, 리마인드 in Korean and リマインド in Japanese.",
+  "Set it here or leave it to a task, never both: a task you hand work to does only what is to be done now, so do not ask it to wait or to look again later.",
   "A thread has one at a time: setting another takes the place of the same person's. Promise to come back only after this answered that it is set. It is not the turn's decision: then say with reply when you will look again, or why you cannot.",
 ].join(" ");
 

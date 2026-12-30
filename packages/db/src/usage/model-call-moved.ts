@@ -172,7 +172,7 @@ export async function movedPage(
 ): Promise<ModelCallRows> {
   const { sort, after, limit } = page;
   const where = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-    AND ${keptBy(reader, filter)}`;
+    AND ${keptBy(db, reader, filter)}`;
   if (sort === "recent") return movedInOrder(moved, where, { after, limit });
   const ordered = compare(sort);
   let rows: ModelCallRow[] = [];
@@ -208,7 +208,9 @@ export async function movedNumbered(
   },
 ): Promise<ModelCallRows> {
   const isOne =
-    "agentId" in of ? keptBy(reader, { agentIds: [of.agentId] }) : numbered(of);
+    "agentId" in of
+      ? keptBy(db, reader, { agentIds: [of.agentId] })
+      : numbered(of);
   const where = sql`${await inReach(db, reader)} AND ${isOne}
     AND ${period ? inPeriod(period) : sql`true`}`;
   if (

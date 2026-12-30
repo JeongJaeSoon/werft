@@ -43,6 +43,7 @@ import { LIST_READ } from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonKey } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { RoutineDigestSetting } from "./routine-digest.tsx";
 import { RoutineFormDialog } from "./routine-form.tsx";
 import { useSlackChannelNames } from "./slack/queries.ts";
 
@@ -99,6 +100,15 @@ const STATE_UNKNOWN: StateView = {
   label: "agent.routines.state.unknown",
   dot: "idle",
 };
+
+const STATE_BUDGET: StateView = {
+  label: "agent.routines.state.budget",
+  dot: "wait",
+};
+
+/** On, and no run goes through for the agent's budget. */
+export const heldByBudget = ({ held_reason }: Routine) =>
+  held_reason === "budget_refused" || held_reason === "budget_zero";
 
 const KIND = {
   task: "agent.routines.kind.task",
@@ -289,6 +299,12 @@ export function RoutinesTab({
       ) : (
         <RoutineTable rows={rows} channelOf={channelOf} openOf={openOf} />
       )}
+      {manages && list.data ? (
+        <RoutineDigestSetting
+          agentId={agentId}
+          zones={rows.map((row) => row.time_zone)}
+        />
+      ) : null}
       {creating ? (
         <RoutineFormDialog
           agentId={agentId}
@@ -388,9 +404,11 @@ export function makerName(
 
 export function StateText({ row }: { readonly row: Routine }) {
   const { t } = useI18n();
-  const state = Object.hasOwn(STATE, row.state)
-    ? STATE[row.state]
-    : STATE_UNKNOWN;
+  const state = heldByBudget(row)
+    ? STATE_BUDGET
+    : Object.hasOwn(STATE, row.state)
+      ? STATE[row.state]
+      : STATE_UNKNOWN;
   return (
     <StatusText status={state.dot} data-state={row.state}>
       {t(state.label)}

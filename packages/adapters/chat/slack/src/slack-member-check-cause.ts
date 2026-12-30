@@ -1,10 +1,11 @@
 import type { SlackMemberCheckCause } from "@werft-ai/contracts";
 import { SlackApiError, SlackRateLimitedError } from "./slack-api-error.ts";
+import { isTokenRefused } from "./slack-channel-join.ts";
 
 // Slack's answers about the one channel asked for, or about its pages.
+const BOT_IS_OUT = new Set(["channel_not_found", "not_in_channel"]);
 const ONE_CHANNEL: ReadonlySet<string> = new Set([
-  "channel_not_found",
-  "not_in_channel",
+  ...BOT_IS_OUT,
   "fetch_members_failed",
   "invalid_cursor",
 ]);
@@ -40,3 +41,13 @@ export function memberCheckCauseOf(
         : (CAUSE_OF.get(error.code) ?? "unknown");
   }
 }
+
+/**
+ * Whether a member read failed for what only a person can put right: Slack
+ * takes nothing from the app as it is, or the bot is out of the channel.
+ */
+export const memberCheckNeedsPerson = (error: unknown): boolean =>
+  isTokenRefused(error) ||
+  (error instanceof SlackApiError &&
+    error.answered &&
+    BOT_IS_OUT.has(error.code));

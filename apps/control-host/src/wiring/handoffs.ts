@@ -1,4 +1,5 @@
 import {
+  createPostgresAgentBudgetStore,
   createPostgresConversationHandingStore,
   type createPostgresConversationReadToolStore,
   createPostgresHandoffReader,
@@ -119,6 +120,7 @@ export function wireHandoffs(
     pass: createHandoffPass({
       store,
       sessions,
+      budgets: createPostgresAgentBudgetStore(db),
       place,
       endSession: (sessionId) => endHandedSession(db, controls, sessionId),
       readBefore,

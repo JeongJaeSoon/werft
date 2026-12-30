@@ -360,6 +360,9 @@ export type ModelCallStore = {
     reader: ModelCallReader,
     useEventIds: readonly number[],
   ): Promise<ReadonlyMap<number, string>>;
-  /** By the call's own number. */
-  names(rows: readonly ModelCallRow[]): Promise<Map<string, ModelCallNames>>;
+  /** By the call's own number, a session's title as the viewer is served it. */
+  names(
+    reader: Pick<ModelCallReader, "viewer">,
+    rows: readonly ModelCallRow[],
+  ): Promise<Map<string, ModelCallNames>>;
 };

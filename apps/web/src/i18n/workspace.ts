@@ -76,6 +76,10 @@ export const workspaceKo = {
   "workspace.slackAppsNotInstalled": "설치 전",
   "workspace.slackAppsCreating": "만드는 중",
   "workspace.slackAppsDeleting": "삭제 중",
+  "workspace.slackAppsAgentDeleted": "에이전트 삭제됨",
+  "workspace.slackAppsDeleteTitle": "{name}의 앱을 삭제할까요?",
+  "workspace.slackAppsDeleteWarning":
+    "Slack에서 앱을 삭제하고 Werft에 남은 앱의 인증 정보도 삭제합니다. 되돌릴 수 없습니다.",
   "workspace.tokenSubmit": "등록",
   "workspace.tokenStepPaste":
     "만들어진 두 값 중 Refresh Token(xoxe-1-로 시작)을 복사해 아래에 붙여 넣습니다. Access Token이 아닙니다.",
@@ -287,6 +291,10 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsNotInstalled": "Not installed",
   "workspace.slackAppsCreating": "Creating",
   "workspace.slackAppsDeleting": "Deleting",
+  "workspace.slackAppsAgentDeleted": "Agent deleted",
+  "workspace.slackAppsDeleteTitle": "Delete the app of {name}?",
+  "workspace.slackAppsDeleteWarning":
+    "Deletes the app in Slack along with its credentials left in Werft. This can't be undone.",
   "workspace.tokenSubmit": "Register",
   "workspace.tokenStepPaste":
     "Of the two values, copy the Refresh Token (starts with xoxe-1-) and paste it below. Not the Access Token.",
@@ -500,6 +508,10 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackAppsNotInstalled": "未インストール",
   "workspace.slackAppsCreating": "作成中",
   "workspace.slackAppsDeleting": "削除中",
+  "workspace.slackAppsAgentDeleted": "エージェント削除済み",
+  "workspace.slackAppsDeleteTitle": "{name}のアプリを削除しますか？",
+  "workspace.slackAppsDeleteWarning":
+    "Slack からアプリを削除し、Werft に残っているアプリの認証情報も削除します。元に戻せません。",
   "workspace.tokenSubmit": "登録",
   "workspace.tokenStepPaste":
     "表示された 2 つの値のうち Refresh Token(xoxe-1- で始まる)をコピーして下に貼り付けます。Access Token ではありません。",

@@ -169,7 +169,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、member、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、パスワードを作成するリンクも出力します。上の 4 のようにそのリンクでパスワードを作成すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
+出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、メンバー、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、パスワードを作成するリンクも出力します。上の 4 のようにそのリンクでパスワードを作成すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
 
 ### 3. マスターキーを変える [#3-마스터-키-바꾸기]
 

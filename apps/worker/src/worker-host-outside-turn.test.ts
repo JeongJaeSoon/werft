@@ -3057,29 +3057,52 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
   });
 
-  test("a worker asked to go for a new one stops the work, says so, captures, and leaves the way an idle one does", async () => {
-    const work = running();
-    const { captures, gateway, host } = harness(oneTurn, {
-      ...unhurried,
-      engines: work.engines,
-      wrapRun: withTaskStop((which) => work.signals.push(which)),
-    });
-    gateway.enqueue("start a dev server and leave it");
-    const loop = host.runLoop();
-    await eventually(() => gateway.finalized.length === 1);
-
-    gateway.askBackgroundStop({ stop_background_for: "worker_change" });
-    const summary = await loop;
-
-    expect(summary.outcome).toBe("idle");
-    expect(summary.reason).toContain("new worker");
-    expect(work.signals).toEqual(["shells", "subagents", "SIGTERM"]);
-    expect(stoppedNotices(gateway).map((notice) => notice.reason)).toEqual([
+  test.each([
+    [
+      "to go for a new one",
+      { stop_background_for: "worker_change" },
       "worker_change",
-    ]);
-    expect(captures.at(-1)?.kind).toBe("before_idle_exit");
-    expect(gateway.releases).toHaveLength(1);
-  });
+      "new worker",
+      "stop",
+    ],
+    // A worker set to wait its background work out stops it for a person.
+    [
+      "to stop by a person",
+      { stopped_by_person: true },
+      "turn_interrupted",
+      "by a person",
+      "wait",
+    ],
+  ] as const)(
+    "a worker asked %s stops the work, says so, captures, and leaves the way an idle one does",
+    async (_asked, stop, reason, why, afterIdleGrace) => {
+      const work = running();
+      const { captures, gateway, host } = harness(oneTurn, {
+        ...unhurried,
+        outsideTurnCheckpoint: {
+          ...unhurried.outsideTurnCheckpoint,
+          afterIdleGrace,
+        },
+        engines: work.engines,
+        wrapRun: withTaskStop((which) => work.signals.push(which)),
+      });
+      gateway.enqueue("start a dev server and leave it");
+      const loop = host.runLoop();
+      await eventually(() => gateway.finalized.length === 1);
+
+      gateway.askBackgroundStop(stop);
+      const summary = await loop;
+
+      expect(summary.outcome).toBe("idle");
+      expect(summary.reason).toContain(why);
+      expect(work.signals).toEqual(["shells", "subagents", "SIGTERM"]);
+      expect(stoppedNotices(gateway).map((notice) => notice.reason)).toEqual([
+        reason,
+      ]);
+      expect(captures.at(-1)?.kind).toBe("before_idle_exit");
+      expect(gateway.releases).toHaveLength(1);
+    },
+  );
 
   // The engine's own subagent is no process: a signal does not reach it, and
   // it holds the capture back until the engine stops it.

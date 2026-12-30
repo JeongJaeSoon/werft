@@ -11,7 +11,9 @@ import {
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
+import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import { dataBlock } from "../data-block.ts";
+import { budgetTakesAskedWork } from "../limits/index.ts";
 import { type Polling, startPolling } from "../polling.ts";
 import { agentMark, type SessionService } from "../sessions/index.ts";
 import type { EndingWork } from "../sessions/ports/session-endings.ts";
@@ -323,6 +325,7 @@ type Logger = {
 export function createHandoffPass(deps: {
   store: HandoffStore;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  budgets: Pick<AgentBudgetStore, "get">;
   /** Has who reads the giver's channels heard before it is told anything. */
   place: SessionPlaceObserver;
   /**
@@ -425,9 +428,13 @@ export function createHandoffPass(deps: {
       { asked: [], staleOnly: false },
     );
     const readers = await store.readersOf(due.sessionId);
+    // What the budget keeps comes however late there is room for it.
+    const budgetShort = !budgetTakesAskedWork(
+      await deps.budgets.get(due.workspaceId, due.giverAgentId),
+    );
     if (readers !== "company") {
       const fields = { session_id: due.sessionId, readers };
-      if (readers === "unknown" && !due.late) {
+      if (readers === "unknown" && (!due.late || budgetShort)) {
         logger.warn("Handoff returns not taken yet", fields);
         return;
       }
@@ -439,6 +446,7 @@ export function createHandoffPass(deps: {
       logger.warn("Handoff returns given up", fields);
       return;
     }
+    if (budgetShort) return store.tellReturnsWaitForBudget(due);
     try {
       await sessions.appendMessage(
         askerCaller(due.workspaceId, due.asker, newRequestId()),

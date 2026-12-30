@@ -128,7 +128,9 @@ function PassedFromTalk({
       type="button"
       aria-label={t("talk.seeInTalk", { words })}
       onClick={onSee}
-      className={`${TOUCH_CLASS} cursor-pointer rounded-sm border-0 bg-transparent p-0 text-caption text-subtle-foreground underline decoration-border underline-offset-3 hover:text-foreground`}
+      // As wide as its touch layer itself: at the thread's right edge the layer
+      // of a short word would make the thread slide sideways.
+      className={`${TOUCH_CLASS} cursor-pointer rounded-sm border-0 bg-transparent p-0 text-caption [text-align:inherit] max-lg:min-w-11 text-subtle-foreground underline decoration-border underline-offset-3 hover:text-foreground`}
     >
       {words}
     </button>
@@ -151,7 +153,7 @@ export function FromTalk({
   if (talk === undefined || passed === undefined) return children;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <div className={own ? "flex justify-end" : CHAT_INDENT}>
+      <div className={own ? "flex justify-end text-end" : CHAT_INDENT}>
         <PassedFromTalk moved={passed.moved} onSee={() => talk.onSee(turnId)} />
       </div>
       <div

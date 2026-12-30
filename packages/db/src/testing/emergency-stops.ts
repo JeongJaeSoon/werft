@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { slackOutboxChannelRefused } from "@werft-ai/contracts";
 import {
+  type Caller,
   SURFACE_OUTBOX_UNDER_STOP,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
@@ -10,7 +11,13 @@ import { eq } from "drizzle-orm";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, sessions, slackApps, slackOutbox } from "../schema.ts";
+import {
+  sessionLinks,
+  sessions,
+  slackApps,
+  slackOutbox,
+  surfaceBindings,
+} from "../schema.ts";
 import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { idOf, person } from "./people.ts";
 import { fixtureSessionThread } from "./session-thread.ts";
@@ -18,6 +25,45 @@ import { newPartitionedSession } from "./sessions.ts";
 
 export const STOP_REACHES = ["channel", "agent", "workspace"] as const;
 export type StopReachName = (typeof STOP_REACHES)[number];
+
+/** The stop of the agent, its one bound channel or its workspace, and its end. */
+export async function emergencyStopOf(
+  db: Database,
+  {
+    asker: principal,
+    workspaceId,
+    agentId,
+  }: { asker: Caller; workspaceId: string; agentId: string },
+  what: StopReachName,
+) {
+  const by = { principal, workspaceId, reason: "a leak suspected" };
+  if (what === "agent") {
+    const store = createPostgresAgentEmergencyStopStore(db);
+    return {
+      stop: () => store.stop({ ...by, agentId }),
+      lift: () => store.reenable({ ...by, agentId }),
+    };
+  }
+  if (what === "workspace") {
+    const store = createPostgresWorkspaceEmergencyStopStore(db);
+    const actorUserId = idOf(principal);
+    return {
+      stop: () => store.stop({ ...by, actorUserId }),
+      lift: () => store.reenable({ ...by, actorUserId }),
+    };
+  }
+  const store = createPostgresSurfaceBindingStore(db);
+  const [binding] = await db
+    .select({ id: surfaceBindings.id })
+    .from(surfaceBindings)
+    .where(eq(surfaceBindings.agentId, agentId));
+  if (binding === undefined) throw new Error("no channel");
+  const at = { ...by, agentId, bindingId: binding.id };
+  return {
+    stop: () => store.emergencyStop(at),
+    lift: () => store.endEmergencyStop(at),
+  };
+}
 
 const TO_PERSON = "U0PERSON";
 

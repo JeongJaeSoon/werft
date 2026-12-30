@@ -49,6 +49,8 @@ export type GivenHandoff = {
   endReason: HandoffEndReason | null;
   /** As `HandoffBack.cutOff`. */
   cutOff: readonly EndingWork[] | null;
+  /** Its worker is silent, and long since nobody has seen it gone. */
+  unconfirmed: boolean;
   /** As `HandoffBack.denied`. */
   denied?: DeniedCall | undefined;
   /** The posts the title was written from, as a turn's `sources`. */

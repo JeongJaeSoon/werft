@@ -289,6 +289,17 @@ test("a held one that goes on, and an ended one armed again on the same pull req
   expect(await ids()).toEqual([failing]);
 });
 
+test("a time that passed is listed until the session sets another", async () => {
+  const target = { kind: "time", dueAt: await secondsAgo(60) } as const;
+  const missed = await armedWait(db, world, { target });
+  await end(missed, "expired", 10);
+  // One on a pull request is no other time.
+  await waitOn(1);
+  expect(await ids()).toEqual([missed]);
+  await armedWait(db, world, { target });
+  expect(await ids()).toEqual([]);
+});
+
 test("one whose pull request never opened is listed with no number, until its branch is waited on again", async () => {
   const late = await pushWait(db, world);
   await end(late, "expired", 10);

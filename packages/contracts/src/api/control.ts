@@ -121,7 +121,8 @@ export const terminateSessionResponseSchema = receiptAcceptedResponseSchema
 // actually reached. `no_op` is true when that terminal was not the
 // interrupt's doing — the turn had already ended when it was asked, or ended
 // on its own first — and false for `interrupted` and for `outcome_unknown`
-// reached while it was pending, where nobody can say.
+// reached while it was pending, where nobody can say. It is false too where the
+// interrupt stopped what an ended turn had left running.
 export const interruptReceiptResultSchema = z.object({
   turn_id: turnIdSchema,
   terminal: terminalTurnStatusSchema,

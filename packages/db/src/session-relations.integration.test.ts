@@ -382,6 +382,30 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     expect(await readAll(viewer("dave"), { q: prefix })).toEqual([]);
   });
 
+  test("[보안] q finds a routine's session by the routine's name only for a person inside its agent", async () => {
+    const setRequester = (kind: "routine" | null) =>
+      db
+        .update(sessions)
+        .set({
+          requesterKind: kind,
+          requesterId: kind === null ? null : randomUUID(),
+        })
+        .where(eq(sessions.id, ids.toAlice ?? ""));
+    const found = async () =>
+      named(await readAll(viewer("alice"), { q: "toalice" }));
+    // keyToAlice holds the word too, and no routine opened it.
+    expect(await found()).toEqual(["keyToAlice", "toAlice"]);
+    await setRequester("routine");
+    try {
+      expect(await found()).toEqual(["keyToAlice"]);
+      expect(named(await readAll(viewer("bob"), { q: "toalice" }))).toEqual([
+        "toAlice",
+      ]);
+    } finally {
+      await setRequester(null);
+    }
+  });
+
   test("agent_id keeps the sessions of every release of that agent the viewer reads, page by page", async () => {
     const expected: [keyof typeof people, string, string[]][] = [
       // bob reads three, so limit 2 needs a second page.

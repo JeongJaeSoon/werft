@@ -17,6 +17,7 @@ import { useAgentAdmin } from "../components/agent-access.tsx";
 import {
   dayOf,
   onPullRequest,
+  onTime,
   type Watch,
   waitWhen,
   wentOnFrom,
@@ -137,7 +138,8 @@ export function useSessionWatching(id: string): SessionWatching {
       ),
       continued: new Map(
         all.flatMap((watch) =>
-          watch.type === "wait" && onPullRequest(watch.wait)
+          watch.type === "wait" &&
+          (onPullRequest(watch.wait) || onTime(watch.wait))
             ? watch.wait.events.flatMap((event) =>
                 event.turn_id === null
                   ? []

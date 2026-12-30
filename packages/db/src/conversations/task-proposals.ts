@@ -45,6 +45,7 @@ import {
   lookAroundStartable,
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
+import { itemProposedIn, threadProposalWords } from "./open-proposals-here.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 import { offeredByTurn, proposalReads } from "./turn-words.ts";
 
@@ -226,7 +227,7 @@ export const proposalStateOfTurn = (turnId: SQL) =>
 const placedProposals = () => sql`
   task_proposals p
   JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
-  LEFT JOIN LATERAL ${lookAroundPlace} l ON true
+  LEFT JOIN LATERAL ${lookAroundPlace()} l ON true
   LEFT JOIN conversations c
     ON c.id = coalesce(p.conversation_id, l.conversation_id)`;
 
@@ -335,6 +336,21 @@ export function createPostgresTaskProposalStore(
           openWork,
         });
         if (reason !== null) return { outcome: "skipped", reason };
+        const words = await threadProposalWords(tx, input);
+        if (
+          words !== null &&
+          (await itemProposedIn(
+            tx,
+            {
+              agentId: input.agentId,
+              teamId: thread.team_id,
+              channelId: thread.channel_id,
+            },
+            { thread: words },
+          ))
+        ) {
+          return { outcome: "skipped", reason: "open_proposal" };
+        }
 
         const [opened] = rowsOf<{
           opened_at: Date | string;

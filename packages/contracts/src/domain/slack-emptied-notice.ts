@@ -208,6 +208,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     taskStopOver: "notDone",
     replyUndelivered: "gone",
     returnsUnconfirmed: "notPosted",
+    returnsBudget: "gone",
 
     workStarted: "gone",
     threadMovedOn: "gone",
@@ -276,6 +277,9 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineRunInterrupted: "routineRunStopped",
     routineRunTokenMax: "routineRunStopped",
     routineServerDown: "routineRunSkipped",
+    routineBudgetShort: "routineRunSkipped",
+    routineBudgetShortOnce: "routineRunSkipped",
+    "routine.digest": "gone",
     "schedule.routine_stopped": "routineStopped",
     "schedule.look_back": "followUpCancelled",
     followUpServerDown: "reminderSkipped",

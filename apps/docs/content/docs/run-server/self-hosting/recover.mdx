@@ -169,7 +169,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 오너가 없으면(없는 주소, member, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 비밀번호 로그인이 닫혀 있는데 그 사람에게 비밀번호가 없으면, 비밀번호를 만드는 링크를 함께 출력한다. 위 4번처럼 그 링크로 비밀번호를 만들면 비상 로그인이 옮겨지고, 그 전까지는 앞 사람이 비밀번호로 들어올 수 있다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
+`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 오너가 없으면(없는 주소, 멤버, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 비밀번호 로그인이 닫혀 있는데 그 사람에게 비밀번호가 없으면, 비밀번호를 만드는 링크를 함께 출력한다. 위 4번처럼 그 링크로 비밀번호를 만들면 비상 로그인이 옮겨지고, 그 전까지는 앞 사람이 비밀번호로 들어올 수 있다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
 
 ### 3. 마스터 키 바꾸기
 

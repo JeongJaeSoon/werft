@@ -10,10 +10,16 @@ import {
   transcriptLimitReachedEvent,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
+import {
+  REFUSED_WHEN_QUIET,
+  settleBackgroundStops,
+} from "./background-stop.ts";
 import { type Fenced, fencedSession, type SessionRow } from "./fence.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
@@ -98,6 +104,7 @@ async function recordedCause(
 export async function recordPendingReason(
   tx: Database,
   notices: Pick<SessionThreadNotices, "enqueueCheckpointRefusalNotices">,
+  told: OutsideStopParticipation,
   fenced: Refused,
   input: RefusedState,
 ): Promise<{ id: string }[]> {
@@ -121,6 +128,12 @@ export async function recordPendingReason(
       sessionId: fence.sessionId,
       pointerRevision: session.checkpointRevision ?? -1,
     });
+    // Whether work runs behind the turn changed, with no event of it.
+    await notifyAfterCommit(tx, "session_events", fence.sessionId);
+  }
+  if (REFUSED_WHEN_QUIET.includes(pendingReason)) {
+    const { attemptId } = fence;
+    await settleBackgroundStops(tx, told, { attemptId, at: now });
   }
   return tx
     .update(sessions)

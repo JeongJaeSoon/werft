@@ -18,6 +18,7 @@ import {
   followUpQueuedTry,
   followUpTurn,
 } from "@werft-ai/db/testing/follow-ups";
+import { setWaitBudget, spendBudget } from "@werft-ai/db/testing/waits";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -169,6 +170,48 @@ describe("work handed on from a thread", () => {
     await w.endings();
     expect(await h.wakes()).toEqual(QUIET);
     expect(await wokenTurns()).toBe(1);
+  });
+
+  test("past where the agent's own work stops it comes back still, as the person's; with the whole budget used the thread hears so once, and it comes once there is room, however late", async () => {
+    const said = async () =>
+      (
+        await w.client.query<{ thread_ts: string }>(
+          "SELECT thread_ts FROM slack_outbox WHERE body ->> 'text' = $1",
+          [SLACK_NOTICE_MESSAGES.en.returnsBudget],
+        )
+      ).rows;
+    const world = w.world as never;
+    await spendBudget(w.db, world, 8.5);
+    await cameBack();
+    expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+    const { rows } = await w.client.query(
+      `SELECT p.root_kind, p.requester_user_id FROM handoff_wakes k
+       JOIN conversation_turn_permits p ON p.turn_id = k.turn_id`,
+    );
+    expect(rows).toEqual([
+      { root_kind: "user", requester_user_id: w.person.userId },
+    ]);
+    await w.runNext(REPLY);
+    await w.endings();
+
+    await spendBudget(w.db, world, 1.5);
+    const { thread } = await cameBack();
+    expect(await said()).toEqual([]);
+    expect(await h.wakes()).toEqual(QUIET);
+    await sql(
+      "UPDATE agent_handoffs SET ended_at = now() - make_interval(secs => $1)",
+      RETURNS_LATE_MS / 1000 + 1,
+    );
+    expect(await h.wakes()).toEqual(QUIET);
+    // Not given up for what Slack does not say meanwhile either.
+    h.now.sharing = null;
+    expect(await h.wakes()).toEqual(QUIET);
+    h.now.sharing = "internal";
+    expect(await said()).toEqual([{ thread_ts: thread.threadTs }]);
+
+    await setWaitBudget(w.db, world, 20);
+    expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+    expect(await said()).toHaveLength(1);
   });
 
   test("given to two agents, waits for both and wakes one turn with both answers", async () => {

@@ -10,7 +10,6 @@ const ROOT = join(import.meta.dir, "../../../..");
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
-  grants: `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
   "login-recovery": `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
@@ -58,15 +57,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--nope"], 2, unknownOption("--nope")],
     [["bootstrap-owner", "--email"], 2, missingValue("--email")],
     [["nope"], 2, null],
-  ],
-  grants: [
-    [[], 1, null],
-    [["--help"], 1, unknownOption("--help")],
-    [["--nope"], 1, unknownOption("--nope")],
-    [["restore", "--reason"], 1, missingValue("--reason")],
-    [["nope"], 1, null],
-    // Removed, and must not read as done.
-    [["revoke", "s"], 1, null],
   ],
   "login-recovery": [
     [[], 2, null],

@@ -4,17 +4,23 @@ import {
   type Database,
   notifyRepositoryDocker,
 } from "@werft-ai/db";
-import type {
-  AttachmentConfiguration,
-  InstalledIsolation,
+import {
+  type AttachmentConfiguration,
+  createRepositoryAttachmentService,
+  type InstalledIsolation,
 } from "@werft-ai/platform";
 import { wireWerftConfigReads } from "./werft-config-reads.ts";
 
-export function wireAttachmentConfiguration(
-  deps: Omit<Parameters<typeof wireWerftConfigReads>[0], "memory"> & {
-    db: Database;
-    installed: InstalledIsolation;
-  },
+type AttachmentConfigurationDeps = Omit<
+  Parameters<typeof wireWerftConfigReads>[0],
+  "memory"
+> & {
+  db: Database;
+  installed: InstalledIsolation;
+};
+
+function wireAttachmentConfiguration(
+  deps: AttachmentConfigurationDeps,
 ): AttachmentConfiguration {
   const read = wireWerftConfigReads({
     ...deps,
@@ -34,3 +40,17 @@ export function wireAttachmentConfiguration(
     deliver: attachmentConfigurationDelivery(deps.db),
   };
 }
+
+type AttachmentServiceDeps = Parameters<
+  typeof createRepositoryAttachmentService
+>[0];
+
+export const wireRepositoryAttachments = (
+  deps: AttachmentConfigurationDeps & Pick<AttachmentServiceDeps, "catalog">,
+  stores: Pick<AttachmentServiceDeps, "store" | "pins" | "context">,
+) =>
+  createRepositoryAttachmentService({
+    ...stores,
+    configuration: wireAttachmentConfiguration(deps),
+    catalog: deps.catalog,
+  });
