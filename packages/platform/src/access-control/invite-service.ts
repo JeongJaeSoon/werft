@@ -218,6 +218,7 @@ export function createInviteService(deps: {
             off_at: row.offAtProvider,
             new_account: row.newCompanyAccount,
             unlinked_from: row.unlinkedFromProvider,
+            to_connect: row.toConnect,
             way_in: row.wayBackIn,
           },
           token_revocations: row.tokenRevocations,

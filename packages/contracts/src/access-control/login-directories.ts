@@ -73,6 +73,21 @@ export const loginDirectoryResponseSchema = z
     directory: loginDirectorySchema.nullable().meta({
       description: "Null while the provider is not followed.",
     }),
+    to_connect: z
+      .array(
+        personSchema
+          .extend({
+            email: z.string(),
+            stuck: z.boolean().meta({
+              description: "Nothing but this provider lets them in.",
+            }),
+          })
+          .strict(),
+      )
+      .meta({
+        description:
+          "The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out.",
+      }),
   })
   .strict();
 export type LoginDirectoryResponse = z.infer<

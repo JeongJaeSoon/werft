@@ -58,7 +58,11 @@ import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { joinedByVerifiedEmail } from "./account-links.ts";
-import { listedAsMember, workspaceToJoin } from "./company-accounts.ts";
+import {
+  holdAsTheyReturn,
+  listedAsMember,
+  workspaceToJoin,
+} from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -271,6 +275,7 @@ export async function bootstrapAdmin(
         target: [memberships.workspaceId, memberships.userId],
         set: { role: "owner", ...MEMBERSHIP_ON },
       });
+    if (recovered) await holdAsTheyReturn(tx, user.id);
     // The only live owner, and one with a password: the primary owner, who
     // signs in with it also while passwords are closed.
     await tx

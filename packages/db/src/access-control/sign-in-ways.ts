@@ -1,15 +1,20 @@
 import type { WayBackIn } from "@werft-ai/contracts";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   loginMethods,
   loginProviders,
   loginSettings,
+  memberships,
   unlinkedMembers,
   users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { addressGivenAway, unprovenOf } from "./company-accounts.ts";
+import {
+  addressGivenAway,
+  listedBefore,
+  unprovenOf,
+} from "./company-accounts.ts";
 import { confirmsPerson, passwordOpenTo } from "./login-settings.ts";
 
 // What each of a person's ways to sign in is worth by what the providers' lists
@@ -111,6 +116,12 @@ async function waysOf(
   return ways;
 }
 
+const worksAtAProvider = (ways: Way[]) =>
+  ways.some(
+    ({ issuer, open, standing }) =>
+      issuer !== null && open && standing === "works",
+  );
+
 /**
  * What each of these people can do about a company account that is not known to
  * be theirs, once they are on. Left out is whoever has none, unless they are
@@ -136,6 +147,8 @@ export async function waysBackIn(
     .select({
       userId: unlinkedMembers.userId,
       providerId: unlinkedMembers.providerId,
+      apart: sql<boolean>`${unlinkedMembers.unlinkedAt} IS NOT NULL`,
+      held: unlinkedMembers.addressHeld,
     })
     .from(unlinkedMembers)
     .where(inArray(unlinkedMembers.userId, userIds));
@@ -146,10 +159,15 @@ export async function waysBackIn(
     const toConnect = new Set(
       [
         ...unproven.filter((one) => one.userId === userId),
-        ...apart.filter((one) => one.userId === userId),
+        ...apart.filter((one) => one.userId === userId && one.apart),
         ...(also === undefined ? [] : [{ providerId: also }]),
       ].flatMap(({ providerId }) => issuerOf.get(providerId) ?? []),
     );
+    // With their address held, any provider's they have no account of.
+    const held = apart.some((one) => one.userId === userId && one.held);
+    if (held && toConnect.size === 0 && !worksAtAProvider(theirs)) {
+      for (const issuer of issuers) toConnect.add(issuer);
+    }
     // An earlier account there has to be disconnected first, which only a way
     // that confirms them may do.
     const connects = (issuer: string) =>
@@ -171,24 +189,111 @@ export async function waysBackIn(
         theirs.some((way) => way.issuer === issuer),
       ) ||
         unproven.some((one) => one.userId === userId) ||
-        (await addressTaken(db, userId, off)));
+        (await addressTaken(db, userId)));
     if (none && (off || toConnect.size > 0)) found.set(userId, "none");
     else if (toConnect.size > 0) found.set(userId, "earlier");
   }
   return found;
 }
 
-async function addressTaken(
+const enabledProviders = (db: Database) =>
+  db
+    .select({ id: loginProviders.id, issuer: loginProviders.issuer })
+    .from(loginProviders)
+    .where(and(eq(loginProviders.enabled, true), notDeleted(loginProviders)));
+
+/**
+ * Those of the people whose address is held and who sign in at no provider
+ * that is on: none lets them in until they connect an account of theirs.
+ */
+export async function toConnectThemselves(
   db: Database,
-  userId: string,
-  returning: boolean,
-): Promise<boolean> {
+  userIds: string[],
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const held = await db
+    .selectDistinct({ userId: unlinkedMembers.userId })
+    .from(unlinkedMembers)
+    .where(
+      and(
+        inArray(unlinkedMembers.userId, userIds),
+        eq(unlinkedMembers.addressHeld, true),
+      ),
+    );
+  if (held.length === 0) return new Set();
+  const issuers = new Set(
+    (await enabledProviders(db)).map(({ issuer }) => issuer),
+  );
+  if (issuers.size === 0) return new Set();
+  const ids = held.map(({ userId }) => userId);
+  const ways = await waysOf(db, ids, issuers);
+  return new Set(ids.filter((id) => !worksAtAProvider(ways.get(id) ?? [])));
+}
+
+/**
+ * The members who are in and have to connect their account at the next
+ * provider themselves once this one is deleted, and whether nothing else lets
+ * them in to do it. For an owner only, as `waysBackIn`.
+ */
+export async function toConnectOnceDeleted(
+  db: Database,
+  providerId: string,
+): Promise<
+  { userId: string; displayName: string; email: string; stuck: boolean }[]
+> {
+  const listed = await listedBefore(db, providerId);
+  const before = listed.flatMap(({ userId, has }) => (has ? [] : [userId]));
+  const people = await db
+    .selectDistinct({
+      userId: users.id,
+      displayName: users.displayName,
+      email: users.email,
+    })
+    .from(users)
+    .innerJoin(memberships, eq(memberships.userId, users.id))
+    .where(
+      and(
+        isNull(users.disabledAt),
+        isNull(memberships.disabledAt),
+        isNull(memberships.blockedAt),
+        or(
+          inArray(users.id, before),
+          // Held by this one, or by any and signing in with this one.
+          sql`EXISTS (SELECT 1 FROM unlinked_members u
+            WHERE u.user_id = ${users.id} AND u.address_held
+              AND (u.provider_id = ${providerId}::uuid OR EXISTS (
+                SELECT 1 FROM login_methods m
+                JOIN login_providers p ON p.issuer = m.issuer
+                WHERE p.id = ${providerId}::uuid AND m.user_id = ${users.id}
+                  AND m.kind = 'oidc' AND m.deleted_at IS NULL)))`,
+        ),
+      ),
+    )
+    .orderBy(users.displayName, users.id);
+  const others = (await enabledProviders(db)).filter(
+    ({ id }) => id !== providerId,
+  );
+  const ways = await waysOf(
+    db,
+    people.map(({ userId }) => userId),
+    new Set(others.map(({ issuer }) => issuer)),
+  );
+  return people.flatMap((person) => {
+    const left = ways.get(person.userId) ?? [];
+    // One that signs in at another provider has nothing to connect.
+    if (worksAtAProvider(left)) return [];
+    const works = left.some((way) => way.open && way.standing === "works");
+    return [{ ...person, stuck: !works }];
+  });
+}
+
+async function addressTaken(db: Database, userId: string): Promise<boolean> {
   const [person] = await db
     .select({ address: users.email })
     .from(users)
     .where(eq(users.id, userId));
   return (
     person !== undefined &&
-    (await addressGivenAway(db, { ...person, userId, returning })) !== null
+    (await addressGivenAway(db, { ...person, userId })) !== null
   );
 }

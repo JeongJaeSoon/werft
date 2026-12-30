@@ -2709,6 +2709,7 @@ const LOGIN_DIRECTORY_EXAMPLE = {
     broken: null,
     to_confirm: [],
   },
+  to_connect: [],
 };
 const GOOGLE_DIRECTORY_EXAMPLE = {
   kind: "google",
@@ -2719,6 +2720,7 @@ const GOOGLE_DIRECTORY_EXAMPLE = {
     account_email: "admin@example.com",
     to_confirm: [{ user_id: EXAMPLE_USER_ID, display_name: "Dana" }],
   },
+  to_connect: [],
 };
 const SETTINGS_LIST =
   "The database's rows, disabled ones included, by id. A credential is shown as `stored` with its `last4`; never a value. `state`: `needs_value` (stored, no value yet), `unresolved` (the credential did not resolve on the replica that answered), `disabled`, else `active`. Changes nothing.";

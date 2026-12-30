@@ -88,7 +88,13 @@ export const loginDirectoryKo = {
   "members.companyAccount.noWayIn":
     "이 사람은 다시 활성화해도 로그인할 방법이 없습니다. 쓸 수 있는 비밀번호도, 연결해 둔 다른 로그인 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.onlyEarlier":
-    "이 이메일의 새 회사 계정은 이어지지 않고, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "회사 계정은 본인이 로그인해 연결해야 하는데, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+  "members.companyAccount.toConnect":
+    "계속 쓰는 사람이면 본인이 로그인해 내 계정 > 로그인 수단에서 지금 쓰는 로그인 서비스의 계정을 연결해야 합니다. 연결하기 전에는 로그인 서비스로 들어올 수 없습니다.",
+  "members.companyAccount.toConnectStuck":
+    "이 사람은 로그인 서비스로 들어올 수 없고, 로그인해 새로 연결할 수 있는 다른 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+  "members.companyAccount.connects":
+    "활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 로그인 서비스의 계정을 연결해야 합니다.",
   "members.companyAccount.notLinked":
     "이 이메일의 다른 회사 계정이 있지만 같은 사람의 것인지 알 수 없어 이어지지 않습니다. 활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 연결해야 합니다.",
   "members.companyAccount.ok": "확인",
@@ -176,7 +182,13 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.noWayIn":
     "Even once re-enabled, this person has no way to log in: no password they can use and no other sign-in method connected. To let them in, invite another email address of theirs. They start as a new member.",
   "members.companyAccount.onlyEarlier":
-    "The new company account with this email is not linked, and this person has no other way to log in and connect it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, invite another email address of theirs. They start as a new member.",
+    "They have to log in and connect their company account themselves, and have no other way to log in and do it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, invite another email address of theirs. They start as a new member.",
+  "members.companyAccount.toConnect":
+    "If they still use Werft, they have to log in and connect the account of the sign-in service they use now under My account > Sign-in methods. Until then no sign-in service lets them in.",
+  "members.companyAccount.toConnectStuck":
+    "No sign-in service lets this person in, and they have no other way to log in and connect one. To let them in, invite another email address of theirs. They start as a new member.",
+  "members.companyAccount.connects":
+    "Once re-enabled, they have to log in the way they did before and connect their sign-in service account under My account > Sign-in methods.",
   "members.companyAccount.notLinked":
     "Another company account has this email, but it may be someone else's, so it is not linked. Once re-enabled, they have to log in the way they did before and connect it under My account > Sign-in methods.",
   "members.companyAccount.why":
@@ -272,7 +284,13 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.noWayIn":
     "この人は、再有効化してもログインする方法がありません。使えるパスワードも、連携済みの別のログイン方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
   "members.companyAccount.onlyEarlier":
-    "このメールアドレスの新しい会社アカウントは対応付かず、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "会社アカウントは本人がログインして連携する必要がありますが、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+  "members.companyAccount.toConnect":
+    "使い続ける人の場合は、本人がログインし、アカウント > ログイン方法で、今使っているログインサービスのアカウントを連携する必要があります。連携するまで、ログインサービスでは入れません。",
+  "members.companyAccount.toConnectStuck":
+    "この人はログインサービスで入ることができず、ログインして新しく連携できる別の方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+  "members.companyAccount.connects":
+    "再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法でログインサービスのアカウントを連携する必要があります。",
   "members.companyAccount.notLinked":
     "このメールアドレスの別の会社アカウントがありますが、同じ人のものか確認できないため対応付きません。再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法で連携する必要があります。",
   "members.companyAccount.why":

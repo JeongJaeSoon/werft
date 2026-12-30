@@ -917,11 +917,14 @@ describe("an address given to another account", () => {
       await add(account({ externalId: "e-1", userName })),
     );
     await follow.disconnect({ providerId, audit: audit() });
+    // Theirs was deleted while it was followed.
     await press(w.member, false);
-    expect(await signsIn(provider, "new")).toBe("signed_in");
+    expect(await signsIn(provider, "new")).toBe("address_held");
     expect(await signsIn(provider, "s-2", addressOf(other))).toBe(
       "link_required",
     );
+    const third = await person(db, w.workspaceId, "member");
+    expect(await signsIn(provider, "s-3", addressOf(third))).toBe("signed_in");
   });
 });
 

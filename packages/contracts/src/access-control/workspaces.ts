@@ -629,9 +629,13 @@ export const memberRowSchema = memberViewSchema
           description:
             "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
         }),
+        to_connect: z.boolean().meta({
+          description:
+            "Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at.",
+        }),
         way_in: z.enum(WAY_BACK_IN_VALUES).nullable().meta({
           description:
-            "What the member can do about an account that is not known to be theirs, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when there is no such account, unless they are disabled and have no way to sign in.",
+            "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
         }),
       })
       .strict()

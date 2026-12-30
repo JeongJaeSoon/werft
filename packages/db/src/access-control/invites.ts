@@ -64,6 +64,7 @@ import {
   addressStays,
   companyAccountOff,
   companyAccountsOff,
+  holdAsTheyReturn,
   newAccountsOf,
 } from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
@@ -80,7 +81,7 @@ import {
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
-import { waysBackIn } from "./sign-in-ways.ts";
+import { toConnectThemselves, waysBackIn } from "./sign-in-ways.ts";
 import { unlinkedFrom } from "./unlinked-members.ts";
 import { lockManager } from "./workspace-settings.ts";
 
@@ -405,6 +406,7 @@ async function acceptInviteOnce(
             eq(memberships.userId, userId),
           ),
         );
+      await holdAsTheyReturn(tx, userId);
       const released = await releaseSessionsOf(tx, userId, invite.workspaceId);
       returned = { sessions_released: released.sessionsReleased };
     }
@@ -776,13 +778,22 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             .innerJoin(users, eq(users.id, memberships.userId))
             .where(matching),
         ]);
+      const isOff = (row: (typeof page)[number]) =>
+        Boolean(
+          row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
+        );
+      const toConnect = await toConnectThemselves(
+        db,
+        page.flatMap((row) => (isOff(row) ? [] : [row.userId])),
+      );
       const backIn = await waysBackIn(
         db,
-        page.flatMap(({ userId, ...row }) => {
-          const off = Boolean(
-            row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
-          );
-          return off || apart.has(userId) ? [{ userId, off }] : [];
+        page.flatMap((row) => {
+          const { userId } = row;
+          const off = isOff(row);
+          return off || apart.has(userId) || toConnect.has(userId)
+            ? [{ userId, off }]
+            : [];
         }),
       );
       return {
@@ -804,6 +815,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             offAtProvider: off.get(row.userId) ?? null,
             newCompanyAccount: anew.has(row.userId),
             unlinkedFromProvider: apart.get(row.userId) ?? null,
+            toConnect: toConnect.has(row.userId),
             wayBackIn: backIn.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,

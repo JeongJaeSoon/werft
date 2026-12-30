@@ -17,12 +17,10 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   loginDirectories,
-  loginDirectoryPeople,
   loginMethods,
   loginProviders,
   memberships,
   secretValues,
-  unlinkedMembers,
   users,
   webSessions,
 } from "../schema.ts";
@@ -38,7 +36,11 @@ import {
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { verifiedEmailJoinOf } from "./account-links.ts";
-import { listedAsMember, signsInAsAnother } from "./company-accounts.ts";
+import {
+  forgetList,
+  listedAsMember,
+  signsInAsAnother,
+} from "./company-accounts.ts";
 import { forgetDirectoryWord } from "./directory-news.ts";
 import {
   lockLoginSettings,
@@ -931,12 +933,7 @@ export function createPostgresLoginProviderAdminStore(
           await deleteSecretInTx(tx, slotOf(workspaceId, row.id, "next"));
         }
         await unfollow(tx, row.id);
-        await tx
-          .delete(loginDirectoryPeople)
-          .where(eq(loginDirectoryPeople.providerId, row.id));
-        await tx
-          .delete(unlinkedMembers)
-          .where(eq(unlinkedMembers.providerId, row.id));
+        await forgetList(tx, row.id);
         await tx
           .update(loginProviders)
           .set(deletedBy(input.audit.userId))

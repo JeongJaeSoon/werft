@@ -268,6 +268,7 @@ describe("who may follow a provider", () => {
       kind: "scim",
       scim_url: `${ORIGIN}/v1/scim/v2/${scimId}`,
       directory: null,
+      to_connect: [],
     });
     for (const who of [kim, apiKey]) {
       expect((await refusal(admin.get(who, scimId))).code).toBe("FORBIDDEN");
@@ -285,6 +286,21 @@ describe("who may follow a provider", () => {
       }
     }
     expect(await db.select().from(schema.loginDirectories)).toEqual([]);
+  });
+
+  test("an owner reads who is to connect another account themselves once it is deleted", async () => {
+    await db
+      .insert(schema.unlinkedMembers)
+      .values({ providerId: scimId, userId: idOf(kim), addressHeld: true });
+    expect((await service().get(otherOwner, scimId)).to_connect).toEqual([
+      {
+        user_id: idOf(kim),
+        display_name: "member",
+        email: addressOf(kim),
+        stuck: false,
+      },
+    ]);
+    expect((await service().get(otherOwner, googleId)).to_connect).toEqual([]);
   });
 
   test("each kind is followed its own way, and only while it is on", async () => {

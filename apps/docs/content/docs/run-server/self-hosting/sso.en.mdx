@@ -143,6 +143,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
 - You cannot unlink your last usable sign-in method. These do not count: a disabled provider, a password that cannot be used because password sign-in is closed, and an account that was deactivated or deleted at a provider with [automatic deactivation](#auto-deactivation) on. After a company account is no longer linked, a method counts once you have logged in with it again. Unlinking ends all sessions created with that method.
+- Someone who unlinked their company's login provider themselves may not be disabled in Werft when the company deactivates that account. If they left the company, an owner disables them on the Members screen.
 - Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. A session signed in with Google shows a note to ask for a link instead of **Create**. The operator makes that link with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and the owner opens it to create a password.
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
@@ -241,8 +242,11 @@ Turning automatic deactivation off, making a new token, or disabling or deleting
 
 - When an owner chooses **Re-enable**, only the earlier account and its login methods come back, with the role they had. A new company account with the same email and another ID is not linked, and logging in with it does not work. The confirmation dialog says so, and afterwards the Members screen shows **Company account not linked**.
 - A company account found by its email alone while they were disabled is not linked once they are re-enabled either.
-- They connect the new account themselves. They log in the way they did before, such as with a password, and choose **Connect** under **My account > Sign-in methods**. An earlier connection to this provider has to be disconnected first. From then on they can log in with the new account, and about a minute later it is matched to them again. At a provider where the ID in the login (`sub`, or `oid` for Entra ID) is not the `externalId` on its list, it is matched by having the same email instead.
-- Until they connect it, a first login with the same email at another provider does not work either. Turning automatic deactivation or the provider off or on again does not change this.
+- They connect the new account themselves. They log in the way they did before, such as with a password, and choose **Connect** under **My account > Sign-in methods**. An earlier connection to this provider has to be disconnected first. From then on they can log in with the new account, and about a minute later it is matched to them again. At a provider where the ID in the login (`sub`, or `oid` for Entra ID) is not the `externalId` on its list, it is matched when the email the provider confirms is the email on the list instead. If they connected it before it was on the list, they disconnect it and connect it again.
+- Until they connect one, no account at any provider is matched to them by its email, and logging in with it does not work. Turning automatic deactivation or the provider off or on again, or deleting the provider, does not change this.
+- Connecting links that account only. To use an account at another provider too, they connect that one as well.
+- Members whose matched company account was deleted or was given another ID or email have to connect one themselves. So do members the company had deactivated when the provider or automatic deactivation was turned off. The explanation on the Members screen and the dialog that deletes a provider say who they are.
+- If the dialog that deletes a provider shows **no other sign-in method** for someone, turn the provider back on before you delete it and have them log in and connect the new login provider. If this provider does not let them in either, see [what you can do](#no-way-in).
 - To connect it, they have to be able to log in some other way than with the new account: with a password they can use, or with another provider they connected before.
 
 ##### Who cannot connect it [#no-way-in]
@@ -268,7 +272,7 @@ Changed in place, everyone's ID changes at once and every account looks new. Ena
 3. Create the provider again with the same issuer. Keep the IdP app and client ID you used for login, and register the new redirect URI. Enable it once a test login passes. People who logged in before log in again as they did.
 4. Change the `externalId` mapping in the provider's SCIM app. Turn on automatic deactivation, enter the new address and token, and send everyone again from the start.
 
-Members who are already disabled stay disabled. Those the earlier provider disabled do not come back by themselves, so an owner re-enables them.
+Members who are already disabled stay disabled. Those the earlier provider disabled do not come back by themselves, so an owner re-enables them and they [connect their account](#come-back) at the new provider themselves. So does anyone the dialog named when you deleted the provider.
 
 ## Verify [#확인]
 

@@ -45,9 +45,10 @@ CREATE TABLE "login_directory_people" (
 CREATE TABLE "unlinked_members" (
 	"provider_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
-	"unlinked_at" timestamp with time zone NOT NULL,
+	"unlinked_at" timestamp with time zone,
 	"address_held" boolean DEFAULT false NOT NULL,
-	CONSTRAINT "unlinked_members_provider_id_user_id_pk" PRIMARY KEY("provider_id","user_id")
+	CONSTRAINT "unlinked_members_provider_id_user_id_pk" PRIMARY KEY("provider_id","user_id"),
+	CONSTRAINT "unlinked_members_says_check" CHECK ("unlinked_members"."unlinked_at" IS NOT NULL OR "unlinked_members"."address_held")
 );
 --> statement-breakpoint
 ALTER TABLE "login_methods" ADD COLUMN "account_id" text;--> statement-breakpoint

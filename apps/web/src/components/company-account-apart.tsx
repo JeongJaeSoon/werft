@@ -8,7 +8,10 @@ export const NO_OTHER_WAY = {
   earlier: "members.companyAccount.onlyEarlier",
 } as const;
 
-/** That a member's company account came apart; opened, what to do about it. */
+/**
+ * That a member's company account came apart; opened, what to do about it.
+ * With no `provider`, that they are to connect one, whichever they use now.
+ */
 export function CompanyAccountApart({
   name,
   provider,
@@ -17,7 +20,7 @@ export function CompanyAccountApart({
 }: {
   wayIn: WayBackIn | null;
   name: string;
-  provider: string;
+  provider: string | null;
   /** The member is disabled, or cannot sign in. */
   off: boolean;
 }) {
@@ -38,7 +41,13 @@ export function CompanyAccountApart({
         </Button>
       </TooltipTrigger>
       <TooltipContent>
-        {stuck === null ? (
+        {provider === null ? (
+          t(
+            stuck === null
+              ? "members.companyAccount.toConnect"
+              : "members.companyAccount.toConnectStuck",
+          )
+        ) : stuck === null ? (
           t(
             off
               ? "members.companyAccount.apartOff"

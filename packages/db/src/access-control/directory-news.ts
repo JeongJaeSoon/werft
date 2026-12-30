@@ -37,6 +37,7 @@ import {
   directoryActs,
   keepUnprovenApart,
   listedAsAnother,
+  listedBefore,
   onAsAnother,
   signedInByAnother,
 } from "./company-accounts.ts";
@@ -44,7 +45,12 @@ import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
 import { waysBackIn } from "./sign-in-ways.ts";
-import { linkedAgain, unlinked, unlinkedAtOnce } from "./unlinked-members.ts";
+import {
+  holdAddress,
+  linkedAgain,
+  unlinked,
+  unlinkedAtOnce,
+} from "./unlinked-members.ts";
 
 // What a provider says of an account is kept first (`active`), and acted on
 // after: `acted` is the word that was, so one that failed is taken up again.
@@ -367,7 +373,9 @@ async function link(
     return find(tx, row, workspaceId, parts);
   }
   // Theirs still, and on again after they came back without it.
-  if (row.active) await linkedAgain(tx, userId, providerId);
+  if (row.active && !row.linkedWhileOff) {
+    await linkedAgain(tx, userId, providerId);
+  }
   return userId;
 }
 
@@ -430,6 +438,7 @@ async function find(
       const offAs = before.find((one) => one.offAs !== null)?.offAs ?? null;
       const byAddressAlone =
         before.length > 0 ? before.every((one) => one.linkedWhileOff) : !inNow;
+      const linkedWhileOff = by === "address" && byAddressAlone;
       await tx
         .update(loginDirectoryPeople)
         .set({
@@ -437,16 +446,26 @@ async function find(
           offAs: row.active
             ? stillOffAs(offAs, row, row.issuer)
             : (offAs ?? wentOffAs(row, row.issuer)),
-          linkedWhileOff: by === "address" && byAddressAlone,
+          linkedWhileOff,
         })
         .where(eq(loginDirectoryPeople.id, row.id));
-      await linkedAgain(tx, userId, row.providerId);
+      if (!linkedWhileOff) await linkedAgain(tx, userId, row.providerId);
+      if (linkedWhileOff || row.deletedAt !== null) {
+        await holdAddress(tx, [userId], row.providerId);
+      }
       // Theirs is back: that it comes apart again is news.
       if (before.length > 0) await addressSettled(tx, userId);
       return userId;
     }
   }
   if (found.length > 0 && row.deletedAt === null) {
+    if (by === "address") {
+      // Whoever is off comes back with their address held, whichever way.
+      for (const id of [...found].sort()) {
+        if (await isIn(tx, id)) continue;
+        await holdAddress(tx, [id], row.providerId);
+      }
+    }
     const news = {
       workspaceId,
       providerId: row.providerId,
@@ -623,6 +642,33 @@ export async function actOnDirectoryNews(
   return news.length;
 }
 
+/**
+ * Has the accounts looked at again that were found by the address of somebody
+ * who was off then and is in now, whichever way they came back: `link` lets
+ * them go.
+ */
+export async function letGoOfReturned(db: Database): Promise<void> {
+  const found = await db
+    .select({ id: loginDirectoryPeople.id })
+    .from(loginDirectoryPeople)
+    .innerJoin(users, eq(users.id, loginDirectoryPeople.userId))
+    .innerJoin(memberships, eq(memberships.userId, users.id))
+    .where(
+      and(
+        eq(loginDirectoryPeople.linkedWhileOff, true),
+        isNotNull(loginDirectoryPeople.active),
+        isNotNull(loginDirectoryPeople.acted),
+        IN,
+      ),
+    );
+  for (const { id } of found) {
+    await db
+      .update(loginDirectoryPeople)
+      .set({ acted: null })
+      .where(eq(loginDirectoryPeople.id, id));
+  }
+}
+
 /** The members whose access ends once what the provider says counts. */
 export const membersToEnd = (db: Database, providerId: string) =>
   db
@@ -734,8 +780,9 @@ export async function leaveCompany(
 
 /**
  * Forgets what the provider said, as it is no longer followed: nobody's access
- * changes, and nothing keeps anybody out. The ids it was given stay its, and a
- * member's account that was deleted stays known as one.
+ * changes, and nothing keeps anybody out. The ids it was given stay its, a
+ * member's account that was deleted stays known as one, and the address of
+ * whoever has none there that is on and has it is held.
  */
 export async function forgetDirectoryWord(
   tx: Database,
@@ -759,8 +806,15 @@ export async function forgetDirectoryWord(
         isNull(loginDirectoryPeople.userId),
       ),
     );
+  const before = await listedBefore(tx, providerId);
   await tx
     .update(loginDirectoryPeople)
     .set({ active: null, acted: null })
     .where(its);
+  // Nothing else says from here on that theirs was off, or another's address.
+  await holdAddress(
+    tx,
+    before.flatMap(({ userId, has }) => (has ? [] : [userId])),
+    providerId,
+  );
 }

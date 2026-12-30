@@ -145,6 +145,7 @@ const MEMBER_ROW: MemberRowRecord = {
   offAtProvider: null,
   newCompanyAccount: false,
   unlinkedFromProvider: null,
+  toConnect: false,
   wayBackIn: null,
   tokenRevocations: [],
   assignedAgents: [
@@ -400,6 +401,7 @@ describe("GET /v1/members", () => {
             off_at: null,
             new_account: false,
             unlinked_from: null,
+            to_connect: false,
             way_in: null,
           },
           token_revocations: [],

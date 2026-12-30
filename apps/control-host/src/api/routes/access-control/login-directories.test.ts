@@ -30,6 +30,14 @@ const FOLLOWED: LoginDirectoryResponse = {
     broken: null,
     to_confirm: [],
   },
+  to_connect: [
+    {
+      user_id: PERSON,
+      display_name: "Dana",
+      email: "dana@example.com",
+      stuck: true,
+    },
+  ],
 };
 const MADE = { ...FOLLOWED, token: "shown-once" };
 const STARTED = {

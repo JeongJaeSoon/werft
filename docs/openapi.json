@@ -24496,6 +24496,10 @@
                         "null"
                       ]
                     },
+                    "to_connect": {
+                      "type": "boolean",
+                      "description": "Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at."
+                    },
                     "way_in": {
                       "anyOf": [
                         {
@@ -24510,7 +24514,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "What the member can do about an account that is not known to be theirs, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when there is no such account, unless they are disabled and have no way to sign in."
+                      "description": "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in."
                     }
                   },
                   "required": [
@@ -24518,6 +24522,7 @@
                     "off_at",
                     "new_account",
                     "unlinked_from",
+                    "to_connect",
                     "way_in"
                   ],
                   "additionalProperties": false
@@ -32163,12 +32168,48 @@
               }
             ],
             "description": "Null while the provider is not followed."
+          },
+          "to_connect": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "stuck": {
+                  "type": "boolean",
+                  "description": "Nothing but this provider lets them in."
+                }
+              },
+              "required": [
+                "user_id",
+                "display_name",
+                "email",
+                "stuck"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out."
           }
         },
         "required": [
           "kind",
           "scim_url",
-          "directory"
+          "directory",
+          "to_connect"
         ],
         "additionalProperties": false
       },
@@ -32302,6 +32343,41 @@
             ],
             "description": "Null while the provider is not followed."
           },
+          "to_connect": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "photo_url": {
+                  "description": "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field.",
+                  "type": "string"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "stuck": {
+                  "type": "boolean",
+                  "description": "Nothing but this provider lets them in."
+                }
+              },
+              "required": [
+                "user_id",
+                "display_name",
+                "email",
+                "stuck"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out."
+          },
           "token": {
             "type": "string",
             "description": "What the provider sends as a bearer token. Shown this once: only its hash is stored."
@@ -32311,6 +32387,7 @@
           "kind",
           "scim_url",
           "directory",
+          "to_connect",
           "token"
         ],
         "additionalProperties": false
@@ -122419,7 +122496,8 @@
                     "heard_at": "2026-10-18T10:02:00Z",
                     "broken": null,
                     "to_confirm": []
-                  }
+                  },
+                  "to_connect": []
                 },
                 "schema": {
                   "$ref": "#/components/schemas/LoginDirectoryResponse"
@@ -122862,6 +122940,7 @@
                     "broken": null,
                     "to_confirm": []
                   },
+                  "to_connect": [],
                   "token": "wdt_…"
                 },
                 "schema": {
@@ -123505,7 +123584,8 @@
                     "heard_at": null,
                     "broken": null,
                     "to_confirm": []
-                  }
+                  },
+                  "to_connect": []
                 },
                 "schema": {
                   "$ref": "#/components/schemas/LoginDirectoryResponse"
@@ -123839,7 +123919,8 @@
                     "heard_at": "2026-10-18T10:02:00Z",
                     "broken": null,
                     "to_confirm": []
-                  }
+                  },
+                  "to_connect": []
                 },
                 "schema": {
                   "$ref": "#/components/schemas/LoginDirectoryResponse"

@@ -63,10 +63,20 @@ const followed = (
 });
 const scim = (
   directory: LoginDirectoryView | null,
-): LoginDirectoryResponse => ({ kind: "scim", scim_url: SCIM_URL, directory });
+): LoginDirectoryResponse => ({
+  kind: "scim",
+  scim_url: SCIM_URL,
+  directory,
+  to_connect: [],
+});
 const google = (
   directory: LoginDirectoryView | null,
-): LoginDirectoryResponse => ({ kind: "google", scim_url: null, directory });
+): LoginDirectoryResponse => ({
+  kind: "google",
+  scim_url: null,
+  directory,
+  to_connect: [],
+});
 const byGoogle = (rest: Partial<LoginDirectoryView> = {}) =>
   followed({ account_email: "it-admin@hanbit.example", ...rest });
 

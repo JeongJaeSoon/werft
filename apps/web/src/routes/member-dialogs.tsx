@@ -173,12 +173,14 @@ function Returning({ member }: { readonly member: MemberRow }) {
             : roleLabel(t, member.role as WorkspaceRole),
         })}
       </Line>
-      {anew || wayIn === "none" ? (
+      {anew || wayIn ? (
         <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
           {t(
             wayIn === "none" || wayIn === "earlier"
               ? NO_OTHER_WAY[wayIn]
-              : "members.companyAccount.notLinked",
+              : anew
+                ? "members.companyAccount.notLinked"
+                : "members.companyAccount.connects",
           )}
         </span>
       ) : null}

@@ -20,6 +20,7 @@ import {
 } from "./login-providers.ts";
 import { writeUserWorkspaceReceipt } from "./login-settings.ts";
 import { holdPrimaryOwner } from "./people-locks.ts";
+import { toConnectOnceDeleted } from "./sign-in-ways.ts";
 
 async function recordOf(
   db: Database,
@@ -80,6 +81,8 @@ export function createPostgresLoginDirectoryAdminStore(
         directory: row.directory && (await recordOf(db, row.directory)),
       };
     },
+
+    toConnectOnceDeleted: (providerId) => toConnectOnceDeleted(db, providerId),
 
     setScimToken: ({ providerId, tokenHash, audit }) =>
       db.transaction(async (tx) => {

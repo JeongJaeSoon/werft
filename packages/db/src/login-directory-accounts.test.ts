@@ -39,7 +39,6 @@ import {
   receipts,
   slackApps,
   slackMemberNotices,
-  unlinkedMembers,
   users,
   webSessions,
   workspaces,
@@ -522,10 +521,19 @@ describe("a new account with a member's address", () => {
   test("where no provider is followed, an address joins as before", async () => {
     const d = await directory(db, key, admin, "scim");
     const other = await unfollowed();
-    await (await moved.old(d)).list();
-    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+    await d.add(account({ externalId: "e-1", userName: address }));
+    await unfollows(d);
     expect(await signIn(d.provider, "s-2")).toBe("in");
     expect(await signIn(other, "o-2")).toBe("in");
+  });
+
+  test("the address of a member whose account has another one stays theirs once the provider is followed no more", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const other = await unfollowed();
+    await (await moved.old(d)).list();
+    await unfollows(d);
+    expect(await signIn(d.provider, "s-2")).toBe("address_held");
+    expect(await signIn(other, "o-2")).toBe("address_held");
   });
 });
 
@@ -1037,6 +1045,7 @@ const connects = async (
   sessionId: string,
   subject: string,
   accountId: string | null = null,
+  vouchedEmail: string | null = null,
 ) =>
   (
     await createPostgresLoginMethodStore(db).link({
@@ -1044,7 +1053,7 @@ const connects = async (
       issuer: provider.issuer,
       subject,
       accountId,
-      vouchedEmail: null,
+      vouchedEmail,
       userId: w.userId,
       sessionId,
       proof: { kind: "password_entered" },
@@ -1147,24 +1156,34 @@ describe("the new account of a member, at a service that vouches for no address"
     },
   );
 
-  test("one the list has under another id than it signs in by, connected by them, is theirs by their address again", async () => {
-    const d = await directory(db, key, admin, "scim");
-    await press(true);
-    const at = await d.add(account({ externalId: "e-1", userName: address }));
-    expect(await press(false)).toBe("changed");
-    const says = (active: boolean) =>
-      place(d, at, { externalId: "e-1", active });
-    await says(false);
-    expect(await accessOf(db, w.member)).toBe("in");
-    await says(true);
-    expect(await connects(d.provider, await byPassword(), "s-1")).toBe(
-      "linked",
-    );
-    await d.store.actOnNews();
-    expect((await rowOf())?.unlinkedFromProvider).toBeNull();
-    await says(false);
-    expect(await accessOf(db, w.member)).toBe(OFF);
-  });
+  test.each([
+    ["the address it is listed with", () => address, true],
+    ["another address", () => MOVED, false],
+    ["none", () => null, false],
+  ])(
+    "one the list has under another id than it signs in by, connected by them, is theirs only where the provider vouches for its address: %s",
+    async (_which, vouched, theirs) => {
+      const d = await directory(db, key, admin, "scim");
+      await press(true);
+      const at = await d.add(account({ externalId: "e-1", userName: address }));
+      expect(await press(false)).toBe("changed");
+      const says = (active: boolean) =>
+        place(d, at, { externalId: "e-1", active });
+      await says(false);
+      expect(await accessOf(db, w.member)).toBe("in");
+      await says(true);
+      const session = await byPassword();
+      expect(await connects(d.provider, session, "s-1", null, vouched())).toBe(
+        "linked",
+      );
+      await d.store.actOnNews();
+      expect((await rowOf())?.unlinkedFromProvider).toBe(
+        theirs ? null : "Hanbit SSO",
+      );
+      await says(false);
+      expect(await accessOf(db, w.member)).toBe(theirs ? OFF : "in");
+    },
+  );
 
   test("connected at one provider, it is theirs at that one only, and nobody else's is", async () => {
     const d = await directory(db, key, admin, "scim");
@@ -1519,8 +1538,9 @@ describe("what a member with a new company account can do once they are on", () 
     expect(await wayIn()).toBeNull();
     await d.store.removePerson(d.providerId, at);
     expect(await wayIn()).toBe("none");
+    // Their address is held there too.
     await unfollowed();
-    expect(await wayIn()).toBeNull();
+    expect(await wayIn()).toBe("none");
   });
 
   test.each([
@@ -2415,7 +2435,7 @@ describe("a member whose company account came apart", () => {
     });
     expect(await markOf()).toBe("Hanbit SSO");
     await d.add(account({ externalId: "e-2", userName: address }));
-    expect(await markOf()).toBeNull();
+    expect(await markOf()).toBe("Hanbit SSO");
   });
 
   test("whom an owner turned on with their account still there is not one", async () => {
@@ -2438,7 +2458,7 @@ describe("a member whose company account came apart", () => {
     expect(await markOf()).toBeNull();
   });
 
-  test("nothing of it is left once the provider is deleted", async () => {
+  test("is on the member list as that no more once the provider is deleted, and has their address held on", async () => {
     const { d, at } = await listed();
     await place(d, at, { externalId: "e-2" });
     await unfollowed();
@@ -2446,7 +2466,9 @@ describe("a member whose company account came apart", () => {
     await providers.disable({ id: d.providerId, audit: d.audit() });
     expect(await markOf()).toBeNull();
     await providers.delete({ id: d.providerId, audit: d.audit() });
-    expect(await db.$count(unlinkedMembers)).toBe(0);
+    expect(await markOf()).toBeNull();
+    expect((await rowOf())?.toConnect).toBe(true);
+    expect(await signIn(await unfollowed(), "o-1")).toBe("address_held");
   });
 });
 
@@ -2475,6 +2497,7 @@ describe("the role a member comes back to", () => {
 
       const other = await directory(db, key, admin, "scim");
       const said = { externalId: "e-1", userName: address };
+      await signsInAs(w.member, other.provider.issuer, "e-1");
       const at = await other.add(account(said));
       await place(other, at, { ...said, active: false });
       await place(other, at, said);

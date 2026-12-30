@@ -478,6 +478,8 @@ export type MemberRowRecord = MemberRecord & {
   newCompanyAccount: boolean;
   /** The followed provider whose account of theirs came apart, by name. */
   unlinkedFromProvider: string | null;
+  /** They are in, and no provider lets them in until they connect an account. */
+  toConnect: boolean;
   /** What they can do about such an account once they are on. */
   wayBackIn: WayBackIn | null;
   /** What `token_revocations` of the list says, for a disabled member. */

@@ -60,6 +60,15 @@ export interface LoginDirectoryAdminStore {
     provider: Pick<LoginProvider, "id" | "issuer" | "enabled">;
     directory: LoginDirectoryRecord | null;
   } | null>;
+  /**
+   * The members who are in and, once the provider is deleted, have to connect
+   * an account at another themselves. `stuck`: nothing else lets them in.
+   */
+  toConnectOnceDeleted(
+    providerId: string,
+  ): Promise<
+    { userId: string; displayName: string; email: string; stuck: boolean }[]
+  >;
   /** Follows a SCIM provider, or gives one followed already a new token. */
   setScimToken(input: {
     providerId: string;

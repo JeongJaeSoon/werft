@@ -41,7 +41,7 @@
 | `session_share_targets` | `access-control` | Musterrolle |
 | `session_shares` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
-| `unlinked_members` | `access-control` | Musterrolle. 로그인 서비스의 계정과 이어져 있다가 연결이 끊긴 멤버. 서비스가 그 계정을 꺼도 멤버가 꺼지지 않는다고 멤버 목록에 보이고, `address_held`이면 본인이 연결하기 전까지 이메일로 잇지 않으려고 두고, 다시 이어지거나 서비스를 삭제하면 지운다 |
+| `unlinked_members` | `access-control` | Musterrolle. 로그인 서비스의 계정과 이어져 있다가 연결이 끊긴 멤버. 서비스가 그 계정을 꺼도 멤버가 꺼지지 않는다고 멤버 목록에 보이고, `address_held`이면 어느 로그인 서비스의 계정과도 이메일로 잇지 않고 본인이 연결한 계정만 잇는다. `address_held`인 줄은 다시 이어지거나 서비스를 삭제해도 남고(`unlinked_at`만 비운다), 아닌 줄은 다시 이어지면 지운다 |
 | `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
 | `view_marks` | `access-control` | Musterrolle |

@@ -135,9 +135,9 @@ export const loginDirectoryPeople = pgTable(
 );
 
 /**
- * Members whose account at the provider is theirs no more: what the provider
- * says of anybody changes nothing for them until one of its accounts is theirs
- * again, which deletes the row.
+ * Members whose account at the provider is theirs no more, and those whose
+ * address is held by what became of it. Kept when the provider is turned off
+ * or deleted: it is the person's state, not the list's.
  */
 export const unlinkedMembers = pgTable(
   "unlinked_members",
@@ -147,17 +147,25 @@ export const unlinkedMembers = pgTable(
       .references(() => loginProviders.id),
     // No key to `users`, as below.
     userId: uuid("user_id").notNull(),
-    unlinkedAt: timestamp("unlinked_at", { withTimezone: true }).notNull(),
     /**
-     * They came back while an account there had their address and was not known
-     * to be theirs: nobody is let in as them by the address until they connect
-     * one themselves.
+     * Since when what the provider says of anybody changes nothing for them.
+     * Null where one of its accounts is theirs, or was until it was deleted,
+     * and only the address is held.
+     */
+    unlinkedAt: timestamp("unlinked_at", { withTimezone: true }),
+    /**
+     * No account of any provider's is theirs by the address alone, and nobody
+     * signs in as them by it: only one they connect themselves is, by its id.
      */
     addressHeld: boolean("address_held").notNull().default(false),
   },
   (table) => [
     primaryKey({ columns: [table.providerId, table.userId] }),
     index("unlinked_members_user_idx").on(table.userId),
+    check(
+      "unlinked_members_says_check",
+      sql`${table.unlinkedAt} IS NOT NULL OR ${table.addressHeld}`,
+    ),
   ],
 );
 

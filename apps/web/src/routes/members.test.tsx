@@ -719,6 +719,7 @@ describe("멤버 화면", () => {
       off_at: "OneLogin",
       new_account: false,
       unlinked_from: null,
+      to_connect: false,
       way_in: null,
     };
     const rows = (...people: MemberRow[]) => ({
@@ -817,6 +818,49 @@ describe("멤버 화면", () => {
     );
 
     test.each([
+      ["connect", `본인이 로그인해 ${CONNECTS} 지금 쓰는`],
+      ["none", "다른 이메일로 초대하세요"],
+    ] as const)(
+      "회사 계정을 본인이 연결해야 하는 활성 멤버는 끊긴 공급자가 없어도 줄에 보이고, 누르면 할 일을 말한다(%s)",
+      async (way_in, says) => {
+        const none = { ...account, ended_by: null, off_at: null };
+        const theirs = { ...none, to_connect: true, way_in };
+        renderAt(
+          "/members",
+          rows(
+            { ...ownerRow, company_account: theirs },
+            { ...goneRow, company_account: none },
+          ),
+        );
+        const user = await setupUser();
+        const [mark] = await screen.findAllByRole("button", {
+          name: "Owner 님의 회사 계정과 연결 끊김",
+        });
+        if (!mark) throw new Error("no mark");
+        await user.click(mark);
+        await waitFor(() => expect(document.body.textContent).toContain(says));
+        expect(document.body.textContent?.includes(CONNECTS)).toBe(
+          way_in === "connect",
+        );
+      },
+    );
+
+    test("다시 활성화하는 창은 다른 회사 계정이 없어도 본인이 연결해야 하면 그것을 말한다", async () => {
+      renderAt(
+        "/members",
+        rows(ownerRow, {
+          ...goneRow,
+          company_account: { ...back, new_account: false, way_in: "connect" },
+        }),
+      );
+      const user = await setupUser();
+      await choose(user, "Gone", "다시 활성화");
+      const text = (await screen.findByRole("dialog")).textContent ?? "";
+      expect(text).toContain(`${CONNECTS} 로그인 서비스의 계정을 연결`);
+      expect(text).not.toContain("알 수 없어 이어지지 않습니다");
+    });
+
+    test.each([
       ["새 회사 계정이 있고 로그인할 방법이 없으면", true, "none", NO_WAY],
       ["로그인할 방법이 없으면", false, "none", NO_WAY],
       [
@@ -849,6 +893,7 @@ describe("멤버 화면", () => {
       ended_by: "OneLogin",
       off_at: null,
       unlinked_from: null,
+      to_connect: false,
       way_in: null,
     };
     test.each([

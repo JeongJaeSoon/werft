@@ -120,6 +120,14 @@ export function createLoginDirectoryAdmin(deps: {
           ? null
           : `${new URL(consoleOrigin).origin}${SCIM_BASE_PATH}/${id}`,
       directory: found.directory && viewOf(found.directory),
+      to_connect: (await store.toConnectOnceDeleted(id)).map(
+        ({ userId, displayName, email, stuck }) => ({
+          user_id: userId,
+          display_name: displayName,
+          email,
+          stuck,
+        }),
+      ),
     };
   }
 

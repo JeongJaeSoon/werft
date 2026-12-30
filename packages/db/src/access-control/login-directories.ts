@@ -6,7 +6,17 @@ import {
   type LoginDirectoryStore,
   listedIdOf,
 } from "@werft-ai/platform";
-import { and, asc, count, eq, isNull, lte, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  isNotNull,
+  isNull,
+  lte,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -24,6 +34,7 @@ import {
   countUnasked,
   type DirectoryNewsParts,
   isIn,
+  letGoOfReturned,
   stillOffAs,
   tellOfHeldAddress,
   wentOffAs,
@@ -34,6 +45,7 @@ import {
   type ProviderSecrets,
   providerOf,
 } from "./login-providers.ts";
+import { holdAddress } from "./unlinked-members.ts";
 
 /** How often Google is asked, and how soon again after it did not answer. */
 const CHECK_EVERY_MS = 60 * 60_000;
@@ -246,6 +258,7 @@ export function createPostgresLoginDirectoryStore(
           })
           .where(where)
           .returning();
+        if (row.userId) await holdAddress(tx, [row.userId], providerId);
         return written;
       });
       return typeof removed === "object";
@@ -369,6 +382,7 @@ export function createPostgresLoginDirectoryStore(
         .from(loginDirectories)
         .where(isNull(loginDirectories.actsSince));
       for (const { id } of waiting) await countUnasked(db, id);
+      await letGoOfReturned(db);
       return actOnDirectoryNews(db, parts, "all");
     },
 
@@ -389,7 +403,15 @@ export function createPostgresLoginDirectoryStore(
       // Named is the provider that says so, not the one they came by. None
       // does of an account that is theirs and signs in by another id.
       const by = await addressGivenAway(db, { address, userId });
-      const providerId = by ?? provider.id;
+      // One that was deleted since has no account there to speak of.
+      const there = await db.$count(
+        loginProviders,
+        and(
+          eq(loginProviders.id, by ?? provider.id),
+          notDeleted(loginProviders),
+        ),
+      );
+      const providerId = by !== null && there > 0 ? by : provider.id;
       await db.transaction((tx) =>
         tellOfHeldAddress(
           tx,
@@ -488,6 +510,25 @@ async function keepGoogleAccounts(
         OR p.addresses IS DISTINCT FROM said.addresses
         OR p.company_id IS DISTINCT FROM ${companyId}
         OR (p.deleted_at IS NOT NULL) <> said.deleted)`);
+  const deleted = await tx
+    .selectDistinct({ userId: loginDirectoryPeople.userId })
+    .from(loginDirectoryPeople)
+    .where(
+      and(
+        eq(loginDirectoryPeople.providerId, providerId),
+        isNotNull(loginDirectoryPeople.deletedAt),
+        // Theirs again since, it settled whose the address is.
+        sql`NOT EXISTS (SELECT 1 FROM login_directory_people o
+          WHERE o.provider_id = ${loginDirectoryPeople.providerId}
+            AND o.user_id = ${loginDirectoryPeople.userId}
+            AND o.deleted_at IS NULL)`,
+      ),
+    );
+  await holdAddress(
+    tx,
+    deleted.flatMap(({ userId }) => userId ?? []),
+    providerId,
+  );
   await tx.execute(sql`
     INSERT INTO login_directory_people
       (id, provider_id, external_id, company_id, user_name, addresses, active,

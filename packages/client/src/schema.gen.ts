@@ -16743,7 +16743,9 @@ export interface components {
                     new_account: boolean;
                     /** @description The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one. */
                     unlinked_from: string | null;
-                    /** @description What the member can do about an account that is not known to be theirs, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when there is no such account, unless they are disabled and have no way to sign in. */
+                    /** @description Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at. */
+                    to_connect: boolean;
+                    /** @description What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in. */
                     way_in: ("connect" | "earlier" | "none") | null;
                 };
                 /** @description Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field. */
@@ -18136,6 +18138,17 @@ export interface components {
                     photo_url?: string;
                 }[];
             } | null;
+            /** @description The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out. */
+            to_connect: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                email: string;
+                /** @description Nothing but this provider lets them in. */
+                stuck: boolean;
+            }[];
         };
         CreateDirectoryTokenResponse: {
             /**
@@ -18173,6 +18186,17 @@ export interface components {
                     photo_url?: string;
                 }[];
             } | null;
+            /** @description The members who have to connect an account at another sign-in provider themselves once this one is deleted: none is taken for theirs by its email. Members who are disabled are left out. */
+            to_connect: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string;
+                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
+                photo_url?: string;
+                email: string;
+                /** @description Nothing but this provider lets them in. */
+                stuck: boolean;
+            }[];
             /** @description What the provider sends as a bearer token. Shown this once: only its hash is stored. */
             token: string;
         };
@@ -42573,7 +42597,8 @@ export interface operations {
                      *         "heard_at": "2026-10-18T10:02:00Z",
                      *         "broken": null,
                      *         "to_confirm": []
-                     *       }
+                     *       },
+                     *       "to_connect": []
                      *     }
                      */
                     "application/json": components["schemas"]["LoginDirectoryResponse"];
@@ -42777,6 +42802,7 @@ export interface operations {
                      *         "broken": null,
                      *         "to_confirm": []
                      *       },
+                     *       "to_connect": [],
                      *       "token": "wdt_…"
                      *     }
                      */
@@ -43072,7 +43098,8 @@ export interface operations {
                      *         "heard_at": null,
                      *         "broken": null,
                      *         "to_confirm": []
-                     *       }
+                     *       },
+                     *       "to_connect": []
                      *     }
                      */
                     "application/json": components["schemas"]["LoginDirectoryResponse"];
@@ -43230,7 +43257,8 @@ export interface operations {
                      *         "heard_at": "2026-10-18T10:02:00Z",
                      *         "broken": null,
                      *         "to_confirm": []
-                     *       }
+                     *       },
+                     *       "to_connect": []
                      *     }
                      */
                     "application/json": components["schemas"]["LoginDirectoryResponse"];

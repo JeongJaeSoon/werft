@@ -629,14 +629,16 @@ function MemberTable({
                     provider: member.company_account.ended_by,
                   })
                 : null;
-            const apart = member.company_account?.unlinked_from ? (
-              <CompanyAccountApart
-                name={member.display_name}
-                provider={member.company_account.unlinked_from}
-                off={disabled || blocked}
-                wayIn={member.company_account.way_in}
-              />
-            ) : null;
+            const apart =
+              (member.company_account?.unlinked_from ??
+              member.company_account?.to_connect) ? (
+                <CompanyAccountApart
+                  name={member.display_name}
+                  provider={member.company_account.unlinked_from}
+                  off={disabled || blocked}
+                  wayIn={member.company_account.way_in}
+                />
+              ) : null;
             const tokens = member.token_revocations ?? [];
             const settling = tokens.some(
               (token) => token.state === "unconfirmed",

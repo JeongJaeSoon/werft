@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -86,6 +86,64 @@ const BROKEN = {
 
 const directoryKey = (client: ApiClient, id: string) =>
   scopedKey(client, "login-directory", id);
+
+/**
+ * Who has to connect an account elsewhere themselves once the provider is
+ * deleted, read as its dialog opens.
+ */
+export const toConnectQuery = (client: ApiClient, id: string) =>
+  queryOptions({
+    queryKey: [...directoryKey(client, id), "to-connect"],
+    queryFn: async () => {
+      const read = (await unwrap(
+        client.GET("/v1/login-providers/{id}/directory", {
+          params: { path: { id } },
+        }),
+      )) as Partial<LoginDirectoryResponse>;
+      // An older server does not say.
+      return read.to_connect ?? [];
+    },
+    retry: false,
+    gcTime: 0,
+  });
+
+/** What the delete dialog says of them; nothing where there is nobody. */
+export function ToConnectOnceDeleted({
+  people,
+  unknown,
+}: {
+  readonly people: LoginDirectoryResponse["to_connect"];
+  /** They could not be read. */
+  readonly unknown: boolean;
+}) {
+  const { t } = useI18n();
+  if (unknown) return <Text>{t("loginProviders.toConnect.unknown")}</Text>;
+  if (people.length === 0) return null;
+  return (
+    <div
+      className="flex flex-col gap-2 text-control leading-5"
+      data-slot="to-connect"
+    >
+      <Text weight="medium">{t("loginProviders.toConnect.title")}</Text>
+      <ul className="max-h-40 list-disc overflow-y-auto pl-5 [overflow-wrap:anywhere]">
+        {people.map((person) => (
+          <li key={person.user_id}>
+            {t(
+              person.stuck
+                ? "loginProviders.toConnect.personStuck"
+                : "loginProviders.toConnect.person",
+              { name: person.display_name, email: person.email },
+            )}
+          </li>
+        ))}
+      </ul>
+      <Text>{t("loginProviders.toConnect.how")}</Text>
+      {people.some(({ stuck }) => stuck) ? (
+        <Text weight="medium">{t("loginProviders.toConnect.first")}</Text>
+      ) : null}
+    </div>
+  );
+}
 
 type Asking = "off" | "token" | "confirm" | null;
 
