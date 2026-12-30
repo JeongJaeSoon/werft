@@ -594,6 +594,89 @@ test("a window opened leaves the page behind where it was, with scrollbars that 
   }
 }, 30_000);
 
+describe("whoever reads the end of a conversation stays at it until they scroll up", () => {
+  for (const width of [1440, 390])
+    test(`what is above gets shorter as more is said, just after a turn of the wheel, at ${width}`, async () => {
+      const page = await openPage(linked, {
+        width,
+        height: 700,
+        locale: "ko-KR",
+        trace: false,
+      });
+      try {
+        await page.goto(
+          `${linked.url}/sessions/3ecd8e9d-0000-4000-8000-000000000000`,
+        );
+        const list = page.locator(".overflow-y-auto.overflow-x-hidden.flex-1");
+        await list.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        /** Adds a block at the end of what is said, and shortens the first. */
+        const say = (height: number, first?: number) =>
+          list.evaluate(
+            (element, [height, first]) => {
+              // Measured before either change: the two are laid out as one.
+              const chat = [...element.children].find(
+                (child) => child.getBoundingClientRect().height > 200,
+              );
+              const said = element.querySelector<HTMLElement>("[data-said]");
+              if (said && first !== undefined) said.style.height = `${first}px`;
+              const block = document.createElement("div");
+              block.dataset.said = "";
+              block.style.height = `${height}px`;
+              (said?.parentElement ?? chat)?.append(block);
+            },
+            [height, first] as const,
+          );
+        // Two frames: one to lay out and follow, one for the scroll's event.
+        const toEnd = () =>
+          list.evaluate(
+            (element) =>
+              new Promise<number>((resolve) => {
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() =>
+                    setTimeout(() =>
+                      resolve(
+                        Math.round(
+                          element.scrollHeight -
+                            element.scrollTop -
+                            element.clientHeight,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }),
+          );
+        await say(600);
+        await say(700);
+        expect(await toEnd()).toBe(0);
+
+        const box = await list.boundingBox();
+        if (!box) throw new Error("no conversation");
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.wheel(0, 300);
+        await say(200, 40);
+        expect(await toEnd()).toBe(0);
+        await say(200);
+        expect(await toEnd()).toBe(0);
+
+        await page.mouse.wheel(0, -300);
+        await page.waitForFunction(
+          (element) =>
+            element !== null &&
+            element.scrollHeight - element.scrollTop - element.clientHeight >
+              200,
+          await list.elementHandle(),
+        );
+        const left = await toEnd();
+        await say(200);
+        expect(await toEnd()).toBeGreaterThanOrEqual(left + 200);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+});
+
 describe("a proposal's [시작] and [넘기기]", () => {
   const PLACES = {
     "in the inbox": `/inbox?request=proposal:${PROPOSAL}`,
