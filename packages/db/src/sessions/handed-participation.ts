@@ -143,6 +143,24 @@ export const wokeTheTurn = async (
     ? handedWork.woke(tx, wokenBy.handoff_turn_id)
     : null;
 
+/**
+ * Whose words an input to a session says; undefined for a person's own. A turn
+ * nobody wrote for says it in its own words, which hold what it was told of.
+ */
+export const wordsSaid = (
+  {
+    wokenBy,
+    conversationTurnId,
+  }: Pick<AppendMessageInput, "wokenBy" | "conversationTurnId">,
+  handed: HandedInput | null | undefined,
+): WordsOf | undefined =>
+  wokenBy === undefined || conversationTurnId === undefined
+    ? handed?.wordsOf
+    : {
+        sessions: handed?.wordsOf.sessions ?? [],
+        turns: [...(handed?.wordsOf.turns ?? []), conversationTurnId],
+      };
+
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({
   requesterAuth,

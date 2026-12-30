@@ -148,6 +148,7 @@ import {
   passedThrough,
   withoutHandedWork,
   wokeTheTurn,
+  wordsSaid,
 } from "./handed-participation.ts";
 import { hiddenAgentRefsOn } from "./hidden-agent-refs.ts";
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
@@ -957,19 +958,8 @@ export function createPostgresSessionUnitOfWork(
           ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
-        // A turn nobody wrote for says it in its own words, which hold what it
-        // was told of.
-        const words = passedOn?.wordsOf;
-        await participation.takeWords(
-          tx,
-          sessionId,
-          input.wokenBy === undefined || conversationTurnId === undefined
-            ? words
-            : {
-                sessions: words?.sessions ?? [],
-                turns: [...(words?.turns ?? []), conversationTurnId],
-              },
-        );
+        const words = wordsSaid(input, passedOn);
+        await participation.takeWords(tx, sessionId, words);
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;

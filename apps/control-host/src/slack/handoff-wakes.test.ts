@@ -183,13 +183,27 @@ describe("work handed on from a thread", () => {
       );
       return rows;
     };
-    const closes = async (id: HandoffId) =>
-      sql(
+    const updates = async (id: HandoffId) => {
+      const sessionId = await receiverSessionOf(w.db, id);
+      await sql(
         "UPDATE sessions SET closed_to_guests = true, told_channel_ids = '{}' WHERE id = $1",
-        await receiverSessionOf(w.db, id),
+        sessionId,
       );
+      await w.db.insert(schema.catalogRepositories).values({
+        id: "app",
+        owner: "acme",
+        name: "app",
+        url: "https://example.invalid/acme/app.git",
+        branch: "main",
+        authKind: "none",
+        source: "console",
+      });
+      await w.db
+        .insert(schema.packageUpdateSessions)
+        .values({ sessionId, repositoryId: "app" });
+    };
     const { thread, id } = await handedOn();
-    await closes(id);
+    await updates(id);
     await h.done(id, "2.3.0 is held.");
     await h.apiPass();
     await h.wakes();
