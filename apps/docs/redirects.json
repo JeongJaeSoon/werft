@@ -1728,5 +1728,14 @@
       ],
       "/sessions/lifecycle#rename": ["제목", "title", "タイトル"]
     }
+  },
+  "/run-server/self-hosting/reference/storage": {
+    "anchors": {
+      "/hidden-conversations": ["대화-숨기기와-삭제"],
+      "/hidden-conversations#once-hidden": ["숨기면"],
+      "/hidden-conversations#once-deleted": ["삭제하면"],
+      "/hidden-conversations#what-remains": ["삭제해도-남는-것"],
+      "/hidden-conversations#deleted-earlier": ["대화-기록의-관리자-삭제"]
+    }
   }
 }

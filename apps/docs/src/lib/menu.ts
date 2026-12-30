@@ -93,6 +93,7 @@ export const guides: MenuEntry[] = [
       "usage-and-limits",
       "achievements",
       "audit",
+      "hidden-conversations",
     ],
   },
   {
