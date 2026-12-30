@@ -711,6 +711,15 @@ describe("an agent finds its own work", () => {
       answer: "It is 5 minutes.",
       sources: sourcesOf([nextTs()], [], cut),
     });
+    // Told elsewhere, nothing of it is said here, that included.
+    const elsewhere = await work({
+      answer: "It is 5 minutes.",
+      sources: sourcesOf([nextTs()], [], cut),
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    expect(
+      (await search({})).find((one) => one.id === elsewhere),
+    ).toMatchObject({ request: null, answer: null, unverified: false });
     const told = async () => {
       const works = await search({});
       return [inheriting, reading, unknown].map((id) => {
@@ -900,18 +909,21 @@ describe("an agent finds its own work", () => {
         await toldOf([cut]),
       ];
       const other = await toldOf([known], sourcesOf([nextTs()]));
+      // Its own list was cut, and that of the work it was told of was not.
+      const long = await toldOf([known], sourcesOf(many(), [], CUT));
       // What it is told on with goes on from it.
       const after = await cutWork();
       await carried(after, of[0] as string, 0);
-      const all = [...of, after, other];
+      const all = [...of, after, other, long];
       const stops = () => Promise.all(all.map(stopped));
-      expect(await stops()).toEqual([false, false, false, false]);
+      const none = all.map(() => false);
+      expect(await stops()).toEqual(none);
       await goneUnlisted(1);
       // Posted once that work had ended.
       await goneUnlisted(0, `${Math.floor(Date.now() / 1000)}.000100`);
-      expect(await stops()).toEqual([false, false, false, false]);
+      expect(await stops()).toEqual(none);
       await goneUnlisted();
-      expect(await stops()).toEqual([true, true, true, false]);
+      expect(await stops()).toEqual([true, true, true, false, false]);
       expect(await answerOf(of[0] as string)).toBeNull();
       expect(await answerOf(of[1] as string)).toBeNull();
       expect(await answerOf(other)).toBe("As that work said.");
