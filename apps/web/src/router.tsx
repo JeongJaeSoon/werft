@@ -109,6 +109,7 @@ import {
   PackageInstallsScreen,
   PackageUpdatesScreen,
 } from "./routes/package-security.tsx";
+import { PasswordLinkScreen } from "./routes/password-link.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
 import {
   ProviderCallbackScreen,
@@ -206,6 +207,12 @@ const bootstrap = createRoute({
   getParentRoute: () => root,
   path: "/bootstrap",
   component: BootstrapScreen,
+});
+
+const passwordLink = createRoute({
+  getParentRoute: () => root,
+  path: "/password",
+  component: PasswordLinkScreen,
 });
 
 // Public: a login provider sends the browser back here, to the redirect URI
@@ -841,6 +848,7 @@ const agentRoutine = createRoute({
 const routeTree = root.addChildren([
   login,
   bootstrap,
+  passwordLink,
   providerCallback,
   workspaceMcpCallback,
   invite,

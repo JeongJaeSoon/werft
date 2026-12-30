@@ -509,6 +509,7 @@ describe("OpenAPI document", () => {
         "/v1/auth/me/view-marks/{view}",
         "/v1/auth/oidc/callback",
         "/v1/auth/password-reset",
+        "/v1/auth/password-reset/check",
         "/v1/auth/providers/{id}/invite/start",
         "/v1/auth/providers/{id}/start",
         "/v1/auth/setup-link/check",
