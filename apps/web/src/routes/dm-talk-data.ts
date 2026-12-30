@@ -13,10 +13,10 @@ import type {
   ReadDmTalkResponse,
 } from "@werft-ai/contracts";
 import { consoleFramesKey } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { CONSOLE_COVER_MS, type TalkFrame, useWerft } from "@werft-ai/react";
 import type { MoveTo } from "@werft-ai/react/blocks";
-import { useEffect } from "react";
-import { scopedKey } from "../api/queries.ts";
+import { useEffect, useRef } from "react";
+import { agentsQuery, scopedKey } from "../api/queries.ts";
 import {
   DM_REFETCH_MS,
   mirrorPending,
@@ -41,25 +41,78 @@ const paceOf = (open: boolean, error: unknown) =>
     error,
   );
 
+const readTalk = async (
+  client: ApiClient,
+  agentId: string,
+  query: { cursor?: string; limit?: number },
+) =>
+  (await unwrap(
+    client.GET("/v1/agents/{id}/dm/talk", {
+      params: { path: { id: agentId }, query },
+    }),
+  )) as ReadDmTalkResponse;
+
+/**
+ * The newest page again, still from the message it began with: what was said
+ * since takes nothing the reader has in view back behind the earlier ones.
+ */
+async function newestTalk(
+  client: ApiClient,
+  agentId: string,
+  shown: ReadDmTalkResponse | undefined,
+): Promise<ReadDmTalkResponse> {
+  const first = shown?.items[0];
+  if (shown === undefined || first === undefined)
+    return readTalk(client, agentId, {});
+  const limit = Math.min(Math.max(50, shown.items.length + 10), 100);
+  const newest = await readTalk(client, agentId, { limit });
+  let { items, next_cursor } = newest;
+  while (
+    next_cursor !== null &&
+    items.every(({ id }) => id !== first.id) &&
+    (items[0]?.sent_at ?? "") >= first.sent_at
+  ) {
+    const before = await readTalk(client, agentId, {
+      limit,
+      cursor: next_cursor,
+    });
+    items = [...before.items, ...items];
+    next_cursor = before.next_cursor;
+  }
+  // The first of them still there: the one it began with may be deleted.
+  const start = items.findIndex(({ id }) =>
+    shown.items.some((item) => item.id === id),
+  );
+  return shown.next_cursor === null || start < 0
+    ? { ...newest, items, next_cursor }
+    : {
+        ...newest,
+        items: items.slice(start),
+        next_cursor: shown.next_cursor,
+      };
+}
+
 /** The talk, the newest page first; each page is oldest first. */
 export function useDmTalk(agentId: string) {
   const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const queryKey = scopedKey(client, "dm-messages", agentId);
   return useInfiniteQuery({
-    queryKey: scopedKey(client, "dm-messages", agentId),
-    queryFn: async ({ pageParam }) =>
-      (await unwrap(
-        client.GET("/v1/agents/{id}/dm/talk", {
-          params: {
-            path: { id: agentId },
-            query: pageParam === null ? {} : { cursor: pageParam },
-          },
-        }),
-      )) as ReadDmTalkResponse,
+    queryKey,
+    queryFn: ({ pageParam }) =>
+      pageParam === null
+        ? newestTalk(
+            client,
+            agentId,
+            queryClient.getQueryData<{ pages: ReadDmTalkResponse[] }>(queryKey)
+              ?.pages[0],
+          )
+        : readTalk(client, agentId, { cursor: pageParam }),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: (query) => {
       const pages = query.state.data?.pages ?? [];
-      return paceOf(
+      const pace = paceOf(
         (pages[0]?.open ?? false) ||
           pages.some(
             (page) =>
@@ -76,6 +129,9 @@ export function useDmTalk(agentId: string) {
           ),
         query.state.error,
       );
+      return pace === false && query.state.error === null
+        ? CONSOLE_COVER_MS
+        : pace;
     },
   });
 }
@@ -112,7 +168,9 @@ export function useDmThreads(agentId: string, enabled = true) {
  * something is said or a turn of the talk ends: either read may have been
  * answered before what the other one shows. A resting thread's session may
  * go on by itself, so the console stream's word of any session reads the
- * threads again too, at most once a pace.
+ * threads again too, at most once a pace. The talk is read with them on word
+ * of the talk itself, and of a resting thread's work: what that says on its
+ * own changes nothing in the list.
  */
 export function useTalkInStep(agentId: string) {
   const { client } = useWerft();
@@ -123,18 +181,32 @@ export function useTalkInStep(agentId: string) {
   const threads = useDmThreads(agentId).data;
   useEffect(() => {
     const frames = consoleFramesKey(client);
+    const listed = scopedKey(client, "dm-topics", agentId);
     let pace: ReturnType<typeof setTimeout> | undefined;
     let more = false;
+    let talkToo = false;
     const reread = () => {
+      if (talkToo)
+        void queryClient.invalidateQueries({
+          queryKey: scopedKey(client, "dm-messages", agentId),
+        });
       more = false;
+      talkToo = false;
       pace = setTimeout(() => {
         pace = undefined;
         if (more) reread();
       }, DM_REFETCH_MS);
-      void queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "dm-topics", agentId),
-      });
+      void queryClient.invalidateQueries({ queryKey: listed });
     };
+    const rests = (sessionId: unknown) =>
+      queryClient
+        .getQueryData<{ pages: ThreadPage[] }>(listed)
+        ?.pages.some((page) =>
+          page.items.some(
+            ({ group, session }) =>
+              group === "resting" && session?.id === sessionId,
+          ),
+        ) ?? false;
     const stop = queryClient.getQueryCache().subscribe((event) => {
       if (
         event.type !== "updated" ||
@@ -142,6 +214,12 @@ export function useTalkInStep(agentId: string) {
         !partialMatchKey(event.query.queryKey, frames)
       )
         return;
+      const of = event.query.queryKey.at(-1);
+      if (of === "talk") {
+        const { agentId: told } = event.query.state.data as TalkFrame;
+        if (told !== agentId) return;
+      }
+      talkToo ||= of === "talk" || of === "resync" || rests(of);
       if (pace === undefined) reread();
       else more = true;
     });
@@ -163,6 +241,17 @@ export function useTalkInStep(agentId: string) {
       queryKey: scopedKey(client, "dm-topics", agentId),
     });
   }, [said, client, queryClient, agentId]);
+  // The head says how the agent's work stands, by a read of its own.
+  const stand = threads?.pages
+    .flatMap(({ items }) => items.map(({ id, group }) => `${id} ${group}`))
+    .sort()
+    .join();
+  const stood = useRef(stand);
+  useEffect(() => {
+    if (stood.current !== undefined && stood.current !== stand)
+      void queryClient.invalidateQueries(agentsQuery(client));
+    stood.current = stand;
+  }, [stand, client, queryClient]);
 }
 
 /** One thread of the talk by itself, or by the session its work is in; null for none. */

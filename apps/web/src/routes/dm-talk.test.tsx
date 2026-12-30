@@ -12,12 +12,14 @@ import { setViewport } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe } from "../test-support/fake-api.ts";
+import { workAgent } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
 // After the DOM: loaded before it, the query library takes this for a server
 // and reads nothing again on its own.
 const { focusManager, onlineManager } = await import("@tanstack/react-query");
+const { CONSOLE_COVER_MS } = await import("@werft-ai/react");
 const { DM_FAILED_REFETCH_MS, DM_REFETCH_MS } = await import("./dm-state.ts");
 
 const AGENT = agentListItem({ name: "배포 지기", dm_enabled: true });
@@ -328,7 +330,7 @@ describe("나와 에이전트의 대화", () => {
     state = "ready";
     await services.queryClient.refetchQueries();
     await waitFor(() => expect(made()[1]?.downloads).toBe(1));
-    expect(paced()).toBe(false);
+    expect(paced()).toBe(CONSOLE_COVER_MS);
   });
 
   test("새 글은 언제나 대화로 가고, 대화에 남지 않은 스레드의 말로 이어지지 않는다", async () => {
@@ -558,7 +560,9 @@ describe("화면을 연 채로", () => {
       );
       rest();
       await waitFor(async () => expect(await times(words)).toBe(1), WAIT);
-      await waitFor(() => expect(paces(services)).toEqual([false, false]));
+      await waitFor(() =>
+        expect(paces(services)).toEqual([CONSOLE_COVER_MS, false]),
+      );
       const asked = () =>
         api.calls.filter(({ path }) => path.includes("/dm/")).length;
       const before = asked();
@@ -704,6 +708,8 @@ describe("화면을 연 채로", () => {
             items: [{ session_id, status: "idle", open_request_ids: [] }],
           })}\n\n`,
         ),
+      talked: (agent_id: string) =>
+        write(`event: talk\ndata: ${JSON.stringify({ agent_id })}\n\n`),
       drop: () => open?.close(),
     };
   }
@@ -765,6 +771,174 @@ describe("화면을 연 채로", () => {
     stream.told(work.session?.id as string);
     await waitFor(() => expect(asking(request)).toBe(true), WAIT);
   }, 20_000);
+
+  test("Slack에서 나눈 말과 답은 이 대화의 알림에 한 번 나오고, 지워지면 사라지며, 다른 에이전트의 알림에는 읽지 않는다", async () => {
+    const items: DmTalkItem[] = [
+      said("안녕하세요", 1, null, { answer: "네." }),
+    ];
+    const stream = consoleStream();
+    const { api } = renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, []),
+      "GET /v1/console/stream": stream.route,
+    });
+    await feed();
+    await waitFor(() => expect(stream.isOpen()).toBe(true));
+    await Bun.sleep(300);
+    const asked = () =>
+      api.calls.filter(({ path }) => path.includes("/dm/")).length;
+    const before = asked();
+    stream.talked(crypto.randomUUID());
+    await Bun.sleep(300);
+    expect(asked()).toBe(before);
+
+    items.push(
+      said("Slack에서 묻습니다", 2, null, { answer: "Slack에서 답합니다." }),
+    );
+    stream.talked(AGENT.id);
+    await waitFor(async () =>
+      expect([
+        await times("Slack에서 묻습니다"),
+        await times("Slack에서 답합니다."),
+      ]).toEqual([1, 1]),
+    );
+    items.pop();
+    stream.talked(AGENT.id);
+    await waitFor(
+      async () => expect(await times("Slack에서 묻습니다")).toBe(0),
+      WAIT,
+    );
+  }, 15_000);
+
+  test("쉬던 스레드가 백그라운드에서 끝난 일을 말하면 목록이 그대로여도 스레드 이름과 함께 한 번 나온다", async () => {
+    const work = thread("매출 정리");
+    const items: DmTalkItem[] = [
+      said("매출을 정리해 주세요", 1, work),
+      answered(work, 2, "돌려 두었습니다."),
+    ];
+    const stream = consoleStream();
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(items, [work]),
+      "GET /v1/console/stream": stream.route,
+    });
+    await feed();
+    await waitFor(() => expect(stream.isOpen()).toBe(true));
+    await Bun.sleep(300);
+    items.push(answered(work, 6, "다 돌았습니다."));
+    stream.told(work.session?.id as string);
+    const line = await screen.findByText("다 돌았습니다.");
+    expect(lines(line.closest("li") as HTMLElement, "매출 정리")).toHaveLength(
+      1,
+    );
+    expect(await times("다 돌았습니다.")).toBe(1);
+  });
+
+  test("일이 기다리다 돌고 끝나는 대로 머리의 상태도 바뀐다", async () => {
+    const work = thread("매출 정리", { group: "waiting" });
+    const threads = [work];
+    const agent = (waiting: number) => ({
+      ...AGENT,
+      summary: workAgent(AGENT.name, { waiting }).summary,
+    });
+    let listed = agent(1);
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer([said("매출을 정리해 주세요", 1, work)], threads),
+      "GET /v1/agents": () => json(200, { items: [listed], next_cursor: null }),
+    });
+    await feed();
+    const head = () =>
+      document
+        .querySelector("[data-slot=status-text][data-state]")
+        ?.getAttribute("data-state");
+    await waitFor(() => expect(head()).toBe("wait"));
+    listed = agent(0);
+    threads[0] = { ...work, group: "resting" };
+    await waitFor(() => expect(head()).toBe("idle"), WAIT);
+  }, 15_000);
+
+  test.each([
+    [1440, 900],
+    [390, 844],
+  ])(
+    "새 글이 와도(%d) 읽던 글은 [이전 글 보기] 뒤로 가지 않고 제자리에 있으며, 맨 아래에서는 새 글을 따라간다",
+    async (width, height) => {
+      setViewport({ width, height });
+      const all = Array.from({ length: 80 }, (_, index) =>
+        said(`말 ${index}.`, index % 60, null),
+      ).map((item, index) => ({
+        ...item,
+        sent_at: new Date(Date.UTC(2026, 11, 28, 5, index)).toISOString(),
+      }));
+      // Pages as the server cuts them: the newest `limit`, by a cursor on.
+      const page = (request: Request) => {
+        const query = new URL(request.url).searchParams;
+        const end = Number(query.get("cursor") ?? all.length);
+        const start = Math.max(0, end - Number(query.get("limit") ?? 50));
+        return json(200, {
+          ...EMPTY,
+          items: all.slice(start, end),
+          next_cursor: start === 0 ? null : String(start),
+        });
+      };
+      const stream = consoleStream();
+      renderAt(`/dm/${AGENT.id}`, {
+        ...talkServer([], []),
+        [`GET ${talkPath}`]: page,
+        "GET /v1/console/stream": stream.route,
+      });
+      const list = (await feed()).closest("section") as HTMLElement;
+      // Ten a message, in a window of a hundred.
+      let top = 0;
+      const tall = () =>
+        all.filter(({ id }) => document.getElementById(`talk-${id}`)).length *
+        10;
+      Object.defineProperties(list, {
+        clientHeight: { get: () => 100 },
+        scrollHeight: { get: tall },
+        scrollTop: {
+          get: () => top,
+          set: (to: number) => {
+            top = Math.max(0, Math.min(to, tall() - 100));
+          },
+        },
+      });
+      const say = async (text: string) => {
+        all.push({
+          ...said(text, 1, null),
+          sent_at: new Date(
+            Date.UTC(2026, 11, 28, 5, all.length),
+          ).toISOString(),
+        });
+        stream.talked(AGENT.id);
+        await waitFor(async () => expect(await times(text)).toBe(1), WAIT);
+      };
+      await waitFor(() => expect(stream.isOpen()).toBe(true));
+      await say("따라갈 말");
+      expect([tall(), top]).toEqual([510, 410]);
+
+      fireEvent.wheel(list);
+      list.scrollTop = 0;
+      fireEvent.scroll(list);
+      for (let index = 0; index < 60; index += 1)
+        all.push({
+          ...said(`쌓인 글 ${index}.`, 1, null),
+          sent_at: new Date(
+            Date.UTC(2026, 11, 28, 5, all.length),
+          ).toISOString(),
+        });
+      await say("새 말");
+      expect([await times("말 30."), await times("말 29.")]).toEqual([1, 0]);
+      expect([tall(), top]).toEqual([1120, 0]);
+
+      fireEvent.click(screen.getByRole("button", { name: "이전 글 보기" }));
+      await waitFor(async () =>
+        expect(await times("말 0.")).toBeGreaterThan(0),
+      );
+      expect(await times("말 29.")).toBe(1);
+      expect([tall(), top]).toEqual([1420, 300]);
+      setViewport({ width: 1440, height: 900 });
+    },
+    20_000,
+  );
 
   test("알림 연결이 끊긴 사이 다시 답한 것은 이어진 뒤에 나온다", async () => {
     const work = thread("매출 정리");
