@@ -186,7 +186,7 @@ export async function companyAccountsOff(
  * known to be theirs: nobody's, or found by the address alone while they were
  * off. Those of a provider that is followed no more count too.
  */
-const unprovenOf = (db: Database, userIds: string[], more?: SQL) =>
+export const unprovenOf = (db: Database, userIds: string[], more?: SQL) =>
   db
     .selectDistinct({
       userId: users.id,
@@ -541,11 +541,16 @@ async function addressHeldAt(
  * whether it is followed still or not, or a followed one says that an account
  * of theirs there was deleted or has another address, or that another one has
  * it (`listedAsAnother`). Null when none says so. The list, a sign-in at any
- * provider and an invite all go by this.
+ * provider and an invite all go by this. `returning`: as it would be once they
+ * are turned on, which leaves nothing of a deleted account (`letBackIn`).
  */
 export async function addressGivenAway(
   db: Database,
-  { address, userId }: { address: string; userId: string },
+  {
+    address,
+    userId,
+    returning = false,
+  }: { address: string; userId: string; returning?: boolean },
 ): Promise<string | null> {
   const heldAt = await addressHeldAt(db, userId);
   if (heldAt !== null) return heldAt;
@@ -586,9 +591,8 @@ export async function addressGivenAway(
     )
     .orderBy(asc(loginDirectoryPeople.providerId));
   const theirs = accounts.filter((account) => account.userId === userId);
-  const gone = theirs.find(
-    ({ deletedAt, hasAddress, linkedWhileOff }) =>
-      deletedAt !== null || !hasAddress || linkedWhileOff,
+  const gone = theirs.find(({ deletedAt, hasAddress, linkedWhileOff }) =>
+    deletedAt !== null ? !returning : !hasAddress || linkedWhileOff,
   );
   if (gone) return gone.providerId;
   for (const account of accounts) {

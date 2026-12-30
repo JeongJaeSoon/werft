@@ -634,6 +634,7 @@ function MemberTable({
                 name={member.display_name}
                 provider={member.company_account.unlinked_from}
                 off={disabled || blocked}
+                wayIn={member.company_account.way_in}
               />
             ) : null;
             const tokens = member.token_revocations ?? [];

@@ -94,6 +94,7 @@ export async function tellOwnersOfHeldAddress(
   tx: Database,
   { workspaceId, providerId, account }: AccountNews,
   as: HeldAs | "primary_owner",
+  stuck: boolean,
 ): Promise<boolean> {
   const reached: { id: string }[] = [];
   // Only those: whoever is refused may try as often as they like, and each
@@ -103,6 +104,7 @@ export async function tellOwnersOfHeldAddress(
   }
   await gather(tx, workspaceId, providerId, reached, {
     [as]: [account],
+    stuck: stuck ? [account] : [],
   });
   return reached.length > 0;
 }
@@ -143,6 +145,7 @@ const NO_NEWS: News = {
   renamed: [],
   unnumbered: [],
   sign_in_changed: [],
+  stuck: [],
   invites: 0,
   agents: [],
 };
@@ -203,6 +206,7 @@ async function gather(
           sign_in_changed: [...facts.sign_in_changed, ...news.sign_in_changed],
           renamed: [...facts.renamed, ...news.renamed],
           unnumbered: [...facts.unnumbered, ...news.unnumbered],
+          stuck: [...facts.stuck, ...news.stuck],
           agents: [...facts.agents, ...news.agents],
           invites: facts.invites + news.invites,
         } satisfies Company,

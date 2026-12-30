@@ -4382,7 +4382,7 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled member again
-         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they sign in as before and connect it themselves. Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
+         * @description Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -16743,6 +16743,8 @@ export interface components {
                     new_account: boolean;
                     /** @description The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one. */
                     unlinked_from: string | null;
+                    /** @description What the member can do about an account that is not known to be theirs, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when there is no such account, unless they are disabled and have no way to sign in. */
+                    way_in: ("connect" | "earlier" | "none") | null;
                 };
                 /** @description Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field. */
                 token_revocations?: {

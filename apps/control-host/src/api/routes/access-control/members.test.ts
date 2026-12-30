@@ -145,6 +145,7 @@ const MEMBER_ROW: MemberRowRecord = {
   offAtProvider: null,
   newCompanyAccount: false,
   unlinkedFromProvider: null,
+  wayBackIn: null,
   tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
@@ -399,6 +400,7 @@ describe("GET /v1/members", () => {
             off_at: null,
             new_account: false,
             unlinked_from: null,
+            way_in: null,
           },
           token_revocations: [],
           assigned_agents: [

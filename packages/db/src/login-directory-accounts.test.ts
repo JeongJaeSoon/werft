@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { WayBackIn } from "@werft-ai/contracts";
 import {
   type Caller,
   type DirectoryAccount,
@@ -13,7 +14,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  consumePasswordReset,
   createWebSession,
+  issueOperatorPasswordReset,
   signInWithExternalIdentity,
 } from "./access-control/identity.ts";
 import { transferPrimaryOwner } from "./access-control/primary-owner.ts";
@@ -26,10 +29,12 @@ import {
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  heldAddressNotices,
   linkedAccounts,
   loginDirectoryPeople,
   loginMethods,
   loginProviders,
+  loginSettings,
   memberships,
   receipts,
   slackApps,
@@ -194,7 +199,7 @@ const APART = [
   "unnumbered",
   "sign_in_changed",
 ] as const;
-type Facts = Record<(typeof APART)[number] | "held_off", string[]> & {
+type Facts = Record<(typeof APART)[number] | "held_off" | "stuck", string[]> & {
   provider_id: string;
 };
 const waiting = async () =>
@@ -1053,18 +1058,20 @@ const disconnects = async (sessionId: string, subject: string) => {
     .select({ id: loginMethods.id })
     .from(loginMethods)
     .where(eq(loginMethods.subject, subject));
-  return (
+  return disconnectsId(sessionId, method?.id ?? "");
+};
+const disconnectsId = async (sessionId: string, loginMethodId: string) =>
+  (
     await createPostgresLoginMethodStore(db).unlink({
       userId: w.userId,
       sessionId,
       maxAgeMs: HOUR,
-      loginMethodId: method?.id ?? "",
+      loginMethodId,
       workspaceId: w.workspaceId,
       receiptId: randomUUID(),
       requestId: randomUUID(),
     })
   ).outcome;
-};
 const rowOf = async (who: Caller = w.member) => {
   const { items } = await createPostgresInviteStore(db).listMembers(
     w.workspaceId,
@@ -1072,6 +1079,15 @@ const rowOf = async (who: Caller = w.member) => {
   );
   return items.find(({ userId }) => userId === idOf(who));
 };
+
+const unfollows = (d: Followed) =>
+  d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+const follows = (d: Followed) =>
+  d.admin.setScimToken({
+    providerId: d.providerId,
+    tokenHash: randomBytes(32),
+    audit: d.audit(),
+  });
 
 describe("the new account of a member, at a service that vouches for no address", () => {
   test.each(
@@ -1233,14 +1249,6 @@ describe("the new account of a member, at a service that vouches for no address"
     expect(await seen()).toEqual([false, "Hanbit SSO"]);
   });
 
-  const unfollows = (d: Followed) =>
-    d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
-  const follows = (d: Followed) =>
-    d.admin.setScimToken({
-      providerId: d.providerId,
-      tokenHash: randomBytes(32),
-      audit: d.audit(),
-    });
   type Says = (said: Partial<DirectoryAccount>) => Promise<unknown>;
   test.each<[string, (d: Followed, says: Says) => Promise<unknown>]>([
     ["followed no more", (d) => unfollows(d)],
@@ -1299,6 +1307,523 @@ describe("the new account of a member, at a service that vouches for no address"
     expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
     await says({ active: false });
     expect(await accessOf(db, w.member)).toBe("in");
+  });
+});
+
+/** A session of the member's, signed in with the account `subject`. */
+async function byProvider(subject: string) {
+  const [method] = await db
+    .select({ id: loginMethods.id })
+    .from(loginMethods)
+    .where(eq(loginMethods.subject, subject));
+  const id = randomUUID();
+  await db.insert(webSessions).values({
+    id,
+    userId: w.userId,
+    loginMethodId: method?.id ?? "",
+    tokenHash: randomBytes(32),
+    expiresAt: new Date(Date.now() + HOUR),
+  });
+  return id;
+}
+const noPassword = () =>
+  db.update(users).set({ passwordHash: null }).where(eq(users.id, w.userId));
+/** Closed, with `who` the one who still signs in with a password. */
+const closePasswords = (who: Caller = admin) =>
+  db.update(loginSettings).set({
+    passwordLogin: "emergency_only",
+    emergencyLoginUserId: idOf(who),
+  });
+/** The member signs in with an account at one more provider too. */
+async function elsewhere(over: { confirmed?: boolean } = {}) {
+  const provider = await unfollowed();
+  await signsInAs(w.member, provider.issuer, "o-1");
+  await db
+    .update(loginMethods)
+    .set(over.confirmed === undefined ? { subject: "o-1" } : over)
+    .where(eq(loginMethods.subject, "o-1"));
+  return provider;
+}
+const turnsOff = (id: string) =>
+  db
+    .update(loginProviders)
+    .set({ enabled: false })
+    .where(eq(loginProviders.id, id));
+
+describe("what a member with a new company account can do once they are on", () => {
+  const wayIn = async (who: Caller = w.member) => (await rowOf(who))?.wayBackIn;
+  const noLink = () =>
+    db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+  const AHEAD: [string, () => Promise<unknown>, WayBackIn][] = [
+    ["a password", async () => {}, "connect"],
+    ["no password", noPassword, "none"],
+    ["a password while passwords are closed", closePasswords, "none"],
+    [
+      "another provider, with no password",
+      async () => {
+        await noPassword();
+        await elsewhere();
+      },
+      "connect",
+    ],
+    [
+      "another provider, while passwords are closed",
+      async () => {
+        await closePasswords();
+        await elsewhere();
+      },
+      "connect",
+    ],
+    [
+      "another provider that is off",
+      async () => {
+        await noPassword();
+        await turnsOff((await elsewhere()).id);
+      },
+      "none",
+    ],
+    [
+      "another provider that does not confirm them, beside the account before",
+      async () => {
+        await noPassword();
+        await elsewhere({ confirmed: false });
+      },
+      "earlier",
+    ],
+    [
+      "another provider that does not confirm them, alone",
+      async () => {
+        await noPassword();
+        await noLink();
+        await elsewhere({ confirmed: false });
+      },
+      "connect",
+    ],
+    [
+      "nothing at all",
+      async () => {
+        await noPassword();
+        await noLink();
+      },
+      "none",
+    ],
+  ];
+  test.each(
+    SERVICES.flatMap(([how, service]) =>
+      AHEAD.map(([has, set, way]) => [has, how, way, set, service] as const),
+    ),
+  )(
+    "the owner is told ahead by the member list, and a sign-in is refused alike whatever they have. They have %s, and sign in %s: %s",
+    async (_has, _how, way, set, service) => {
+      const at = service();
+      const { d, ids, enters } = await givenAnew(at);
+      const [before, { accountId = null }] = at.as(ids[0]);
+      await db
+        .update(loginMethods)
+        .set({ accountId })
+        .where(eq(loginMethods.subject, before));
+      await set();
+      expect(await wayIn()).toBe(way);
+      expect(await press(false)).toBe("changed");
+      expect(await enters(ids[1])).toBe("rejected");
+      expect(await signIn(d.provider, ids[1])).toBe("address_held");
+      expect(await signIn(await unfollowed(), "n-1")).toBe("address_held");
+      // So nothing lets them in but a password.
+      if (way === "none") await expect(byPassword()).rejects.toThrow();
+    },
+  );
+
+  test("where the list has another id than a sign-in says, the account before may still let them in, and that is said", async () => {
+    const service = { ...byId(), as: (id: string) => byId().as(`own-${id}`) };
+    await givenAnew(service);
+    expect(await wayIn()).toBe("connect");
+    await noPassword();
+    expect(await wayIn()).toBe("earlier");
+  });
+
+  test("an account at another provider that is lost there too is no way to connect it", async () => {
+    await noPassword();
+    const other = await directory(db, key, admin, "scim");
+    const at = await other.add(
+      account({ externalId: "x-1", userName: address }),
+    );
+    await signsInAs(w.member, other.provider.issuer, "o-1");
+    await givenAnew(byId());
+    expect(await wayIn()).toBe("connect");
+    await other.store.removePerson(other.providerId, at);
+    expect(await wayIn()).toBe("earlier");
+  });
+
+  test("a new account at a provider that is off since keeps their address from them at the others", async () => {
+    const { d } = await givenAnew(byId());
+    await noPassword();
+    await noLink();
+    const other = await unfollowed();
+    await turnsOff(d.providerId);
+    expect(await wayIn()).toBe("none");
+    expect(await press(false)).toBe("changed");
+    expect(await signIn(other, "n-1")).toBe("address_held");
+  });
+
+  test("whoever was turned on with no account left there may connect the next one", async () => {
+    const d = await directory(db, key, admin, "scim");
+    await press(true);
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    await signsInAs(w.member, d.provider.issuer, "e-1");
+    await d.store.removePerson(d.providerId, at);
+    await unfollows(d);
+    await press(false);
+    await follows(d);
+    expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+    expect(await wayIn()).toBe("connect");
+    await noPassword();
+    expect(await wayIn()).toBe("earlier");
+  });
+
+  test("whoever is in and came apart has it said too, and nobody else does", async () => {
+    const { d } = await givenAnew(byId());
+    await press(false);
+    expect(await wayIn()).toBe("connect");
+    await noPassword();
+    expect(await wayIn()).toBe("earlier");
+    await noLink();
+    expect(await wayIn()).toBe("none");
+    expect(await wayIn(admin)).toBeNull();
+    const { id } = await unfollowed();
+    expect(await wayIn()).toBe("none");
+    await turnsOff(d.providerId);
+    await turnsOff(id);
+    expect(await wayIn()).toBeNull();
+  });
+
+  test("whoever is off with no such account has it said only where nothing lets them in", async () => {
+    await press(true);
+    expect(await wayIn()).toBeNull();
+    await noPassword();
+    expect(await wayIn()).toBe("none");
+    // By their address, as anybody who signs in there first.
+    const { id, issuer } = await unfollowed();
+    expect(await wayIn()).toBeNull();
+    await signsInAs(w.member, issuer, "o-1");
+    expect(await wayIn()).toBeNull();
+    await turnsOff(id);
+    expect(await wayIn()).toBe("none");
+  });
+
+  test("an account deleted there, with none since, is no way in; one that was not is", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    await signsInAs(w.member, d.provider.issuer, "e-1");
+    await noPassword();
+    await press(true);
+    expect(await wayIn()).toBeNull();
+    await d.store.removePerson(d.providerId, at);
+    expect(await wayIn()).toBe("none");
+    await unfollowed();
+    expect(await wayIn()).toBeNull();
+  });
+
+  test.each([
+    ["with a password", async () => {}, []],
+    ["with none", noPassword, ["the address"]],
+    ["with one that is closed", closePasswords, ["the address"]],
+  ] as const)(
+    "the owners are told to have it connected only where they can: %s",
+    async (_has, set, stuck) => {
+      await noticesOn();
+      await set();
+      await givenAnew(byId());
+      expect(await toldAs("held")).toEqual([address]);
+      expect(await toldAs("stuck")).toEqual(stuck.map(() => address));
+    },
+  );
+
+  test("of one who signs in by another id than before too, and of one renamed only where nothing lets them in", async () => {
+    await noticesOn();
+    await unfollowed();
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    await signsInAs(w.member, d.provider.issuer, "e-1");
+    const again = () =>
+      Promise.all([
+        db.delete(slackMemberNotices),
+        db.delete(heldAddressNotices),
+      ]);
+    const tries = () =>
+      d.store.addressHeld({ issuer: d.provider.issuer, address });
+    await tries();
+    expect(await toldAs("sign_in_changed")).toEqual([address]);
+    expect(await toldAs("stuck")).toEqual([]);
+    await again();
+    await noPassword();
+    await tries();
+    expect(await toldAs("stuck")).toEqual([address]);
+    const renamed = async () => {
+      await again();
+      await place(d, at, { externalId: "e-1", active: false });
+      await place(d, at, {
+        externalId: "e-1",
+        userName: MOVED,
+        addresses: [MOVED],
+      });
+      expect(await toldAs("renamed")).toEqual([address]);
+    };
+    await renamed();
+    expect(await toldAs("stuck")).toEqual([]);
+    await noLink();
+    await renamed();
+    expect(await toldAs("stuck")).toEqual([address]);
+  });
+});
+
+describe("a member who disconnects a way to sign in", () => {
+  /** The provider's list, with the member in and signing in by `e-1` too. */
+  const listed = async (externalId = "e-1") => {
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ externalId, userName: address }));
+    await signsInAs(w.member, d.provider.issuer, "e-1");
+    return { d, at };
+  };
+  const password = async () => {
+    const session = await byPassword();
+    return async () => {
+      const [method] = await db
+        .select({ id: loginMethods.id })
+        .from(loginMethods)
+        .where(
+          and(
+            eq(loginMethods.userId, w.userId),
+            eq(loginMethods.kind, "password"),
+            isNull(loginMethods.deletedAt),
+          ),
+        );
+      return disconnectsId(session, method?.id ?? "");
+    };
+  };
+
+  test("keeps the password while the account that would be left is deleted there, though an owner turned them on, until the new one is connected", async () => {
+    const { d, ids } = await givenAnew(byId());
+    await press(false);
+    const drops = await password();
+    expect(await drops()).toBe("last_method");
+    const session = await byPassword();
+    expect(await disconnects(session, ids[0])).toBe("unlinked");
+    expect(await drops()).toBe("last_method");
+    expect(await connects(d.provider, session, ids[1])).toBe("linked");
+    expect(await drops()).toBe("unlinked");
+    expect(await signIn(d.provider, ids[1])).toBe("in");
+  });
+
+  test.each([
+    ["is theirs by the id they sign in with", "e-1"],
+    ["is theirs by another id", "x-1"],
+  ])("lets the password go where the account left %s", async (_, id) => {
+    await listed(id);
+    expect(await (await password())()).toBe("unlinked");
+  });
+
+  test.each([
+    ["the id they sign in with", "e-1"],
+    ["another id", "x-1"],
+  ])(
+    "keeps the password while the account left was given another id than %s, until they sign in by it",
+    async (_, id) => {
+      const { d, at } = await listed(id);
+      await place(d, at, { externalId: "e-2" });
+      expect(await accessOf(db, w.member)).toBe("in");
+      const drops = await password();
+      expect(await drops()).toBe("last_method");
+      expect(await signIn(d.provider, "e-1")).toBe("in");
+      expect(await drops()).toBe("unlinked");
+    },
+  );
+
+  test("keeps a provider's account where only a closed password would be left, unless the password is open to them", async () => {
+    await password();
+    await elsewhere();
+    const session = await byProvider("o-1");
+    await closePasswords();
+    expect(await disconnects(session, "o-1")).toBe("last_method");
+    await closePasswords(w.member);
+    expect(await disconnects(session, "o-1")).toBe("unlinked");
+  });
+
+  test("keeps a provider's account where only one that is deleted at another would be left, and is told that one is of no use", async () => {
+    const { ids } = await givenAnew(byId());
+    await noPassword();
+    await elsewhere();
+    const usable = async (session: string) =>
+      (await createPostgresLoginMethodStore(db).list(w.userId, session)).methods
+        .filter((method) => method.usable)
+        .map((method) => method.issuer);
+    expect(await usable(randomUUID())).toHaveLength(1);
+    await press(false);
+    const session = await byProvider("o-1");
+    expect(await disconnects(session, "o-1")).toBe("last_method");
+    expect(await disconnects(session, ids[0])).toBe("unlinked");
+  });
+
+  test("the id of the account left says nothing where another provider's list has it", async () => {
+    const d = await directory(db, key, admin, "scim");
+    await elsewhere();
+    const at = await d.add(account({ externalId: "o-1", userName: "else" }));
+    await d.store.removePerson(d.providerId, at);
+    expect(await (await password())()).toBe("unlinked");
+  });
+
+  test("where no provider is followed, by the ways they have alone", async () => {
+    await elsewhere();
+    expect(await (await password())()).toBe("unlinked");
+    expect(await disconnects(await byProvider("o-1"), "o-1")).toBe(
+      "last_method",
+    );
+  });
+});
+
+describe("somebody whom nothing they have lets in", () => {
+  const ANOTHER = "another@example.invalid";
+  const session = () => ({
+    id: randomUUID(),
+    tokenHash: randomBytes(32),
+    ttlMs: HOUR,
+    userAgent: null,
+    maxLive: 5,
+  });
+  const invites = async (email: string) => {
+    const id = randomUUID();
+    const tokenHash = randomBytes(32);
+    const made = await createPostgresInviteStore(db).createInvite({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      id,
+      email,
+      role: "member",
+      tokenHash,
+      ttlMs: HOUR,
+      receiptId: randomUUID(),
+    });
+    return { id, tokenHash, outcome: made.outcome };
+  };
+  const takesByProvider = async (
+    { provider }: Followed,
+    inviteId: string,
+    subject: string,
+  ) =>
+    (
+      await createPostgresLoginMethodStore(db).signUpWithInvite({
+        provider: { id: provider.id, configRevision: provider.configRevision },
+        inviteId,
+        issuer: provider.issuer,
+        subject,
+        accountId: null,
+        vouchedEmail: null,
+        name: "Kim",
+        newUserId: randomUUID(),
+        newLoginMethodId: randomUUID(),
+        receiptId: randomUUID(),
+        requestId: randomUUID(),
+        session: session(),
+      })
+    ).outcome;
+
+  test.each([
+    ["is off", false],
+    ["was turned on", true],
+  ])(
+    "comes in as a new member with an invite to another address, by the new company account, while passwords are closed; the member they were %s and stays so",
+    async (_, on) => {
+      const { d, ids, says } = await givenAnew(byId());
+      await noPassword();
+      await closePasswords();
+      if (on) await press(false);
+      const before = await accessOf(db, w.member);
+      if (!on) expect((await invites(address)).outcome).toBe("address_stays");
+      const { id, outcome } = await invites(ANOTHER);
+      expect(outcome).toBe("created");
+      expect(await takesByProvider(d, id, ids[1])).toBe("signed_in");
+      expect(await signIn(d.provider, ids[1])).toBe("in as another");
+      expect(await accessOf(db, w.member)).toBe(before);
+      // The company's word is of the new member from then on.
+      await says({ active: false });
+      const [anew] = await db
+        .select({ via: memberships.disabledVia })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(eq(users.email, ANOTHER));
+      expect(anew?.via).toBe("login_provider");
+      expect(await accessOf(db, w.member)).toBe(before);
+    },
+  );
+
+  test("comes in so with a password too while passwords are open", async () => {
+    await givenAnew(byId());
+    await noPassword();
+    const { tokenHash } = await invites(ANOTHER);
+    const accepted = await createPostgresInviteStore(db).acceptInvite({
+      tokenHash,
+      account: {
+        kind: "new",
+        userId: randomUUID(),
+        passwordHash: randomBytes(16).toString("hex"),
+        displayName: "Kim",
+        loginMethodId: randomUUID(),
+      },
+      session: session(),
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
+    expect(accepted.outcome).toBe("accepted");
+  });
+
+  test("with an account that was found by their address while they were off, only once an owner turned them on", async () => {
+    const d = await directory(db, key, admin, "scim");
+    await noPassword();
+    await press(true);
+    await d.add(account({ externalId: "e-1", userName: address }));
+    const { id } = await invites(ANOTHER);
+    expect(await takesByProvider(d, id, "e-1")).toBe("listed_as_member");
+    await press(false);
+    expect(await takesByProvider(d, id, "e-1")).toBe("signed_in");
+  });
+
+  test("an owner turned on makes a password by the server operator's link while passwords are open, and connects the new account", async () => {
+    await db
+      .update(memberships)
+      .set({ role: "owner" })
+      .where(eq(memberships.userId, w.userId));
+    const { d, ids } = await givenAnew(byId());
+    await noPassword();
+    await press(false);
+    const tokenHash = randomBytes(32);
+    const link = { id: randomUUID(), tokenHash, ttlMs: HOUR };
+    const issued = await issueOperatorPasswordReset(db, {
+      ...link,
+      receiptId: randomUUID(),
+      email: address,
+    });
+    expect(issued.outcome).toBe("issued");
+    await consumePasswordReset(db, {
+      tokenHash,
+      passwordHash: randomBytes(16).toString("hex"),
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
+    const theirs = await byPassword();
+    expect(await disconnects(theirs, ids[0])).toBe("unlinked");
+    expect(await connects(d.provider, theirs, ids[1])).toBe("linked");
+  });
+
+  test("signs in with the password they have once passwords are open again, and connects the new account", async () => {
+    const { d, ids } = await givenAnew(byId());
+    await closePasswords();
+    await press(false);
+    await expect(byPassword()).rejects.toThrow();
+    await db.update(loginSettings).set({ passwordLogin: "on" });
+    const theirs = await byPassword();
+    expect(await disconnects(theirs, ids[0])).toBe("unlinked");
+    expect(await connects(d.provider, theirs, ids[1])).toBe("linked");
+    await closePasswords();
+    expect(await signIn(d.provider, ids[1])).toBe("in");
   });
 });
 

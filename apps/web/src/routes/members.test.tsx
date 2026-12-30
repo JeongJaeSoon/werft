@@ -719,6 +719,7 @@ describe("멤버 화면", () => {
       off_at: "OneLogin",
       new_account: false,
       unlinked_from: null,
+      way_in: null,
     };
     const rows = (...people: MemberRow[]) => ({
       "GET /v1/auth/me": () => json(200, me()),
@@ -766,12 +767,19 @@ describe("멤버 화면", () => {
       expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
     });
 
+    const CONNECTS = "내 계정 > 로그인 수단에서";
+    const NO_WAY = "이 사람은 다시 활성화해도 로그인할 방법이 없습니다";
+    const STUCK = "계정을 연결할 수 있는 다른 수단이 없습니다";
     test.each([
-      ["활성인", owner, "Owner", "본인이 로그인해 내 계정 > 로그인 수단에서"],
-      ["비활성인", gone, "Gone", "저절로 돌아오지 않습니다"],
+      ["활성인", owner, "Owner", "connect", `본인이 로그인해 ${CONNECTS}`],
+      ["비활성인", gone, "Gone", "connect", "저절로 돌아오지 않습니다"],
+      ["연결할 수단이 없는 활성", owner, "Owner", "earlier", STUCK],
+      ["로그인할 방법이 없는 활성", owner, "Owner", "none", STUCK],
+      ["연결할 수단이 없는 비활성", gone, "Gone", "earlier", "그때는 다른"],
+      ["로그인할 방법이 없는 비활성", gone, "Gone", "none", NO_WAY],
     ] as const)(
-      "%s 멤버의 회사 계정과 연결이 끊겼으면 그 사람의 줄에 보이고, 누르면 할 일을 말한다",
-      async (_, who, name, says) => {
+      "%s 멤버의 회사 계정과 연결이 끊겼으면 그 사람의 줄에 보이고, 누르면 그 사람이 할 수 있는 일만 말한다",
+      async (_, who, name, way_in, says) => {
         const [row] = memberPage({ items: [who], next_cursor: null }).items;
         const [other] = memberPage({
           items: [who === owner ? gone : owner],
@@ -783,7 +791,7 @@ describe("멤버 화면", () => {
           rows(
             {
               ...(row as MemberRow),
-              company_account: { ...none, unlinked_from: "OneLogin" },
+              company_account: { ...none, unlinked_from: "OneLogin", way_in },
             },
             { ...(other as MemberRow), company_account: none },
           ),
@@ -802,10 +810,47 @@ describe("멤버 화면", () => {
         if (!mark) throw new Error("no mark");
         await user.click(mark);
         await waitFor(() => expect(document.body.textContent).toContain(says));
+        expect(document.body.textContent?.includes(CONNECTS)).toBe(
+          way_in === "connect",
+        );
       },
     );
 
-    const back = { ended_by: "OneLogin", off_at: null, unlinked_from: null };
+    test.each([
+      ["새 회사 계정이 있고 로그인할 방법이 없으면", true, "none", NO_WAY],
+      ["로그인할 방법이 없으면", false, "none", NO_WAY],
+      [
+        "새 회사 계정을 연결할 수단이 없으면",
+        true,
+        "earlier",
+        "전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다",
+      ],
+    ] as const)(
+      "다시 활성화하는 창은 %s 누르기 전에 그것과 지금 되는 길을 말하고, 연결하라고 하지 않는다",
+      async (_, new_account, way_in, says) => {
+        renderAt(
+          "/members",
+          rows(ownerRow, {
+            ...goneRow,
+            company_account: { ...back, new_account, way_in },
+          }),
+        );
+        const user = await setupUser();
+        await choose(user, "Gone", "다시 활성화");
+        const text = (await screen.findByRole("dialog")).textContent ?? "";
+        expect(text).toContain(says);
+        expect(text).toContain("다른 이메일로 초대하세요");
+        expect(text).not.toContain(CONNECTS);
+        expect(text.includes("로그인은 다시 하고")).toBe(way_in !== "none");
+      },
+    );
+
+    const back = {
+      ended_by: "OneLogin",
+      off_at: null,
+      unlinked_from: null,
+      way_in: null,
+    };
     test.each([
       ["있으면", "owner", true, "돌아오는 역할: 오너"],
       ["있고 멤버였으면", "member", true, "돌아오는 역할: 멤버"],
@@ -818,7 +863,11 @@ describe("멤버 화면", () => {
           rows(ownerRow, {
             ...goneRow,
             role,
-            company_account: { ...back, new_account },
+            company_account: {
+              ...back,
+              new_account,
+              way_in: new_account ? "connect" : null,
+            },
           }),
         );
         const user = await setupUser();

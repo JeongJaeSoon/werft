@@ -32,15 +32,26 @@ type Apart =
   | "unnumbered"
   | "sign_in_changed";
 
-/** The sentences for whoever is in them; the same address is named once. */
+/**
+ * The sentences for whoever is in them; the same address is named once. What
+ * to do is `stuck` for those who cannot sign in and connect an account.
+ */
 const apart = (
   facts: Extract<Company, { kind: "company_accounts_off" }>["facts"],
   all: (names: string[]) => string,
-  words: Record<Apart, (who: string) => string>,
+  stuck: string,
+  words: Record<Apart, (who: string, or: (todo: string) => string) => string>,
 ) =>
-  (Object.keys(words) as Apart[]).flatMap((as) =>
-    facts[as].length === 0 ? [] : [words[as](all([...new Set(facts[as])]))],
-  );
+  (Object.keys(words) as Apart[]).flatMap((as) => {
+    const names = [...new Set(facts[as])];
+    const isStuck = (name: string) => facts.stuck.includes(name);
+    const can = names.filter((name) => !isStuck(name));
+    const cannot = names.filter(isStuck);
+    return [
+      ...(can.length === 0 ? [] : [words[as](all(can), (todo) => todo)]),
+      ...(cannot.length === 0 ? [] : [words[as](all(cannot), () => stuck)]),
+    ];
+  });
 
 const MEMBERS = "/members";
 const settings = (providerId: string) =>
@@ -62,6 +73,7 @@ export const COMPANY_WORDS: Readonly<
     }
     const all = (names: string[]) =>
       named(names, ", ", (count) => ` 외 ${count}`);
+    const stuck = `같은 사람이라도 로그인해 ${from} 계정을 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 멤버 화면에서 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.`;
     return {
       title:
         facts.disabled.length > 0
@@ -104,21 +116,21 @@ export const COMPANY_WORDS: Readonly<
           : [
               `${from}에서 비활성화된 계정의 이메일을 쓰는 멤버가 있지만, 같은 사람인지 알 수 없어 아무도 비활성화하지 않았습니다: ${all(facts.held_off)}. 그 멤버와 이어진 계정이 따로 있거나, 이어져 있던 계정이 삭제되었습니다. 같은 사람이 회사를 떠났다면 멤버 화면에서 직접 비활성화하세요.`,
             ]),
-        ...apart(facts, all, {
-          held: (who) =>
-            `${from}에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: ${who}. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 ${from} 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 ${from} 연결이 있으면 먼저 해제해야 합니다.`,
-          unlinked: (who) =>
-            `${from}에서 계정의 번호(externalId)가 바뀌어 멤버와 연결이 끊겼습니다: ${who}. 이제 ${from}에서 이 사람을 비활성화해도 Werft에서는 비활성화되지 않습니다. 회사를 떠난 사람이면 멤버 화면에서 직접 비활성화하세요. 같은 사람이 그대로 쓰면 본인이 로그인해 내 계정의 로그인 수단에서 ${from} 계정을 연결해야 다시 이어집니다. 앞의 ${from} 연결이 있으면 먼저 해제해야 합니다.`,
-          unlinked_off: (who) =>
-            `${from}에서 계정의 번호(externalId)가 바뀌어, 비활성화된 멤버와 연결이 끊겼습니다: ${who}. 이제 ${from}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 멤버 화면에서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 ${from} 계정을 연결하면 이어집니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요.`,
+        ...apart(facts, all, stuck, {
+          held: (who, or) =>
+            `${from}에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: ${who}. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. ${or(`같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 ${from} 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 ${from} 연결이 있으면 먼저 해제해야 합니다.`)}`,
+          unlinked: (who, or) =>
+            `${from}에서 계정의 번호(externalId)가 바뀌어 멤버와 연결이 끊겼습니다: ${who}. 이제 ${from}에서 이 사람을 비활성화해도 Werft에서는 비활성화되지 않습니다. 회사를 떠난 사람이면 멤버 화면에서 직접 비활성화하세요. ${or(`같은 사람이 그대로 쓰면 본인이 로그인해 내 계정의 로그인 수단에서 ${from} 계정을 연결해야 다시 이어집니다. 앞의 ${from} 연결이 있으면 먼저 해제해야 합니다.`)}`,
+          unlinked_off: (who, or) =>
+            `${from}에서 계정의 번호(externalId)가 바뀌어, 비활성화된 멤버와 연결이 끊겼습니다: ${who}. 이제 ${from}에서 계정을 활성화해도 저절로 돌아오지 않습니다. ${or(`같은 사람이면 멤버 화면에서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 ${from} 계정을 연결하면 이어집니다.`)} 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요.`,
           primary_owner: (who) =>
             `${from}의 새 계정이 프라이머리 오너의 것인지 알 수 없어 잇지 않았습니다: ${who}. 새 계정으로는 로그인할 수 없고, ${from}에서 새 계정을 비활성화해도 프라이머리 오너의 로그인은 막히지 않습니다. 전에 연결한 로그인 수단은 그대로 쓸 수 있습니다. 프라이머리 오너가 회사를 떠나면 다른 오너에게 프라이머리 오너를 넘긴 뒤 직접 비활성화하세요.`,
-          renamed: (who) =>
-            `${from}에서 계정이 다시 활성화되었지만 이메일이 비활성화되기 전과 달라, 멤버를 그대로 두었습니다: ${who}. 같은 사람이면 멤버 화면에서 다시 활성화하세요. 로그인만 막혀 있으면 로그인 막은 것을 푸세요. 새 사람이면 전 사람의 계정을 물려주지 말고 ${from}에서 새 계정을 만들어, 새 주소로 초대하세요.`,
-          unnumbered: (who) =>
-            `${from}에서 계정의 번호(externalId)를 보내지 않아 같은 사람의 계정인지 알 수 없습니다: ${who}. 그래서 ${from}에서 계정을 다시 활성화해도 멤버가 저절로 돌아오지 않습니다. 같은 사람이면 ${from} 계정이 활성 상태인지 확인한 뒤, 멤버 화면에서 다시 활성화하세요. 로그인만 막혀 있으면 로그인 막은 것을 푸세요. 그 뒤에도 멤버 화면에 회사 계정과 연결이 끊겼다고 보이면, 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 다음부터 저절로 돌아오게 하려면 ${from}에서 번호를 externalId로 보내도록 설정하세요.`,
-          sign_in_changed: (who) =>
-            `${from}에서 전과 다른 로그인 계정이 이 이메일로 들어오려고 해 막았습니다: ${who}. 멤버를 다시 활성화해도 풀리지 않습니다. 같은 사람이면 비밀번호 같은 다른 방법으로 로그인해, 내 계정의 로그인 수단에서 앞의 ${from} 연결을 해제하고 다시 연결하세요. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요.`,
+          renamed: (who, or) =>
+            `${from}에서 계정이 다시 활성화되었지만 이메일이 비활성화되기 전과 달라, 멤버를 그대로 두었습니다: ${who}. ${or("같은 사람이면 멤버 화면에서 다시 활성화하세요. 로그인만 막혀 있으면 로그인 막은 것을 푸세요.")} 새 사람이면 전 사람의 계정을 물려주지 말고 ${from}에서 새 계정을 만들어, 새 주소로 초대하세요.`,
+          unnumbered: (who, or) =>
+            `${from}에서 계정의 번호(externalId)를 보내지 않아 같은 사람의 계정인지 알 수 없습니다: ${who}. 그래서 ${from}에서 계정을 다시 활성화해도 멤버가 저절로 돌아오지 않습니다. ${or(`같은 사람이면 ${from} 계정이 활성 상태인지 확인한 뒤, 멤버 화면에서 다시 활성화하세요. 로그인만 막혀 있으면 로그인 막은 것을 푸세요. 그 뒤에도 멤버 화면에 회사 계정과 연결이 끊겼다고 보이면, 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다.`)} 다음부터 저절로 돌아오게 하려면 ${from}에서 번호를 externalId로 보내도록 설정하세요.`,
+          sign_in_changed: (who, or) =>
+            `${from}에서 전과 다른 로그인 계정이 이 이메일로 들어오려고 해 막았습니다: ${who}. 멤버를 다시 활성화해도 풀리지 않습니다. ${or(`같은 사람이면 비밀번호 같은 다른 방법으로 로그인해, 내 계정의 로그인 수단에서 앞의 ${from} 연결을 해제하고 다시 연결하세요.`)} 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요.`,
         }),
       ].join(" "),
       link: "멤버 열기",
@@ -138,6 +150,7 @@ export const COMPANY_WORDS: Readonly<
     }
     const all = (names: string[]) =>
       named(names, ", ", (count) => ` and ${count} more`);
+    const stuck = `Even if it is the same person, they have no other way to log in and connect their ${from} account. If the way they logged in before no longer works, re-enabling them on the members screen does not let them in either. In that case, invite another email address of theirs; they start as a new member.`;
     return {
       title:
         facts.disabled.length > 0
@@ -182,21 +195,21 @@ export const COMPANY_WORDS: Readonly<
           : [
               `A member has the email of an account that was deactivated in ${from}, but Werft could not tell if it is the same person, so nobody was disabled: ${all(facts.held_off)}. That member has another account there, or the one they had was deleted. If the same person left the company, disable them on the members screen.`,
             ]),
-        ...apart(facts, all, {
-          held: (who) =>
-            `Another ${from} account now uses an email that stays with the Werft account of the person who had it before: ${who}. A new person cannot join with this address. For a new person, get them another address at your company and invite that one. For the same person, re-enable them on the members screen if they are disabled. They have to connect the new ${from} account themselves: log in the way they did before and open Sign-in methods in My account. An earlier ${from} connection has to be disconnected first.`,
-          unlinked: (who) =>
-            `An account was given another ID (externalId) in ${from} and is no longer linked to its member: ${who}. Deactivating this person in ${from} no longer disables them in Werft. If they left the company, disable them on the members screen. If the same person still uses it, they link it again by logging in and connecting their ${from} account under Sign-in methods in My account. An earlier ${from} connection has to be disconnected first.`,
-          unlinked_off: (who) =>
-            `An account was given another ID (externalId) in ${from} and is no longer linked to its disabled member: ${who}. Activating it in ${from} no longer brings them back. For the same person, re-enable them on the members screen. They then link it by logging in the way they did before and connecting their ${from} account under Sign-in methods in My account. For a new person, get them another address at your company and invite that one.`,
+        ...apart(facts, all, stuck, {
+          held: (who, or) =>
+            `Another ${from} account now uses an email that stays with the Werft account of the person who had it before: ${who}. A new person cannot join with this address. For a new person, get them another address at your company and invite that one. ${or(`For the same person, re-enable them on the members screen if they are disabled. They have to connect the new ${from} account themselves: log in the way they did before and open Sign-in methods in My account. An earlier ${from} connection has to be disconnected first.`)}`,
+          unlinked: (who, or) =>
+            `An account was given another ID (externalId) in ${from} and is no longer linked to its member: ${who}. Deactivating this person in ${from} no longer disables them in Werft. If they left the company, disable them on the members screen. ${or(`If the same person still uses it, they link it again by logging in and connecting their ${from} account under Sign-in methods in My account. An earlier ${from} connection has to be disconnected first.`)}`,
+          unlinked_off: (who, or) =>
+            `An account was given another ID (externalId) in ${from} and is no longer linked to its disabled member: ${who}. Activating it in ${from} no longer brings them back. ${or(`For the same person, re-enable them on the members screen. They then link it by logging in the way they did before and connecting their ${from} account under Sign-in methods in My account.`)} For a new person, get them another address at your company and invite that one.`,
           primary_owner: (who) =>
             `Werft could not tell if a new ${from} account is the primary owner's, so it was not linked: ${who}. Nobody can log in with the new account, and deactivating it in ${from} does not block the primary owner's login. Sign-in methods they connected before still work. If the primary owner leaves the company, hand the role over to another owner, then disable them yourself.`,
-          renamed: (who) =>
-            `An account was activated again in ${from}, but with another email than it had when it was deactivated, so the member stays as they are: ${who}. For the same person, re-enable them on the members screen, or unblock their login if only that is blocked. For a new person, do not pass the earlier account on: create a new one in ${from} and invite its address.`,
-          unnumbered: (who) =>
-            `${from} did not send an ID (externalId) for an account, so Werft cannot tell if it is the same person's: ${who}. That is why activating it again in ${from} does not bring the member back. For the same person, check that the ${from} account is active, then re-enable them on the members screen, or unblock their login if only that is blocked. If the members screen still says their company account is not linked, they have to log in the way they did before and connect it under Sign-in methods in My account. To have members come back by themselves from now on, set ${from} to send an ID as externalId.`,
-          sign_in_changed: (who) =>
-            `Another ${from} sign-in account than before tried to log in with this email and was refused: ${who}. Re-enabling the member does not change that. If it is the same person, they log in another way, such as with a password, then disconnect ${from} under Sign-in methods in My account and connect it again. For a new person, get them another address at your company and invite that one.`,
+          renamed: (who, or) =>
+            `An account was activated again in ${from}, but with another email than it had when it was deactivated, so the member stays as they are: ${who}. ${or("For the same person, re-enable them on the members screen, or unblock their login if only that is blocked.")} For a new person, do not pass the earlier account on: create a new one in ${from} and invite its address.`,
+          unnumbered: (who, or) =>
+            `${from} did not send an ID (externalId) for an account, so Werft cannot tell if it is the same person's: ${who}. That is why activating it again in ${from} does not bring the member back. ${or(`For the same person, check that the ${from} account is active, then re-enable them on the members screen, or unblock their login if only that is blocked. If the members screen still says their company account is not linked, they have to log in the way they did before and connect it under Sign-in methods in My account.`)} To have members come back by themselves from now on, set ${from} to send an ID as externalId.`,
+          sign_in_changed: (who, or) =>
+            `Another ${from} sign-in account than before tried to log in with this email and was refused: ${who}. Re-enabling the member does not change that. ${or(`If it is the same person, they log in another way, such as with a password, then disconnect ${from} under Sign-in methods in My account and connect it again.`)} For a new person, get them another address at your company and invite that one.`,
         }),
       ].join(" "),
       link: "Open members",
@@ -216,6 +229,7 @@ export const COMPANY_WORDS: Readonly<
     }
     const all = (names: string[]) =>
       named(names, "、", (count) => `、ほか ${count}`);
+    const stuck = `同じ人であっても、ログインして ${from} のアカウントを連携できる別の方法がありません。以前の方法でログインできない場合は、メンバー画面で再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。`;
     return {
       title:
         facts.disabled.length > 0
@@ -258,21 +272,21 @@ export const COMPANY_WORDS: Readonly<
           : [
               `${from} で無効化されたアカウントのメールアドレスを使うメンバーがいますが、同じ人か確認できないため、誰も無効化していません: ${all(facts.held_off)}。そのメンバーに対応付いたアカウントが別にあるか、対応付いていたアカウントが削除されています。同じ人が退職した場合は、メンバー画面で無効化してください。`,
             ]),
-        ...apart(facts, all, {
-          held: (who) =>
-            `${from} で別のアカウントが使っているメールアドレスが、以前使っていた人の Werft アカウントに残っています: ${who}。新しい人は、このアドレスでは参加できません。新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。同じ人の場合は、無効な状態であればメンバー画面で再有効化してください。新しい ${from} のアカウントは、本人が以前の方法でログインし、アカウント画面のログイン方法で連携する必要があります。以前の ${from} の連携がある場合は、先に解除する必要があります。`,
-          unlinked: (who) =>
-            `${from} でアカウントの番号（externalId）が変わり、メンバーとの対応付けが外れました: ${who}。今後 ${from} でこの人を無効化しても、Werft では無効化されません。退職した人の場合は、メンバー画面で無効化してください。同じ人が使い続ける場合は、本人がログインし、アカウント画面のログイン方法で ${from} のアカウントを連携すると再び対応付きます。以前の ${from} の連携がある場合は、先に解除する必要があります。`,
-          unlinked_off: (who) =>
-            `${from} でアカウントの番号（externalId）が変わり、無効化されたメンバーとの対応付けが外れました: ${who}。今後 ${from} でアカウントを有効にしても、自動では戻りません。同じ人の場合は、メンバー画面で再有効化してください。そのあと本人が以前の方法でログインし、アカウント画面のログイン方法で ${from} のアカウントを連携すると対応付きます。新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。`,
+        ...apart(facts, all, stuck, {
+          held: (who, or) =>
+            `${from} で別のアカウントが使っているメールアドレスが、以前使っていた人の Werft アカウントに残っています: ${who}。新しい人は、このアドレスでは参加できません。新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。${or(`同じ人の場合は、無効な状態であればメンバー画面で再有効化してください。新しい ${from} のアカウントは、本人が以前の方法でログインし、アカウント画面のログイン方法で連携する必要があります。以前の ${from} の連携がある場合は、先に解除する必要があります。`)}`,
+          unlinked: (who, or) =>
+            `${from} でアカウントの番号（externalId）が変わり、メンバーとの対応付けが外れました: ${who}。今後 ${from} でこの人を無効化しても、Werft では無効化されません。退職した人の場合は、メンバー画面で無効化してください。${or(`同じ人が使い続ける場合は、本人がログインし、アカウント画面のログイン方法で ${from} のアカウントを連携すると再び対応付きます。以前の ${from} の連携がある場合は、先に解除する必要があります。`)}`,
+          unlinked_off: (who, or) =>
+            `${from} でアカウントの番号（externalId）が変わり、無効化されたメンバーとの対応付けが外れました: ${who}。今後 ${from} でアカウントを有効にしても、自動では戻りません。${or(`同じ人の場合は、メンバー画面で再有効化してください。そのあと本人が以前の方法でログインし、アカウント画面のログイン方法で ${from} のアカウントを連携すると対応付きます。`)}新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。`,
           primary_owner: (who) =>
             `${from} の新しいアカウントがプライマリーオーナーのものか確認できないため、対応付けていません: ${who}。新しいアカウントではログインできず、${from} で新しいアカウントを無効化してもプライマリーオーナーのログインは停止されません。以前に連携したログイン方法はそのまま使えます。プライマリーオーナーが退職する場合は、ほかのオーナーにプライマリーオーナーを引き継いでから、無効化してください。`,
-          renamed: (who) =>
-            `${from} でアカウントが再び有効になりましたが、メールアドレスが無効化される前と違うため、メンバーはそのままにしました: ${who}。同じ人の場合は、メンバー画面で再有効化してください。ログインだけが停止されている場合は、停止を解除してください。新しい人の場合は、以前の人のアカウントを引き継がせず、${from} で新しいアカウントを作り、そのアドレスを招待してください。`,
-          unnumbered: (who) =>
-            `${from} からアカウントの番号（externalId）が送られていないため、同じ人のアカウントか確認できません: ${who}。そのため、${from} でアカウントを再び有効にしても、メンバーは自動では戻りません。同じ人の場合は、${from} のアカウントが有効か確認してから、メンバー画面で再有効化してください。ログインだけが停止されている場合は、停止を解除してください。そのあともメンバー画面に会社アカウントとの対応付けなしと表示される場合は、本人が以前の方法でログインし、アカウント画面のログイン方法で連携する必要があります。今後自動で戻るようにするには、${from} で番号を externalId として送るよう設定してください。`,
-          sign_in_changed: (who) =>
-            `${from} で以前とは別のログインアカウントがこのメールアドレスでログインしようとしたため、拒否しました: ${who}。メンバーを再有効化しても解消しません。同じ人の場合は、パスワードなど別の方法でログインし、アカウント画面のログイン方法で以前の ${from} の連携を解除してから、もう一度連携してください。新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。`,
+          renamed: (who, or) =>
+            `${from} でアカウントが再び有効になりましたが、メールアドレスが無効化される前と違うため、メンバーはそのままにしました: ${who}。${or("同じ人の場合は、メンバー画面で再有効化してください。ログインだけが停止されている場合は、停止を解除してください。")}新しい人の場合は、以前の人のアカウントを引き継がせず、${from} で新しいアカウントを作り、そのアドレスを招待してください。`,
+          unnumbered: (who, or) =>
+            `${from} からアカウントの番号（externalId）が送られていないため、同じ人のアカウントか確認できません: ${who}。そのため、${from} でアカウントを再び有効にしても、メンバーは自動では戻りません。${or(`同じ人の場合は、${from} のアカウントが有効か確認してから、メンバー画面で再有効化してください。ログインだけが停止されている場合は、停止を解除してください。そのあともメンバー画面に会社アカウントとの対応付けなしと表示される場合は、本人が以前の方法でログインし、アカウント画面のログイン方法で連携する必要があります。`)}今後自動で戻るようにするには、${from} で番号を externalId として送るよう設定してください。`,
+          sign_in_changed: (who, or) =>
+            `${from} で以前とは別のログインアカウントがこのメールアドレスでログインしようとしたため、拒否しました: ${who}。メンバーを再有効化しても解消しません。${or(`同じ人の場合は、パスワードなど別の方法でログインし、アカウント画面のログイン方法で以前の ${from} の連携を解除してから、もう一度連携してください。`)}新しい人の場合は、会社で別のアドレスを発行し、そのアドレスを招待してください。`,
         }),
       ].join(""),
       link: "メンバーを開く",

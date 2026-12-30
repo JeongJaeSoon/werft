@@ -72,6 +72,11 @@ export type MemberNotice =
         unnumbered: string[];
         /** Addresses whose own account signs in by another id than before. */
         sign_in_changed: string[];
+        /**
+         * Those of the addresses above whose member has no way to sign in and
+         * connect the account, and may have none to sign in at all.
+         */
+        stuck: string[];
         /** The pending invites that ended with those disabled. */
         invites: number;
         /** The agents left with no active manager. */

@@ -505,6 +505,15 @@ export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
  */
 export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
+/**
+ * What a member can do about a company account that is not known to be theirs,
+ * once they are on: sign in some other way and `connect` it, sign in by what
+ * they have at most and connect nothing (`earlier`), or `none`: nothing they
+ * have lets them in.
+ */
+export const WAY_BACK_IN_VALUES = ["connect", "earlier", "none"] as const;
+export type WayBackIn = (typeof WAY_BACK_IN_VALUES)[number];
+
 export const memberViewSchema = z
   .object({
     user_id: userIdSchema,
@@ -619,6 +628,10 @@ export const memberRowSchema = memberViewSchema
         unlinked_from: z.string().nullable().meta({
           description:
             "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
+        }),
+        way_in: z.enum(WAY_BACK_IN_VALUES).nullable().meta({
+          description:
+            "What the member can do about an account that is not known to be theirs, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when there is no such account, unless they are disabled and have no way to sign in.",
         }),
       })
       .strict()

@@ -81,6 +81,14 @@ export const loginDirectoryKo = {
     "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 계속 쓰는 사람이면 본인이 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다. 앞의 {provider} 연결이 있으면 먼저 해제하세요.",
   "members.companyAccount.apartOff":
     "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 여기서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다.",
+  "members.companyAccount.apartInStuck":
+    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 이 사람에게는 로그인해 {provider} 계정을 연결할 수 있는 다른 수단이 없습니다.",
+  "members.companyAccount.apartStaysOff":
+    "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다.",
+  "members.companyAccount.noWayIn":
+    "이 사람은 다시 활성화해도 로그인할 방법이 없습니다. 쓸 수 있는 비밀번호도, 연결해 둔 다른 로그인 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+  "members.companyAccount.onlyEarlier":
+    "이 이메일의 새 회사 계정은 이어지지 않고, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.notLinked":
     "이 이메일의 다른 회사 계정이 있지만 같은 사람의 것인지 알 수 없어 이어지지 않습니다. 활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 연결해야 합니다.",
   "members.companyAccount.ok": "확인",
@@ -161,6 +169,14 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
     "Google did not answer. Connect again in a moment.",
   "members.companyAccount.from": "Deactivated in {provider}",
   "members.companyAccount.title": "Reactivate the account in {provider} first",
+  "members.companyAccount.apartInStuck":
+    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here. They have no other way to log in and connect their {provider} account.",
+  "members.companyAccount.apartStaysOff":
+    "Activating the account in {provider} does not bring them back.",
+  "members.companyAccount.noWayIn":
+    "Even once re-enabled, this person has no way to log in: no password they can use and no other sign-in method connected. To let them in, invite another email address of theirs. They start as a new member.",
+  "members.companyAccount.onlyEarlier":
+    "The new company account with this email is not linked, and this person has no other way to log in and connect it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, invite another email address of theirs. They start as a new member.",
   "members.companyAccount.notLinked":
     "Another company account has this email, but it may be someone else's, so it is not linked. Once re-enabled, they have to log in the way they did before and connect it under My account > Sign-in methods.",
   "members.companyAccount.why":
@@ -249,6 +265,14 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
     "Google から応答がありませんでした。しばらくしてからもう一度接続してください。",
   "members.companyAccount.from": "{provider} で無効",
   "members.companyAccount.title": "先に {provider} で有効にしてください",
+  "members.companyAccount.apartInStuck":
+    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。この人には、ログインして {provider} のアカウントを連携できる別の方法がありません。",
+  "members.companyAccount.apartStaysOff":
+    "{provider} でアカウントを有効にしても、自動では元に戻りません。",
+  "members.companyAccount.noWayIn":
+    "この人は、再有効化してもログインする方法がありません。使えるパスワードも、連携済みの別のログイン方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+  "members.companyAccount.onlyEarlier":
+    "このメールアドレスの新しい会社アカウントは対応付かず、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
   "members.companyAccount.notLinked":
     "このメールアドレスの別の会社アカウントがありますが、同じ人のものか確認できないため対応付きません。再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法で連携する必要があります。",
   "members.companyAccount.why":

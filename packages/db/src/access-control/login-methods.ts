@@ -43,6 +43,7 @@ import {
   reauthMethod,
   reauthReceiptId,
 } from "./reauth.ts";
+import { standingOf } from "./sign-in-ways.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -225,6 +226,7 @@ async function listLoginMethods(
     .select({
       ...getTableColumns(loginMethods),
       confirmed: confirmsPerson(db),
+      standing: standingOf,
       current: sql<boolean>`${webSessions.id} IS NOT NULL`,
     })
     .from(loginMethods)
@@ -274,7 +276,8 @@ async function listLoginMethods(
         emailAtLink: row.emailAtLink,
         createdAt: row.createdAt,
         lastLoginAt: row.lastLoginAt,
-        usable: usable(row, hasPassword, enabledIssuers),
+        usable:
+          row.standing !== "gone" && usable(row, hasPassword, enabledIssuers),
         confirmed: row.confirmed,
         current: row.current,
         photoSource: row.id === photo?.loginMethodId,
@@ -332,6 +335,7 @@ async function unlinkLoginMethod(
         kind: loginMethods.kind,
         issuer: loginMethods.issuer,
         confirmed: confirmsPerson(tx),
+        standing: standingOf,
       })
       .from(loginMethods)
       .where(
@@ -358,6 +362,8 @@ async function unlinkLoginMethod(
     const left = methods.filter(
       (method) =>
         method.id !== target.id &&
+        // One that may be gone is no way to leave somebody with.
+        method.standing === "works" &&
         usable(
           method,
           user.passwordHash !== null && passwordOpenTo(settings, input.userId),

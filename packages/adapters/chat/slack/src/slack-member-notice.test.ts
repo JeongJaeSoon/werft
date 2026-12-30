@@ -108,6 +108,7 @@ const NO_ACCOUNTS: Extract<
   renamed: [],
   unnumbered: [],
   sign_in_changed: [],
+  stuck: [],
   invites: 0,
   agents: [],
 };
@@ -589,6 +590,51 @@ describe("what a notice says", () => {
         expect(text).toContain(words[at] ?? "");
         expect(text).toContain("kim@example.invalid");
       }
+    }
+  });
+
+  test("whoever has no way to log in and connect the account is not told to, and the others in the message are", () => {
+    const connects = {
+      ko: /본인이 .*로그인|같은 사람이면/,
+      en: /log in the way they did|logging in|For the same person|If it is the same person/,
+      ja: /本人が|同じ人の場合は/,
+    };
+    const instead = {
+      ko: "다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+      en: "does not let them in either. In that case, invite another email address of theirs; they start as a new member.",
+      ja: "再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      for (const as of [
+        "held",
+        "unlinked",
+        "unlinked_off",
+        "renamed",
+        "unnumbered",
+        "sign_in_changed",
+      ] as const) {
+        const alone = toldOf([as, "stuck"], locale);
+        expect(alone).toContain("kim@example.invalid");
+        expect(alone).toContain(instead[locale]);
+        expect(alone).not.toMatch(connects[locale]);
+        expect(toldOf([as], locale)).not.toContain(instead[locale]);
+      }
+      const both = message(
+        {
+          kind: "company_accounts_off",
+          facts: {
+            ...NO_ACCOUNTS,
+            held: ["kim@example.invalid", "lee@example.invalid"],
+            stuck: ["lee@example.invalid"],
+          },
+        },
+        locale,
+      ).text;
+      const [kim = "", lee = ""] = both.split("lee@example.invalid");
+      expect(kim).toMatch(connects[locale]);
+      expect(kim).not.toContain(instead[locale]);
+      expect(lee).toContain(instead[locale]);
+      expect(lee).not.toMatch(connects[locale]);
     }
   });
 

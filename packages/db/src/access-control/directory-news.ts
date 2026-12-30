@@ -43,6 +43,7 @@ import {
 import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
+import { waysBackIn } from "./sign-in-ways.ts";
 import { linkedAgain, unlinked, unlinkedAtOnce } from "./unlinked-members.ts";
 
 // What a provider says of an account is kept first (`active`), and acted on
@@ -68,6 +69,8 @@ export type DirectoryNewsParts = AccessEndsParts & {
     tx: Database,
     news: { workspaceId: string; providerId: string; account: string },
     as: HeldAs | "primary_owner",
+    /** They have no way to sign in and connect it. */
+    stuck: boolean,
   ): Promise<boolean>;
 };
 
@@ -125,10 +128,16 @@ export async function tellOfHeldAddress(
     as !== "sign_in_changed" &&
     !STAYED_OFF.has(as) &&
     (await isPrimaryOwner(tx, userId, null));
+  const { providerId } = news;
+  const off = !(await isIn(tx, userId));
+  const way = (await waysBackIn(tx, [{ userId, off }], providerId)).get(userId);
   const told = await parts.tellOwnersOfHeldAddress(
     tx,
     news,
     primary ? "primary_owner" : as,
+    // The account of one renamed is theirs once they are on: nothing is to be
+    // connected.
+    as === "renamed" ? way === "none" : way !== "connect",
   );
   if (!told) await addressSettled(tx, userId);
 }
@@ -449,7 +458,7 @@ async function find(
     } else if (!row.active) {
       // Asks them to turn the member off, who may be already.
       if (await isPrimaryOwner(tx, userId, null)) {
-        await parts.tellOwnersOfHeldAddress(tx, news, "primary_owner");
+        await parts.tellOwnersOfHeldAddress(tx, news, "primary_owner", false);
       } else if (await isIn(tx, userId)) {
         await parts.tellOwnersOfUnmatched(tx, news, "held_off");
       }

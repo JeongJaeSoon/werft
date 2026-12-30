@@ -80,6 +80,7 @@ import {
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
+import { waysBackIn } from "./sign-in-ways.ts";
 import { unlinkedFrom } from "./unlinked-members.ts";
 import { lockManager } from "./workspace-settings.ts";
 
@@ -775,6 +776,15 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             .innerJoin(users, eq(users.id, memberships.userId))
             .where(matching),
         ]);
+      const backIn = await waysBackIn(
+        db,
+        page.flatMap(({ userId, ...row }) => {
+          const off = Boolean(
+            row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
+          );
+          return off || apart.has(userId) ? [{ userId, off }] : [];
+        }),
+      );
       return {
         items: page.map(
           ({
@@ -794,6 +804,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             offAtProvider: off.get(row.userId) ?? null,
             newCompanyAccount: anew.has(row.userId),
             unlinkedFromProvider: apart.get(row.userId) ?? null,
+            wayBackIn: backIn.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],

@@ -142,7 +142,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Over the API, send `current_password` to `POST /v1/auth/me/login-methods/{provider_id}/link/start` if you have a password. If not, send `POST /v1/auth/me/reauth/start` with `action.kind` set to `link_login_method`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
-- You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
+- You cannot unlink your last usable sign-in method. These do not count: a disabled provider, a password that cannot be used because password sign-in is closed, and an account that was deactivated or deleted at a provider with [automatic deactivation](#auto-deactivation) on. After a company account is no longer linked, a method counts once you have logged in with it again. Unlinking ends all sessions created with that method.
 - Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. A session signed in with Google shows a note to ask for a link instead of **Create**. The operator makes that link with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and the owner opens it to create a password.
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
@@ -243,7 +243,21 @@ Turning automatic deactivation off, making a new token, or disabling or deleting
 - A company account found by its email alone while they were disabled is not linked once they are re-enabled either.
 - They connect the new account themselves. They log in the way they did before, such as with a password, and choose **Connect** under **My account > Sign-in methods**. An earlier connection to this provider has to be disconnected first. From then on they can log in with the new account, and about a minute later it is matched to them again. At a provider where the ID in the login (`sub`, or `oid` for Entra ID) is not the `externalId` on its list, it is matched by having the same email instead.
 - Until they connect it, a first login with the same email at another provider does not work either. Turning automatic deactivation or the provider off or on again does not change this.
-- They need another way to log in to connect it. Someone without a password must have connected another provider before.
+- To connect it, they have to be able to log in some other way than with the new account: with a password they can use, or with another provider they connected before.
+
+##### Who cannot connect it [#no-way-in]
+
+Once their earlier company account is gone, the people below have no way to log in, even after an owner re-enables them. Owners are told so in the **Re-enable** confirmation, in the explanation of **Company account not linked**, and in the Slack notice.
+
+- Someone with neither a password nor another provider connected.
+- On an installation with [password sign-in closed](#10-비밀번호-로그인-닫기와-비상-관리자), someone with no other provider connected, even if they have a password. The primary owner can still log in with theirs.
+
+This is what you can do today:
+
+- **Invite another email address.** They accept by logging in with the new company account, which is matched to them from then on. While password sign-in is open, they can also accept by creating a password. They start as a new member: the earlier Werft account, its role and its sessions do not come over. A company account that was found by its email alone while they were disabled can accept only after an owner has chosen **Re-enable** for the earlier member. Once they are in, disable the earlier member.
+- **Open password sign-in for a while, for someone who has a password.** Once the primary owner [opens it again](#되돌리기), they log in with their password and connect the new account. Close it afterwards.
+- **Ask the server operator, for an owner.** While password sign-in is open, the operator can give an active owner a link from [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) to create a password, even if they never had one.
+- A member without a password has no way back to their earlier Werft account. The password reset link an owner can give is only for someone who has a password.
 
 **Changing the ID (`externalId`) mapping after you turned it on**
 

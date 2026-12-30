@@ -4,6 +4,7 @@ import type {
   NewSessionShareScope,
   UserLocale,
   ViewMark,
+  WayBackIn,
   WebSessionId,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -477,6 +478,8 @@ export type MemberRowRecord = MemberRecord & {
   newCompanyAccount: boolean;
   /** The followed provider whose account of theirs came apart, by name. */
   unlinkedFromProvider: string | null;
+  /** What they can do about such an account once they are on. */
+  wayBackIn: WayBackIn | null;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
