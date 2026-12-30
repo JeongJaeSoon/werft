@@ -34,7 +34,7 @@ import {
   type SpecSource,
   specSourceSchema,
 } from "@werft-ai/contracts";
-import { SESSION_DEFER_REASON_SQL } from "@werft-ai/db";
+import { LOST_VERSION, SESSION_DEFER_REASON_SQL } from "@werft-ai/db";
 import {
   connectionModels,
   connectionOf,
@@ -151,7 +151,7 @@ export type Codecs = Readonly<Record<string, CheckpointCodec>>;
 export class CheckpointPinError extends Error {
   constructor(readonly problems: readonly string[]) {
     super(
-      `${problems.length} checkpoint object problem(s):\n  ${problems.join("\n  ")}`,
+      `${problems.length} problem(s) with files in the object store:\n  ${problems.join("\n  ")}`,
     );
     this.name = "CheckpointPinError";
   }
@@ -743,7 +743,9 @@ function checkManifestKeysArePrivate(
   }
 }
 
-async function readIfPresent(path: string): Promise<Uint8Array | undefined> {
+export async function readIfPresent(
+  path: string,
+): Promise<Uint8Array | undefined> {
   try {
     return new Uint8Array(await readFile(path));
   } catch (error) {
@@ -919,10 +921,10 @@ export async function planRepin(input: {
     let version: string | undefined;
     const head = await objects.head(ref.key);
     if (head === undefined) {
-      problems.push(`${owner}: ${ref.key} is not in the restored bucket`);
+      problems.push(`${owner}: ${ref.key} is not in the bucket`);
     } else if (head.version === undefined) {
       problems.push(
-        `${owner}: ${ref.key} has no version in the restored bucket; it needs versioning and Object Lock`,
+        `${owner}: ${ref.key} has no version in the bucket; it needs versioning and Object Lock`,
       );
     } else {
       const bytes = await objects.get(ref.key, head.version);
@@ -1049,7 +1051,7 @@ export async function planRepin(input: {
             : await objects.get(row.manifestRef, existing.version);
         if (written === undefined || sha256Hex(written) !== sealed.sha256) {
           problems.push(
-            `${owner}: ${row.manifestRef} already exists in the restored bucket; the re-pinned manifest must be its first write`,
+            `${owner}: ${row.manifestRef} already exists in the bucket; the re-pinned manifest must be its first write`,
           );
           continue;
         }
@@ -1226,18 +1228,25 @@ export type ArchiveRow = {
   readonly versionId: string;
   readonly sha256: string;
   readonly bytes: number;
+  /** The UTC day of its calls, or of its last event. */
+  readonly day: string;
+  /** How many calls or events it holds. */
+  readonly count: number;
 };
 
+/** Without the files given up as lost: there is nothing of them to pin. */
 export const SESSION_ARCHIVE_ROWS_SQL = `SELECT 'session_event_archives' AS "table",
        session_id AS "sessionId", object_key AS "objectKey",
-       version_id AS "versionId", sha256, bytes::float8 AS bytes
-     FROM session_event_archives ORDER BY session_id, from_id`;
+       version_id AS "versionId", sha256, bytes::float8 AS bytes,
+       to_char(last_occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, event_count AS count
+     FROM session_event_archives WHERE version_id <> '${LOST_VERSION}' ORDER BY session_id, from_id`;
 
 /** Run where the table is: an upgrade captures the release before's database. */
 export const MODEL_CALL_ARCHIVE_ROWS_SQL = `SELECT 'model_call_archives' AS "table",
        NULL AS "sessionId", object_key AS "objectKey",
-       version_id AS "versionId", sha256, bytes::float8 AS bytes
-     FROM model_call_archives ORDER BY workspace_id, day, part`;
+       version_id AS "versionId", sha256, bytes::float8 AS bytes,
+       day::text AS day, call_count AS count
+     FROM model_call_archives WHERE version_id <> '${LOST_VERSION}' ORDER BY workspace_id, day, part`;
 
 /** Parameters: the new version, then the row's key and version. */
 export const repinArchiveSql = ({ table }: ArchiveRow) =>
@@ -1298,7 +1307,7 @@ export async function planArchiveRepin(input: {
     const head = await input.objects.head(row.objectKey);
     if (head?.version === undefined) {
       problems.push(
-        `${archiveLabel(row)}: ${row.objectKey} ${head === undefined ? "is not in the restored bucket" : "has no version in the restored bucket"}`,
+        `${archiveLabel(row)}: ${row.objectKey} ${head === undefined ? "is not in the bucket" : "has no version in the bucket"}`,
       );
       continue;
     }

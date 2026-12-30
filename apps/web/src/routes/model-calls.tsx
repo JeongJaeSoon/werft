@@ -113,6 +113,12 @@ const NO_RANGE = { from: undefined, to: undefined };
 const isOverADay = (error: Error) =>
   error instanceof ApiError && reasonCode(error) === "moved_calls_over_a_day";
 
+/** The day whose calls the server's file storage lost, when it says so. */
+const lostDay = (error: Error) =>
+  error instanceof ApiError && reasonCode(error) === "archived_calls_lost"
+    ? (error.details as { day: string }).day
+    : undefined;
+
 function fileAddress(query: Record<string, string | readonly string[]>) {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
@@ -360,12 +366,15 @@ export function OperationsModelCallsScreen() {
 
   const overADay = shown.error && isOverADay(shown.error) && shown.error;
   const folded = isFolded || Boolean(overADay);
-  const failure = (error: Error, retry: () => unknown) =>
-    isOverADay(error) ? (
-      <EmptyState size="sm" title={m.oneDayOnly} />
-    ) : (
+  const failure = (error: Error, retry: () => unknown) => {
+    if (isOverADay(error)) return <EmptyState size="sm" title={m.oneDayOnly} />;
+    const lost = lostDay(error);
+    return lost === undefined ? (
       <LoadFailure error={error} onRetry={() => void retry()} />
+    ) : (
+      <EmptyState size="sm" title={m.dayLost(lost)} />
     );
+  };
   const empty = (
     title: string,
     action?: { words: string; go: () => void },
@@ -795,6 +804,7 @@ function OpenCall({
   const { data, error, refetch } = detail;
   const agent = data?.call.agent_id;
   const none = error instanceof ApiError && error.status === 404;
+  const lost = error ? lostDay(error) : undefined;
   return (
     <CallDetail
       open={call !== undefined}
@@ -807,6 +817,8 @@ function OpenCall({
             title={m.noneWithNumber}
             description={m.noneWithNumberNote}
           />
+        ) : lost ? (
+          <EmptyState size="sm" title={m.dayLost(lost)} />
         ) : error ? (
           <LoadFailure error={error} onRetry={() => void refetch()} />
         ) : undefined
