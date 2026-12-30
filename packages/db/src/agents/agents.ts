@@ -838,9 +838,9 @@ export function createPostgresAgentStore(
         const locked = await lockAgentToChange(tx, input, input.agentId);
         if ("outcome" in locked) return locked;
         const { agent } = locked;
-        // Before any write: a request that left values out was built from an
-        // agent that has since moved.
-        const basedOn = input.behavior?.basedOn;
+        // Before any write: the request was built from an agent that has since
+        // moved.
+        const { basedOn } = input;
         if (
           basedOn !== undefined &&
           (agent.behaviorRevision !== basedOn.behaviorRevision ||

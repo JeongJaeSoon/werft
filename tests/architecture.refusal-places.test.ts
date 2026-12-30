@@ -27,6 +27,7 @@ const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/components/change-managing-team.tsx": { count: 1, why: READ },
   "apps/web/src/components/load-failure.tsx": { count: 2, why: READ },
   "apps/web/src/components/paged-list-footer.tsx": { count: 1, why: READ },
+  "apps/web/src/components/settings-conflict.tsx": { count: 1, why: IN_PLACE },
   "apps/web/src/components/toast.tsx": {
     count: 2,
     why: "where a note goes once its button is gone",

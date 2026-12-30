@@ -14,6 +14,7 @@ import {
   type SessionCatalog,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -100,19 +101,21 @@ integration("a card save releases on PostgreSQL", () => {
   function service(
     releaseInstructions?: ReleaseInstructionsSource,
   ): AgentService {
-    return createAgentService({
-      ...(releaseInstructions === undefined ? {} : { releaseInstructions }),
-      authorization: createAuthorizationPolicy({
-        identity: createDatabaseIdentityReader(db),
+    return savesWhatItSees(
+      createAgentService({
+        ...(releaseInstructions === undefined ? {} : { releaseInstructions }),
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+        }),
+        store: store(),
+        catalog: CATALOG,
+        repositoryCeiling: async () => ({
+          repository_ids: ["app"],
+          github_app_repositories: "listed",
+        }),
+        runtimes: TEST_RUNTIMES,
       }),
-      store: store(),
-      catalog: CATALOG,
-      repositoryCeiling: async () => ({
-        repository_ids: ["app"],
-        github_app_repositories: "listed",
-      }),
-      runtimes: TEST_RUNTIMES,
-    });
+    );
   }
 
   async function owner(): Promise<Caller> {
@@ -513,33 +516,40 @@ integration("a card save releases on PostgreSQL", () => {
     );
   });
 
-  test("of two concurrent different saves the revision check lets one finish; the active release is the last one judged", async () => {
+  test("of two concurrent saves made to the same agent as seen, one is applied and the other refused", async () => {
     const caller = await owner();
     const agentsService = service();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const results = await Promise.all([
-      agentsService.updateAgent(caller, made.agent.id, { card: card("X") }),
-      agentsService.updateAgent(caller, made.agent.id, { card: card("Y") }),
-    ]);
-    const statuses = results.map((r) => r.settings_save.status).sort();
-    // Each is applied, or replaced by the other: never both left pending.
-    expect(statuses.every((s) => s === "applied" || s === "superseded")).toBe(
-      true,
+    const expected_revisions = {
+      behavior_revision: made.behavior_revision,
+      activation_revision: made.agent.activation_revision,
+    };
+    const tags = ["X", "Y"];
+    const results = await Promise.allSettled(
+      tags.map((tag) =>
+        agentsService.updateAgent(caller, made.agent.id, {
+          card: card(tag),
+          expected_revisions,
+        }),
+      ),
     );
-    expect(statuses).toContain("applied");
+    expect(results.map((r) => r.status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    const refused = results.find((r) => r.status === "rejected");
+    expect(refused?.reason).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "settings_changed" },
+    });
     const now = await agentsService.getAgent(caller, made.agent.id);
     expect(now.draft).toBeNull();
     const activeCard = now.versions.find(
       (v) => v.id === now.active_settings?.version_id,
     )?.card;
-    const tagOf = (c: typeof activeCard) => c?.rules[0]?.text ?? "";
-    const lastJudged = now.versions
-      .filter((v) => ["X", "Y"].includes(tagOf(v.card)))
-      .at(-1);
-    expect(["X", "Y"]).toContain(tagOf(activeCard));
-    if (statuses.includes("superseded")) {
-      expect(tagOf(activeCard)).toBe(tagOf(lastJudged?.card));
-    }
+    expect(activeCard?.rules[0]?.text).toBe(
+      tags[results.findIndex((r) => r.status === "fulfilled")] as string,
+    );
   });
 
   test("an agent without a settings row keeps the active release's GitHub pin and repository; one with a row carries neither", async () => {
