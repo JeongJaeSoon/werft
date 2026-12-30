@@ -129,7 +129,7 @@ const agentAdminDmTo = (db: Database, row: SQL) => ({
   workspaceId: sql`${row}.workspace_id`,
   userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
   slackUserId: sql`${row}.channel_id`,
-  standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
+  standing: sql`((${row}.dedupe_key LIKE 'address-requests-%' AND m.blocked_at IS NULL)
     OR (${row}.dedupe_key LIKE 'repository-docker:%'
     AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
     OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")})`,
@@ -138,8 +138,8 @@ const agentAdminDmTo = (db: Database, row: SQL) => ({
 /**
  * SQL: the outbox row `row`, a line to an agent's manager (`agent_admin_dm`),
  * may still go. Only a repository notice can fall back to workspace owners,
- * and only while no live agent manager exists. One telling that what a
- * person asked for was cancelled goes to them as the asker.
+ * and only while no live agent manager exists. One telling what became of the
+ * addresses a person asked for goes to them as the asker.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds({

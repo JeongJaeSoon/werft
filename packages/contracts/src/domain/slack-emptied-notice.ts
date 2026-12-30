@@ -367,6 +367,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "isolation.lowered": "gone",
     "session.signals": "gone",
     "addresses.cancelled": "requestCancelled",
+    "addresses.decided": "gone",
 
     "everyone.toolsUnused": "own",
     "everyone.githubUnused": "own",

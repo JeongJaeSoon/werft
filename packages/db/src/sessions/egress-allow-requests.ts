@@ -27,6 +27,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   egressAllowRequestAgents,
+  egressAllowRequestCoAskers,
   egressAllowRequests,
   egressBundleEntries,
   egressBundlePlaces,
@@ -40,6 +41,7 @@ import {
   refusalsOfAddress,
 } from "./egress-denials.ts";
 import { addEgressDestination, egressBlocked } from "./egress-destinations.ts";
+import { refusedTurnAskedBy } from "./egress-turn-refusals.ts";
 import { viewedTurns } from "./egress-viewed-turns.ts";
 import { lockInstallationConfig } from "./installation-config-lock.ts";
 
@@ -375,7 +377,6 @@ const openAsksOf = (db: Database, agentId: string, which?: SQL) =>
       id: egressAllowRequests.id,
       host: egressAllowRequests.host,
       port: egressAllowRequests.port,
-      requestedByUserId: egressAllowRequestAgents.requestedByUserId,
       askedAt: egressAllowRequestAgents.createdAt,
     })
     .from(egressAllowRequests)
@@ -400,9 +401,28 @@ export type CancelledAddressRequest = {
   id: string;
   host: string;
   port: number;
-  /** Null once the account is gone. */
-  requestedByUserId: string | null;
+  /** Everyone who asked for it for the agent, the first first. */
+  askedBy: string[];
 };
+
+/** Everyone who asked, by the agent they asked for, on these requests. */
+export const askersOf = async (db: Database, requestIds: readonly string[]) =>
+  requestIds.length === 0
+    ? []
+    : rowsOf<{ request_id: string; agent_id: string; user_id: string }>(
+        await db.execute(sql`
+          SELECT request_id, agent_id, user_id FROM (
+            SELECT request_id, agent_id, requested_by_user_id AS user_id,
+              created_at, 0 AS nth
+            FROM ${egressAllowRequestAgents}
+            UNION ALL
+            SELECT request_id, agent_id, user_id, created_at, 1
+            FROM ${egressAllowRequestCoAskers}
+          ) asked
+          WHERE user_id IS NOT NULL
+            AND request_id = ANY(${sql.param(requestIds)}::uuid[])
+          ORDER BY nth, created_at, user_id`),
+      );
 
 /**
  * Cancels what the agent asked for (`which` narrows it), as its managing team
@@ -419,10 +439,9 @@ export async function cancelAddressRequests(
   const asks = await openAsksOf(tx, by.agentId, which)
     .orderBy(asc(egressAllowRequests.id))
     .for("update", { of: egressAllowRequests });
-  const askers = await agentIdsOf(
-    tx,
-    asks.map((ask) => ask.id),
-  );
+  const ids = asks.map((ask) => ask.id);
+  const askers = await agentIdsOf(tx, ids);
+  const people = await askersOf(tx, ids);
   const cancelled = {
     state: "cancelled" as const,
     decidedByUserId: by.userId,
@@ -459,7 +478,15 @@ export async function cancelAddressRequests(
         .set(cancelled)
         .where(eq(egressAllowRequests.id, id));
     }
-    closed.push({ ...ask, id });
+    closed.push({
+      ...ask,
+      id,
+      askedBy: people
+        .filter(
+          (one) => one.request_id === ask.id && one.agent_id === by.agentId,
+        )
+        .map((one) => one.user_id),
+    });
   }
   return closed;
 }
@@ -499,7 +526,10 @@ async function settledAddress(
   return allowed === undefined ? null : "already_allowed";
 }
 
-/** Cancels what the person asked for, whichever agents of theirs it was for. */
+/**
+ * Cancels what the person asked for, whichever agents it was for. An ask
+ * someone else made after them stays open as that person's, without the note.
+ */
 export async function cancelAddressRequestsOfPerson(
   tx: Database,
   { workspaceId, userId }: { workspaceId: string; userId: string },
@@ -510,7 +540,47 @@ export async function cancelAddressRequestsOfPerson(
     .from(egressAllowRequestAgents)
     .where(and(eq(egressAllowRequestAgents.workspaceId, workspaceId), theirs))
     .orderBy(egressAllowRequestAgents.agentId);
+  await tx
+    .delete(egressAllowRequestCoAskers)
+    .where(
+      and(
+        eq(egressAllowRequestCoAskers.workspaceId, workspaceId),
+        eq(egressAllowRequestCoAskers.userId, userId),
+      ),
+    );
   for (const { agentId } of asked) {
+    // Locked first, as whoever joins an ask holds its request.
+    const asks = await openAsksOf(tx, agentId, theirs)
+      .orderBy(asc(egressAllowRequests.id))
+      .for("update", { of: egressAllowRequests });
+    for (const { id } of asks) {
+      const ofAsk = and(
+        eq(egressAllowRequestCoAskers.requestId, id),
+        eq(egressAllowRequestCoAskers.agentId, agentId),
+      );
+      const [next] = await tx
+        .select({ userId: egressAllowRequestCoAskers.userId })
+        .from(egressAllowRequestCoAskers)
+        .where(ofAsk)
+        .orderBy(
+          asc(egressAllowRequestCoAskers.createdAt),
+          asc(egressAllowRequestCoAskers.userId),
+        )
+        .limit(1);
+      if (next === undefined) continue;
+      await tx
+        .delete(egressAllowRequestCoAskers)
+        .where(and(ofAsk, eq(egressAllowRequestCoAskers.userId, next.userId)));
+      await tx
+        .update(egressAllowRequestAgents)
+        .set({ requestedByUserId: next.userId, note: null })
+        .where(
+          and(
+            eq(egressAllowRequestAgents.requestId, id),
+            eq(egressAllowRequestAgents.agentId, agentId),
+          ),
+        );
+    }
     await cancelAddressRequests(
       tx,
       { workspaceId, agentId, userId: null },
@@ -519,10 +589,58 @@ export async function cancelAddressRequestsOfPerson(
   }
 }
 
-export function createPostgresEgressAllowRequestStore(
+/** What an owner answered at once, to one agent's asks each. */
+export type DecidedAddressRequests = {
+  workspaceId: string;
+  /** The owner's user id. */
+  decidedBy: string;
+  /** Why it was returned; null when it was allowed. */
+  reason: string | null;
+  asks: {
+    requestId: string;
+    agentId: string;
+    host: string;
+    port: number;
+    askedBy: string[];
+  }[];
+};
+
+/** `tell`, in the decision's transaction, tells whoever asked. */
+export function createEgressAllowRequestStoreWith(
   db: Database,
+  tell: (tx: Database, decided: DecidedAddressRequests) => Promise<void>,
 ): EgressAllowRequestStore {
+  const tellAnswer = async (
+    tx: Database,
+    decided: Omit<DecidedAddressRequests, "asks">,
+    requests: readonly { id: string; host: string; port: number }[],
+    toAgent: (agentId: string) => boolean = () => true,
+  ) => {
+    const people = await askersOf(
+      tx,
+      requests.map(({ id }) => id),
+    );
+    const asks = requests.flatMap(({ id, host, port }) => {
+      const ofRequest = people.filter(
+        (one) => one.request_id === id && toAgent(one.agent_id),
+      );
+      return [...new Set(ofRequest.map((one) => one.agent_id))].map(
+        (agentId) => ({
+          requestId: id,
+          agentId,
+          host,
+          port,
+          askedBy: ofRequest
+            .filter((one) => one.agent_id === agentId)
+            .map((one) => one.user_id),
+        }),
+      );
+    });
+    await tell(tx, { ...decided, asks });
+  };
   return {
+    refusedTurnAskedBy: (input) => refusedTurnAskedBy(db, input),
+
     create(input) {
       const ws = input.workspaceId.toLowerCase();
       const agentId = input.agentId.toLowerCase();
@@ -536,8 +654,18 @@ export function createPostgresEgressAllowRequestStore(
           userId: input.actorUserId,
           principal: input.principal,
         };
+        const address = { host: input.host, port: input.port };
+        const mayAsk =
+          (await actorMayManage(tx, actor, people, agentId)) === "yes" ||
+          (await refusedTurnAskedBy(tx, {
+            workspaceId: ws,
+            agentId,
+            userId: input.actorUserId,
+            viewer: input.viewer,
+            address,
+          })) !== null;
         if (
-          (await actorMayManage(tx, actor, people, agentId)) !== "yes" ||
+          !mayAsk ||
           !(await unarchivedAgents(tx, ws, [agentId])).has(agentId)
         ) {
           return { outcome: "agent_not_found" as const };
@@ -545,8 +673,7 @@ export function createPostgresEgressAllowRequestStore(
         const settled = await settledAddress(tx, {
           workspaceId: ws,
           agentId,
-          host: input.host,
-          port: input.port,
+          ...address,
         });
         if (settled !== null) return { outcome: settled };
         // The agent's own refusals of this host:port, as the refused
@@ -555,7 +682,7 @@ export function createPostgresEgressAllowRequestStore(
           workspaceId: ws,
           agentId,
           presentTeamOnly: input.presentTeamOnly,
-          address: { host: input.host, port: input.port },
+          address,
         });
         if (refused === null) return { outcome: "not_denied" as const };
         // An ask from before the present team came is not its own. It is
@@ -608,6 +735,27 @@ export function createPostgresEgressAllowRequestStore(
           .onConflictDoNothing()
           .returning({ agentId: egressAllowRequestAgents.agentId });
         if (asked.length === 0) {
+          const [first] = await tx
+            .select({ userId: egressAllowRequestAgents.requestedByUserId })
+            .from(egressAllowRequestAgents)
+            .where(
+              and(
+                eq(egressAllowRequestAgents.requestId, open.id),
+                eq(egressAllowRequestAgents.agentId, agentId),
+              ),
+            );
+          if (first?.userId !== input.actorUserId) {
+            await tx
+              .insert(egressAllowRequestCoAskers)
+              .values({
+                requestId: open.id,
+                workspaceId: ws,
+                agentId,
+                userId: input.actorUserId,
+                createdAt: DB_NOW,
+              })
+              .onConflictDoNothing();
+          }
           return {
             outcome: "already_requested" as const,
             request: await oneRequest(tx, ws, open.id, input.viewer, asker),
@@ -802,6 +950,14 @@ export function createPostgresEgressAllowRequestStore(
             methods: input.methods,
             destination_ids: destinationIds,
           });
+          await tellAnswer(
+            tx,
+            { workspaceId: ws, decidedBy: input.actorUserId, reason: null },
+            [request],
+            // An archived agent got no row.
+            (agentId) =>
+              input.scope === "workspace" || rowsFor.includes(agentId),
+          );
           return {
             outcome: "allowed" as const,
             request: await oneRequest(tx, ws, request.id, input.viewer),
@@ -855,6 +1011,15 @@ export function createPostgresEgressAllowRequestStore(
           decision: "return",
           reason: input.reason,
         });
+        await tellAnswer(
+          tx,
+          {
+            workspaceId: ws,
+            decidedBy: input.actorUserId,
+            reason: input.reason,
+          },
+          [request],
+        );
         return {
           outcome: "returned" as const,
           request: await oneRequest(tx, ws, request.id, input.viewer),
@@ -904,6 +1069,15 @@ export function createPostgresEgressAllowRequestStore(
             all_open: true,
           });
         }
+        await tellAnswer(
+          tx,
+          {
+            workspaceId: ws,
+            decidedBy: input.actorUserId,
+            reason: input.reason,
+          },
+          closed,
+        );
         return { outcome: "returned" as const, returned: closed.length };
       });
     },

@@ -3,6 +3,8 @@ import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
   addressRequestsCancelledDmKey,
   addressRequestsCancelledText,
+  addressRequestsDecidedDmKey,
+  addressRequestsDecidedText,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -16,28 +18,33 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
-import type { CancelledAddressRequest } from "../sessions/index.ts";
+import type {
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
+type Ask = { host: string; port: number; askedBy: readonly string[] };
+
 /**
- * Tells each person who asked for an address that a change of the agent's
- * managing team cancelled it: one direct message from the agent's app per
- * person and change. Left out: an agent with no Slack app, a person with no
- * account linked where it is installed, and one no longer in the workspace.
+ * One direct message from the agent's app to each person who asked for some of
+ * the addresses, naming theirs. Left out: an agent with no Slack app, a person
+ * with no account linked where it is installed, and one who may not sign in to
+ * the workspace.
  */
-export async function enqueueAddressRequestsCancelledDms(
+async function tellAskers(
   tx: Database,
   input: {
     workspaceId: string;
     agentId: string;
-    changeId: string;
-    cancelled: readonly CancelledAddressRequest[];
+    asks: readonly Ask[];
+    tells: "addresses.cancelled" | "addresses.decided";
+    textOf: (locale: UserLocale, agent: string, addresses: string[]) => string;
+    keyOf: (userId: string) => string;
   },
 ): Promise<void> {
-  const askers = new Set(
-    input.cancelled.flatMap((ask) => ask.requestedByUserId ?? []),
-  );
-  if (askers.size === 0) return;
+  const askers = [...new Set(input.asks.flatMap((ask) => ask.askedBy))];
+  if (askers.length === 0) return;
   const people = await tx
     .selectDistinctOn([memberships.userId], {
       userId: memberships.userId,
@@ -80,6 +87,7 @@ export async function enqueueAddressRequestsCancelledDms(
         eq(memberships.workspaceId, agents.workspaceId),
         eq(memberships.userId, linkedAccounts.userId),
         isNull(memberships.disabledAt),
+        isNull(memberships.blockedAt),
       ),
     )
     .innerJoin(
@@ -87,10 +95,7 @@ export async function enqueueAddressRequestsCancelledDms(
       and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
     )
     .where(
-      and(
-        eq(agents.id, input.agentId),
-        inArray(memberships.userId, [...askers]),
-      ),
+      and(eq(agents.id, input.agentId), inArray(memberships.userId, askers)),
     )
     .orderBy(memberships.userId, slackInstallations.id);
   if (people.length === 0) return;
@@ -112,12 +117,12 @@ export async function enqueueAddressRequestsCancelledDms(
         ...surfaceOutboxSaid({
           kind: "agent_admin_dm",
           body: {
-            tells: "addresses.cancelled",
-            text: addressRequestsCancelledText(
+            tells: input.tells,
+            text: input.textOf(
               locale,
               person.agentName,
-              input.cancelled
-                .filter((ask) => ask.requestedByUserId === person.userId)
+              input.asks
+                .filter((ask) => ask.askedBy.includes(person.userId))
                 .map(({ host, port }) => `${host}:${port}`)
                 .sort(),
             ),
@@ -126,13 +131,53 @@ export async function enqueueAddressRequestsCancelledDms(
             under_stop: "goes",
           },
         }),
-        dedupeKey: addressRequestsCancelledDmKey(
-          input.agentId,
-          person.userId,
-          input.changeId,
-        ),
+        dedupeKey: input.keyOf(person.userId),
       };
     }),
   );
   await wakeSlack(tx, "outbox");
+}
+
+/** Tells whoever asked that a change of the agent's managing team cancelled it. */
+export const enqueueAddressRequestsCancelledDms = (
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    changeId: string;
+    cancelled: readonly CancelledAddressRequest[];
+  },
+): Promise<void> =>
+  tellAskers(tx, {
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    asks: input.cancelled,
+    tells: "addresses.cancelled",
+    textOf: addressRequestsCancelledText,
+    keyOf: (userId) =>
+      addressRequestsCancelledDmKey(input.agentId, userId, input.changeId),
+  });
+
+/** Tells everyone who asked, but whoever decided it, what an owner answered. */
+export async function enqueueAddressRequestsDecidedDms(
+  tx: Database,
+  { workspaceId, decidedBy, reason, asks }: DecidedAddressRequests,
+): Promise<void> {
+  for (const agentId of new Set(asks.map((ask) => ask.agentId))) {
+    const ofAgent = asks.filter((ask) => ask.agentId === agentId);
+    const [decisionId] = ofAgent.map((ask) => ask.requestId).sort();
+    await tellAskers(tx, {
+      workspaceId,
+      agentId,
+      asks: ofAgent.map((ask) => ({
+        ...ask,
+        askedBy: ask.askedBy.filter((userId) => userId !== decidedBy),
+      })),
+      tells: "addresses.decided",
+      textOf: (locale, agent, addresses) =>
+        addressRequestsDecidedText(locale, agent, addresses, reason),
+      keyOf: (userId) =>
+        addressRequestsDecidedDmKey(agentId, userId, decisionId as string),
+    });
+  }
 }

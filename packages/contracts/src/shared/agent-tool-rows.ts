@@ -360,7 +360,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   ADDRESS_ASK_NEEDS_MANAGER: told("forbidden", {
     message:
-      "No card was shown: only a manager of this agent or a workspace owner who can open this session is shown one, and this turn is not of one.",
+      "No card was shown: whoever asked for this turn cannot open this session, or may not ask for this address. A manager of this agent can ask for it in the Werft console.",
     next: ["ask_person"],
     who: "agent_manager",
     actor: "werft",

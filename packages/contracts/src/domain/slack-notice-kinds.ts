@@ -587,6 +587,7 @@ export const SLACK_NOTICE_KINDS = {
   "isolation.lowered": dm("log", "note"),
   "session.signals": dm("log", "note"),
   "addresses.cancelled": dm("log", "note"),
+  "addresses.decided": dm("log", "note"),
 
   // What everyone is told where one person is told the rest.
   "everyone.toolsUnused": log("not_done"),

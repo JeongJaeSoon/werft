@@ -1,28 +1,36 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { EgressDestinationId } from "@werft-ai/contracts";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
-import { createPostgresManagingTeamStore } from "../index.ts";
+import {
+  createPostgresEgressAllowRequestStore,
+  createPostgresManagingTeamStore,
+  createPostgresMemberStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   egressAllowRequestAgents,
+  egressAllowRequestCoAskers,
   egressAllowRequests,
   memberTeams,
   slackOutbox,
   users,
 } from "../schema.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // Whoever asked for an address hears that a change of the agent's managing
-// team cancelled it, whether they manage the agent still or not.
+// team cancelled it, or what an owner answered, whether they manage the agent
+// or not.
 
 let client: PGlite;
 let db: Database;
@@ -69,6 +77,7 @@ async function asked(who: Caller, host: string, state?: "returned") {
     lastDeniedAt: new Date(),
     recordedDeniedTurns: 1,
   });
+  return id;
 }
 
 /** Hands the agent to a new team, whose name it answers. */
@@ -174,6 +183,113 @@ test("someone with no linked Slack account, or who left the workspace, is left o
   expect(
     (await db.select().from(egressAllowRequests)).map((row) => row.state),
   ).toEqual(["cancelled", "cancelled"]);
+});
+
+const after = async (who: Caller, requestId: string) => {
+  const { workspaceId, agentId } = world;
+  await db
+    .insert(egressAllowRequestCoAskers)
+    .values({ requestId, workspaceId, agentId, userId: idOf(who) });
+};
+
+const decide = (id: string, reason: string | null) => {
+  const by = {
+    principal: admin,
+    actorUserId: idOf(admin),
+    workspaceId: world.workspaceId,
+    viewer: { userId: idOf(admin), apiKeyId: null, agentIds: [] },
+    id,
+  };
+  const store = createPostgresEgressAllowRequestStore(db);
+  return reason === null
+    ? store.allow({
+        ...by,
+        scope: "agent",
+        network: "public",
+        methods: null,
+        newId: () => randomUUID() as EgressDestinationId,
+      })
+    : store.return({ ...by, reason });
+};
+
+test.each<[string | null, RegExp]>([
+  [null, /allowed now: a\.example\.com:443/],
+  ["not this one", /a\.example\.com:443\nReason: not this one$/],
+])(
+  "everyone who asked hears once what an owner answered (%p), save the owner themself and whoever may not sign in",
+  async (reason, said) => {
+    const [one, two, blocked] = [
+      await asker("U0ONE"),
+      await asker("U0TWO"),
+      await asker("U0BLOCKED"),
+    ];
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, status, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', 'T1', 'U0ADMIN', 'active', 'slack_oidc', now())",
+      [randomUUID(), world.workspaceId, idOf(admin)],
+    );
+    await client.query(
+      "UPDATE memberships SET blocked_at = now(), blocked_via = 'slack' WHERE user_id = $1",
+      [idOf(blocked)],
+    );
+    const id = await asked(one, "a.example.com");
+    for (const who of [two, blocked, admin]) await after(who, id);
+    await decide(id, reason);
+    const rows = await dms();
+    expect(rows.map((row) => row.channelId).sort()).toEqual(["U0ONE", "U0TWO"]);
+    for (const row of rows) expect(row.body.text).toMatch(said);
+
+    // One blocked once it is on its way is not sent it either.
+    await client.query(
+      "UPDATE memberships SET blocked_at = now(), blocked_via = 'slack' WHERE user_id = $1",
+      [idOf(two)],
+    );
+    const claimed = await createPostgresSlackOutboxStore(db).claim({
+      limit: 10,
+      leaseMs: 30_000,
+    });
+    expect(claimed.map((claim) => claim.channelId)).toEqual(["U0ONE"]);
+  },
+);
+
+test("every open request returned at once is one message to each who asked", async () => {
+  const one = await asker("U0ONE");
+  await asked(one, "a.example.com");
+  await asked(one, "b.example.com");
+  await createPostgresEgressAllowRequestStore(db).returnOpen({
+    principal: admin,
+    actorUserId: idOf(admin),
+    workspaceId: world.workspaceId,
+    reason: "later",
+  });
+  expect((await dms()).map((row) => row.body.text)).toEqual([
+    expect.stringContaining("a.example.com:443, b.example.com:443\n"),
+  ]);
+});
+
+test("the ask of someone who loses access goes on as the next one's, and ends with the last", async () => {
+  const [one, two] = [await asker("U0ONE"), await asker("U0TWO")];
+  const id = await asked(one, "a.example.com");
+  await after(two, id);
+  const cut = (who: Caller) =>
+    createPostgresMemberStore(db).setAccess({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      userId: idOf(who),
+      scope: "membership",
+      disabled: true,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+  const now = async () => {
+    const [request] = await db.select().from(egressAllowRequests);
+    const [ask] = await db.select().from(egressAllowRequestAgents);
+    return [request?.state, ask?.requestedByUserId];
+  };
+  await cut(one);
+  expect(await now()).toEqual(["open", idOf(two)]);
+  expect(await db.select().from(egressAllowRequestCoAskers)).toEqual([]);
+  await cut(two);
+  expect((await now())[0]).toBe("cancelled");
 });
 
 test("a change with no address asked for tells no one", async () => {

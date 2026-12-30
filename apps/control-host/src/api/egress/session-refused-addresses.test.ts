@@ -1,0 +1,383 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  EGRESS_CONNECTION_DENIAL_REASONS,
+  EGRESS_DENIAL_REASONS,
+  type EgressDenialReason,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresEgressAllowRequestStore,
+  createPostgresEgressLogRead,
+  type Database,
+} from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+} from "@werft-ai/db/testing/spec-pins";
+import {
+  type Caller,
+  callerFor,
+  createEgressAllowRequestService,
+  createEgressLogReadService,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+
+// What a session's ended turns were refused, under its answers, over the real
+// policy and stores: whom each address is shown to, what they may do about it,
+// and where asking for it stands.
+
+const HOST = "docs.example.com";
+const WHO = ["asker", "second", "teammate", "manager", "owner"] as const;
+type Who = (typeof WHO)[number];
+
+let client: PGlite;
+let db: Database;
+let release: string;
+let agentId: string;
+let log: ReturnType<typeof createEgressLogReadService>;
+let requests: ReturnType<typeof createEgressAllowRequestService>;
+const ws = crypto.randomUUID();
+const installation = crypto.randomUUID();
+const people = {} as Record<Who, Caller>;
+let sessionId = "";
+let attemptId = "";
+
+const run = <T>(text: string, values: unknown[] = []) =>
+  client.query<T>(text, values);
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // The rows a row names are not what is under test; skip their foreign keys.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  release = await makeFixtureRelease(db, { workspaceId: ws });
+  ({ agentId } = await releaseAgent(db, release));
+  await run(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0APP', 'T0ACME')",
+    [installation, ws],
+  );
+  for (const who of WHO) {
+    people[who] = await person(db, ws, who === "owner" ? "owner" : "member");
+    await run(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES (gen_random_uuid(), $1, $2, 'slack', 'T0ACME', $3, 'slack_oidc', now())",
+      [ws, idOf(people[who]), `U0${who}`],
+    );
+  }
+  await db
+    .insert(schema.agentAdmins)
+    .values({ workspaceId: ws, agentId, userId: idOf(people.manager) });
+  await joinFixtureTeam(db, ws, idOf(people.teammate), "member");
+  const authorization = databasePolicy(db);
+  log = createEgressLogReadService({
+    authorization,
+    store: createPostgresEgressLogRead(db),
+    routes: {
+      routed: async () => (host) => host === "registry.npmjs.org",
+      modelEndpoints: async () => () => false,
+      packageHosts: ["registry.npmjs.org"],
+    },
+  });
+  requests = createEgressAllowRequestService({
+    authorization,
+    store: createPostgresEgressAllowRequestStore(db),
+    judge: async () => ({ network: "public" }) as never,
+  });
+}, 60_000);
+
+afterAll(() => client.close());
+
+/** A session the first asker made, shared with the people of the workspace. */
+beforeEach(async () => {
+  await client.exec(
+    "DELETE FROM slack_people_kinds; DELETE FROM egress_denials; DELETE FROM egress_allow_request_co_askers; DELETE FROM egress_allow_request_agents; DELETE FROM egress_allow_requests; DELETE FROM egress_bundle_places; DELETE FROM egress_bundle_entries; DELETE FROM egress_bundles",
+  );
+  for (const who of WHO) await slackSays(who, "member");
+  sessionId = crypto.randomUUID();
+  attemptId = `att_${sessionId}`;
+  await run(
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id, created_by_user_id)
+     VALUES ($1, $2::text, $2::uuid, 'none', $3, $4)`,
+    [sessionId, ws, release, idOf(people.asker)],
+  );
+  await run(
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision) VALUES ($1, $2::text, $2::uuid, 'people', 1)",
+    [sessionId, ws],
+  );
+  for (const who of ["second", "teammate", "manager", "owner"] as const) {
+    await run(
+      "INSERT INTO session_share_targets (id, workspace_id, session_id, user_id) VALUES (gen_random_uuid(), $1, $2, $3)",
+      [ws, sessionId, idOf(people[who])],
+    );
+  }
+  await run(
+    "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 0, 0, 0, 'running', now() + interval '1 hour')",
+    [attemptId, sessionId],
+  );
+});
+
+const slackSays = (who: Who, kind: string) =>
+  run(
+    "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, $3, now()) ON CONFLICT (installation_id, slack_user_id) DO UPDATE SET kind = excluded.kind",
+    [installation, `U0${who}`, kind],
+  );
+
+/** A turn `who` asked for, refused the host; ended unless told not to. */
+async function refusedTurn(
+  who: Who,
+  sequence: number,
+  host = HOST,
+  { ended = true, reason }: { ended?: boolean; reason?: string } = {},
+) {
+  const ofConnection = EGRESS_CONNECTION_DENIAL_REASONS.some(
+    (one) => one === reason,
+  );
+  await run(
+    `WITH t AS (
+       INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id, requester_auth, ended_at)
+       VALUES ($1, $2, 'look it up', $3, $4, 'user', $5::uuid::text, $5::uuid, '{"method":"web_session"}', $6)
+       ON CONFLICT DO NOTHING RETURNING id)
+     INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, reason, connection_reason, created_at)
+     SELECT gen_random_uuid(), $1, $4, id, $7, 443, $8, $9, now() - interval '1 minute' FROM t`,
+    [
+      sessionId,
+      sequence,
+      ended ? "completed" : "running",
+      attemptId,
+      idOf(people[who]),
+      ended ? new Date() : null,
+      host,
+      // Off the lists is kept as no reason.
+      ofConnection || reason === "not_listed" ? null : (reason ?? null),
+      ofConnection ? reason : null,
+    ],
+  );
+}
+
+const read = async (caller: Caller) =>
+  (await log.listSessionRefusedAddresses(caller, sessionId)).items;
+const seen = async (who: Who) =>
+  (await read(people[who])).map(({ turn_id, host, port, action }) => [
+    turn_id,
+    `${host}:${port}`,
+    action,
+  ]);
+const ask = (who: Who, host = HOST) =>
+  requests.create(people[who], agentId, { host, port: 443 });
+const refusal = async (asked: Promise<unknown>) => {
+  try {
+    await asked;
+  } catch (error) {
+    if (error instanceof SessionServiceError) return error.code;
+    throw error;
+  }
+  return null;
+};
+
+describe("who is shown what a turn was refused", () => {
+  beforeEach(async () => {
+    await refusedTurn("asker", 1);
+    await refusedTurn("second", 2, "other.example.com");
+    await refusedTurn("asker", 3, "running.example.com", { ended: false });
+  });
+  const FIRST = ["1", `${HOST}:443`];
+  const SECOND = ["2", "other.example.com:443"];
+
+  test.each<[Who, unknown[]]>([
+    ["asker", [[...FIRST, "request"]]],
+    ["second", [[...SECOND, "request"]]],
+    ["teammate", []],
+    [
+      "manager",
+      [
+        [...FIRST, "request"],
+        [...SECOND, "request"],
+      ],
+    ],
+    [
+      "owner",
+      [
+        [...FIRST, "allow"],
+        [...SECOND, "allow"],
+      ],
+    ],
+  ])("[보안] %s, who may all open the session", async (who, shown) => {
+    expect(await seen(who)).toEqual(shown as never);
+  });
+
+  test("[보안] each may ask for what they are shown, and is refused the rest", async () => {
+    for (const [who, other] of [
+      ["asker", "other.example.com"],
+      ["second", HOST],
+      ["teammate", HOST],
+    ] as const) {
+      expect(await refusal(ask(who, other))).toBe("FORBIDDEN");
+    }
+    expect((await ask("asker")).outcome).toBe("created");
+    expect((await ask("second", "other.example.com")).outcome).toBe("created");
+  });
+
+  test.each(["guest", "external"])(
+    "[보안] a %s is shown nothing and may not ask, though the turn was theirs",
+    async (kind) => {
+      await slackSays("asker", kind);
+      const items = await read(people.asker).catch((error) => {
+        if (error instanceof SessionServiceError) return [];
+        throw error;
+      });
+      expect(items).toEqual([]);
+      expect(await refusal(ask("asker"))).toBe("FORBIDDEN");
+    },
+  );
+
+  test("[보안] whoever may not open the session is told there is none, and a key is refused", async () => {
+    await run("DELETE FROM session_share_targets WHERE user_id = $1", [
+      idOf(people.second),
+    ]);
+    expect(await refusal(read(people.second))).toBe("NOT_FOUND");
+    expect(await refusal(ask("second", "other.example.com"))).toBe("FORBIDDEN");
+    const personal = callerFor(
+      {
+        kind: "user",
+        id: idOf(people.asker),
+        workspace_id: ws,
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    expect(await refusal(read(personal))).toBe("FORBIDDEN");
+  });
+});
+
+describe("where asking for it stands", () => {
+  const standing = async (who: Who, turn = "1") => {
+    const line = (await read(people[who])).find((one) => one.turn_id === turn);
+    return [line?.request?.state, line?.request?.reason, line?.action];
+  };
+  beforeEach(async () => {
+    await refusedTurn("asker", 1);
+    await refusedTurn("second", 2);
+  });
+
+  test("asked by one, it is the one request both read of", async () => {
+    await ask("asker");
+    expect(await standing("asker")).toEqual(["open", null, null]);
+    expect(await standing("second", "2")).toEqual(["open", null, null]);
+    expect(await standing("manager")).toEqual(["open", null, null]);
+    expect(await standing("owner")).toEqual(["open", null, "allow"]);
+    expect((await ask("second")).outcome).toBe("already_requested");
+    const { items } = await requests.list(people.owner, {
+      state: "open",
+      limit: 10,
+    });
+    expect(items).toHaveLength(1);
+  });
+
+  test("[보안] turned down, only whoever asked and the agent's managers read why, and it can be asked again", async () => {
+    const { request } = await ask("asker");
+    await requests.decide(people.owner, request.id, {
+      decision: "return",
+      reason: "not needed",
+    });
+    expect(await standing("asker")).toEqual([
+      "returned",
+      "not needed",
+      "request",
+    ]);
+    expect(await standing("second", "2")).toEqual([
+      "returned",
+      null,
+      "request",
+    ]);
+    expect(await standing("manager")).toEqual([
+      "returned",
+      "not needed",
+      "request",
+    ]);
+    await ask("asker");
+    await ask("second");
+    const [open] = (
+      await requests.list(people.owner, { state: "open", limit: 10 })
+    ).items;
+    await requests.decide(people.owner, open?.id ?? "", {
+      decision: "return",
+      reason: "still not",
+    });
+    expect(await standing("second", "2")).toEqual([
+      "returned",
+      "still not",
+      "request",
+    ]);
+  });
+
+  test("allowed, nothing is left to do", async () => {
+    const { request } = await ask("asker");
+    await requests.decide(people.owner, request.id, {
+      decision: "allow",
+      scope: "agent",
+    });
+    for (const who of ["asker", "manager", "owner"] as const) {
+      expect(await standing(who)).toEqual(["allowed", null, null]);
+    }
+  });
+});
+
+describe("what allowing the address would open", () => {
+  const OPENED: ReadonlySet<EgressDenialReason> = new Set([
+    "not_listed",
+    "blocked",
+    "method",
+    "path",
+    "rule_error",
+    "not_connected",
+    "keyless",
+    // No secret with limits of its own is on the address here.
+    "key_rules",
+  ]);
+
+  test.each(EGRESS_DENIAL_REASONS.map((reason) => [reason]))(
+    "refused for %s, the button is there only when it helps",
+    async (reason) => {
+      await refusedTurn("asker", 1, HOST, { reason });
+      const helps = OPENED.has(reason);
+      expect(await read(people.asker)).toMatchObject([
+        { last_reason: reason, action: helps ? "request" : null },
+      ]);
+      expect(await read(people.owner)).toMatchObject([
+        { last_reason: reason, action: helps ? "allow" : null },
+      ]);
+    },
+  );
+
+  test("a package registry and a blocked address are told apart from one to ask for", async () => {
+    await refusedTurn("asker", 1, "registry.npmjs.org");
+    await refusedTurn("asker", 2);
+    await fixtureEgressEntry(db, {
+      workspaceId: ws,
+      agentId,
+      host: HOST,
+      port: 443,
+      kind: "block",
+    } as never);
+    expect(await read(people.asker)).toMatchObject([
+      { notice: "packages_route", action: null },
+      { blocked: true, action: null },
+    ]);
+  });
+});

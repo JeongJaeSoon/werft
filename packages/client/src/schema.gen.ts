@@ -3666,6 +3666,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/refused-addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what each ended turn was refused, as it stands now
+         * @description The addresses the egress proxy refused the session, one item per ended turn, host and port, by turn and then address, with everything the session has in one answer. A turn that still runs and a refusal outside a turn are left out, and a path is never kept. `blocked`, `allowed`, `request`, `notice` and `action` say how the address stands now, as in a refused line of GET /v1/agents/{id}/egress-log: `action` is `allow` for a workspace owner, `request` for anyone else the item is shown to, and null when neither would open the address. Workspace owners and the agent's managers read every turn, a manager only from when its managing team became responsible. Anyone else who may read the session reads only the turns they asked for themselves, and `request.reason` only on a request they made; the list is empty for a guest or a person from another organization. A session the caller may not read is 404. API keys are refused. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSessionRefusedAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/egress-denials": {
         parameters: {
             query?: never;
@@ -5288,7 +5310,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: ask to allow an address the agent was refused
-         * @description Asks the workspace's owners to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the owners. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_on` and `last_denied_on` (UTC dates) and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. It counts only sessions the caller may view whose refusals are still kept, and is left out when there are none. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. An agent's manager reads the dates, turns and methods only since the agent's present managing team came to it, each left out when none is kept. Owners and the agent's managers (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.
+         * @description Asks the workspace's owners to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the owners. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_on` and `last_denied_on` (UTC dates) and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. It counts only sessions the caller may view whose refusals are still kept, and is left out when there are none. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. An agent's manager reads the dates, turns and methods only since the agent's present managing team came to it, each left out when none is kept. Owners and the agent's managers (`egress_request.create`) signed in to the console as a person. So may a member of the workspace for an address the agent was refused in a turn they asked for themselves, while they may read that session (as GET /v1/sessions/{id}/refused-addresses lists it); they are answered with their own ask, and of an earlier one only when it was made. Anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Everyone who asked is told the owners' answer in a Slack direct message from the agent. Writes a `request_egress_destination` receipt when it adds the agent's ask.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -16751,6 +16773,30 @@ export interface components {
                 hint?: "git_fetch";
             }[];
             next_cursor: string | null;
+        };
+        ListSessionRefusedAddressesResponse: {
+            items: {
+                agent_id: string | null;
+                host: string;
+                port: number;
+                reasons: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent")[];
+                last_reason: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed" | "web_search_off" | "not_connected" | "foreign_key" | "keyless" | "key_rules" | "look_around" | "two_connections" | "place" | "no_key" | "key_unusable" | "github_read_only" | "github_api_only" | "github_unavailable" | "access_lost" | "budget_spent") | null;
+                methods: string[];
+                hints: "git_fetch"[];
+                blocked: boolean;
+                allowed: boolean;
+                secret_levels: ("workspace" | "agent")[];
+                request: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    state: "open" | "allowed" | "returned" | "cancelled";
+                    reason: string | null;
+                } | null;
+                notice: ("packages_route" | "credential_route") | null;
+                action: ("allow" | "request") | null;
+                turn_id: string;
+            }[];
         };
         ListEgressDenialSummariesResponse: {
             items: {
@@ -55133,6 +55179,131 @@ export interface operations {
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionRefusedAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session's refused addresses. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "turn_id": "2",
+                     *           "agent_id": "3f1c9a52-7d44-4b8e-9c61-52a1e0b7d938",
+                     *           "host": "docs.example.com",
+                     *           "port": 443,
+                     *           "reasons": [
+                     *             "not_listed"
+                     *           ],
+                     *           "last_reason": "not_listed",
+                     *           "methods": [],
+                     *           "hints": [],
+                     *           "blocked": false,
+                     *           "allowed": false,
+                     *           "secret_levels": [],
+                     *           "request": null,
+                     *           "notice": null,
+                     *           "action": "request"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSessionRefusedAddressesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

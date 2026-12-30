@@ -121,6 +121,7 @@ import {
   cancelAddressRequests,
   cancelAddressRequestsOfPerson,
   countAddressRequests,
+  createEgressAllowRequestStoreWith,
 } from "./sessions/egress-allow-requests.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import {
@@ -170,7 +171,10 @@ import {
   sessionPlaceChannelsOf,
   sessionToolsPlaceOf,
 } from "./sessions/workspace-mcp-egress.ts";
-import { enqueueAddressRequestsCancelledDms } from "./surface/address-requests-cancelled-notices.ts";
+import {
+  enqueueAddressRequestsCancelledDms,
+  enqueueAddressRequestsDecidedDms,
+} from "./surface/address-requests-cancelled-notices.ts";
 import { agentLaterWork } from "./surface/agent-later-work.ts";
 import {
   approvalExpiryLost,
@@ -473,7 +477,8 @@ export {
   type EgressAccessTally,
   recordEgressAccess,
 } from "./sessions/egress-accesses.ts";
-export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
+export const createPostgresEgressAllowRequestStore = (db: Database) =>
+  createEgressAllowRequestStoreWith(db, enqueueAddressRequestsDecidedDms);
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
   createPostgresEgressDenialRead,

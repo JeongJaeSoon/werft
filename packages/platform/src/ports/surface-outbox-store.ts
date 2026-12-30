@@ -150,8 +150,9 @@ export type SurfacePromptCard = {
  * person and guest pause of a channel's agent account, or once per person and
  * window of a session (`sessionSignalsDmKey`), which names the session only to
  * who is sure to be able to open it. The one telling a
- * person that the addresses they asked for were cancelled goes to them as
- * the asker, an owner still or not (`addressRequestsCancelledDmKey`).
+ * person that the addresses they asked for were cancelled or decided goes to
+ * them as the asker, an owner still or not (`addressRequestsCancelledDmKey`,
+ * `addressRequestsDecidedDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card

@@ -4,6 +4,7 @@ import {
   paginationQuerySchema,
   sessionIdSchema,
   timestampSchema,
+  turnIdSchema,
 } from "../shared/ids.ts";
 import { EGRESS_ACCESS_ROUTES } from "./egress-accesses.ts";
 import {
@@ -120,6 +121,26 @@ export const egressLogDeniedSchema = lineSchema.extend({
    */
   action: z.enum(["allow", "request"]).nullable(),
 });
+
+/** An address an ended turn of a session was refused, as it stands now. */
+export const sessionRefusedAddressSchema = egressLogDeniedSchema
+  .omit({
+    result: true,
+    agent_name: true,
+    first_on: true,
+    last_on: true,
+    turns: true,
+    sessions: true,
+  })
+  .extend({ turn_id: turnIdSchema });
+export type SessionRefusedAddress = z.infer<typeof sessionRefusedAddressSchema>;
+
+export const listSessionRefusedAddressesResponseSchema = z.object({
+  items: z.array(sessionRefusedAddressSchema),
+});
+export type ListSessionRefusedAddressesResponse = z.infer<
+  typeof listSessionRefusedAddressesResponseSchema
+>;
 
 export const egressLogLineSchema = z.discriminatedUnion("result", [
   egressLogReachedSchema,

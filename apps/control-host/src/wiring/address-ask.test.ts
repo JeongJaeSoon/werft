@@ -122,19 +122,21 @@ type Asked = {
   by?: { kind: string; id: string };
   channel?: string | null;
   handed?: boolean;
+  /** Whether they opened the session, and so may read it always. */
+  opened?: boolean;
 };
 
 /** A session whose running turn `who` asked, in the room unless told not to. */
 async function asked(
   who: Who,
-  { by, channel = ROOM, handed = false }: Asked = {},
+  { by, channel = ROOM, handed = false, opened = true }: Asked = {},
 ) {
   const sessionId = crypto.randomUUID();
   const attemptId = `att_${sessionId}`;
   await run(
-    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id)
-     VALUES ($1, $2::text, $2::uuid, 'none', $3)`,
-    [sessionId, ws, release],
+    `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode, agent_release_id, created_by_user_id)
+     VALUES ($1, $2::text, $2::uuid, 'none', $3, $4)`,
+    [sessionId, ws, release, opened ? idOf(people[who]) : null],
   );
   if (handed) {
     await db.insert(schema.agentHandoffs).values({
@@ -260,7 +262,7 @@ const decided = (state: string, at = "0 seconds") =>
   );
 
 describe("offering the card", () => {
-  test.each(["manager", "teamManager", "owner"] as const)(
+  test.each(WHO)(
     "[보안] %s, who asked, is shown it alone in the channel, and nothing is asked yet",
     async (who) => {
       const call = await asked(who);
@@ -285,13 +287,26 @@ describe("offering the card", () => {
     },
   );
 
-  test.each(["member", "teammate"] as const)(
-    "[보안] a %s is shown none, and the agent is told who can ask",
-    async (who) => {
-      const call = await asked(who);
+  test.each([
+    ["member", "address_ask_needs_manager"],
+    ["teammate", "address_ask_needs_manager"],
+    ["manager", null],
+  ] as const)(
+    "[보안] for an address refused in another person's turn of the session, a %s is told %p",
+    async (who, refused) => {
+      const call = await asked("owner");
       await refuse(call);
+      await run("UPDATE turns SET status = 'completed' WHERE session_id = $1", [
+        call.sessionId,
+      ]);
+      await run(
+        `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, actor_id)
+         VALUES ($1, 2, 'and this', 'running', $2, 'user', $3::uuid::text, $3::uuid)`,
+        [call.sessionId, call.attemptId, idOf(people[who])],
+      );
       const { said, code } = await offer(call);
-      expect(code).toBe("address_ask_needs_manager");
+      expect(code).toBe(refused);
+      if (refused === null) return;
       expect(said).toMatchObject({
         error: {
           next: "ask_person",
@@ -303,7 +318,7 @@ describe("offering the card", () => {
   );
 
   test("[보안] whoever asked is shown it only while they may open the session", async () => {
-    const call = await asked("manager");
+    const call = await asked("manager", { opened: false });
     await refuse(call);
     const chosen = (who: Who) =>
       run(
@@ -719,6 +734,35 @@ describe("[Ask to allow] in Slack", () => {
       );
     },
   );
+
+  test.each(["member", "teammate"] as const)(
+    "[보안] a %s asks only for what a turn of their own was refused",
+    async (who) => {
+      const call = await asked(who);
+      await refuse(call);
+      await refuse(await asked("owner"), "other.example.com");
+      expect(await press(who, "other.example.com")).toBe("refused");
+      expect(await press(who, "never.example.com")).toBe("refused");
+      expect(await requests()).toEqual([]);
+      // Linked to a Slack account of a guest or another company's.
+      for (const kind of ["guest", "external"]) {
+        await run(
+          "UPDATE slack_people_kinds SET kind = $1 WHERE slack_user_id = $2",
+          [kind, slackIdOf(who)],
+        );
+        expect(await press(who)).toBe("refused");
+      }
+      await run("UPDATE slack_people_kinds SET kind = 'member'");
+      expect(await press(who)).toBe("asked");
+      expect(await requests()).toEqual([{ host: HOST, port: 443, note: WHY }]);
+    },
+  );
+
+  test("[보안] a member who may not open the session any more is refused", async () => {
+    await refuse(await asked("member", { opened: false }));
+    expect(await press("member")).toBe("refused");
+    expect(await requests()).toEqual([]);
+  });
 
   test("pressed twice, or by another person after, it is one request", async () => {
     await refuse(await asked("owner"));
