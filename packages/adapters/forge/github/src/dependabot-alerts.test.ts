@@ -41,13 +41,17 @@ function alertsWith(answer: (after: unknown) => unknown) {
 
 const page = (
   nodes: unknown[],
-  { on = true, next = null as string | null } = {},
+  {
+    on = true,
+    next = null,
+    more = next !== null,
+  }: { on?: boolean; next?: string | null; more?: boolean } = {},
 ) => ({
   data: {
     repository: {
       hasVulnerabilityAlertsEnabled: on,
       vulnerabilityAlerts: {
-        pageInfo: { hasNextPage: next !== null, endCursor: next },
+        pageInfo: { hasNextPage: more, endCursor: next },
         nodes,
       },
     },
@@ -114,12 +118,28 @@ test("a repository with alerts turned off has none to read, and no part of a lis
   for (const answer of [
     { ...page([alert("a")]), errors: [{ type: "FORBIDDEN" }] },
     { data: { repository: null } },
+    {
+      data: {
+        repository: {
+          hasVulnerabilityAlertsEnabled: true,
+          vulnerabilityAlerts: null,
+        },
+      },
+    },
+    // There is more, and not where.
+    page([alert("a")], { more: true }),
     new Response(null, { status: 502 }),
   ]) {
     await expect(alertsWith(() => answer).read()).rejects.toBeInstanceOf(
       GitHubCallError,
     );
   }
+  // The pages go round: it stops at the first one named again.
+  const round = alertsWith((after) =>
+    page([alert("a")], { next: after === "one" ? "two" : "one" }),
+  );
+  await expect(round.read()).rejects.toBeInstanceOf(GitHubCallError);
+  expect(round.asked).toHaveLength(3);
   const limited = alertsWith(() =>
     Response.json(
       { errors: [{ type: "RATE_LIMITED" }] },

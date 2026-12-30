@@ -95,6 +95,7 @@ export function dependabotAlertsOf(deps: {
     async getDependabotAlerts() {
       try {
         const alerts: GitHubDependabotAlert[] = [];
+        const read = new Set<string>();
         let after: string | null = null;
         do {
           const { hasVulnerabilityAlertsEnabled: on, vulnerabilityAlerts } =
@@ -105,7 +106,16 @@ export function dependabotAlertsOf(deps: {
           }
           const { nodes, pageInfo } = vulnerabilityAlerts;
           alerts.push(...nodes.flatMap(alertOf));
-          after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+          after = null;
+          if (pageInfo.hasNextPage) {
+            after = pageInfo.endCursor;
+            if (!after || read.has(after)) {
+              throw unexpected(
+                "GitHub did not say where the next Dependabot alerts are",
+              );
+            }
+            read.add(after);
+          }
         } while (after !== null);
         return alerts;
       } catch (error) {
