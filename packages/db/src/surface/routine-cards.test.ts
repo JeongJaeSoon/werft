@@ -58,6 +58,7 @@ describe("a routine's card", () => {
   let cards: RoutineCardStore;
   let allowed: Set<string>;
   let user: string;
+  const binding = crypto.randomUUID();
 
   beforeAll(async () => {
     client = await migratedPGlite();
@@ -100,7 +101,20 @@ describe("a routine's card", () => {
     createRoutineService({
       authorization,
       store,
-      bindings: createPostgresSurfaceBindingStore(db),
+      bindings: {
+        ...createPostgresSurfaceBindingStore(db),
+        findBinding: async (workspaceId: string, id: string) =>
+          workspaceId === world.workspaceId && id === binding
+            ? {
+                id,
+                agentId: world.agentId,
+                installationId: world.installationId,
+                channelId: "C1",
+                channelKind: "public_channel",
+                revokedAt: null,
+              }
+            : null,
+      },
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       budgets: createPostgresAgentBudgetStore(db),
@@ -273,6 +287,65 @@ describe("a routine's card", () => {
     expect(await now(routine)).toMatchObject({ name: "weekly", schedule: TEN });
   });
 
+  const making = (): RoutineRequest => ({
+    act: "make",
+    agentId: world.agentId,
+    place: place(),
+    words: {
+      name: "morning summary",
+      instructions: "sum up yesterday",
+      schedule: TEN,
+      timeZone: "Asia/Seoul",
+    },
+    bindingId: binding,
+    channelId: "C1",
+    threadTs: null,
+    runTokenMax: null,
+  });
+  const made = async () =>
+    (
+      await createPostgresRoutineStore(db).list(
+        world.workspaceId,
+        world.agentId,
+      )
+    ).filter(({ name }) => name === "morning summary");
+
+  test("makes a routine when it is pressed, once for two presses at once, as whoever pressed", async () => {
+    const { card } = await offered(making());
+    expect(await made()).toEqual([]);
+    const outcomes = await Promise.all([press(card), press(card)]);
+    expect(outcomes.map(({ outcome }) => outcome).sort()).toEqual([
+      "done",
+      "over",
+    ]);
+    const [routine, ...more] = await made();
+    expect(more).toEqual([]);
+    expect(routine).toMatchObject({
+      createdByUserId: user,
+      instructions: "sum up yesterday",
+      schedule: TEN,
+      channelId: "C1",
+    });
+    expect(await cards.find(world.workspaceId, card.id)).toMatchObject({
+      state: "done",
+      routineId: routine?.id,
+      decidedByUserId: user,
+    });
+  });
+
+  test("[보안] of a new routine is not put up for one who could not make it, and makes none for a presser who could not", async () => {
+    const before = await made();
+    const { card } = await offered(making());
+    allowed.delete("session.submit");
+    expect(await service().offer(caller(), making())).toEqual({
+      outcome: "refused",
+      reason: "no_right",
+    });
+    await expect(press(card)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await made()).toEqual(before);
+    expect((await cards.find(world.workspaceId, card.id))?.state).toBe("open");
+  });
+
   test("pressed twice at once, is done once", async () => {
     const routine = await routineOf();
     const { card } = await offered({
@@ -439,8 +512,13 @@ describe("a routine's card", () => {
       place: place(),
       routineId: routine.id,
     });
+    const other = crypto.randomUUID();
+    expect(await cards.find(other, card.id)).toBeNull();
+    expect(await cards.listOf(other, { sessionId: world.sessionId })).toEqual(
+      [],
+    );
     const elsewhere = callerFor(
-      userPrincipal(user, crypto.randomUUID(), "member"),
+      userPrincipal(user, other, "member"),
       { kind: "web" },
       crypto.randomUUID(),
     );
