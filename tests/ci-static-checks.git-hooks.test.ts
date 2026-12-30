@@ -354,26 +354,35 @@ describe("the pre-push hook", () => {
   const testFile = (expected: number) =>
     `import { expect, test } from "bun:test";\ntest("a", () => expect(1).toBe(${expected}));\n`;
 
-  test("a failure stops the push and names the command, a pass sends it", () => {
+  test("a failure stops the push with its output and command, a pass says so in short", () => {
     const { git, commit, push } = workspace();
     commit({
       "packages/db/check.sh": "echo broken type; exit 1\n",
       "packages/db/a.test.ts": testFile(2),
+      "packages/db/b.test.ts": testFile(1),
     });
     const stopped = push();
     expect(stopped.exitCode).toBe(1);
+    expect(stopped.output).toContain("FAILED packages/db\n");
     expect(stopped.output).toContain("broken type");
-    expect(stopped.output).toContain("failed:\npackages/db/a.test.ts");
+    expect(stopped.output).toContain("FAILED packages/db/a.test.ts\n");
+    expect(stopped.output).toContain("Expected: 2");
     expect(stopped.output).toContain(
-      "  bun run typecheck:changed\n  bun run test:changed",
+      `2 of 3 checks failed. Fix them, commit and push again. To run them yourself:
+  (cd packages/db && bun run typecheck)
+  bun --no-env-file test ./packages/db/a.test.ts`,
     );
     expect(git("ls-remote", "origin", "topic")).toEqual([]);
 
     commit({
-      "packages/db/check.sh": "",
+      "packages/db/check.sh": "echo a long report\n",
       "packages/db/a.test.ts": testFile(1),
     });
-    expect(push().exitCode).toBe(0);
+    const passed = push();
+    expect(passed.exitCode).toBe(0);
+    expect(passed.output).toMatch(/^ {2}ok {2}types: packages\/db {2}\d+s$/m);
+    expect(passed.output).toMatch(/^ {2}ok {2}tests: 2 files {2}\d+s$/m);
+    expect(passed.output).not.toContain("a long report");
     expect(git("ls-remote", "origin", "topic")).toHaveLength(1);
   });
 
