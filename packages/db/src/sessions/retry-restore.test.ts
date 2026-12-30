@@ -1,0 +1,171 @@
+// Which stopped sessions take a retry_restore: one whose resume failed does,
+// and every other stop is refused, by the decision and by the session detail.
+import { beforeAll, expect, test } from "bun:test";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { events, sessions } from "../schema.ts";
+import {
+  type LifecycleSession,
+  type LifecycleStep,
+  sessionLifecycle,
+} from "../testing/session-lifecycle.ts";
+import { availableActions } from "./available-actions.ts";
+
+const RUNS = ["worker_claimed", "input_taken"] as const;
+const IDLE = [...RUNS, "turn_ended", "worker_gone"] as const;
+const DIES = ["worker_claimed", "worker_gone"] as const;
+const RESUME_FAILED = [
+  ...IDLE,
+  "pause",
+  "resume",
+  ...DIES,
+  ...DIES,
+  ...DIES,
+] as const;
+/** Failed to resume once, brought back, and at work on its next turn. */
+const AT_WORK_AGAIN = [
+  ...RESUME_FAILED,
+  "retry_restore",
+  "input",
+  ...RUNS,
+] as const;
+
+let lifecycle: Awaited<ReturnType<typeof sessionLifecycle>>;
+beforeAll(async () => {
+  lifecycle = await sessionLifecycle(await migratedPGlite());
+});
+
+/** What the session detail offers and what the decision then answers. */
+async function retried(tx: Database, session: LifecycleSession) {
+  const row = await lifecycle.rowOf(tx, session.sessionId);
+  const offered = await availableActions(tx, row, 0, null);
+  const { observed } = await lifecycle.fire(tx, "retry_restore", session);
+  return {
+    offered: offered.available_actions?.includes("retry_restore"),
+    refused: observed?.refused,
+  };
+}
+
+test("a session whose resume failed takes it on the row an earlier release left, its events archived", async () => {
+  await lifecycle.undone(lifecycle.db, async (tx) => {
+    const session = await lifecycle.reach(tx, RESUME_FAILED);
+    const stopped = await lifecycle.rowOf(tx, session.sessionId);
+    // All that v0.8.0 and v0.9.0 write of a failed resume, too.
+    expect(stopped).toMatchObject({
+      admissionState: "recovery_required",
+      status: "failed",
+      checkpointPendingReason: null,
+      restoreFailureCount: 0,
+      restoreFailureReason: null,
+    });
+    await tx.delete(events).where(eq(events.sessionId, session.sessionId));
+
+    expect(await retried(tx, session)).toEqual({
+      offered: true,
+      refused: null,
+    });
+    expect(await lifecycle.rowOf(tx, session.sessionId)).toMatchObject({
+      admissionState: "active",
+      checkpointRevision: stopped.checkpointRevision,
+    });
+  });
+});
+
+type Case = [
+  why: string,
+  refused: string,
+  steps: readonly LifecycleStep[],
+  held: Partial<typeof sessions.$inferInsert> | null,
+];
+test.each<Case>([
+  ["it is only paused", "not_restore_failed", [...IDLE, "pause"], null],
+  [
+    "it never had a checkpoint to restore",
+    "not_restore_failed",
+    [...DIES, ...DIES, ...DIES],
+    null,
+  ],
+  [
+    "a turn ran after the checkpoint",
+    "not_restore_failed",
+    [...IDLE, "input", ...RUNS, "turn_failed", "worker_gone", "older_gap"],
+    null,
+  ],
+  [
+    "a turn's outcome is unknown, though the checkpoint has it",
+    "not_restore_failed",
+    [
+      ...IDLE,
+      "input",
+      ...RUNS,
+      "push_sent",
+      "turn_unknown_saved",
+      "worker_gone",
+    ],
+    null,
+  ],
+  [
+    "after a failed resume and a retry, a turn ran past the checkpoint",
+    "not_restore_failed",
+    [...AT_WORK_AGAIN, "turn_failed", "worker_gone", "older_gap"],
+    null,
+  ],
+  [
+    "after a failed resume and a retry, a turn's outcome is unknown",
+    "not_restore_failed",
+    [...AT_WORK_AGAIN, "push_sent", "turn_unknown_saved", "worker_gone"],
+    null,
+  ],
+  [
+    "its transcript takes no more work",
+    "not_restore_failed",
+    RESUME_FAILED,
+    { checkpointPendingReason: "mirror_error" },
+  ],
+  [
+    "the worker that failed to resume it is not confirmed gone",
+    "execution_unconfirmed",
+    [...IDLE, "pause", "resume", "worker_claimed", "restore_mismatch"],
+    null,
+  ],
+  [
+    "its execution is revoked",
+    "execution_revoked",
+    RESUME_FAILED,
+    { executionRevokedAt: new Date(), executionRevokedReason: "test" },
+  ],
+  [
+    "the post it came from is deleted",
+    "source_deleted",
+    RESUME_FAILED,
+    { sourceDeletedAt: new Date() },
+  ],
+  [
+    "an owner stopped it",
+    "terminated",
+    RESUME_FAILED,
+    { adminStop: { at: new Date().toISOString(), reason: "test" } },
+  ],
+  [
+    "its workspace is being reclaimed",
+    "workspace_reclaiming",
+    RESUME_FAILED,
+    { workspaceReclaimId: "reclaim-1" },
+  ],
+])("refused and not offered when %s: %s", async (_, refused, steps, held) => {
+  await lifecycle.undone(lifecycle.db, async (tx) => {
+    const session = await lifecycle.reach(tx, steps);
+    if (held !== null) {
+      await tx
+        .update(sessions)
+        .set(held)
+        .where(eq(sessions.id, session.sessionId));
+    }
+    const { admissionState } = await lifecycle.rowOf(tx, session.sessionId);
+    expect(admissionState).toBe(
+      steps.at(-1) === "pause" ? "paused" : "recovery_required",
+    );
+    expect(await retried(tx, session)).toEqual({ offered: false, refused });
+  });
+});
