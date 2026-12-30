@@ -517,6 +517,10 @@ describe("conversationStatusTool", () => {
     expect(JSON.stringify(told)).toContain("told.example");
     const late = await askedIn(turnOf(), { about, keeps: false });
     expect([late.isError, late.told]).toEqual([true, undefined]);
+    // Of one it is not told, there is nothing to keep.
+    const shut = await askedIn(turnOf(), { about, open: false });
+    expect(shut.kept).toEqual([]);
+    expect(JSON.stringify(shut.told)).not.toContain("told.example");
   });
 
   test("[보안] a DM's turn told what a wait was noted with is taken to know the notes", async () => {

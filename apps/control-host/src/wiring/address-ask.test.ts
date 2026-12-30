@@ -864,6 +864,43 @@ describe("[보안] naming an address refused", () => {
     expect(await named(call)).toBe(false);
   });
 
+  test("one not reached, while the messages of the turn it was told in stand", async () => {
+    const call = await threaded("owner", { channel: null, share: "private" });
+    const post = { team_id: TEAM, channel_id: ROOM, ts: "1600.6" };
+    // The attempt went on with another turn after the one it was told in.
+    await run(
+      "UPDATE turns SET sequence = 2, delivery_started_at = now() WHERE session_id = $1",
+      [call.sessionId],
+    );
+    await run(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, delivery_started_at, sources)
+       VALUES ($1, 1, 'read it', 'completed', $2, 'user', $3, now() - interval '2 minutes', $4::jsonb)`,
+      [
+        call.sessionId,
+        call.attemptId,
+        idOf(people.owner),
+        JSON.stringify({ direct: [post], inherited: [] }),
+      ],
+    );
+    await db.insert(schema.toldErrors).values({
+      sessionId: call.sessionId,
+      attemptId: call.attemptId,
+      digest: crypto.getRandomValues(new Uint8Array(32)),
+      error: agentError("ADDRESS_NOT_CONNECTED", { fill: { host: HOST } }),
+      names: [HOST],
+      at: new Date(Date.now() - 60_000),
+    } as never);
+    expect(await named(call)).toBe(true);
+    await db.insert(schema.deletedSources).values({
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: ROOM,
+      ts: post.ts,
+      deletedAt: new Date(),
+    });
+    expect(await named(call)).toBe(false);
+  });
+
   test("alone with whoever asked for it or manages the agent, and in no channel, how its request stands told all the same", async () => {
     const work = await stopped("member");
     await press("owner");

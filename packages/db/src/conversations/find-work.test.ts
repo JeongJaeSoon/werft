@@ -732,7 +732,8 @@ describe("an agent finds its own work", () => {
       } as never);
     };
     const answers = async () => {
-      const one = await finder().read(inPublic(), id);
+      // As listed: read whole, it is told with its steps and theirs.
+      const one = (await search({})).find((each) => each.id === id);
       return [one?.firstAnswer, one?.answer, listed(one?.sources)];
     };
     await says(2, "It is 5 minutes.", {
