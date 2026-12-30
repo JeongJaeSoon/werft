@@ -569,3 +569,27 @@ export function decodeRoutineRunCursor(value: string): RoutineRunCursor {
       : undefined,
   );
 }
+
+// The refused and the taken package versions page on (at, key), newest first,
+// `at` as the audit cursor writes it and `key` the version's own names. The
+// list and the filter it was minted for come with it.
+export type PackageCursor = { list: string; at: string; key: string };
+
+export function encodePackageCursor(cursor: PackageCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodePackageCursor(
+  value: string,
+  list: string,
+): PackageCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    parsed.list === list &&
+    typeof parsed.at === "string" &&
+    AUDIT_AT_TEXT.test(parsed.at) &&
+    typeof parsed.key === "string" &&
+    !parsed.key.includes("\0")
+      ? (parsed as PackageCursor)
+      : undefined,
+  );
+}

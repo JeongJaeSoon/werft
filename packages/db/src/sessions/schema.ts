@@ -70,8 +70,8 @@ import {
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { memberNoticeIndex } from "./member-notice-index.ts";
 import { PREPEND_SKIP_REASONS } from "./prepend-skip-reasons.ts";
+import { receiptOperationIndexes } from "./receipt-operation-indexes.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
 import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
@@ -1164,7 +1164,7 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
-    memberNoticeIndex(table),
+    ...receiptOperationIndexes(table),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.

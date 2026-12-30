@@ -309,6 +309,7 @@ function harness(
     github: options.github === undefined ? settings() : options.github,
     policy: options.policy,
     writesStopped: options.writesStopped === true,
+    neverMerges: false,
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -348,6 +349,7 @@ function harness(
             pushStopped: options.pushStopped === true,
             sourceDeleted: options.sourceDeleted === true,
             writesStopped: state.writesStopped,
+            neverMerges: state.neverMerges,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1505,6 +1507,24 @@ describe("credentials and receipts", () => {
     expect(await without.gate.lockfileRead(read)).toBeNull();
   });
 
+  test("[보안] a read of a pull request's checks gets a token that only reads", async () => {
+    const { gate, author } = harness();
+    expect(
+      await gate.pullRequestChecksRead({
+        workspaceId: "owner-a",
+        repositoryId: "app",
+      }),
+    ).not.toBeNull();
+    expect(
+      author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([
+      [
+        "pull_request_checks_read",
+        { actions: "read", checks: "read", pull_requests: "read" },
+      ],
+    ]);
+  });
+
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {
     const { grant, state, author } = harness();
     await grant({ purpose: "clone" });
@@ -1642,6 +1662,20 @@ describe("merge", () => {
       // Of a push alone: no other work brings commits into a branch.
       expect((await grant({ purpose: "pull_request" }))?.mergeOff).toBe(
         undefined,
+      );
+    }
+  });
+
+  test("a push of a session that never merges is told so, with the switches on or off", async () => {
+    for (const github of [MERGE_ON, settings()]) {
+      const { grant, state } = harness({ github, ceiling: ALL_ON });
+      state.neverMerges = true;
+      expect(await grant({ purpose: "push" })).toMatchObject({
+        mergeOff: true,
+        neverMerges: true,
+      });
+      expect(await grant({ purpose: "pull_request" })).not.toHaveProperty(
+        "mergeOff",
       );
     }
   });
@@ -2004,6 +2038,7 @@ describe("another repository than the session's", () => {
       docs: "private" | "public" | "unanswered",
       options: Parameters<typeof harness>[0] = {},
       toAttach = true,
+      neverMerges = false,
     ) => {
       const author = fakeConnection("author");
       const { api } = author.connection;
@@ -2024,16 +2059,40 @@ describe("another repository than the session's", () => {
           },
         };
       };
-      const { gate, receipts } = harness({
+      const { gate, grant, receipts, state } = harness({
         catalog: MULTI,
         github: settings({ repositories: ["app", "docs"] }),
         author,
         attached: [],
         ...options,
       });
+      state.neverMerges = neverMerges;
       const answer = await gate.privateRepositories?.(SESSION, { toAttach });
-      return { ...answer, read, receipts };
+      return { ...answer, grant, read, receipts };
     };
+
+    test("a session that never merges is judged the same, and a private repository lets it merge no more", async () => {
+      const merging = {
+        github: settings({
+          repositories: ["app", "docs"],
+          features: features({ merge: true }),
+        }),
+        ceiling: ALL_ON,
+      };
+      for (const docs of ["private", "public", "unanswered"] as const) {
+        const any = await known(docs, merging);
+        const never = await known(docs, merging, true, true);
+        expect(never).toMatchObject({ names: any.names, every: any.every });
+        expect(never.every).toBe(docs === "private");
+        expect(await never.grant({ purpose: "push" })).toMatchObject({
+          mergeOff: true,
+          neverMerges: true,
+        });
+        expect(await any.grant({ purpose: "push" })).not.toHaveProperty(
+          "mergeOff",
+        );
+      }
+    });
 
     test("its own is private and a public one may be attached", async () => {
       expect(await known("public")).toMatchObject({

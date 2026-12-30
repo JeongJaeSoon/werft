@@ -242,7 +242,7 @@ describe("the rest of the wait", () => {
       error: {
         code: "package_malicious",
         message:
-          "Werft did not download p@1.0.1: it is known to be malicious (MAL-2026-1). Other versions of it are not.",
+          "Werft did not download p@1.0.1: it is known to be malicious (MAL-2026-1). Other versions of it are not. A workspace owner can review it in Werft's Package security.",
         next: "fix_call",
       },
     });
