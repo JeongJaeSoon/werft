@@ -310,17 +310,35 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
   test("five updates inside the interval: one post, then one edit with the last", async () => {
     await mention(await agentInSlack(), THREAD);
     expect(await progress(1, "step 1")).toBe("enqueued");
+    const dbNow = async () => {
+      const { rows } = (await db.execute(
+        sql`SELECT now()::text AS at`,
+      )) as unknown as { rows: { at: string }[] };
+      return sql`${rows[0]?.at}::timestamptz`;
+    };
+    const before = await dbNow();
     expect(await outboxPass()).toMatchObject({ sent: 1 });
+    const after = await dbNow();
+    // The send fell between the two reads, so these hold at any speed.
+    const interval = sql`make_interval(secs => ${SURFACE_PROGRESS_EDIT_INTERVAL_MS / 1000})`;
+    const firstUpdate = eq(slackOutbox.dedupeKey, `progress:${KEY}:1`);
+    const [wait] = await db
+      .select({
+        atLeast: sql<boolean>`${slackOutbox.nextAttemptAt} >= ${before} + ${interval}`,
+        atMost: sql<boolean>`${slackOutbox.nextAttemptAt} <= ${after} + ${interval}`,
+      })
+      .from(slackOutbox)
+      .where(firstUpdate);
+    expect(wait).toEqual({ atLeast: true, atMost: true });
+    // Stretched, so the updates below land inside it however long they take.
+    await db
+      .update(slackOutbox)
+      .set({ nextAttemptAt: sql`now() + interval '1 hour'` })
+      .where(firstUpdate);
     for (const n of [2, 3, 4, 5]) {
       expect(await progress(n, `step ${n}`)).toBe("enqueued");
       expect(await outboxPass()).toMatchObject({ claimed: 0 });
     }
-    expect(await waitMsOf(1)).toBeGreaterThan(
-      SURFACE_PROGRESS_EDIT_INTERVAL_MS - 5_000,
-    );
-    expect(await waitMsOf(1)).toBeLessThanOrEqual(
-      SURFACE_PROGRESS_EDIT_INTERVAL_MS,
-    );
 
     await intervalOver();
     expect(await outboxPass()).toMatchObject({ sent: 1 });

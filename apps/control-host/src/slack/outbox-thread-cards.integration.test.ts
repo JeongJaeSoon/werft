@@ -873,14 +873,16 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
   };
 
   test("a card parked before it is posted ends with the new expiry", async () => {
-    slack.rateLimit("chat.postMessage", 1);
+    // Long, so the post stays held however slow the steps before the park are.
+    slack.rateLimit("chat.postMessage", 600);
     await expect(cardThread()).rejects.toThrow("no card posted");
     await park();
     await db.execute(
       sql`UPDATE slack_outbox SET next_attempt_at = now() - interval '1 second'`,
     );
-    slack.failures.clear();
-    await Bun.sleep(1200);
+    await db.execute(
+      sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
+    );
     for (let n = 0; n < 4; n++) await outboxPass();
     expect(updated()).toHaveLength(1);
     expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
