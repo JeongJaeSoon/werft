@@ -144,7 +144,7 @@ const MEMBER_ROW: MemberRowRecord = {
   endedByProvider: null,
   offAtProvider: null,
   newCompanyAccount: false,
-  unsureAtProvider: null,
+  unlinkedFromProvider: null,
   tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
@@ -398,7 +398,7 @@ describe("GET /v1/members", () => {
             ended_by: null,
             off_at: null,
             new_account: false,
-            unsure_at: null,
+            unlinked_from: null,
           },
           token_revocations: [],
           assigned_agents: [
@@ -931,24 +931,15 @@ describe.each([
     });
   }
   if (!disabled) {
-    test("what the owner was told of a new company account goes with it, none when not said, and a refusal says it changed", async () => {
-      const asked: unknown[] = [];
-      const api = app(
-        store({
-          setAccess: async (input) => {
-            asked.push(input.newCompanyAccount);
-            return { outcome: "company_account_changed" };
-          },
-        }),
+    test("whose company account is off is not enabled, and the refusal says why", async () => {
+      const response = await post(
+        answering({ outcome: "company_account_off" }),
       );
-      const refused = await post(api, {});
-      expect(refused.status).toBe(409);
-      expect(await errorOf(refused)).toMatchObject({
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toMatchObject({
         code: "REVISION_CONFLICT",
-        details: { reason_code: "company_account_changed" },
+        details: { reason_code: "company_account_off" },
       });
-      await post(api, { new_company_account: true });
-      expect(asked).toEqual([false, true]);
     });
   }
   if (!disabled && scope === "membership") {

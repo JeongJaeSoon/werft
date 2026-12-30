@@ -82,6 +82,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "finish_disable_member",
   // One of a person's Slack accounts was deactivated while another is not.
   "note_slack_deactivation",
+  // Their company account is theirs no more: its word ends nothing for them.
+  "unlink_company_account",
   // Their personal memory, deleted some time after they were disabled.
   "delete_departed_memory",
   // What telling a service to revoke a connection's token came to, and an

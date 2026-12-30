@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { accountIdOf, signInShowsId } from "./company-account-id.ts";
+import { accountIdOf, listedIdOf } from "./company-account-id.ts";
 
 const tenant = randomUUID();
 const ENTRA = [
@@ -28,18 +28,19 @@ describe("the account's id beside a sign-in's subject", () => {
   });
 });
 
-describe("whether a sign-in may show the id a list has", () => {
-  test("at Entra ID only an id of its own form is one", () => {
+describe("the id a list has for an account", () => {
+  test("at Entra ID only one of its own form is one", () => {
     const [entra = ""] = ENTRA;
-    expect(signInShowsId(entra, randomUUID())).toBe(true);
-    expect(signInShowsId(entra, randomUUID().toUpperCase())).toBe(true);
-    expect(signInShowsId(entra, "kim")).toBe(false);
-    expect(signInShowsId(entra, null)).toBe(false);
+    for (const id of [randomUUID(), randomUUID().toUpperCase()]) {
+      expect(listedIdOf(entra, id)).toBe(id);
+    }
+    expect(listedIdOf(entra, "kim")).toBeNull();
+    expect(listedIdOf(entra, null)).toBeNull();
   });
 
-  test("elsewhere any id may be, and none is not", () => {
+  test("elsewhere any is, and none is not", () => {
     const [other = ""] = OTHERS;
-    expect(signInShowsId(other, "38719204")).toBe(true);
-    expect(signInShowsId(other, null)).toBe(false);
+    expect(listedIdOf(other, "38719204")).toBe("38719204");
+    expect(listedIdOf(other, null)).toBeNull();
   });
 });

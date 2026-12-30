@@ -20,7 +20,6 @@ import {
 import type { Database } from "../queries.ts";
 import { receipts, users, workspaces } from "../schema.ts";
 import * as receiptWrites from "../sessions/index.ts";
-import { awaitsSignIn } from "./company-accounts.ts";
 import {
   type OperatorPasswordLink,
   writeOperatorPasswordLink,
@@ -94,9 +93,6 @@ export async function transferPrimaryOwner(
         !(await adminWithPassword(tx, toUserId, workspaceId))
       ) {
         return { outcome: "no_password", receipt: null };
-      }
-      if (await awaitsSignIn(tx, toUserId)) {
-        return { outcome: "new_account_unused", receipt: null };
       }
       await namePrimaryOwner(tx, workspaceId, toUserId);
       const moved = await moveEmergencyLogin(tx, settings, toUserId);

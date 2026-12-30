@@ -85,7 +85,6 @@ function entryOf(
 ): LoginProviderTestEntry {
   if (admission === null) return "domain_not_allowed";
   if (known === "linked") return "signs_in";
-  if (known === "theirs") return "links";
   // Past a connection, only an address the provider vouches for decides
   // anything: without one no account is named, no invite found, nobody joins.
   if (known === "refused" || !admission.ownsEmail) return "refused";

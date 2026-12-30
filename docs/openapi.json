@@ -5155,10 +5155,6 @@
             "type": "string",
             "minLength": 1,
             "description": "At most 1024 bytes of UTF-8"
-          },
-          "new_company_account": {
-            "description": "Enabling only: `company_account.new_account` of the member list, as whoever enables them saw it. False when left out. When it is not so any more, nobody is enabled: 409 REVISION_CONFLICT, `details.reason_code: company_account_changed`.",
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -24491,10 +24487,10 @@
                     },
                     "new_account": {
                       "type": "boolean",
-                      "description": "Whether enabling the disabled member takes a new account, which a sign-in provider's list has with their address, for theirs. They come back as a member then, whatever their role was, and sign in with the new account."
+                      "description": "Whether a sign-in provider's list has an account with the disabled member's address that is not known to be theirs. Enabling them does not link it: they sign in as before and connect it themselves."
                     },
-                    "unsure_at": {
-                      "description": "With `new_account`: the sign-in provider, by name, that may not show at a sign-in that it is the same person, so they may not be able to sign in with the new account. Null when none.",
+                    "unlinked_from": {
+                      "description": "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
                       "type": [
                         "string",
                         "null"
@@ -24505,7 +24501,7 @@
                     "ended_by",
                     "off_at",
                     "new_account",
-                    "unsure_at"
+                    "unlinked_from"
                   ],
                   "additionalProperties": false
                 },
@@ -30168,6 +30164,7 @@
               "unblock_member",
               "finish_disable_member",
               "note_slack_deactivation",
+              "unlink_company_account",
               "delete_departed_memory",
               "revoke_mcp_token",
               "confirm_mcp_token_revoked",
@@ -100526,7 +100523,7 @@
             }
           },
           "409": {
-            "description": "- `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.\n- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), came back with a new company account and has yet to sign in with it (`new_account_unused`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).\n- `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.",
+            "description": "- `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.\n- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).\n- `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -101876,7 +101873,7 @@
             }
           },
           "409": {
-            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The other person is not an active owner of this workspace (`details.reason_code: not_eligible`), came back with a new company account and has yet to sign in with it (`new_account_unused`), or has no password while password sign-in is closed (`no_password`).",
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The other person is not an active owner of this workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -160944,7 +160941,7 @@
           "Members"
         ],
         "summary": "Enable a disabled member again",
-        "description": "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`), `new_company_account` that is not as the member list says now (`company_account_changed`). Whose company account is a new one comes back as a member. Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they sign in as before and connect it themselves. Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

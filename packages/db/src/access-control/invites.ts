@@ -80,6 +80,7 @@ import {
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
+import { unlinkedFrom } from "./unlinked-members.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -760,13 +761,14 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const disabled = page.flatMap((row) =>
         (row.membershipDisabledAt ?? row.userDisabledAt) ? [row.userId] : [],
       );
-      const [administered, teams, activity, off, anew, [counted]] =
+      const [administered, teams, activity, off, anew, apart, [counted]] =
         await Promise.all([
           assignedAgents(db, workspaceId, userIds),
           teamsOf(db, workspaceId, userIds),
           lastActivity(db, userIds),
           companyAccountsOff(db, userIds),
           newAccountsOf(db, disabled),
+          unlinkedFrom(db, userIds),
           db
             .select({ total: count() })
             .from(memberships)
@@ -791,7 +793,7 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             endedByProvider,
             offAtProvider: off.get(row.userId) ?? null,
             newCompanyAccount: anew.has(row.userId),
-            unsureAtProvider: anew.get(row.userId)?.unsureAt ?? null,
+            unlinkedFromProvider: apart.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],

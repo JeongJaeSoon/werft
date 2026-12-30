@@ -70,6 +70,9 @@ beforeEach(async () => {
 }, 60_000);
 afterEach(() => client.close());
 
+/** The member's account, which the provider's list has an id for. */
+const theirs = () =>
+  account({ externalId: "e-1", userName: addressOf(w.member) });
 const named = (who: Caller, displayName: string) =>
   db
     .update(users)
@@ -172,7 +175,7 @@ describe("a SCIM provider", () => {
 
   test("on again, whoever it turned off is back: a member, with no key of before", async () => {
     const { says, add } = await directory(db, key, admin, "scim");
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     expect(await accessOf(db, w.member)).toBe("in");
     await says(id, false);
     expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
@@ -246,7 +249,7 @@ describe("a SCIM provider", () => {
   test("whom two providers say is off is back once both say they are on", async () => {
     const one = await directory(db, key, admin, "scim");
     const two = await directory(db, key, admin, "scim");
-    const said = account({ userName: addressOf(w.member) });
+    const said = theirs();
     const [first, second] = [await one.add(said), await two.add(said)];
     await one.says(first, false);
     await two.says(second, false);
@@ -300,7 +303,7 @@ describe("a SCIM provider", () => {
   test("an owner Slack keeps out, and then the company too, is let in only once the company says so", async () => {
     await makePrimary(db, w.member);
     const { says, add } = await directory(db, key, w.member, "scim");
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     await slackSays(true);
     await says(id, false);
     expect(await accessOf(db, w.member)).toBe("blocked:slack");
@@ -374,7 +377,7 @@ describe("a SCIM provider", () => {
       providerId,
       audit,
     } = await directory(db, key, admin, "scim");
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     await says(id, false);
     await follow.disconnect({ providerId, audit: audit() });
     expect(await says(id, true)).toBe("not_found");
@@ -772,7 +775,7 @@ describe("an address given to another account", () => {
     expect(await heldOf()).toEqual([address, address]);
   });
 
-  test("an owner who turns the person on takes the new account for theirs: they sign in with it, and it turns them off", async () => {
+  test("an owner who turns the person on takes no new account for theirs: nobody signs in with it, and it turns nobody off", async () => {
     const { store, provider, providerId, add, says } = await directory(
       db,
       key,
@@ -792,14 +795,12 @@ describe("an address given to another account", () => {
     );
     expect(items[0]?.offAtProvider).toBeNull();
     expect((await press(w.member, false)).outcome).toBe("changed");
-    expect(await signsIn(provider, "new")).toBe("signed_in");
+    expect(await signsIn(provider, "new")).toBe("address_held");
     await says(id, false);
-    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
-    await says(id, true);
     expect(await accessOf(db, w.member)).toBe("in");
   });
 
-  test("a new account that is off lets nobody turn the person on, and one an owner turned on while it was not followed is matched by their address again", async () => {
+  test("a new account that is off lets nobody turn the person on, and one an owner turned on while it was not followed is not matched with it by their address", async () => {
     const {
       admin: follow,
       store,
@@ -826,10 +827,10 @@ describe("an address given to another account", () => {
       audit: audit(),
     });
     await says(next, false);
-    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+    expect(await accessOf(db, w.member)).toBe("in");
   });
 
-  test("Google's new id is not the one a member signs in with, listed or signing in, until an owner turns them on again", async () => {
+  test("Google's new id is not the one a member signs in with, listed or signing in, nor once an owner turned them on again", async () => {
     await noticesOn();
     const { provider, hears } = await directory(db, key, admin, "google");
     const address = addressOf(w.member);
@@ -843,9 +844,9 @@ describe("an address given to another account", () => {
     await hears(google("2", [address], true));
     await press(w.member, true);
     await press(w.member, false);
-    expect(await signsIn(provider, "2")).toBe("signed_in");
+    expect(await signsIn(provider, "2")).toBe("address_held");
     await hears(google("2", [address], false));
-    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+    expect(await accessOf(db, w.member)).toBe("in");
   });
 
   test("whoever has it now does not sign in as the member whose account moved to another one", async () => {
@@ -928,7 +929,7 @@ describe("the primary owner and the only one", () => {
   test("are only kept from signing in, no other owner lifts it, and the company's word does", async () => {
     await makePrimary(db, w.member);
     const { says, add } = await directory(db, key, w.member, "scim");
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     await says(id, false);
     expect(await accessOf(db, w.member)).toBe("blocked:login_provider");
     expect(await standingOf(db, w)).toMatchObject({
@@ -963,7 +964,7 @@ describe("the primary owner and the only one", () => {
       w.member,
       "scim",
     );
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     await says(id, false);
     expect(await settleBlocked(db)).toBe(0);
     await makePrimary(db, admin);
@@ -1077,7 +1078,7 @@ describe("somebody whose account is off", () => {
 
   test("is on the member list by who says so", async () => {
     const { says, add } = await directory(db, key, admin, "scim");
-    const id = await add(account({ userName: addressOf(w.member) }));
+    const id = await add(theirs());
     const row = async () => {
       const { items } = await createPostgresInviteStore(db).listMembers(
         w.workspaceId,
@@ -1281,8 +1282,9 @@ describe("Google", () => {
     // Whom the company before turned off, an owner turns on.
     expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
     expect((await press(w.member, false)).outcome).toBe("changed");
+    // The account it has with their address is not known to be theirs.
     await hears(off("11", w.member));
-    expect(await accessOf(db, w.member)).toBe("disabled:login_provider");
+    expect(await accessOf(db, w.member)).toBe("in");
   });
 
   test("not followed any more, nothing of the consent stays", async () => {

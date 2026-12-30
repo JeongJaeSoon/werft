@@ -689,6 +689,7 @@ export function registerPublicAuthRoutes(
         inviteId: answer.inviteId,
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         vouchedEmail: admission.ownsEmail ? identity.email : null,
         name: clampDisplayName(identity.name ?? "") || null,
         newUserId: randomUUID(),
@@ -703,7 +704,8 @@ export function registerPublicAuthRoutes(
         refusedAfterAnswer(provider.id, "provider_off_at_sign_in");
         throw providerOff();
       case "invite_gone":
-        refusedAfterAnswer(provider.id, "invite_gone");
+      case "listed_as_member":
+        refusedAfterAnswer(provider.id, result.outcome);
         throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
       case "already_linked":
         refusedAfterAnswer(provider.id, "invite_account_linked");
@@ -751,6 +753,7 @@ export function registerPublicAuthRoutes(
         provider: { id: provider.id, configRevision: provider.configRevision },
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         vouchedEmail: admission.ownsEmail ? identity.email : null,
         userId: session.userId,
         sessionId: session.sessionId,
@@ -919,8 +922,15 @@ export function registerPublicAuthRoutes(
     if (result.outcome === "address_held") {
       throw await addressHeld(deps, provider.id, identity);
     }
-    if (result.outcome === "rejected") {
-      refusedAfterAnswer(provider.id, "no_rule_admits");
+    if (
+      result.outcome === "rejected" ||
+      result.outcome === "listed_as_member"
+    ) {
+      // Answered alike: neither says whether there is an account.
+      refusedAfterAnswer(
+        provider.id,
+        result.outcome === "rejected" ? "no_rule_admits" : result.outcome,
+      );
       throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
     }
     if (result.via === "verified_email") {

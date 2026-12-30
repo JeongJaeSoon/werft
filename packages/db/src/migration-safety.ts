@@ -247,6 +247,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "password_resets",
     "slack_account_states",
     "slack_people_kinds",
+    "unlinked_members",
     "user_photos",
     "users",
     "view_marks",

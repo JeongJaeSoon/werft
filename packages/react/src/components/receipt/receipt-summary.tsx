@@ -52,6 +52,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   unblock_member: "멤버 로그인 막은 것 풀기",
   finish_disable_member: "비활성 멤버의 남은 접근 정리",
   note_slack_deactivation: "Slack 계정 비활성화 알림",
+  unlink_company_account: "회사 계정과 연결 끊김",
   delete_departed_memory: "비활성 멤버의 개인 기억 삭제",
   revoke_mcp_token: "MCP 토큰 폐기 요청",
   confirm_mcp_token_revoked: "MCP 연결을 직접 끊었음",

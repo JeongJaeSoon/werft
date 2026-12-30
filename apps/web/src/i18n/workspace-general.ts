@@ -75,8 +75,6 @@ export const workspaceGeneralKo = {
     "비밀번호가 맞지 않거나, 이제 프라이머리 오너가 아닙니다. 넘기지 않았습니다.",
   "workspace.transfer.notEligible":
     "고른 사람이 이제 활성 오너가 아닙니다. 넘기지 않았습니다. 다른 오너를 고르세요.",
-  "workspace.transfer.newAccount":
-    "고른 사람이 새 회사 계정으로 아직 로그인하지 않았습니다. 넘기지 않았습니다. 그 사람이 새 회사 계정으로 한 번 로그인한 뒤 다시 넘기세요.",
   "workspace.transfer.cannotEnter":
     "비밀번호 로그인이 꺼져 있는 동안에는 비밀번호가 있는 사람에게만 넘길 수 있습니다. 넘기지 않았습니다.",
 } as const;
@@ -161,8 +159,6 @@ export const workspaceGeneralEn: Record<
     "The password is wrong, or you are no longer the primary owner. Nothing was transferred.",
   "workspace.transfer.notEligible":
     "The person you chose is no longer an active owner. Nothing was transferred. Choose another owner.",
-  "workspace.transfer.newAccount":
-    "The person you chose has not logged in with their new company account yet. Nothing was transferred. Try again once they have logged in with it.",
   "workspace.transfer.cannotEnter":
     "While password login is off, the role goes only to someone who has a password. Nothing was transferred.",
 };
@@ -248,8 +244,6 @@ export const workspaceGeneralJa: Record<
     "パスワードが違うか、すでにプライマリーオーナーではありません。移していません。",
   "workspace.transfer.notEligible":
     "選んだ人は、もう有効なオーナーではありません。移していません。別のオーナーを選んでください。",
-  "workspace.transfer.newAccount":
-    "選んだ人は、まだ新しい会社アカウントでログインしていません。移していません。その人が新しい会社アカウントで一度ログインしてから、もう一度移してください。",
   "workspace.transfer.cannotEnter":
     "パスワードログインがオフの間は、パスワードを持つ人にだけ移せます。移していません。",
 };

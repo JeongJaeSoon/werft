@@ -22,6 +22,7 @@ import {
   loginProviders,
   memberships,
   secretValues,
+  unlinkedMembers,
   users,
   webSessions,
 } from "../schema.ts";
@@ -37,7 +38,7 @@ import {
 import { secretOwnerWorkspace } from "../sessions/index.ts";
 import { deletedBy, notDeleted } from "../soft-delete.ts";
 import { verifiedEmailJoinOf } from "./account-links.ts";
-import { accountToJoin, signsInAsAnother } from "./company-accounts.ts";
+import { listedAsMember, signsInAsAnother } from "./company-accounts.ts";
 import { forgetDirectoryWord } from "./directory-news.ts";
 import {
   lockLoginSettings,
@@ -934,6 +935,9 @@ export function createPostgresLoginProviderAdminStore(
           .delete(loginDirectoryPeople)
           .where(eq(loginDirectoryPeople.providerId, row.id));
         await tx
+          .delete(unlinkedMembers)
+          .where(eq(unlinkedMembers.providerId, row.id));
+        await tx
           .update(loginProviders)
           .set(deletedBy(input.audit.userId))
           .where(eq(loginProviders.id, row.id));
@@ -971,19 +975,20 @@ export function createPostgresLoginProviderAdminStore(
           .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)));
         return user && (await landingOf(db, user.id)) ? "linked" : "refused";
       }
-      const member = await accountToJoin(db, input);
-      if (member !== null && (await landingOf(db, member))) return "theirs";
       if (input.email === null) return "none";
       const [account] = await db
         .select({ id: users.id, disabledAt: users.disabledAt })
         .from(users)
         .where(eq(users.email, input.email));
-      if (!account) return "none";
+      if (!account) {
+        return (await listedAsMember(db, input)) ? "refused" : "none";
+      }
       if (
         account.disabledAt !== null ||
         (await signsInAsAnother(db, {
           issuer: input.issuer,
           subject: input.subject,
+          accountId: input.accountId,
           address: input.email,
           userId: account.id,
         }))

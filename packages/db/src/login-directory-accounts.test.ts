@@ -12,7 +12,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { signInWithExternalIdentity } from "./access-control/identity.ts";
+import {
+  createWebSession,
+  signInWithExternalIdentity,
+} from "./access-control/identity.ts";
 import { transferPrimaryOwner } from "./access-control/primary-owner.ts";
 import {
   createPostgresInviteStore,
@@ -31,9 +34,12 @@ import {
   receipts,
   slackApps,
   slackMemberNotices,
+  unlinkedMembers,
   users,
   webSessions,
+  workspaces,
 } from "./schema.ts";
+import { deletedBy } from "./soft-delete.ts";
 import { createPostgresMemberNoticeStore } from "./surface/member-notices.ts";
 import {
   registerSlackInstallation,
@@ -86,7 +92,7 @@ type Provider = Followed["provider"];
 const press = async (
   disabled: boolean,
   who: Caller = w.member,
-  over: { newCompanyAccount?: boolean; scope?: "membership" | "account" } = {},
+  over: { scope?: "membership" | "account" } = {},
 ) =>
   (
     await createPostgresMemberStore(db).setAccess({
@@ -100,13 +106,19 @@ const press = async (
       ...over,
     })
   ).outcome;
-const signsInAs = (who: Caller, issuer: string, subject: string) =>
+const signsInAs = (
+  who: Caller,
+  issuer: string,
+  subject: string,
+  accountId: string | null = null,
+) =>
   db.insert(loginMethods).values({
     id: randomUUID(),
     userId: idOf(who),
     kind: "oidc",
     issuer,
     subject,
+    accountId,
   });
 /** `in` as the member, `in as another`, or how it was refused. */
 async function signIn(
@@ -179,6 +191,7 @@ const APART = [
   "unlinked_off",
   "primary_owner",
   "renamed",
+  "unnumbered",
   "sign_in_changed",
 ] as const;
 type Facts = Record<(typeof APART)[number] | "held_off", string[]> & {
@@ -512,17 +525,134 @@ describe("a new account with a member's address", () => {
 });
 
 describe("the same account", () => {
+  const GUID = randomUUID();
   test.each([
-    ["under one id", "e-1"],
-    ["with no id", null],
-  ])("off and on again %s, they are back by themselves", async (_as, id) => {
-    const d = await directory(db, key, admin, "scim");
-    const at = await d.add(account({ externalId: id, userName: address }));
+    ["any service", undefined, "e-1"],
+    ["Entra ID", "entra", GUID],
+  ])(
+    "off and on again under one id at %s, they are back by themselves",
+    async (_at, entra, id) => {
+      const { issuer } = entra ? byItsOwn() : byId();
+      const d = await directory(db, key, admin, "scim", issuer);
+      const at = await d.add(account({ externalId: id, userName: address }));
+      await place(d, at, { externalId: id, active: false });
+      expect(await accessOf(db, w.member)).toBe(OFF);
+      await place(d, at, { externalId: id });
+      expect(await accessOf(db, w.member)).toBe("in");
+      expect(await signIn(d.provider, "s-1")).toBe("in");
+    },
+  );
+
+  // As it is listed, as it goes off, and what follows.
+  const LEFT_OFF: [
+    string,
+    (string | null)[],
+    Partial<DirectoryAccount>[],
+    boolean?,
+  ][] = [
+    ["with no id", [null, null], [{}]],
+    [
+      "with an id only as it is on again",
+      ["e-1", null],
+      [{ externalId: "e-1" }],
+    ],
+    ["with an id only as it went off", ["e-1", "e-1"], [{}]],
+    [
+      "with an id only as it went off, and said later",
+      ["e-1", "e-1"],
+      [{}, { externalId: "e-1" }],
+    ],
+    [
+      "given its first id while it was off",
+      [null, null],
+      [{ externalId: "e-1" }],
+    ],
+    [
+      "at Entra ID with a name for an id",
+      ["kim", "kim"],
+      [{ externalId: "kim" }],
+      true,
+    ],
+    [
+      "at Entra ID with an id only as it went off",
+      [GUID, GUID],
+      [{ externalId: "kim" }],
+      true,
+    ],
+  ];
+  test.each(LEFT_OFF)(
+    "off and on again %s, they stay off until an owner turns them on, and the owners are told why once",
+    async (_how, [listed = null, off = null], then, entra = false) => {
+      await noticesOn();
+      const { issuer } = entra ? byItsOwn() : byId();
+      const d = await directory(db, key, admin, "scim", issuer);
+      const at = await d.add(
+        account({ externalId: listed, userName: address }),
+      );
+      await place(d, at, { externalId: off, active: false });
+      for (const said of then) await place(d, at, said);
+      const last = then.at(-1) ?? {};
+      // Said again, off and on once more: nothing of it is news.
+      await place(d, at, last);
+      await place(d, at, { ...last, active: false });
+      await place(d, at, last);
+      expect(await accessOf(db, w.member)).toBe(OFF);
+      expect(await toldAs("unnumbered")).toEqual([address]);
+      expect(await heldTold()).toEqual([address]);
+      expect(await press(false)).toBe("changed");
+      await place(d, at, { ...last, active: false });
+      // An id it had none before is not known to be the same account's.
+      const givenOne = listed === null && last.externalId !== undefined;
+      expect(await accessOf(db, w.member)).toBe(givenOne ? "in" : OFF);
+    },
+  );
+
+  test("an owner who is only blocked stays so too, where it is on again with no id", async () => {
+    await makePrimary(db, w.member);
+    await noticesOn();
+    const d = await directory(db, key, w.member, "scim");
+    const at = await d.add(account({ userName: address }));
+    await place(d, at, { active: false });
+    await place(d, at, {});
+    expect(await accessOf(db, w.member)).toBe("blocked:login_provider");
+    expect(await toldAs("unnumbered")).toEqual([address]);
+  });
+
+  test("at Entra ID a name that changes is not another account's id", async () => {
+    await noticesOn();
+    const d = await directory(db, key, admin, "scim", byItsOwn().issuer);
+    const at = await d.add(account({ externalId: "kim", userName: address }));
+    await place(d, at, { externalId: "kim.lee" });
+    expect(await heldTold()).toEqual([]);
+    // Nor is the id that takes the name's place, while they are in.
+    const id = randomUUID();
+    await place(d, at, { externalId: id });
+    expect(await heldTold()).toEqual([]);
     await place(d, at, { externalId: id, active: false });
     expect(await accessOf(db, w.member)).toBe(OFF);
-    await place(d, at, { externalId: id });
-    expect(await accessOf(db, w.member)).toBe("in");
-    expect(await signIn(d.provider, "s-1")).toBe("in");
+  });
+
+  test("deleted and made anew with no id, they stay off and the owners are told that it has none", async () => {
+    await noticesOn();
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ userName: address }));
+    await d.store.removePerson(d.providerId, at);
+    await d.add(account({ userName: address }));
+    expect(await accessOf(db, w.member)).toBe(OFF);
+    expect(await toldAs("unnumbered")).toEqual([address]);
+  });
+
+  test("the same while that it was deleted is yet to be acted on: they are in, and the owners are told of another account", async () => {
+    await noticesOn();
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ userName: address }));
+    await refusingOff(async () => {
+      const removed = d.store.removePerson(d.providerId, at);
+      await expect(removed).rejects.toThrow();
+      await d.add(account({ userName: address }));
+    });
+    expect(await toldAs("held")).toEqual([address]);
+    expect(await toldAs("unnumbered")).toEqual([]);
   });
 
   test.each([
@@ -567,11 +697,9 @@ describe("the same account", () => {
     expect(await accessOf(db, w.member)).toBe(OFF);
   });
 
-  test("its id left out and said again, or its place given back to it, is theirs", async () => {
+  test("its id left out while it is on and said again, or its place given back to it, is theirs", async () => {
     const d = await directory(db, key, admin, "scim");
     const at = await d.add(account({ externalId: "e-1", userName: address }));
-    await place(d, at, { active: false });
-    expect(await accessOf(db, w.member)).toBe(OFF);
     await place(d, at, {});
     expect(await accessOf(db, w.member)).toBe("in");
     await place(d, at, { externalId: "e-1", active: false });
@@ -593,8 +721,8 @@ describe("once an owner turned the member on", () => {
     [`SCIM: ${ON_PLACE[0]}`, ON_PLACE[1]],
     ["Google: deleted", goneAtGoogle],
   ];
-  /** The member signed in as the account before, and an owner took the new one. */
-  async function takeNew({ kind, old, subjects, access }: Scene) {
+  /** The member signed in as the account before; there is a new one by now. */
+  async function turnedOn({ kind, old, subjects, access }: Scene) {
     const d = await directory(db, key, admin, kind);
     const handed = await old(d);
     await signsInAs(w.member, d.provider.issuer, subjects[0]);
@@ -613,65 +741,54 @@ describe("once an owner turned the member on", () => {
     );
 
   test.each(settled)(
-    "the new account signs in and the one before does not; no session of before is back. Theirs was %s",
+    "the one before signs in, and the new account by neither its id nor their address; no session of before is back. Theirs was %s",
     async (_name, scene) => {
-      const { provider } = await takeNew(scene);
+      const { provider } = await turnedOn(scene);
       expect(await liveSessions()).toBe(0);
-      expect(await signIn(provider, scene.subjects[1])).toBe("in");
-      expect(await signIn(provider, scene.subjects[0])).toBe("address_held");
-      expect(await signIn(provider, scene.subjects[1])).toBe("in");
+      const listedAs = scene.kind === "google" ? "2" : "e-2";
+      for (const subject of [scene.subjects[1], listedAs]) {
+        expect(await signIn(provider, subject)).toBe("address_held");
+        expect(await signIn(provider, subject, { email: null })).toBe(
+          "rejected",
+        );
+      }
+      expect(await signIn(provider, scene.subjects[0], { email: null })).toBe(
+        "in",
+      );
     },
   );
 
   test.each(settled)(
-    "the new account signs in with no address where the list has its id, and the one before no more. Theirs was %s",
+    "with no way in left at the provider, the new account is not let in by their address either, there or anywhere. Theirs was %s",
     async (_name, scene) => {
-      const { provider } = await takeNew(scene);
-      const nameless = { email: null };
-      const [before, after] =
-        scene.kind === "google" ? ["1", "2"] : [scene.subjects[0], "e-2"];
-      const known = scene !== deletedWithNoId;
-      expect(await signIn(provider, "3", nameless)).toBe("rejected");
-      expect(await signIn(provider, after, nameless)).toBe(
-        known ? "in" : "rejected",
-      );
-      expect(await signIn(provider, before, nameless)).toBe(
-        known ? "rejected" : "in",
-      );
+      const d = await turnedOn(scene);
+      await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+      const other = await unfollowed();
+      for (const provider of [d.provider, other]) {
+        expect(await signIn(provider, scene.subjects[1])).toBe("address_held");
+      }
+      // Its word is of nobody here.
+      if (scene.kind === "google") {
+        await d.hears(google("2", [address], false));
+      } else {
+        const [now] = await db
+          .select({ id: loginDirectoryPeople.id })
+          .from(loginDirectoryPeople)
+          .where(isNull(loginDirectoryPeople.deletedAt));
+        await d.says(now?.id ?? "", false);
+      }
+      expect(await accessOf(db, w.member)).toBe("in");
     },
   );
 
-  test("the one before signs in where it comes first, and nobody else then does by the address", async () => {
-    const { provider } = await takeNew(deleted);
-    expect(await signIn(provider, "s-1", { email: null })).toBe("in");
-    expect(await signIn(provider, "s-2", { ownsEmail: false })).toBe(
-      "rejected",
-    );
-    expect(await signIn(provider, "s-2")).toBe("address_held");
-    expect(await signIn(provider, "s-1")).toBe("in");
-  });
-
-  test("nobody signs in by the address once the provider gave it to one more, or to nobody", async () => {
-    const d = await takeNew(deleted);
-    const [theirs] = await db
-      .select({ id: loginDirectoryPeople.id })
-      .from(loginDirectoryPeople)
-      .where(eq(loginDirectoryPeople.userId, w.userId));
-    if (!theirs) throw new Error("not taken");
-    const third = await d.add(
-      account({ externalId: "e-3", userName: "third", addresses: [address] }),
-    );
+  test("the account they had is theirs again once it is made anew under its id", async () => {
+    const d = await turnedOn(deleted);
+    const anew = { externalId: "e-1", userName: "third" };
+    const at = await d.add(account({ ...anew, addresses: [address] }));
     expect(await signIn(d.provider, "s-2")).toBe("address_held");
-    await d.store.removePerson(d.providerId, third);
-    await place(d, theirs.id, {
-      externalId: "e-2",
-      userName: MOVED,
-      addresses: [MOVED],
-    });
-    expect(await signIn(d.provider, "s-2")).toBe("address_held");
-    expect(await signIn(d.provider, "e-2", { email: null })).toBe("rejected");
-    // It is theirs whatever its address is.
-    await d.says(theirs.id, false);
+    await d.store.changePerson(d.providerId, at, () =>
+      account({ ...anew, addresses: [address], active: false }),
+    );
     expect(await accessOf(db, w.member)).toBe(OFF);
   });
 
@@ -688,6 +805,21 @@ describe("once an owner turned the member on", () => {
     expect(await press(false)).toBe("changed");
     expect(await signIn(d.provider, "s-9")).toBe("address_held");
     expect(await signIn(d.provider, "e-2", { ownsEmail: false })).toBe("in");
+  });
+
+  test("whoever signed in by another id, with the new account's beside it, still does", async () => {
+    const by = byItsOwn();
+    const d = await directory(db, key, admin, "scim", by.issuer);
+    const [first, second] = [randomUUID(), randomUUID()];
+    const at = await d.add(account({ externalId: first, userName: address }));
+    const [subject, said] = by.as(second);
+    const vouched = { ...said, ownsEmail: true };
+    expect(await signIn(d.provider, subject, vouched)).toBe("in");
+    await place(d, at, { externalId: first, active: false });
+    const now = { externalId: second, userName: "second" };
+    await d.add(account({ ...now, addresses: [address] }));
+    expect(await press(false)).toBe("changed");
+    expect(await ways()).toEqual([subject]);
   });
 
   test("with two new accounts to choose from, neither is theirs", async () => {
@@ -875,138 +1007,208 @@ async function givenAnew(service: Service, deletes = true) {
   return { d, ids, enters, says };
 }
 
+/** The member signs in with the password they have. */
+async function byPassword() {
+  const [user] = await db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, w.userId));
+  const id = randomUUID();
+  const made = await createWebSession(db, {
+    id,
+    userId: w.userId,
+    verifiedPasswordHash: user?.passwordHash ?? "",
+    tokenHash: randomBytes(32),
+    ttlMs: HOUR,
+    userAgent: null,
+    maxLive: 5,
+  });
+  if (made === null) throw new Error("the password let nobody in");
+  return id;
+}
+/** Connects an account from that session, as **My account** does. */
+const connects = async (
+  provider: Provider,
+  sessionId: string,
+  subject: string,
+  accountId: string | null = null,
+) =>
+  (
+    await createPostgresLoginMethodStore(db).link({
+      provider: { id: provider.id, configRevision: provider.configRevision },
+      issuer: provider.issuer,
+      subject,
+      accountId,
+      vouchedEmail: null,
+      userId: w.userId,
+      sessionId,
+      proof: { kind: "password_entered" },
+      workspaceId: w.workspaceId,
+      newLoginMethodId: randomUUID(),
+      requestId: randomUUID(),
+    })
+  ).outcome;
+const disconnects = async (sessionId: string, subject: string) => {
+  const [method] = await db
+    .select({ id: loginMethods.id })
+    .from(loginMethods)
+    .where(eq(loginMethods.subject, subject));
+  return (
+    await createPostgresLoginMethodStore(db).unlink({
+      userId: w.userId,
+      sessionId,
+      maxAgeMs: HOUR,
+      loginMethodId: method?.id ?? "",
+      workspaceId: w.workspaceId,
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    })
+  ).outcome;
+};
+const rowOf = async (who: Caller = w.member) => {
+  const { items } = await createPostgresInviteStore(db).listMembers(
+    w.workspaceId,
+    { limit: 50 },
+  );
+  return items.find(({ userId }) => userId === idOf(who));
+};
+
 describe("the new account of a member, at a service that vouches for no address", () => {
-  test.each(SERVICES)(
-    "signs in %s once an owner turned the member on, in place of the one before",
-    async (_how, service) => {
-      const { ids, enters } = await givenAnew(service());
+  test.each(
+    SERVICES.flatMap(([how, service]) =>
+      [true, false].map((deletes) => [how, deletes, service] as const),
+    ),
+  )(
+    "does not sign in %s once an owner turned the member on, and the one before does (deleted there: %s)",
+    async (_how, deletes, service) => {
+      const at = service();
+      const { ids, enters } = await givenAnew(at, deletes);
       const [before, anew] = ids;
       expect(await enters(anew)).toBe("rejected");
       expect(await press(false)).toBe("changed");
-      expect(await enters(randomUUID())).toBe("rejected");
+      expect(await enters(anew)).toBe("rejected");
       expect(await enters(before)).toBe("in");
-      expect(await enters(anew)).toBe("in");
-      expect(await ways()).toEqual([service().as(anew)[0]]);
-      expect(await enters(before)).toBe("rejected");
-      // Of its sessions, only the new one's is left.
-      const live = await db
-        .select({ id: webSessions.id })
-        .from(webSessions)
-        .where(
-          and(eq(webSessions.userId, w.userId), isNull(webSessions.revokedAt)),
-        );
-      expect(live).toHaveLength(1);
-      expect(await receiptsOf("link_login_method")).toMatchObject([
-        {
-          via: "company_account",
-          replaced_login_method_ids: [expect.any(String)],
-        },
-      ]);
+      expect(await enters(anew)).toBe("rejected");
+      expect(await ways()).toEqual([at.as(before)[0]]);
+      expect(await receiptsOf("link_login_method")).toEqual([]);
     },
   );
 
-  test("a test of the provider says ahead of the sign-in that it would", async () => {
+  test.each(
+    SERVICES.flatMap(([how, service]) =>
+      [true, false].flatMap((deletes) =>
+        [true, false].map((prior) => [how, deletes, prior, service] as const),
+      ),
+    ),
+  )(
+    "the member turned on signs in with their password and connects it themselves: it signs in %s, and is theirs from then on (the one before deleted: %s; signed in with: %s)",
+    async (_how, deletes, prior, service) => {
+      const at = service();
+      const { d, ids, enters, says } = await givenAnew(at, deletes);
+      if (!prior) {
+        await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+      }
+      expect(await press(false)).toBe("changed");
+      expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+      const session = await byPassword();
+      const [subject, { accountId = null }] = at.as(ids[1]);
+      if (prior) {
+        expect(await connects(d.provider, session, subject, accountId)).toBe(
+          "issuer_linked",
+        );
+        expect(await disconnects(session, at.as(ids[0])[0])).toBe("unlinked");
+      }
+      expect(await connects(d.provider, session, subject, accountId)).toBe(
+        "linked",
+      );
+      expect(await enters(ids[1])).toBe("in");
+      await d.store.actOnNews();
+      expect((await rowOf())?.unlinkedFromProvider).toBeNull();
+      await says({ active: false });
+      expect(await accessOf(db, w.member)).toBe(OFF);
+      await says({});
+      expect(await accessOf(db, w.member)).toBe("in");
+    },
+  );
+
+  test("one the list has under another id than it signs in by, connected by them, is theirs by their address again", async () => {
+    const d = await directory(db, key, admin, "scim");
+    await press(true);
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    expect(await press(false)).toBe("changed");
+    const says = (active: boolean) =>
+      place(d, at, { externalId: "e-1", active });
+    await says(false);
+    expect(await accessOf(db, w.member)).toBe("in");
+    await says(true);
+    expect(await connects(d.provider, await byPassword(), "s-1")).toBe(
+      "linked",
+    );
+    await d.store.actOnNews();
+    expect((await rowOf())?.unlinkedFromProvider).toBeNull();
+    await says(false);
+    expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+
+  test("connected at one provider, it is theirs at that one only, and nobody else's is", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const second = await person(db, w.workspaceId, "member");
+    for (const who of [w.member, second]) {
+      await press(true, who);
+      const listed = { externalId: randomUUID(), userName: addressOf(who) };
+      await d.add(account(listed));
+      expect(await press(false, who)).toBe("changed");
+    }
+    const session = await byPassword();
+    expect(await connects(await unfollowed(), session, "o-1")).toBe("linked");
+    expect(await signIn(d.provider, "s-2")).toBe("address_held");
+    expect(await connects(d.provider, session, "s-2")).toBe("linked");
+    const asSecond = { email: addressOf(second) };
+    expect(await signIn(d.provider, "x-2", asSecond)).toBe("address_held");
+  });
+
+  test("the one before, said to be off once more, is no account of theirs that is on", async () => {
+    const { d, ids } = await givenAnew(byId(), false);
+    expect(await press(false)).toBe("changed");
+    const [old] = await db
+      .select({ id: loginDirectoryPeople.id })
+      .from(loginDirectoryPeople)
+      .where(eq(loginDirectoryPeople.externalId, ids[0]));
+    await unfollows(d);
+    await follows(d);
+    await place(d, old?.id ?? "", { externalId: ids[0], active: false });
+    expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+  });
+
+  test("a test of the provider says ahead of the sign-in that they would be refused", async () => {
     const service = byItsOwn();
     const { ids } = await givenAnew(service);
+    await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
     const [subject, { accountId = null }] = service.as(ids[1]);
-    const previewed = () =>
-      createPostgresLoginProviderAdminStore(db, key).previewEntry({
+    expect(await press(false)).toBe("changed");
+    expect(
+      await createPostgresLoginProviderAdminStore(db, key).previewEntry({
         issuer: service.issuer,
         subject,
         accountId,
-        email: null,
-      });
-    expect(await previewed()).toBe("none");
-    await press(false);
-    expect(await previewed()).toBe("theirs");
+        email: address,
+      }),
+    ).toBe("refused");
   });
 
-  test("is let in so once: another sign-in with its id is not", async () => {
-    const service = byItsOwn();
-    const { d, ids, enters } = await givenAnew(service);
-    await press(false);
-    expect(await enters(ids[1])).toBe("in");
-    const again = { ownsEmail: false, accountId: ids[1] };
-    expect(await signIn(d.provider, "sub-other", again)).toBe("rejected");
-    expect(await enters(ids[1])).toBe("in");
-  });
-
-  test.each(SERVICES)(
-    "the one before, still listed beside it, signs in %s no more from then on",
-    async (_how, service) => {
-      const { ids, enters } = await givenAnew(service(), false);
-      expect(await press(false)).toBe("changed");
-      expect(await ways()).toEqual([]);
-      expect(await enters(ids[0])).toBe("rejected");
-      expect(await enters(ids[1])).toBe("in");
-    },
-  );
-
-  test("nor does one that is listed as nobody's, by the id they signed in with", async () => {
-    const d = await directory(db, key, admin, "scim");
-    const at = await d.add(account({ externalId: "e-1", userName: address }));
-    await d.add(account({ externalId: "s-1", userName: MOVED }));
-    expect(await signIn(d.provider, "s-1")).toBe("in");
-    await d.store.removePerson(d.providerId, at);
-    await d.add(account({ externalId: "e-2", userName: address }));
+  test("the one before, on again after they were turned on, is what the list has of them", async () => {
+    const { d, ids } = await givenAnew(byId(), false);
     expect(await press(false)).toBe("changed");
-    expect(await ways()).toEqual([]);
-  });
-
-  test("its id at another provider is nobody's", async () => {
-    const { ids } = await givenAnew(byId());
-    await press(false);
-    const other = await directory(db, key, admin, "scim");
-    const nameless = { email: null };
-    expect(await signIn(other.provider, ids[1], nameless)).toBe("rejected");
-  });
-
-  test("an id that is one member's, beside one that is another's, is nobody's", async () => {
-    const { d, ids } = await givenAnew(byItsOwn());
-    await press(false);
-    const second = await person(db, w.workspaceId, "member");
-    const theirs = { userName: addressOf(second) };
-    const before = await d.add(account({ externalId: "x-1", ...theirs }));
-    await d.store.removePerson(d.providerId, before);
-    await d.add(account({ externalId: "x-2", ...theirs }));
-    expect(await press(false, second)).toBe("changed");
-    const both = { email: null, accountId: ids[1] };
-    expect(await signIn(d.provider, "x-2", both)).toBe("rejected");
-    expect(await signIn(d.provider, "s-2", both)).toBe("in");
-  });
-
-  test("let in by the address it is not let in by its id once more", async () => {
-    const { d, ids } = await givenAnew(byId());
-    await press(false);
-    expect(await signIn(d.provider, "s-2")).toBe("in");
-    expect(await signIn(d.provider, ids[1], { email: null })).toBe("rejected");
-  });
-
-  test("while that it went off is yet to be acted on, it does not sign in", async () => {
-    const { ids, enters, says } = await givenAnew(byId());
-    await press(false);
-    await refusingOff(async () => {
-      await expect(says({ active: false })).rejects.toThrow();
-    });
-    expect(await accessOf(db, w.member)).toBe("in");
-    expect(await enters(ids[1])).toBe("rejected");
-  });
-
-  test("while an owner is yet to agree to what the provider says, it does not sign in", async () => {
-    const d = await directory(db, key, admin, "google");
-    const { list } = await goneAtGoogle.old(d);
-    await list();
-    expect(await press(false)).toBe("changed");
-    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
-    await d.connect("C-1");
-    const second = await person(db, w.workspaceId, "member");
-    await d.hears(
-      google("1", [address], false, true),
-      google("2", [address], true),
-      google("3", [addressOf(second)], false),
-    );
-    expect(await accessOf(db, second)).toBe("in");
-    expect(await signIn(d.provider, "2", { email: null })).toBe("rejected");
+    const [old] = await db
+      .select({ id: loginDirectoryPeople.id })
+      .from(loginDirectoryPeople)
+      .where(eq(loginDirectoryPeople.externalId, ids[0]));
+    const said = (active: boolean) =>
+      place(d, old?.id ?? "", { externalId: ids[0], active });
+    await said(true);
+    expect((await rowOf())?.unlinkedFromProvider).toBeNull();
+    await said(false);
+    expect(await accessOf(db, w.member)).toBe(OFF);
   });
 
   test("by its id it is nobody's that the list itself found to be theirs", async () => {
@@ -1017,70 +1219,709 @@ describe("the new account of a member, at a service that vouches for no address"
     expect(await signIn(d.provider, ...service.as(id))).toBe("rejected");
   });
 
-  test("while it is off, has another address or its provider is not followed, it does not sign in", async () => {
-    const { d, ids, enters, says } = await givenAnew(byId());
-    await press(false);
-    await says({ addresses: [MOVED] });
-    expect(await enters(ids[1])).toBe("rejected");
-    await says({});
+  test("the member list says ahead that there is one that will not be linked, and of whoever is on that none is", async () => {
+    const seen = async () => {
+      const row = await rowOf();
+      return [row?.newCompanyAccount, row?.unlinkedFromProvider];
+    };
+    const { says } = await givenAnew(byId());
+    expect(await seen()).toEqual([true, null]);
     await says({ active: false });
-    expect(await enters(ids[1])).toBe("rejected");
+    expect(await seen()).toEqual([false, null]);
     await says({});
-    expect(await accessOf(db, w.member)).toBe("in");
-    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
-    expect(await enters(ids[1])).toBe("rejected");
+    await press(false);
+    expect(await seen()).toEqual([false, "Hanbit SSO"]);
   });
 
-  test("it does not sign in as a member who is disabled, blocked or suspended", async () => {
-    const { ids, enters } = await givenAnew(byId());
-    await press(false);
+  const unfollows = (d: Followed) =>
+    d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+  const follows = (d: Followed) =>
+    d.admin.setScimToken({
+      providerId: d.providerId,
+      tokenHash: randomBytes(32),
+      audit: d.audit(),
+    });
+  type Says = (said: Partial<DirectoryAccount>) => Promise<unknown>;
+  test.each<[string, (d: Followed, says: Says) => Promise<unknown>]>([
+    ["followed no more", (d) => unfollows(d)],
+    [
+      "followed again",
+      async (d, says) => {
+        await unfollows(d);
+        await follows(d);
+        await says({});
+      },
+    ],
+    [
+      "turned off and on",
+      async (d) => {
+        await unfollowed();
+        const providers = createPostgresLoginProviderAdminStore(db, key);
+        await providers.disable({ id: d.providerId, audit: d.audit() });
+        await db.update(loginProviders).set({ enabled: true });
+      },
+    ],
+    [
+      "the one that had it for a while under another address",
+      async (_d, says) => {
+        await says({ addresses: [MOVED] });
+        await says({});
+      },
+    ],
+  ])(
+    "is let in by their address no more than before while its provider is %s",
+    async (_what, then) => {
+      const { d, ids, says } = await givenAnew(byId());
+      await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+      expect(await press(false)).toBe("changed");
+      await then(d, says);
+      const [now] = await db
+        .select({ configRevision: loginProviders.configRevision })
+        .from(loginProviders)
+        .where(eq(loginProviders.id, d.providerId));
+      const provider = { ...d.provider, ...now };
+      for (const subject of [ids[1], "s-2"]) {
+        expect(await signIn(provider, subject)).toBe("address_held");
+      }
+      expect(await signIn(await unfollowed(), "o-1")).toBe("address_held");
+      expect(await accessOf(db, w.member)).toBe("in");
+    },
+  );
+
+  test("turned on while it was not followed, it is no more theirs than while it was", async () => {
+    const { d, ids, says } = await givenAnew(byId());
+    await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+    await unfollows(d);
+    expect((await rowOf())?.newCompanyAccount).toBe(true);
+    expect(await press(false)).toBe("changed");
+    expect(await signIn(d.provider, ids[1])).toBe("address_held");
+    await follows(d);
+    expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+    await says({ active: false });
+    expect(await accessOf(db, w.member)).toBe("in");
+  });
+});
+
+describe("an account found by a member's address while they were off", () => {
+  const listedWhileOff = async () => {
+    await noticesOn();
+    const d = await directory(db, key, admin, "scim");
     await press(true);
-    expect(await enters(ids[1])).toBe("rejected");
-    await press(false);
-    await press(true, w.member, { scope: "account" });
-    expect(await enters(ids[1])).toBe("rejected");
-    await press(false, w.member, { scope: "account" });
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    const says = (active: boolean) =>
+      place(d, at, { externalId: "e-1", active });
+    return { d, at, says };
+  };
+
+  test("is not theirs once an owner turns them on: nobody is let in by it, and it turns nobody off", async () => {
+    const { d, says } = await listedWhileOff();
+    expect((await rowOf())?.newCompanyAccount).toBe(true);
+    expect(await press(false)).toBe("changed");
+    expect(await rowOf()).toMatchObject({
+      newCompanyAccount: false,
+      unlinkedFromProvider: "Hanbit SSO",
+    });
+    for (const provider of [d.provider, await unfollowed()]) {
+      expect(await signIn(provider, "e-1")).toBe("address_held");
+    }
+    await says(false);
+    expect(await accessOf(db, w.member)).toBe("in");
+    expect(await toldAs("held_off")).toEqual([address]);
+  });
+
+  test("keeps them off while it is off", async () => {
+    const { says } = await listedWhileOff();
+    await says(false);
+    expect(await press(false)).toBe("company_account_off");
+  });
+
+  test("deleted and made anew under its id it is no better known", async () => {
+    const { d, at } = await listedWhileOff();
+    await d.store.removePerson(d.providerId, at);
+    await d.add(account({ externalId: "e-1", userName: address }));
+    expect(await press(false)).toBe("changed");
+    expect(await signIn(d.provider, "e-1")).toBe("address_held");
+  });
+
+  test("deleted while it was nobody's, it keeps their address from nobody", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const second = await person(db, w.workspaceId, "member");
+    const both = [address, addressOf(second)];
+    const said = { externalId: "e-1", userName: "shared", addresses: both };
+    const at = await d.add(account(said));
+    await d.store.removePerson(d.providerId, at);
+    await press(true);
+    expect(await press(false)).toBe("changed");
+    expect(await signIn(d.provider, "e-2")).toBe("in");
+  });
+
+  test("is theirs by the id they signed in with before", async () => {
+    const d = await directory(db, key, admin, "scim");
+    await signsInAs(w.member, d.provider.issuer, "e-1");
+    await press(true);
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    expect((await rowOf())?.newCompanyAccount).toBe(false);
+    expect(await press(false)).toBe("changed");
+    expect((await rowOf())?.unlinkedFromProvider).toBeNull();
+    await place(d, at, { externalId: "e-1", active: false });
+    expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+
+  test("is not theirs either once another provider's word turns them on", async () => {
+    const first = await directory(db, key, admin, "scim");
+    const own = { externalId: "e-1", userName: address };
+    const at = await first.add(account(own));
+    await place(first, at, { ...own, active: false });
+    const d = await directory(db, key, admin, "scim");
+    const found = await d.add(account({ ...own, externalId: "x-1" }));
+    await place(first, at, own);
+    expect(await accessOf(db, w.member)).toBe("in");
+    expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+    expect(await signIn(d.provider, "x-1")).toBe("address_held");
+    await place(d, found, { externalId: "x-1", active: false });
+    expect(await accessOf(db, w.member)).toBe("in");
+  });
+
+  test("is not theirs either once they are in some other way", async () => {
+    const { d, says } = await listedWhileOff();
     await db
       .update(memberships)
-      .set({ blockedAt: sql`now()`, blockedVia: "slack" })
+      .set({ disabledAt: null, disabledVia: null })
       .where(eq(memberships.userId, w.userId));
+    expect(await signIn(d.provider, "e-1")).toBe("address_held");
+    await says(false);
+    expect(await accessOf(db, w.member)).toBe("in");
+    expect((await rowOf())?.unlinkedFromProvider).toBe("Hanbit SSO");
+  });
+});
+
+describe("a company account that is another member's", () => {
+  const removes = (who: Caller) =>
+    db
+      .update(loginMethods)
+      .set(deletedBy(idOf(who)))
+      .where(eq(loginMethods.userId, idOf(who)));
+  const another = () => person(db, w.workspaceId, "owner");
+
+  test.each(
+    SERVICES.flatMap(([how, service]) =>
+      [false, true].flatMap((both) =>
+        [false, true].map((gone) => [how, both, gone, service] as const),
+      ),
+    ),
+  )(
+    "who signs in %s (their own address beside: %s; they removed it since: %s) is not taken for the member's",
+    async (_how, both, gone, service) => {
+      const at = service();
+      const { ids, enters, says } = await givenAnew(at);
+      const other = await another();
+      const addresses = both ? [addressOf(other), address] : [address];
+      await says({ addresses });
+      await signsInAs(other, at.issuer, at.as(ids[1])[0]);
+      expect(await enters(ids[1])).toBe("in as another");
+      if (gone) await removes(other);
+      expect(await press(false)).toBe("company_account_off");
+      expect(await enters(ids[1])).toBe(gone ? "rejected" : "in as another");
+      await says({ addresses, active: false });
+      expect(await accessOf(db, other)).toBe(gone ? "in" : OFF);
+      expect(await accessOf(db, w.member)).toBe(OFF);
+    },
+  );
+
+  test.each([
+    ["ahead of the list", true],
+    ["once it was listed", false],
+  ])(
+    "at Google, who first signed in %s is not taken for the member, whose address theirs has too",
+    async (_when, ahead) => {
+      const d = await directory(db, key, admin, "google");
+      await (await goneAtGoogle.old(d)).list();
+      const other = await another();
+      const own = { email: addressOf(other) };
+      const said = (active: boolean) =>
+        d.hears(google("2", [own.email, address], active));
+      if (!ahead) await said(true);
+      expect(await signIn(d.provider, "2", own)).toBe("in as another");
+      await said(true);
+      expect(await press(false)).toBe("company_account_off");
+      await said(false);
+      expect(await accessOf(db, other)).toBe(OFF);
+      await said(true);
+      await press(false, other);
+      await removes(other);
+      expect(await press(false)).toBe("company_account_off");
+      expect(await signIn(d.provider, "2")).toBe("address_held");
+    },
+  );
+
+  test("one that nobody signed in with is not taken either while it has another member's address", async () => {
+    const { says } = await givenAnew(byId());
+    const other = await another();
+    await says({ addresses: [address, addressOf(other)] });
+    expect(await press(false)).toBe("company_account_off");
+    await says({});
+    expect(await press(false)).toBe("changed");
+  });
+
+  test("somebody who signs in by its id at another provider is not who it belongs to", async () => {
+    const { ids, enters } = await givenAnew(byId());
+    await signsInAs(await another(), (await unfollowed()).issuer, ids[1]);
+    expect(await press(false)).toBe("changed");
     expect(await enters(ids[1])).toBe("rejected");
   });
 
-  test("whether it may not be able to sign in is known ahead, where its id cannot be compared", async () => {
-    const seen = async () => {
-      const { items } = await createPostgresInviteStore(db).listMembers(
-        w.workspaceId,
-        { limit: 50 },
-      );
-      const row = items.find(({ userId }) => userId === w.userId);
-      return [row?.newCompanyAccount, row?.unsureAtProvider];
-    };
-    const { d, says } = await givenAnew(byItsOwn());
-    const vouches = (requireVerifiedEmail: boolean) =>
-      db
-        .update(loginProviders)
-        .set({ requireVerifiedEmail })
-        .where(eq(loginProviders.id, d.providerId));
-    await vouches(false);
-    expect(await seen()).toEqual([true, null]);
-    await says({ externalId: "kim" });
-    expect(await seen()).toEqual([true, "Hanbit SSO"]);
-    await says({ externalId: null });
-    expect(await seen()).toEqual([true, "Hanbit SSO"]);
-    await vouches(true);
-    expect(await seen()).toEqual([true, null]);
-    await press(false);
-    expect(await seen()).toEqual([false, null]);
+  test("whoever signed in with it before its id was known of, and removed it, keeps it from being the member's", async () => {
+    const at = byItsOwn();
+    const { ids, enters } = await givenAnew(at);
+    const other = await another();
+    await signsInAs(other, at.issuer, at.as(ids[1])[0]);
+    await removes(other);
+    expect(await press(false)).toBe("changed");
+    expect(await enters(ids[1])).toBe("rejected");
   });
 
-  test("once the one before signed in, one whose id cannot be compared takes its place no more", async () => {
-    const { d, enters, ids, says } = await givenAnew(byItsOwn());
-    await says({ externalId: "kim" });
-    await press(false);
-    expect(await enters(ids[0])).toBe("in");
-    const asKim = { ownsEmail: false, accountId: "kim" };
-    expect(await signIn(d.provider, "kim", asKim)).toBe("rejected");
+  test.each([false, true])(
+    "one that shows to be another's after the member was turned on turns that one off, not the member (they removed it since: %s)",
+    async (gone) => {
+      const at = byItsOwn();
+      const { ids, enters, says } = await givenAnew(at);
+      const other = await another();
+      // Nothing says yet which account in the list this is.
+      await signsInAs(other, at.issuer, at.as(ids[1])[0]);
+      expect(await press(false)).toBe("changed");
+      expect(await enters(ids[1])).toBe("in as another");
+      if (gone) await removes(other);
+      expect(await enters(ids[1])).toBe(gone ? "rejected" : "in as another");
+      await says({ active: false });
+      expect(await accessOf(db, other)).toBe(gone ? "in" : OFF);
+      expect(await accessOf(db, w.member)).toBe("in");
+    },
+  );
+
+  test.each(SERVICES)(
+    "listed with the address of a member who has none, it is not theirs by it, in the list or signing in %s",
+    async (_how, service) => {
+      await noticesOn();
+      const by = service();
+      const d = await directory(db, key, admin, "scim", by.issuer);
+      const other = await another();
+      const externalId = randomUUID();
+      const [subject, said] = by.as(externalId);
+      await signsInAs(other, by.issuer, subject, said.accountId);
+      await removes(other);
+      const at = await d.add(account({ externalId, userName: address }));
+      expect(await toldAs("held")).toEqual([address]);
+      const vouched = { ...said, ownsEmail: true };
+      expect(await signIn(d.provider, subject, vouched)).toBe("address_held");
+      await place(d, at, { externalId, active: false });
+      expect(await accessOf(db, w.member)).toBe("in");
+    },
+  );
+
+  test("an id somebody else had at another provider says nothing of the one here", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const other = await another();
+    await signsInAs(other, (await unfollowed()).issuer, "e-1");
+    await removes(other);
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    expect(await signIn(d.provider, "e-1")).toBe("in");
+    await place(d, at, { externalId: "e-1", active: false });
+    expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+});
+
+describe("whoever signs in first with an account that the list has as a member's", () => {
+  const LISTS: [string, "scim" | "google", () => Service][] = [
+    ["by the id its list has", "scim", byId],
+    ["by another, with that id beside it", "scim", byItsOwn],
+    ["at Google", "google", byId],
+  ];
+  const STATES: [string, string][] = [
+    ["is in", "in"],
+    ["was turned off by an owner", "disabled:manager"],
+    ["was turned off by the company, and is on there again", OFF],
+  ];
+  /** The member's account, `theirs`, has the address `MOVED` now. */
+  const known = async (
+    kind: "scim" | "google",
+    service: Service,
+    access: string,
+  ) => {
+    const d = await directory(
+      db,
+      key,
+      admin,
+      kind,
+      kind === "scim" ? service.issuer : undefined,
+    );
+    const theirs = randomUUID();
+    const at =
+      kind === "scim" &&
+      (await d.add(account({ externalId: theirs, userName: address })));
+    const says = (now: string, active: boolean) =>
+      at === false
+        ? d.hears(google(theirs, [now], active))
+        : place(d, at, {
+            externalId: theirs,
+            userName: now,
+            addresses: [now],
+            active,
+          });
+    await says(address, true);
+    if (access === OFF) await says(address, false);
+    if (access === "disabled:manager") await press(true);
+    await says(MOVED, true);
+    expect(await accessOf(db, w.member)).toBe(access);
+    const enters = (email: string, id = theirs) => {
+      const [subject, said] = service.as(id);
+      return signIn(d.provider, subject, { ...said, email, ownsEmail: true });
+    };
+    return { d, theirs, says, enters };
+  };
+  const joinsBy = async (
+    d: Followed,
+    [subject, said]: ReturnType<Service["as"]>,
+  ) => {
+    const inviteId = randomUUID();
+    const made = await createPostgresInviteStore(db).createInvite({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      id: inviteId,
+      email: MOVED,
+      role: "member",
+      tokenHash: randomBytes(32),
+      ttlMs: HOUR,
+      receiptId: randomUUID(),
+    });
+    expect(made.outcome).toBe("created");
+    const { id, configRevision, issuer } = d.provider;
+    const joined = await createPostgresLoginMethodStore(db).signUpWithInvite({
+      provider: { id, configRevision },
+      inviteId,
+      issuer,
+      subject,
+      accountId: said.accountId ?? null,
+      vouchedEmail: MOVED,
+      name: "Kim",
+      newUserId: randomUUID(),
+      newLoginMethodId: randomUUID(),
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+      session: {
+        id: randomUUID(),
+        tokenHash: randomBytes(32),
+        ttlMs: HOUR,
+        userAgent: null,
+        maxLive: 5,
+      },
+    });
+    return joined.outcome;
+  };
+
+  test.each(
+    LISTS.flatMap(([how, kind, service]) =>
+      STATES.map(
+        ([state, access]) => [how, state, kind, service, access] as const,
+      ),
+    ),
+  )(
+    "%s, while the member %s, joins as nobody new and as them no more than before, invited or not",
+    async (_how, _state, kind, service, access) => {
+      const by = service();
+      const { d, theirs, enters } = await known(kind, by, access);
+      const people = await db.$count(users);
+      expect(await enters(MOVED)).toBe("listed_as_member");
+      expect(await joinsBy(d, by.as(theirs))).toBe("listed_as_member");
+      expect(await enters(MOVED)).toBe("listed_as_member");
+      expect(await db.$count(users)).toBe(people);
+      expect(await accessOf(db, w.member)).toBe(access);
+      // The invite is still for whoever it was sent to.
+      expect(await enters(MOVED, randomUUID())).toBe("in as another");
+    },
+  );
+
+  test("connects it while signed in another way, and signs in by it from then on", async () => {
+    const { d, theirs, enters } = await known("scim", byId(), "in");
+    await signsInAs(w.member, d.provider.issuer, theirs);
+    expect(await enters(MOVED)).toBe("in");
+  });
+
+  const asked = (
+    d: Followed,
+    [subject, said]: ReturnType<Service["as"]>,
+    email = MOVED,
+  ) =>
+    createPostgresLoginProviderAdminStore(db, key).previewEntry({
+      issuer: d.provider.issuer,
+      subject,
+      accountId: said.accountId ?? null,
+      email,
+    });
+
+  test.each(SERVICES)(
+    "%s is not let in as somebody else who has its address here",
+    async (_how, service) => {
+      const by = service();
+      const { d, theirs, says, enters } = await known("scim", by, "in");
+      const other = await person(db, w.workspaceId, "member");
+      const email = addressOf(other);
+      await says(email, true);
+      expect(await asked(d, by.as(theirs), email)).toBe("refused");
+      expect(await enters(email)).toBe("address_held");
+      // By another account it is them, as ever.
+      expect(await signIn(d.provider, "s-other", { email })).toBe(
+        "in as another",
+      );
+    },
+  );
+
+  test("a new account of a member who was turned on is nobody's yet: whoever has its address here is let in by it", async () => {
+    const { d, ids, says } = await givenAnew(byId());
+    expect(await press(false)).toBe("changed");
+    const other = await person(db, w.workspaceId, "member");
+    const email = addressOf(other);
+    await says({ addresses: [email] });
+    expect(await signIn(d.provider, ids[1], { email })).toBe("in as another");
+  });
+
+  test("joins as anybody else where the list has it as nobody's, or is not followed", async () => {
+    const { d, theirs, enters } = await known("scim", byId(), "in");
+    const nobodys = randomUUID();
+    await d.add(
+      account({ externalId: nobodys, userName: "new@example.invalid" }),
+    );
+    expect(await enters("new@example.invalid", nobodys)).toBe("in as another");
+    const elsewhere = { email: "elsewhere@example.invalid" };
+    expect(await signIn(await unfollowed(), theirs, elsewhere)).toBe(
+      "in as another",
+    );
+    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+    expect(await enters(MOVED, theirs)).toBe("in as another");
+  });
+
+  test("a test of the provider says ahead of it that they would be refused", async () => {
+    const by = byItsOwn();
+    const { d, theirs } = await known("scim", by, "in");
+    expect(await asked(d, by.as(theirs))).toBe("refused");
+    expect(await asked(d, by.as(randomUUID()))).toBe("none");
+  });
+});
+
+describe("somebody whose sign-in says the id of their account beside its own", () => {
+  const session = () => ({
+    id: randomUUID(),
+    tokenHash: randomBytes(32),
+    ttlMs: HOUR,
+    userAgent: null,
+    maxLive: 5,
+  });
+  const NEW = "new@example.invalid";
+  const WAYS: [
+    string,
+    (p: Provider, subject: string, accountId: string) => Promise<unknown>,
+  ][] = [
+    [
+      "joined with no invite",
+      (p, subject, accountId) => signIn(p, subject, { accountId, email: NEW }),
+    ],
+    [
+      "was a member with the address",
+      (p, subject, accountId) => signIn(p, subject, { accountId }),
+    ],
+    [
+      "joined by an invite",
+      async (p, subject, accountId) => {
+        const inviteId = randomUUID();
+        await createPostgresInviteStore(db).createInvite({
+          decision: allowFor(acting(admin)),
+          actor: acting(admin),
+          id: inviteId,
+          email: NEW,
+          role: "member",
+          tokenHash: randomBytes(32),
+          ttlMs: HOUR,
+          receiptId: randomUUID(),
+        });
+        await createPostgresLoginMethodStore(db).signUpWithInvite({
+          provider: { id: p.id, configRevision: p.configRevision },
+          inviteId,
+          issuer: p.issuer,
+          subject,
+          accountId,
+          vouchedEmail: null,
+          name: "Lee",
+          newUserId: randomUUID(),
+          newLoginMethodId: randomUUID(),
+          receiptId: randomUUID(),
+          requestId: randomUUID(),
+          session: session(),
+        });
+      },
+    ],
+    [
+      "connected it themselves",
+      async (p, subject, accountId) => {
+        const made = session();
+        await db.insert(webSessions).values({
+          id: made.id,
+          userId: w.userId,
+          tokenHash: made.tokenHash,
+          expiresAt: new Date(Date.now() + HOUR),
+        });
+        await createPostgresLoginMethodStore(db).link({
+          provider: { id: p.id, configRevision: p.configRevision },
+          issuer: p.issuer,
+          subject,
+          accountId,
+          vouchedEmail: null,
+          userId: w.userId,
+          sessionId: made.id,
+          proof: { kind: "password_entered" },
+          workspaceId: w.workspaceId,
+          newLoginMethodId: randomUUID(),
+          requestId: randomUUID(),
+        });
+      },
+    ],
+  ];
+
+  test.each(WAYS)(
+    "and who %s, is who that account in the list turns off",
+    async (_how, comes) => {
+      const by = byItsOwn();
+      const d = await directory(db, key, admin, "scim", by.issuer);
+      const id = randomUUID();
+      const [subject] = by.as(id);
+      await comes(d.provider, subject, id);
+      const [who] = await db
+        .select({ userId: loginMethods.userId })
+        .from(loginMethods)
+        .where(eq(loginMethods.subject, subject));
+      if (!who) throw new Error("did not come in");
+      const unlike = { externalId: id, userName: "unlike@example.invalid" };
+      const at = await d.add(account(unlike));
+      await d.store.changePerson(d.providerId, at, () =>
+        account({ ...unlike, active: false }),
+      );
+      const [now] = await db
+        .select({ disabledAt: memberships.disabledAt })
+        .from(memberships)
+        .where(eq(memberships.userId, who.userId));
+      expect(now?.disabledAt).not.toBeNull();
+    },
+  );
+});
+
+describe("a member whose company account came apart", () => {
+  const markOf = async (who: Caller = w.member) => {
+    const { items } = await createPostgresInviteStore(db).listMembers(
+      w.workspaceId,
+      { limit: 50 },
+    );
+    return items.find(({ userId }) => userId === idOf(who))
+      ?.unlinkedFromProvider;
+  };
+  const kept = () => receiptsOf("unlink_company_account");
+  const listed = async () => {
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ externalId: "e-1", userName: address }));
+    return { d, at };
+  };
+
+  test("is on the member list as that until one is theirs again, each time in one receipt, with nobody to tell", async () => {
+    const { d, at } = await listed();
+    expect(await markOf()).toBeNull();
+    expect(await markOf(admin)).toBeNull();
+    for (const active of [true, false, true]) {
+      await place(d, at, { externalId: "e-2", active });
+      expect(await markOf()).toBe("Hanbit SSO");
+    }
+    const receipt = {
+      via: "login_provider",
+      provider_id: d.providerId,
+      provider_name: "Hanbit SSO",
+    };
+    expect(await kept()).toEqual([receipt]);
+    expect(await markOf(admin)).toBeNull();
+    await place(d, at, { externalId: "e-1" });
+    expect(await markOf()).toBeNull();
+    await place(d, at, { externalId: "e-2" });
+    expect(await kept()).toEqual([receipt, receipt]);
+    await press(true);
+    expect(await press(false)).toBe("changed");
+    expect(await markOf()).toBe("Hanbit SSO");
+    expect(await kept()).toHaveLength(2);
+  });
+
+  test("in one receipt however often an owner turns them off and on meanwhile", async () => {
+    const { d, at } = await listed();
+    await place(d, at, { externalId: "e-2", userName: MOVED });
+    for (const _ of [1, 2]) {
+      await press(true);
+      expect(await press(false)).toBe("changed");
+      expect(await markOf()).toBe("Hanbit SSO");
+    }
+    expect(await kept()).toHaveLength(1);
+  });
+
+  test("while they are off too, and not where it only has another address or went off", async () => {
+    const { d, at } = await listed();
+    await place(d, at, { externalId: "e-1", userName: MOVED });
+    await place(d, at, { externalId: "e-1", active: false });
+    expect(await markOf()).toBeNull();
+    await place(d, at, { externalId: "e-2", active: false });
+    expect(await markOf()).toBe("Hanbit SSO");
+    expect(await accessOf(db, w.member)).toBe(OFF);
+  });
+
+  test("whom an owner turned on with no account left there, once it is followed again", async () => {
+    const { d, at } = await listed();
+    await d.store.removePerson(d.providerId, at);
+    await d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+    expect(await markOf()).toBeNull();
+    expect(await press(false)).toBe("changed");
+    expect(await kept()).toHaveLength(1);
+    // Not followed, it turns nobody off: there is nothing to say of them.
+    expect(await markOf()).toBeNull();
+    await d.admin.setScimToken({
+      providerId: d.providerId,
+      tokenHash: randomBytes(32),
+      audit: d.audit(),
+    });
+    expect(await markOf()).toBe("Hanbit SSO");
+    await d.add(account({ externalId: "e-2", userName: address }));
+    expect(await markOf()).toBeNull();
+  });
+
+  test("whom an owner turned on with their account still there is not one", async () => {
+    await listed();
+    await press(true);
+    expect(await press(false)).toBe("changed");
+    expect(await markOf()).toBeNull();
+    expect(await kept()).toEqual([]);
+  });
+
+  test("at Google connected to another company, until its list has theirs; the connecting says how many", async () => {
+    const d = await directory(db, key, admin, "google");
+    await d.hears(google("1", [address], true));
+    await d.connect("C-2");
+    expect(await markOf()).toBe("Hanbit SSO");
+    const connects = await receiptsOf("connect_login_directory");
+    expect(connects.at(-1)).toMatchObject({ members_unlinked: 1 });
+    expect(await kept()).toEqual([]);
+    await d.hears(google("7", [address], true));
+    expect(await markOf()).toBeNull();
+  });
+
+  test("nothing of it is left once the provider is deleted", async () => {
+    const { d, at } = await listed();
+    await place(d, at, { externalId: "e-2" });
+    await unfollowed();
+    const providers = createPostgresLoginProviderAdminStore(db, key);
+    await providers.disable({ id: d.providerId, audit: d.audit() });
+    expect(await markOf()).toBeNull();
+    await providers.delete({ id: d.providerId, audit: d.audit() });
+    expect(await db.$count(unlinkedMembers)).toBe(0);
   });
 });
 
@@ -1098,64 +1939,33 @@ describe("the role a member comes back to", () => {
   };
 
   test.each(["owner", "member"])(
-    "an %s with a new company account is a member, as whom the company turns on again",
+    "an %s turned on by an owner is what they were, with a new company account too, and by the company's word a member",
     async (role) => {
       await setRole(role);
       await givenAnew(byId());
       expect(await press(false)).toBe("changed");
-      expect(await receiptsOf("enable_member")).toMatchObject([
-        { role: "member", previous_role: role },
-      ]);
-      const byAnOwner = await standing();
-      expect(byAnOwner).toEqual([null, "member", null, null]);
+      expect(await standing()).toEqual([null, role, null, null]);
+      const [receipt] = await receiptsOf("enable_member");
+      expect(receipt).not.toHaveProperty("role");
 
       const other = await directory(db, key, admin, "scim");
-      await setRole(role);
-      const at = await other.add(account({ userName: address }));
-      await place(other, at, { active: false });
-      await place(other, at, {});
-      expect(await standing()).toEqual(byAnOwner);
+      const said = { externalId: "e-1", userName: address };
+      const at = await other.add(account(said));
+      await place(other, at, { ...said, active: false });
+      await place(other, at, said);
+      expect(await standing()).toEqual([null, "member", null, null]);
     },
   );
 
-  test("with no new company account it is the one they had", async () => {
-    await press(true);
-    expect(await press(false)).toBe("changed");
-    expect(await roleOf()).toBe("owner");
-    const [receipt] = await receiptsOf("enable_member");
-    expect(receipt).not.toHaveProperty("role");
-  });
-
-  test("a suspension lifted with a new company account does the same", async () => {
+  test("a suspension lifted while there is a new company account does the same, and links it no more", async () => {
     const d = await directory(db, key, admin, "scim");
     const at = await d.add(account({ externalId: "e-1", userName: address }));
     await press(true, w.member, { scope: "account" });
     await place(d, at, { externalId: "e-2" });
     const lift = { scope: "account" } as const;
     expect(await press(false, w.member, lift)).toBe("changed");
-    expect(await roleOf()).toBe("member");
-  });
-
-  test("nobody is turned on where a new account came or went since the owner was told", async () => {
-    const { says } = await givenAnew(byId());
-    const told = (newCompanyAccount: boolean) =>
-      press(false, w.member, { newCompanyAccount });
-    expect(await told(false)).toBe("company_account_changed");
-    expect(await accessOf(db, w.member)).toBe(OFF);
-    expect(await receiptsOf("enable_member")).toEqual([]);
-    expect(await told(true)).toBe("changed");
-    await press(true);
-    await says({});
-    expect(await told(true)).toBe("company_account_changed");
-    expect(await told(false)).toBe("changed");
-  });
-
-  test("a role given after that stays as their new account signs in", async () => {
-    const { ids, enters } = await givenAnew(byId());
-    await press(false);
-    await setRole("owner");
-    expect(await enters(ids[1])).toBe("in");
     expect(await roleOf()).toBe("owner");
+    expect(await signIn(d.provider, "e-2")).toBe("address_held");
   });
 });
 
@@ -1176,83 +1986,91 @@ describe("the primary owner and a new company account", () => {
       })
     ).outcome;
   };
-  const backAsOwner = async (service = byId()) => {
-    const given = await givenAnew(service);
-    expect(await press(false)).toBe("changed");
-    await ownerAgain();
-    return given;
+
+  type Step = (
+    d: Followed,
+    says: (said: Partial<DirectoryAccount>) => Promise<unknown>,
+  ) => Promise<unknown>;
+  const nothing: Step = async () => {};
+  const unfollow: Step = (d) =>
+    d.admin.disconnect({ providerId: d.providerId, audit: d.audit() });
+  const follow: Step = async (d) => {
+    const [workspace] = await db
+      .select({ userId: workspaces.primaryOwnerUserId })
+      .from(workspaces);
+    const audit = { ...d.audit(), userId: workspace?.userId ?? "" };
+    const tokenHash = randomBytes(32);
+    await d.admin.setScimToken({ providerId: d.providerId, tokenHash, audit });
   };
-  const ownerAgain = async () => {
+  const turned = (on: boolean) => async (d: Followed) => {
+    await unfollowed();
+    const providers = createPostgresLoginProviderAdminStore(db, key);
+    if (!on) await providers.disable({ id: d.providerId, audit: d.audit() });
     await db
-      .update(memberships)
-      .set({ role: "owner" })
-      .where(eq(memberships.userId, w.userId));
+      .update(loginProviders)
+      .set({ enabled: on })
+      .where(eq(loginProviders.id, d.providerId));
   };
+  const WHATEVER: [string, Step, Step][] = [
+    ["it is followed all along", nothing, nothing],
+    ["it is followed no more", unfollow, nothing],
+    ["it is followed again and said nothing yet", unfollow, follow],
+    [
+      "it is followed again and said that the account is on",
+      unfollow,
+      async (d, says) => {
+        await follow(d, says);
+        await says({});
+      },
+    ],
+    ["it was turned off and on", turned(false), turned(true)],
+    [
+      "the account had another address for a while",
+      (_d, says) => says({ addresses: [MOVED] }),
+      (_d, says) => says({}),
+    ],
+  ];
+  describe.each(WHATEVER)(
+    "whatever became of its provider: %s",
+    (_name, before, after) => {
+      test.each([
+        ["signed in there before", true],
+        ["never signed in there", false],
+      ])(
+        "whoever %s is given the role as whom they were, and their new account lets nobody in as them",
+        async (_who, prior) => {
+          const { d, ids, says } = await givenAnew(byId());
+          if (!prior) {
+            await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
+          }
+          expect(await press(false)).toBe("changed");
+          await before(d, says);
+          expect(await handOver()).toBe("transferred");
+          await after(d, says);
+          const [now] = await db
+            .select({ configRevision: loginProviders.configRevision })
+            .from(loginProviders)
+            .where(eq(loginProviders.id, d.providerId));
+          const provider = { ...d.provider, ...now };
+          const byItsId = { ownsEmail: false };
+          expect(await signIn(provider, ids[1], byItsId)).toBe("rejected");
+          for (const subject of [ids[1], "s-2"]) {
+            const got = await signIn(provider, subject);
+            expect(["address_held", "provider_off"]).toContain(got);
+          }
+        },
+      );
+    },
+  );
 
-  test("whoever came back so is given the role only once their new account signed in", async () => {
-    const { ids, enters } = await backAsOwner();
-    expect(await handOver()).toBe("new_account_unused");
-    expect(await enters(ids[0])).toBe("in");
-    expect(await handOver()).toBe("new_account_unused");
-    expect(await enters(ids[1])).toBe("in");
-    expect(await handOver()).toBe("transferred");
-  });
-
-  test("or once who signs in as before shows to have the new account's id", async () => {
-    const service = byItsOwn();
-    const { d, ids } = await backAsOwner(service);
-    const [before] = service.as(ids[0]);
-    const same = { ownsEmail: false, accountId: ids[1] };
-    expect(await signIn(d.provider, before, same)).toBe("in");
-    expect(await handOver()).toBe("transferred");
-  });
-
-  test("or to have the id that was given to it later", async () => {
-    const d = await directory(db, key, admin, "scim");
-    await signsInAs(w.member, d.provider.issuer, "s-1");
-    const before = await d.add(account({ userName: address }));
-    await d.store.removePerson(d.providerId, before);
-    const now = await d.add(account({ userName: address }));
+  test("Google connected to another company, the new account of before lets nobody in as them", async () => {
+    const d = await directory(db, key, admin, "google");
+    await (await goneAtGoogle.old(d)).list();
     expect(await press(false)).toBe("changed");
-    await ownerAgain();
-    await place(d, now, { externalId: "s-1" });
-    expect(await handOver()).toBe("new_account_unused");
-    expect(await signIn(d.provider, "s-1", { email: null })).toBe("in");
+    await d.connect("C-2");
     expect(await handOver()).toBe("transferred");
-  });
-
-  test("or once they connected it themselves", async () => {
-    const { d, ids } = await backAsOwner();
-    await db.delete(loginMethods).where(eq(loginMethods.kind, "oidc"));
-    const sessionId = randomUUID();
-    await db.insert(webSessions).values({
-      id: sessionId,
-      userId: w.userId,
-      tokenHash: randomBytes(32),
-      expiresAt: new Date(Date.now() + HOUR),
-    });
-    const linked = await createPostgresLoginMethodStore(db).link({
-      provider: { id: d.providerId, configRevision: d.provider.configRevision },
-      issuer: d.provider.issuer,
-      subject: ids[1],
-      vouchedEmail: null,
-      userId: w.userId,
-      sessionId,
-      proof: { kind: "password_entered" },
-      workspaceId: w.workspaceId,
-      newLoginMethodId: randomUUID(),
-      requestId: randomUUID(),
-    });
-    expect(linked.outcome).toBe("linked");
-    expect(await handOver()).toBe("transferred");
-  });
-
-  test("named by the server's operator before that, they are not signed in as by it, by its id or their address", async () => {
-    const { d, ids, enters } = await backAsOwner();
-    await makePrimary(db, w.member);
-    expect(await enters(ids[1])).toBe("rejected");
-    expect(await signIn(d.provider, ids[1])).toBe("address_held");
-    expect(await enters(ids[0])).toBe("in");
+    expect(await signIn(d.provider, "2")).toBe("address_held");
+    expect(await signIn(d.provider, "2", { email: null })).toBe("rejected");
   });
 
   test("nobody who is off is the primary owner: not turned off by a person or the company, nor given the role", async () => {
@@ -1348,9 +2166,10 @@ describe("an account that is on again", () => {
   test("with the address it went off with, in whatever order and case, they are back", async () => {
     const d = await directory(db, key, admin, "scim");
     const two = [address, "kim@example.invalid"];
-    const at = await d.add(account({ userName: address, addresses: two }));
-    await place(d, at, { addresses: two, active: false });
-    await place(d, at, { addresses: [...two].reverse() });
+    const said = { externalId: "e-1", userName: address, addresses: two };
+    const at = await d.add(account(said));
+    await place(d, at, { ...said, active: false });
+    await place(d, at, { ...said, addresses: [...two].reverse() });
     expect(await accessOf(db, w.member)).toBe("in");
   });
 
@@ -1367,11 +2186,14 @@ describe("an account that is on again", () => {
         [address, ...after],
       ] as const;
       const listing = await directory(db, key, admin, "scim");
-      const id = await listing.add(
-        account({ userName: address, addresses: [...at[0]] }),
-      );
-      await place(listing, id, { addresses: [...at[0]], active: false });
-      await place(listing, id, { addresses: [...at[1]] });
+      const said = { externalId: "e-1", userName: address };
+      const id = await listing.add(account({ ...said, addresses: [...at[0]] }));
+      await place(listing, id, {
+        ...said,
+        addresses: [...at[0]],
+        active: false,
+      });
+      await place(listing, id, { ...said, addresses: [...at[1]] });
       expect(await accessOf(db, w.member)).toBe(OFF);
       await press(false);
       const d = await directory(db, key, admin, "google");
@@ -1401,7 +2223,9 @@ describe("an account that is on again", () => {
   test("while another provider has theirs off, that one is what they wait for", async () => {
     const { d, at } = await wentOff();
     const other = await directory(db, key, admin, "scim");
-    const there = await other.add(account({ userName: address }));
+    const there = await other.add(
+      account({ externalId: "e-1", userName: address }),
+    );
     await other.says(there, false);
     await place(d, at, renamed);
     expect(await toldAs("renamed")).toEqual([]);

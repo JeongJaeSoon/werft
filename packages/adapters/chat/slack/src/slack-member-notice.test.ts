@@ -106,6 +106,7 @@ const NO_ACCOUNTS: Extract<
   unlinked_off: [],
   primary_owner: [],
   renamed: [],
+  unnumbered: [],
   sign_in_changed: [],
   invites: 0,
   agents: [],
@@ -507,7 +508,7 @@ describe("what a notice says", () => {
         locale,
       ).text;
     expect(of({}, "ko")).toBe(
-      "멤버를 비활성화했습니다\nHanbit SSO에서 계정이 비활성화되어 Werft에서도 비활성화했습니다: Kim, Lee. 되돌리려면 Hanbit SSO에서 다시 활성화하세요. 관리자가 없어진 에이전트: Docs. 비활성화된 사람이 보낸 초대 1개가 취소되었습니다.",
+      "멤버를 비활성화했습니다\nHanbit SSO에서 계정이 비활성화되어 Werft에서도 비활성화했습니다: Kim, Lee. 되돌리려면 Hanbit SSO에서 다시 활성화하세요. 그래도 돌아오지 않으면 멤버 화면에서 다시 활성화하세요. 관리자가 없어진 에이전트: Docs. 비활성화된 사람이 보낸 초대 1개가 취소되었습니다.",
     );
     expect(of({}, "en")).toContain("To undo it, reactivate them in Hanbit SSO");
     expect(of({}, "ja")).toContain("Kim、Lee。");
@@ -552,14 +553,14 @@ describe("what a notice says", () => {
     }
     const says = {
       unlinked: [
-        "멤버 화면에서 비활성화한 뒤 다시 활성화하세요",
-        "then disable and re-enable them on the members screen",
-        "いったん無効化してから再有効化してください",
+        "본인이 로그인해 내 계정의 로그인 수단에서 Hanbit SSO 계정을 연결해야",
+        "logging in and connecting their Hanbit SSO account under Sign-in methods",
+        "本人がログインし、アカウント画面のログイン方法で Hanbit SSO のアカウントを連携すると",
       ],
       unlinked_off: [
-        "멤버 화면에서 다시 활성화하세요",
-        "then re-enable them on the members screen",
-        "メンバー画面で再有効化してください",
+        "멤버 화면에서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해",
+        "re-enable them on the members screen. They then link it by logging in",
+        "メンバー画面で再有効化してください。そのあと本人が以前の方法でログインし",
       ],
       primary_owner: [
         "프라이머리 오너를 넘긴 뒤 직접 비활성화하세요",
@@ -575,6 +576,11 @@ describe("what a notice says", () => {
         "같은 사람이면 멤버 화면에서 다시 활성화하세요",
         "For the same person, re-enable them on the members screen",
         "同じ人の場合は、メンバー画面で再有効化してください",
+      ],
+      unnumbered: [
+        "번호(externalId)를 보내지 않아 같은 사람의 계정인지 알 수 없습니다",
+        "did not send an ID (externalId) for an account",
+        "番号（externalId）が送られていないため",
       ],
     } as const;
     for (const [as, words] of Object.entries(says)) {
@@ -602,7 +608,7 @@ describe("what a notice says", () => {
     expect(of("held_off", "en")).toContain("if it is the same person");
     expect(of("held_off", "ja")).toContain("同じ人か確認できないため");
     expect(of("held", "ko")).toBe(
-      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 멤버 화면에서 앞의 계정을 다시 활성화하세요. 활성 상태이면 비활성화한 뒤 다시 활성화하세요.",
+      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 Hanbit SSO 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 Hanbit SSO 연결이 있으면 먼저 해제해야 합니다.",
     );
     expect(of("held", "en")).toContain("cannot join with this address");
     expect(of("held", "ja")).toContain("このアドレスでは参加できません");

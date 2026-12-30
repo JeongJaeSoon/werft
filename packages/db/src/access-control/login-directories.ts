@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  DirectoryAccount,
-  DirectoryPerson,
-  GoogleAccount,
-  LoginDirectoryStore,
+import {
+  type DirectoryAccount,
+  type DirectoryPerson,
+  type GoogleAccount,
+  type LoginDirectoryStore,
+  listedIdOf,
 } from "@werft-ai/platform";
 import { and, asc, count, eq, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
@@ -19,12 +20,13 @@ import { notDeleted } from "../soft-delete.ts";
 import { addressGivenAway } from "./company-accounts.ts";
 import {
   actOnDirectoryNews,
+  cameApart,
   countUnasked,
   type DirectoryNewsParts,
   isIn,
   stillOffAs,
   tellOfHeldAddress,
-  tellOfUnlinked,
+  wentOffAs,
 } from "./directory-news.ts";
 import {
   DIRECTORY_REFRESH_TOKEN_PURPOSE,
@@ -59,12 +61,6 @@ const personOf = (row: Row): DirectoryPerson => ({
   updatedAt: row.updatedAt,
 });
 
-/** `offAs` of an account that goes off, or stays so: as it was until then. */
-const OFF_AS = sql`coalesce(${loginDirectoryPeople.offAs},
-  CASE WHEN cardinality(${loginDirectoryPeople.addresses}) > 0
-    THEN ${loginDirectoryPeople.addresses}
-    ELSE ARRAY[lower(${loginDirectoryPeople.userName})] END)`;
-
 const listed = (providerId: string, more?: SQL) =>
   and(
     eq(loginDirectoryPeople.providerId, providerId),
@@ -94,11 +90,11 @@ export function createPostgresLoginDirectoryStore(
    */
   const whileFollowed = <T>(
     providerId: string,
-    write: (tx: Database) => Promise<T | "not_found">,
+    write: (tx: Database, issuer: string) => Promise<T | "not_found">,
   ): Promise<T | "not_found"> =>
     db.transaction(async (tx) => {
       const [followed] = await tx
-        .select({ id: loginProviders.id })
+        .select({ issuer: loginProviders.issuer })
         .from(loginProviders)
         .innerJoin(
           loginDirectories,
@@ -112,19 +108,19 @@ export function createPostgresLoginDirectoryStore(
           ),
         )
         .for("share", { of: loginProviders });
-      return followed ? write(tx) : "not_found";
+      return followed ? write(tx, followed.issuer) : "not_found";
     });
 
   /** Changes one account of the list, and then acts on what it says. */
   async function change(
     providerId: string,
-    write: (tx: Database) => Promise<Row | undefined>,
+    write: (tx: Database, issuer: string) => Promise<Row | undefined>,
   ): Promise<DirectoryPerson | "taken" | "not_found"> {
     let row: Row | "not_found";
     try {
       row = await whileFollowed(
         providerId,
-        async (tx) => (await write(tx)) ?? "not_found",
+        async (tx, issuer) => (await write(tx, issuer)) ?? "not_found",
       );
     } catch (error) {
       if (nameTaken(error)) return "taken";
@@ -201,26 +197,25 @@ export function createPostgresLoginDirectoryStore(
       }),
 
     changePerson: (providerId, id, changed) =>
-      change(providerId, async (tx) => {
+      change(providerId, async (tx, issuer) => {
         const where = listed(providerId, eq(loginDirectoryPeople.id, id));
-        const [row] = await tx
-          .select()
-          .from(loginDirectoryPeople)
-          .where(where)
-          .for("update");
+        const row = await lockedPerson(tx, where);
         if (!row) return undefined;
         const said = changed(personOf(row));
-        const known = row.externalId ?? row.formerExternalId;
-        const renumbered =
-          said.externalId !== null && said.externalId !== known;
+        const known =
+          listedIdOf(issuer, row.externalId) ?? row.formerExternalId;
+        const now = listedIdOf(issuer, said.externalId);
+        const renumbered = now !== null && now !== known;
         const given =
           renumbered && (await isGivenAway(tx, row, known)) ? row.userId : null;
         const [written] = await tx
           .update(loginDirectoryPeople)
           .set({
             ...columnsOf(said),
-            formerExternalId: said.externalId === null ? known : null,
-            offAs: said.active ? stillOffAs(row.offAs, said) : OFF_AS,
+            formerExternalId: now === null ? known : null,
+            offAs: said.active
+              ? stillOffAs(row.offAs, said, issuer)
+              : offAsOf(row, said.externalId, issuer),
             // Whose it is under the new id is looked at as of a new account.
             ...((given || row.userId === null) && renumbered
               ? { userId: null, acted: null }
@@ -231,24 +226,27 @@ export function createPostgresLoginDirectoryStore(
         if (given) {
           await keepAsDeleted(tx, row, known);
           // Here, as the account may no longer have any address of theirs.
-          await tellOfUnlinked(tx, given, providerId, parts);
+          await cameApart(tx, given, providerId, known === null, parts);
         }
         return written;
       }),
 
     async removePerson(providerId, id) {
-      const removed = await change(providerId, async (tx) => {
-        const [row] = await tx
+      const removed = await change(providerId, async (tx, issuer) => {
+        const where = listed(providerId, eq(loginDirectoryPeople.id, id));
+        const row = await lockedPerson(tx, where);
+        if (!row) return undefined;
+        const [written] = await tx
           .update(loginDirectoryPeople)
           .set({
             active: false,
-            offAs: OFF_AS,
+            offAs: offAsOf(row, row.externalId, issuer),
             deletedAt: DB_NOW,
             updatedAt: DB_NOW,
           })
-          .where(listed(providerId, eq(loginDirectoryPeople.id, id)))
+          .where(where)
           .returning();
-        return row;
+        return written;
       });
       return typeof removed === "object";
     },
@@ -404,6 +402,25 @@ export function createPostgresLoginDirectoryStore(
     },
   };
 }
+
+async function lockedPerson(
+  tx: Database,
+  where: SQL | undefined,
+): Promise<Row | undefined> {
+  const [row] = await tx
+    .select()
+    .from(loginDirectoryPeople)
+    .where(where)
+    .for("update");
+  return row;
+}
+
+/**
+ * `offAs` of an account that goes off under `externalId`, or stays off: as it
+ * was until then.
+ */
+const offAsOf = (row: Row, externalId: string | null, issuer: string) =>
+  row.offAs ?? wentOffAs({ ...row, externalId }, issuer);
 
 /**
  * Whether a member's account that is given an id other than `known` is

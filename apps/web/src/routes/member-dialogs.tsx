@@ -17,15 +17,12 @@ import type { ReactNode } from "react";
 import { memberDepartureQuery, queryKeysOf } from "../api/queries.ts";
 import { roleLabel } from "../auth/guard.tsx";
 import { useNotify } from "../components/toast.tsx";
-import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 /** What the ⋯ menu asked for, until it is confirmed or dropped. */
 export type AskedOfMember = {
   readonly member: MemberRow;
   readonly to: "owner" | "member" | "disable" | "enable";
-  /** What was shown at first no longer held, so nothing was done yet. */
-  readonly again?: boolean;
 };
 
 const WORDS: Record<
@@ -77,11 +74,7 @@ export function MemberActionDialog({
         if (asked) onConfirm(asked);
       }}
       fallbackFocus={fallbackFocus}
-    >
-      {asked?.again ? (
-        <RefusalNote>{t("members.companyAccount.again")}</RefusalNote>
-      ) : null}
-    </ConfirmDialog>
+    />
   );
 }
 
@@ -112,26 +105,6 @@ function Consequence({ member, to }: AskedOfMember) {
     case "enable":
       return <Returning member={member} />;
   }
-}
-
-/** On coming back with a new company account that cannot be told to be theirs. */
-function Unsure({ member }: { readonly member: MemberRow }) {
-  const { t, locale } = useI18n();
-  const provider = member.company_account?.unsure_at;
-  return provider ? (
-    <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
-      {t("members.companyAccount.unsure", { provider })}{" "}
-      <TextLink
-        underline="always"
-        href={`${docsSiteUrl(locale)}run-server/self-hosting/sso/#auto-deactivation`}
-        target="_blank"
-        rel="noreferrer"
-        newTabLabel={t("shell.docsNewTab")}
-      >
-        {t("members.companyAccount.unsureHow")}
-      </TextLink>
-    </span>
-  ) : null;
 }
 
 /** Read as each dialog opens: what an earlier one counted may have changed. */
@@ -192,16 +165,17 @@ function Returning({ member }: { readonly member: MemberRow }) {
   return (
     <>
       <Line>
-        {member.company_account?.new_account && member.role !== "member"
-          ? t("members.companyAccount.asMember")
-          : t("members.enableRole", {
-              role: member.primary_owner
-                ? t("permissions.owner")
-                : roleLabel(t, member.role as WorkspaceRole),
-            })}
+        {t("members.enableRole", {
+          role: member.primary_owner
+            ? t("permissions.owner")
+            : roleLabel(t, member.role as WorkspaceRole),
+        })}
       </Line>
-      {/* Up here, clear of the note that stands over the confirm button. */}
-      <Unsure member={member} />
+      {member.company_account?.new_account ? (
+        <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
+          {t("members.companyAccount.notLinked")}
+        </span>
+      ) : null}
       {teams === undefined ? null : (
         <Line>
           {teams === ""

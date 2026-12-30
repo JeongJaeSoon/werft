@@ -35,21 +35,31 @@ CREATE TABLE "login_directory_people" (
 	"active" boolean,
 	"acted" boolean,
 	"off_as" text[],
-	"awaits_by" text,
+	"linked_while_off" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"deleted_at" timestamp with time zone,
-	CONSTRAINT "login_directory_people_deleted_check" CHECK ("login_directory_people"."deleted_at" IS NULL OR "login_directory_people"."active" IS NOT TRUE),
-	CONSTRAINT "login_directory_people_awaits_check" CHECK ("login_directory_people"."awaits_by" IN ('address', 'id'))
+	CONSTRAINT "login_directory_people_deleted_check" CHECK ("login_directory_people"."deleted_at" IS NULL OR "login_directory_people"."active" IS NOT TRUE)
 );
 --> statement-breakpoint
+CREATE TABLE "unlinked_members" (
+	"provider_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"unlinked_at" timestamp with time zone NOT NULL,
+	"address_held" boolean DEFAULT false NOT NULL,
+	CONSTRAINT "unlinked_members_provider_id_user_id_pk" PRIMARY KEY("provider_id","user_id")
+);
+--> statement-breakpoint
+ALTER TABLE "login_methods" ADD COLUMN "account_id" text;--> statement-breakpoint
 ALTER TABLE "memberships" ADD COLUMN "ended_by_provider_id" uuid;--> statement-breakpoint
 ALTER TABLE "login_directories" ADD CONSTRAINT "login_directories_provider_id_login_providers_id_fk" FOREIGN KEY ("provider_id") REFERENCES "public"."login_providers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "login_directories" ADD CONSTRAINT "login_directories_connected_by_users_id_fk" FOREIGN KEY ("connected_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "login_directory_people" ADD CONSTRAINT "login_directory_people_provider_id_login_providers_id_fk" FOREIGN KEY ("provider_id") REFERENCES "public"."login_providers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "login_directory_people" ADD CONSTRAINT "login_directory_people_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "unlinked_members" ADD CONSTRAINT "unlinked_members_provider_id_login_providers_id_fk" FOREIGN KEY ("provider_id") REFERENCES "public"."login_providers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "login_directory_people_name_uniq" ON "login_directory_people" USING btree ("provider_id",lower("user_name")) WHERE "login_directory_people"."deleted_at" IS NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "login_directory_people_user_uniq" ON "login_directory_people" USING btree ("provider_id","user_id") WHERE "login_directory_people"."deleted_at" IS NULL;--> statement-breakpoint
 CREATE INDEX "login_directory_people_user_idx" ON "login_directory_people" USING btree ("user_id");--> statement-breakpoint
 CREATE INDEX "login_directory_people_news_idx" ON "login_directory_people" USING btree ("provider_id") WHERE "login_directory_people"."active" IS DISTINCT FROM "login_directory_people"."acted";--> statement-breakpoint
+CREATE INDEX "unlinked_members_user_idx" ON "unlinked_members" USING btree ("user_id");--> statement-breakpoint
 ALTER TABLE "memberships" ADD CONSTRAINT "memberships_ended_by_provider_id_login_providers_id_fk" FOREIGN KEY ("ended_by_provider_id") REFERENCES "public"."login_providers"("id") ON DELETE no action ON UPDATE no action;

@@ -31,10 +31,7 @@ export const MEMBERSHIP_ON = {
   ...BLOCK_OFF,
 };
 
-/**
- * Turned on again with a company account behind it, by the company's word or
- * as an owner takes a new one for theirs: whatever their role was, a member.
- */
+/** Turned on again by the company's word: whatever their role was, a member. */
 export const BACK_AS_MEMBER = { ...MEMBERSHIP_ON, role: "member" };
 
 /**

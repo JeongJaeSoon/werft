@@ -57,13 +57,8 @@ import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import {
-  type Joined,
-  joinedByCompanyAccount,
-  joinedByVerifiedEmail,
-  linkAccount,
-} from "./account-links.ts";
-import { signedIn, workspaceToJoin } from "./company-accounts.ts";
+import { joinedByVerifiedEmail } from "./account-links.ts";
+import { listedAsMember, workspaceToJoin } from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
@@ -919,38 +914,42 @@ async function insertWebSession(
   return row;
 }
 
-/** Links the account to whom its address says (`joinedByVerifiedEmail`). */
+/**
+ * Links the account, unconfirmed, to whom its address says
+ * (`joinedByVerifiedEmail`), and signs them in: writes method, receipt,
+ * session.
+ */
 async function linkByVerifiedEmail(
   tx: Database,
-  input: LinkInput & { vouchedEmail: string },
+  input: Pick<
+    ExternalSignInInput,
+    | "issuer"
+    | "subject"
+    | "accountId"
+    | "newLoginMethodId"
+    | "receiptId"
+    | "requestId"
+  > & {
+    vouchedEmail: string;
+    providerId: string;
+    session: Omit<WebSessionInput, "userId" | "loginMethodId">;
+  },
 ) {
   const joined = await joinedByVerifiedEmail(tx, input);
-  return typeof joined === "string"
-    ? { outcome: joined }
-    : linkAndSignIn(tx, input, joined);
-}
-
-type LinkInput = Pick<
-  ExternalSignInInput,
-  | "issuer"
-  | "subject"
-  | "accountId"
-  | "newLoginMethodId"
-  | "receiptId"
-  | "requestId"
-> & {
-  providerId: string;
-  session: Omit<WebSessionInput, "userId" | "loginMethodId">;
-};
-
-/**
- * Links the account to the person, whose row is locked, and signs them in:
- * writes method, receipt, session.
- */
-async function linkAndSignIn(tx: Database, input: LinkInput, joined: Joined) {
-  const { userId, membership, via } = joined;
-  const replaced = await linkAccount(tx, input, joined);
-  // The receipt a link from a session writes, marked as made by neither.
+  if (typeof joined === "string") return { outcome: joined };
+  const { userId, membership } = joined;
+  await tx.insert(loginMethods).values({
+    id: input.newLoginMethodId,
+    userId,
+    kind: "oidc",
+    issuer: input.issuer,
+    subject: input.subject,
+    accountId: input.accountId,
+    emailAtLink: input.vouchedEmail,
+    lastLoginAt: DB_NOW,
+    confirmed: false,
+  });
+  // The receipt a link from a session writes, marked as made by address.
   await receiptWrites.insertRequestReceipt(tx, {
     id: input.receiptId,
     ownerId: membership.workspaceId,
@@ -965,10 +964,7 @@ async function linkAndSignIn(tx: Database, input: LinkInput, joined: Joined) {
       login_method_id: input.newLoginMethodId,
       provider_id: input.providerId,
       issuer: input.issuer,
-      via,
-      ...(replaced.length > 0 && {
-        replaced_login_method_ids: replaced,
-      }),
+      via: "verified_email",
     },
     actor: {
       principal: { kind: "user", id: userId },
@@ -1062,11 +1058,11 @@ async function insertInviteTaken(
 
 /**
  * The first-entry rules for an external login, first match wins: a linked
- * (issuer, subject) signs in as its user; otherwise a new account an owner took
- * for a member's is linked to them (joinedByCompanyAccount), or an address the
- * provider vouches for that already has an account to that one
+ * (issuer, subject) signs in as its user; otherwise an address the provider
+ * vouches for that already has an account is linked to it
  * (linkByVerifiedEmail), and only an address with no account may be admitted by
- * a live invite or by JIT. Concurrent first logins of one external account
+ * a live invite or by JIT, unless the provider's list has the account as a
+ * member's (listedAsMember). Concurrent first logins of one external account
  * are serialised by the advisory lock, so the second one finds the link the
  * first made.
  *
@@ -1108,13 +1104,15 @@ export async function signInWithExternalIdentity(
       // while this waited.
       const [stillLinked] = await tx
         .update(loginMethods)
-        .set({ lastLoginAt: DB_NOW })
+        .set({
+          lastLoginAt: DB_NOW,
+          ...(input.accountId && { accountId: input.accountId }),
+        })
         .where(and(eq(loginMethods.id, linked.id), notDeleted(loginMethods)))
         .returning({ id: loginMethods.id });
       if (!stillLinked) {
         return { outcome: "rejected" };
       }
-      await signedIn(tx, { ...input, userId: linked.userId, as: "before" });
       const { expiresAt } = await insertWebSession(tx, {
         ...input.session,
         userId: linked.userId,
@@ -1127,12 +1125,6 @@ export async function signInWithExternalIdentity(
         ...membership,
         expiresAt,
       };
-    }
-    const providerId = input.provider.id;
-    const known = await joinedByCompanyAccount(tx, input);
-    if (known) {
-      const entered = await linkAndSignIn(tx, { ...input, providerId }, known);
-      return { ...entered, via: "company_account" };
     }
     // Past this point everything is decided by the address.
     const email = input.email;
@@ -1157,7 +1149,7 @@ export async function signInWithExternalIdentity(
       const joined = await linkByVerifiedEmail(tx, {
         ...input,
         vouchedEmail: email,
-        providerId,
+        providerId: input.provider.id,
       });
       if (joined.outcome !== "signed_in") {
         // The account was read before its row lock; one removed meanwhile
@@ -1167,6 +1159,7 @@ export async function signInWithExternalIdentity(
       }
       return { ...joined, via: "verified_email" };
     }
+    if (await listedAsMember(tx, input)) return { outcome: "listed_as_member" };
     const [invite] = !input.ownsEmail
       ? []
       : await tx
@@ -1226,6 +1219,7 @@ export async function signInWithExternalIdentity(
       kind: input.kind,
       issuer: input.issuer,
       subject: input.subject,
+      accountId: input.accountId,
       emailAtLink: email,
       lastLoginAt: DB_NOW,
     });
@@ -1323,6 +1317,14 @@ export async function signUpWithInvite(
           ),
         );
       if (linked) return { outcome: "already_linked" };
+      // Ahead of the insert, whose account would stay.
+      const address = eq(users.email, invite.email);
+      if (
+        (await tx.$count(users, address)) === 0 &&
+        (await listedAsMember(tx, input))
+      ) {
+        return { outcome: "listed_as_member" };
+      }
       const role = invite.role as MembershipRole;
       const created = await tx
         .insert(users)
@@ -1378,6 +1380,7 @@ export async function signUpWithInvite(
         kind: "oidc",
         issuer: input.issuer,
         subject: input.subject,
+        accountId: input.accountId,
         emailAtLink: input.vouchedEmail,
         lastLoginAt: DB_NOW,
       });

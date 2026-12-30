@@ -336,10 +336,11 @@ describe("the list is the service's own", () => {
 
   test("what says nothing of `active`, or takes it away, turns nobody off or on", async () => {
     const userName = addressOf(kim);
-    const made = await call("POST", "/Users", { userName });
+    const user = { userName, externalId: "kim" };
+    const made = await call("POST", "/Users", user);
     const at = `/Users/${made.body.id}`;
     const quiet = async () => {
-      await call("PUT", at, { userName });
+      await call("PUT", at, user);
       await call("PATCH", at, {
         Operations: [{ op: "remove", path: "active" }],
       });
@@ -352,7 +353,7 @@ describe("the list is the service's own", () => {
     const off = [false, false, "disabled:login_provider"];
     await quiet();
     expect(await said()).toEqual([undefined, undefined, "in"]);
-    await call("PUT", at, { userName, active: false });
+    await call("PUT", at, { ...user, active: false });
     await quiet();
     expect(await said()).toEqual(off);
 
@@ -364,7 +365,7 @@ describe("the list is the service's own", () => {
     await db.update(schema.loginProviders).set({ enabled: true });
     await quiet();
     expect(await said()).toEqual([undefined, undefined, off[2]]);
-    await call("PUT", at, { userName, active: true });
+    await call("PUT", at, { ...user, active: true });
     expect(await said()).toEqual([true, true, "in"]);
   });
 

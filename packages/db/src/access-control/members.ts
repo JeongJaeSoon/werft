@@ -52,6 +52,7 @@ import {
   type DepartedTurnsSurface,
   holdDepartedSessions,
   insertPrincipalReceipt,
+  insertSystemReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
   requesterDeparted,
@@ -68,12 +69,7 @@ import {
   lockLoginSettings,
 } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
-import {
-  BACK_AS_MEMBER,
-  BLOCK_OFF,
-  DEPARTED_AT,
-  MEMBERSHIP_ON,
-} from "./member-blocks.ts";
+import { BLOCK_OFF, DEPARTED_AT, MEMBERSHIP_ON } from "./member-blocks.ts";
 import {
   isPrimaryOwner,
   leftWithoutAdmin,
@@ -500,40 +496,33 @@ async function setAccess(
     if (disabled && emergencyLoginOf(settings) === userId) {
       return { outcome: "emergency_login" };
     }
-    // Last of what may refuse, as it writes whose account it takes them for.
-    const back = disabled
-      ? null
-      : await letBackIn(tx, userId, actor.userId, input.newCompanyAccount);
-    if (back === "off") return { outcome: "company_account_off" };
-    if (back === "not_as_expected") {
-      return { outcome: "company_account_changed" };
+    // Last of what may refuse, as it writes which accounts stay theirs.
+    if (
+      !disabled &&
+      (await letBackIn(tx, { workspaceId, userId }, insertSystemReceipt)) ===
+        "off"
+    ) {
+      return { outcome: "company_account_off" };
     }
-    // With a new account of the company's they come back as they do by its word.
-    const asMember = back === "new_account";
-
-    const theirs = and(
-      eq(memberships.workspaceId, workspaceId),
-      eq(memberships.userId, userId),
-    );
     if (scope === "membership") {
       await tx
         .update(memberships)
         .set(
           disabled
             ? offVia({ via: "manager", providerId: null })
-            : asMember
-              ? BACK_AS_MEMBER
-              : MEMBERSHIP_ON,
+            : MEMBERSHIP_ON,
         )
-        .where(theirs);
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            eq(memberships.userId, userId),
+          ),
+        );
     } else {
       await tx
         .update(users)
         .set({ disabledAt: disabled ? DB_NOW : null })
         .where(eq(users.id, userId));
-      if (asMember) {
-        await tx.update(memberships).set({ role: "member" }).where(theirs);
-      }
     }
     // A disable is never refused for the agents it leaves with no manager; it
     // names them instead, those of this workspace.
@@ -577,11 +566,7 @@ async function setAccess(
       status: "succeeded",
       result: effects.disabled
         ? { reason: input.reason, ...cutResult(effects) }
-        : {
-            reason: input.reason,
-            sessions_released: effects.sessionsReleased,
-            ...(asMember && { role: "member", previous_role: target.role }),
-          },
+        : { reason: input.reason, sessions_released: effects.sessionsReleased },
     });
     return {
       outcome: "changed",
@@ -634,7 +619,8 @@ function unblock(
         ? { outcome: "self_protected" }
         : { outcome: "unchanged", member: memberRecord(target) };
     }
-    if ((await letBackIn(tx, userId, actor.userId)) === "off") {
+    const person = { workspaceId, userId };
+    if ((await letBackIn(tx, person, insertSystemReceipt)) === "off") {
       return { outcome: "company_account_off" };
     }
     await tx

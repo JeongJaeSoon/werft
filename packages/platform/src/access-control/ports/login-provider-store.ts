@@ -227,8 +227,8 @@ export interface LoginProviderAdminStore {
   }): Promise<{ outcome: "deleted" | "not_found" | "enabled" }>;
   /**
    * What a sign-in by this external account would meet, without making
-   * anything: it is connected to a user who may sign in (`linked`), or an
-   * owner took it for the account of one (`theirs`), or its address has an account it would be linked to once the address is
+   * anything: it is connected to a user who may sign in (`linked`), or its
+   * address has an account it would be linked to once the address is
    * verified (`linkable`) or could not be (`account_exists`), or the user or
    * account it leads to is turned off or in no workspace (`refused`), or
    * none of these.
@@ -243,7 +243,6 @@ export interface LoginProviderAdminStore {
 
 export type LoginProviderEntryPreview =
   | "linked"
-  | "theirs"
   | "linkable"
   | "account_exists"
   | "refused"

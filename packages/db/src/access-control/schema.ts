@@ -207,6 +207,11 @@ export const loginMethods = pgTable(
     /** Ties an external row to its provider by the issuer's exact text. */
     issuer: text(),
     subject: text(),
+    /**
+     * The account's id at the provider where a sign-in says it beside the
+     * subject (`accountIdOf`), as the last one did.
+     */
+    accountId: text("account_id"),
     /** The address the provider vouched for when the account was linked. */
     emailAtLink: text("email_at_link"),
     createdAt: timestamp("created_at", { withTimezone: true })

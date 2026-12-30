@@ -718,7 +718,7 @@ describe("멤버 화면", () => {
       ended_by: "OneLogin",
       off_at: "OneLogin",
       new_account: false,
-      unsure_at: null,
+      unlinked_from: null,
     };
     const rows = (...people: MemberRow[]) => ({
       "GET /v1/auth/me": () => json(200, me()),
@@ -766,90 +766,73 @@ describe("멤버 화면", () => {
       expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
     });
 
-    const back = { ended_by: "OneLogin", off_at: null };
-    const AS_MEMBER =
-      "멤버로 돌아옵니다. 역할은 활성화한 뒤 다시 줄 수 있습니다.";
     test.each([
-      ["전에 오너였으면", "owner", true, null, AS_MEMBER],
-      ["전에 멤버였으면", "member", true, null, "돌아오는 역할: 멤버"],
-      ["새 회사 계정이 없으면", "owner", false, null, "돌아오는 역할: 오너"],
-      ["같은 사람인지 확인할 수 없으면", "owner", true, "OneLogin", AS_MEMBER],
+      ["활성인", owner, "Owner", "본인이 로그인해 내 계정 > 로그인 수단에서"],
+      ["비활성인", gone, "Gone", "저절로 돌아오지 않습니다"],
     ] as const)(
-      "다시 활성화하는 창은 %s 돌아오는 역할과 로그인할 수 있는지를 말한다",
-      async (_, role, new_account, unsure_at, says) => {
+      "%s 멤버의 회사 계정과 연결이 끊겼으면 그 사람의 줄에 보이고, 누르면 할 일을 말한다",
+      async (_, who, name, says) => {
+        const [row] = memberPage({ items: [who], next_cursor: null }).items;
+        const [other] = memberPage({
+          items: [who === owner ? gone : owner],
+          next_cursor: null,
+        }).items;
+        const none = { ...account, ended_by: null, off_at: null };
+        renderAt(
+          "/members",
+          rows(
+            {
+              ...(row as MemberRow),
+              company_account: { ...none, unlinked_from: "OneLogin" },
+            },
+            { ...(other as MemberRow), company_account: none },
+          ),
+        );
+        const user = await setupUser();
+        // Once in the row, and once in what a narrow screen has of it.
+        const [mark] = await screen.findAllByRole("button", {
+          name: `${name} 님의 회사 계정과 연결 끊김`,
+        });
+        expect(
+          screen.queryAllByRole("button", { name: /연결 끊김/ }).length,
+        ).toBe(
+          within(rowOf(name)).getAllByRole("button", { name: /연결 끊김/ })
+            .length,
+        );
+        if (!mark) throw new Error("no mark");
+        await user.click(mark);
+        await waitFor(() => expect(document.body.textContent).toContain(says));
+      },
+    );
+
+    const back = { ended_by: "OneLogin", off_at: null, unlinked_from: null };
+    test.each([
+      ["있으면", "owner", true, "돌아오는 역할: 오너"],
+      ["있고 멤버였으면", "member", true, "돌아오는 역할: 멤버"],
+      ["없으면", "owner", false, "돌아오는 역할: 오너"],
+    ] as const)(
+      "다시 활성화하는 창은 다른 회사 계정이 %s 돌아오는 역할과, 이어지지 않아 본인이 할 일을 말한다",
+      async (_, role, new_account, says) => {
         renderAt(
           "/members",
           rows(ownerRow, {
             ...goneRow,
             role,
-            company_account: { ...back, new_account, unsure_at },
+            company_account: { ...back, new_account },
           }),
         );
         const user = await setupUser();
         await choose(user, "Gone", "다시 활성화");
-        const dialog = await screen.findByRole("dialog");
-        const text = dialog.textContent ?? "";
+        const text = (await screen.findByRole("dialog")).textContent ?? "";
         expect(text).toContain(says);
-        expect(text.includes(AS_MEMBER)).toBe(says === AS_MEMBER);
-        expect(text.includes("로그인하지 못할 수 있습니다")).toBe(
-          unsure_at !== null,
-        );
-        const [guide] = within(dialog).queryAllByRole("link");
-        expect(guide?.getAttribute("href")?.split("#")[1]).toBe(
-          unsure_at === null ? undefined : "auto-deactivation",
+        expect(
+          text.includes("같은 사람의 것인지 알 수 없어 이어지지 않습니다"),
+        ).toBe(new_account);
+        expect(text.includes("내 계정 > 로그인 수단에서 연결")).toBe(
+          new_account,
         );
       },
     );
-
-    test("창을 연 뒤 새 회사 계정이 생겼으면 활성화하지 않고 바뀐 내용을 다시 보여 준다", async () => {
-      let new_account = false;
-      const { api } = renderAt("/members", {
-        ...rows(ownerRow),
-        "GET /v1/members": () =>
-          json(
-            200,
-            memberPage({
-              items: [
-                ownerRow,
-                {
-                  ...goneRow,
-                  role: "owner",
-                  company_account: { ...back, new_account, unsure_at: null },
-                },
-              ],
-              next_cursor: null,
-            }),
-          ),
-        [`POST /v1/members/${GONE_ID}/enable`]: () => {
-          new_account = true;
-          return apiError(409, "REVISION_CONFLICT", "changed", false, {
-            reason_code: "company_account_changed",
-          });
-        },
-      });
-      const user = await setupUser();
-      await choose(user, "Gone", "다시 활성화");
-      const dialog = await screen.findByRole("dialog");
-      expect(dialog.textContent).not.toContain(AS_MEMBER);
-      const confirm = () =>
-        user.click(within(dialog).getByRole("button", { name: "다시 활성화" }));
-      await confirm();
-      await waitFor(() => {
-        expect(dialog.textContent?.includes(AS_MEMBER)).toBe(true);
-      });
-      expect((await refusalNote()).textContent).toContain(
-        "아직 활성화하지 않았습니다",
-      );
-      expect(refusedFrom()?.textContent).toBe("다시 활성화");
-      expect(within(dialog).queryByRole("alert")).toBeNull();
-      await confirm();
-      const sent = () => api.calls.filter((call) => call.method === "POST");
-      await waitFor(() => expect(sent()).toHaveLength(2));
-      expect(sent().map((call) => call.body)).toEqual([
-        { new_company_account: false },
-        { new_company_account: true },
-      ]);
-    });
 
     test("프라이머리 오너면 역할을 넘겨야 비활성화된다고 위에 알린다", async () => {
       renderAt(

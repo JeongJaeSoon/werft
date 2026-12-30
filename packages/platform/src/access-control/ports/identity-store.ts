@@ -131,8 +131,6 @@ export type TransferPrimaryOwnerResult = {
     | "not_primary_owner"
     | ReauthRefusal
     | "not_live_admin"
-    /** An owner took a new company account for theirs that has yet to sign in. */
-    | "new_account_unused"
     | "no_password";
 };
 
@@ -206,8 +204,7 @@ export type ExternalSignInInput = {
   accountId?: string | null;
   /**
    * Normalized. Null when the provider gave none: then only an account
-   * already linked to (issuer, subject) signs in, or one an owner took for a
-   * member's.
+   * already linked to (issuer, subject) signs in.
    */
   email: string | null;
   displayName: string;
@@ -242,13 +239,12 @@ export type ExternalSignInInput = {
  * address the provider verified, so it may say an account exists that this
  * provider account cannot be linked to; `rejected` must not. `verified_email`:
  * no link yet, and the account with the address the provider verified was
- * linked to it now. `company_account`: the same of the member an owner took
- * the account for, by its id in the provider's list.
+ * linked to it now.
  */
 export type ExternalSignInResult =
   | {
       outcome: "signed_in";
-      via: "linked" | "company_account" | "verified_email" | "invite" | "jit";
+      via: "linked" | "verified_email" | "invite" | "jit";
       userId: string;
       workspaceId: string;
       role: MembershipRole;
@@ -256,10 +252,16 @@ export type ExternalSignInResult =
     }
   | { outcome: "link_required" }
   /**
-   * The address stays with an account here that a followed provider's list says
-   * is not theirs. Only an owner can say otherwise.
+   * The address stays with an account here that may not be theirs, by a
+   * followed provider's list. Whoever it is connects this one signed in another
+   * way.
    */
   | { outcome: "address_held" }
+  /**
+   * The provider's list has the account as a member's, so it makes no new one.
+   * For the server's log: whoever signs in is answered as `rejected`.
+   */
+  | { outcome: "listed_as_member" }
   /** The provider was turned off, changed or removed while the flow ran. */
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
@@ -471,10 +473,10 @@ export type MemberRowRecord = MemberRecord & {
   endedByProvider: string | null;
   /** The provider that says their account with it is off, by name. */
   offAtProvider: string | null;
-  /** Enabling them takes a new account at a provider for theirs. */
+  /** A provider has an account with their address that enabling does not link. */
   newCompanyAccount: boolean;
-  /** The provider that may not show that it is them who signs in, by name. */
-  unsureAtProvider: string | null;
+  /** The followed provider whose account of theirs came apart, by name. */
+  unlinkedFromProvider: string | null;
   /** What `token_revocations` of the list says, for a disabled member. */
   tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];

@@ -51,6 +51,7 @@ import {
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { CompanyAccountApart } from "../components/company-account-apart.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -487,15 +488,6 @@ function MemberTable({
   // keyboard back to that row.
   const [asked, setAsked] = useState<AskedOfMember | null>(null);
   const [asking, setAsking] = useState(false);
-  // Asked again, it says what the list says now.
-  const shown = asked?.again
-    ? {
-        ...asked,
-        member:
-          items.find((row) => row.user_id === asked.member.user_id) ??
-          asked.member,
-      }
-    : asked;
   // Whose tokens are shown; the row is read from the list as it is now.
   const [tokensOf, setTokensOf] = useState<string>();
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -555,14 +547,7 @@ function MemberTable({
       const params = { path: { user_id: member.user_id } };
       return unwrap(
         enable
-          ? client.POST("/v1/members/{user_id}/enable", {
-              params,
-              // What the dialog said: whether they come back as a member.
-              body: {
-                new_company_account:
-                  member.company_account?.new_account ?? false,
-              },
-            })
+          ? client.POST("/v1/members/{user_id}/enable", { params, body: {} })
           : client.POST("/v1/members/{user_id}/disable", { params, body: {} }),
       );
     },
@@ -581,12 +566,7 @@ function MemberTable({
       });
       await reload();
     },
-    onError: async (error, { member, enable }) => {
-      if (reasonCode(error) === "company_account_changed") {
-        await reload();
-        setAsked({ member, to: "enable", again: true });
-        return;
-      }
+    onError: (error, { enable }) => {
       setAsking(false);
       fail(error, enable ? "enable" : "disable");
     },
@@ -649,6 +629,13 @@ function MemberTable({
                     provider: member.company_account.ended_by,
                   })
                 : null;
+            const apart = member.company_account?.unlinked_from ? (
+              <CompanyAccountApart
+                name={member.display_name}
+                provider={member.company_account.unlinked_from}
+                off={disabled || blocked}
+              />
+            ) : null;
             const tokens = member.token_revocations ?? [];
             const settling = tokens.some(
               (token) => token.state === "unconfirmed",
@@ -700,11 +687,12 @@ function MemberTable({
                   summary={
                     <>
                       <span className="block truncate">{member.email}</span>
-                      {disabled || blocked || teams ? (
+                      {disabled || blocked || apart || teams ? (
                         <TableFacts
                           facts={[
                             disabled || blocked ? state : null,
                             endedBy,
+                            apart,
                             settling,
                             teams,
                           ]}
@@ -742,6 +730,7 @@ function MemberTable({
                         {endedBy}
                       </Text>
                     ) : null}
+                    {apart ? <span className="basis-full">{apart}</span> : null}
                     {settling}
                   </span>
                 </TableCell>
@@ -881,7 +870,7 @@ function MemberTable({
         </RefusalNote>
       ) : null}
       <MemberActionDialog
-        asked={shown}
+        asked={asked}
         open={asking}
         busy={busy}
         onClose={() => setAsking(false)}

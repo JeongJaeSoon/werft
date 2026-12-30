@@ -37,10 +37,6 @@ const ROLES: Record<string, [count: number, what: string]> = {
   // The console draws what a person may do from the server's `actions`; these
   // say or set the role of the person a row is about.
   "apps/web/src/routes/invites.tsx": [1, "the role an invite is for"],
-  "apps/web/src/routes/member-dialogs.tsx": [
-    1,
-    "whether enabling changes the role a row has",
-  ],
   "apps/web/src/routes/members.tsx": [3, "the role a row has and may be given"],
   "apps/web/src/routes/permissions/matrix-cells.ts": [
     2,

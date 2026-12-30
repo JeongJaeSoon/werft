@@ -23,9 +23,15 @@ export const accountIdOf = (
 ): string | null =>
   isEntra(issuer) && typeof claims.oid === "string" ? claims.oid : null;
 
-/** Whether a sign-in may show the id its service's list has for the account. */
-export const signInShowsId = (
+/**
+ * What the service's list has for the account, where it is an id: null where
+ * it has none, or, at Entra ID, one that is not an object's. That is a name,
+ * which another account may be given later.
+ */
+export const listedIdOf = (
   issuer: string,
   externalId: string | null,
-): boolean =>
-  externalId !== null && (!isEntra(issuer) || GUID.test(externalId));
+): string | null =>
+  externalId !== null && (!isEntra(issuer) || GUID.test(externalId))
+    ? externalId
+    : null;

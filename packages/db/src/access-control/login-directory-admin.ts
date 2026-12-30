@@ -136,7 +136,8 @@ export function createPostgresLoginDirectoryAdminStore(
             sql`${loginDirectoryPeople.companyId} IS DISTINCT FROM ${companyId}`,
           ),
         );
-        if (anew || others > 0) await leaveCompany(tx, providerId);
+        const left =
+          anew || others > 0 ? await leaveCompany(tx, providerId) : 0;
         await tx
           .insert(loginDirectories)
           .values({ providerId, kind: "google", ...connected })
@@ -148,6 +149,7 @@ export function createPostgresLoginDirectoryAdminStore(
           provider_id: providerId,
           kind: "google",
           account_email: accountEmail,
+          ...(left > 0 && { members_unlinked: left }),
         });
         return { outcome: "stored" };
       }),

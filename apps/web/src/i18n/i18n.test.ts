@@ -492,6 +492,15 @@ describe("i18n", () => {
     }
   });
 
+  test("a refused sign-in, and a refused invite, name where whoever uses Werft already connects the account", () => {
+    for (const locale of LOCALES) {
+      const catalog = catalogs[locale];
+      const place = `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`;
+      expect(catalog["login.provider.rejected"]).toContain(place);
+      expect(catalog["invite.provider.refused"]).toContain(place);
+    }
+  });
+
   const ADMIN_ONLY_HINTS = [
     {
       name: "audit retention says the primary owner changes it, in every locale",

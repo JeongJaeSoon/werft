@@ -5,7 +5,7 @@
 export const loginDirectoryKo = {
   "loginDirectory.title": "자동 비활성화",
   "loginDirectory.description":
-    "{name}에서 비활성화된 사람을 Werft에서도 비활성화하고, 다시 활성화되면 되돌립니다.",
+    "{name}에서 비활성화된 사람을 Werft에서도 비활성화하고, 같은 계정이 다시 활성화되면 되돌립니다.",
   "loginDirectory.row": "{name} 계정을 따라 비활성화",
   "loginDirectory.off": "지금은 멤버 화면에서 직접 비활성화합니다.",
   "loginDirectory.providerOff": "로그인 서비스를 켠 뒤에 쓸 수 있습니다.",
@@ -72,16 +72,17 @@ export const loginDirectoryKo = {
   "members.companyAccount.from": "{provider}에서 비활성화됨",
   "members.companyAccount.title": "{provider}에서 먼저 활성화하세요",
   "members.companyAccount.why":
-    "{name} 님의 회사 계정이 비활성화되어 있어 Werft에서만 활성화할 수 없습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
+    "{name} 님의 회사 계정이 비활성화되어 있어 Werft에서만 활성화할 수 없습니다. 먼저 회사 계정을 다시 활성화하세요. 같은 계정으로 확인되면 여기도 저절로 돌아오고, 돌아오지 않으면 여기서 다시 활성화하면 됩니다.",
   "members.companyAccount.off":
-    "이 사람의 회사 계정이 비활성화되어 있습니다. 회사 계정을 다시 활성화하면 여기도 저절로 돌아옵니다.",
-  "members.companyAccount.asMember":
-    "새 회사 계정과 이어져 멤버로 돌아옵니다. 역할은 활성화한 뒤 다시 줄 수 있습니다.",
-  "members.companyAccount.unsure":
-    "{provider} 연결에서는 새 계정으로 로그인한 사람이 같은 사람인지 확인할 수 없어 로그인하지 못할 수 있습니다.",
-  "members.companyAccount.unsureHow": "매핑 고치는 법",
-  "members.companyAccount.again":
-    "창을 연 뒤 이 사람의 회사 계정이 바뀌어 아직 활성화하지 않았습니다. 바뀐 내용을 다시 확인하세요.",
+    "이 사람의 회사 계정이 비활성화되어 있습니다. 먼저 회사 계정을 다시 활성화하세요. 같은 계정으로 확인되면 여기도 저절로 돌아오고, 돌아오지 않으면 여기서 다시 활성화하면 됩니다.",
+  "members.companyAccount.apart": "회사 계정과 연결 끊김",
+  "members.companyAccount.apartFor": "{name} 님의 회사 계정과 연결 끊김",
+  "members.companyAccount.apartIn":
+    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 계속 쓰는 사람이면 본인이 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다. 앞의 {provider} 연결이 있으면 먼저 해제하세요.",
+  "members.companyAccount.apartOff":
+    "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 여기서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다.",
+  "members.companyAccount.notLinked":
+    "이 이메일의 다른 회사 계정이 있지만 같은 사람의 것인지 알 수 없어 이어지지 않습니다. 활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 연결해야 합니다.",
   "members.companyAccount.ok": "확인",
   "members.companyAccount.kept":
     "{name} 님의 회사 계정이 비활성화되었습니다. 로그인은 끊었지만 프라이머리 오너여서 역할은 남아 있습니다. 서버 운영자가 다른 오너에게 넘기면 비활성화됩니다.",
@@ -91,7 +92,7 @@ export const loginDirectoryKo = {
 export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.title": "Automatic deactivation",
   "loginDirectory.description":
-    "People deactivated in {name} are deactivated in Werft too, and restored when they are active there again.",
+    "People deactivated in {name} are deactivated in Werft too, and restored when the same account is active there again.",
   "loginDirectory.row": "Follow {name} accounts",
   "loginDirectory.off":
     "For now, deactivate people yourself on the Members page.",
@@ -160,17 +161,18 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
     "Google did not answer. Connect again in a moment.",
   "members.companyAccount.from": "Deactivated in {provider}",
   "members.companyAccount.title": "Reactivate the account in {provider} first",
-  "members.companyAccount.asMember":
-    "They come back as a member, linked to their new company account. You can give them a role again afterwards.",
-  "members.companyAccount.unsure":
-    "The {provider} connection cannot tell if whoever logs in with the new account is the same person, so they may not be able to log in.",
-  "members.companyAccount.unsureHow": "How to fix the mapping",
-  "members.companyAccount.again":
-    "Their company account changed after this was opened, so they are not re-enabled yet. Check what has changed.",
+  "members.companyAccount.notLinked":
+    "Another company account has this email, but it may be someone else's, so it is not linked. Once re-enabled, they have to log in the way they did before and connect it under My account > Sign-in methods.",
   "members.companyAccount.why":
-    "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account and this comes back by itself.",
+    "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account first. If it is known to be the same account, this comes back by itself; if not, re-enable them here afterwards.",
   "members.companyAccount.off":
-    "This person's company account is deactivated. Reactivate the company account and this comes back by itself.",
+    "This person's company account is deactivated. Reactivate the company account first. If it is known to be the same account, this comes back by itself; if not, re-enable them here afterwards.",
+  "members.companyAccount.apart": "Company account not linked",
+  "members.companyAccount.apartFor": "{name}'s company account is not linked",
+  "members.companyAccount.apartIn":
+    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here. If they still use it, they link it by logging in and connecting their {provider} account under My account > Sign-in methods. An earlier {provider} connection has to be disconnected first.",
+  "members.companyAccount.apartOff":
+    "Activating the account in {provider} does not bring them back. For the same person, re-enable them here. They then link it by logging in the way they did before and connecting their {provider} account under My account > Sign-in methods.",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name}'s company account was deactivated. They were signed out, but they are still the primary owner. They are deactivated once the server operator gives the role to another owner.",
@@ -180,7 +182,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
 export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.title": "自動無効化",
   "loginDirectory.description":
-    "{name} で無効になった人を Werft でも無効にし、再び有効になれば元に戻します。",
+    "{name} で無効になった人を Werft でも無効にし、同じアカウントが再び有効になれば元に戻します。",
   "loginDirectory.row": "{name} のアカウントに合わせて無効にする",
   "loginDirectory.off": "現在は、メンバー画面で手動で無効にします。",
   "loginDirectory.providerOff": "ログインサービスを有効にすると使えます。",
@@ -247,17 +249,19 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
     "Google から応答がありませんでした。しばらくしてからもう一度接続してください。",
   "members.companyAccount.from": "{provider} で無効",
   "members.companyAccount.title": "先に {provider} で有効にしてください",
-  "members.companyAccount.asMember":
-    "新しい会社アカウントに対応付き、メンバーとして戻ります。ロールは再有効化したあとで付け直せます。",
-  "members.companyAccount.unsure":
-    "{provider} の接続では、新しいアカウントでログインした人が同じ人か確認できないため、ログインできないことがあります。",
-  "members.companyAccount.unsureHow": "マッピングの直し方",
-  "members.companyAccount.again":
-    "この画面を開いたあとに会社アカウントが変わったため、まだ再有効化していません。変わった内容をもう一度確認してください。",
+  "members.companyAccount.notLinked":
+    "このメールアドレスの別の会社アカウントがありますが、同じ人のものか確認できないため対応付きません。再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法で連携する必要があります。",
   "members.companyAccount.why":
-    "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。会社アカウントを有効にすると、ここも自動で元に戻ります。",
+    "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。先に会社アカウントを有効にしてください。同じアカウントと確認できればここも自動で元に戻り、戻らない場合はここで再有効化できます。",
   "members.companyAccount.off":
-    "この人の会社アカウントは無効になっています。会社アカウントを有効にすると、ここも自動で元に戻ります。",
+    "この人の会社アカウントは無効になっています。先に会社アカウントを有効にしてください。同じアカウントと確認できればここも自動で元に戻り、戻らない場合はここで再有効化できます。",
+  "members.companyAccount.apart": "会社アカウントとの対応付けなし",
+  "members.companyAccount.apartFor":
+    "{name} さんの会社アカウントとの対応付けなし",
+  "members.companyAccount.apartIn":
+    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。使い続ける人の場合は、本人がログインし、アカウント > ログイン方法で {provider} のアカウントを連携すると対応付きます。以前の {provider} の連携がある場合は、先に解除してください。",
+  "members.companyAccount.apartOff":
+    "{provider} でアカウントを有効にしても、自動では元に戻りません。同じ人の場合は、ここで再有効化してください。そのあと本人が以前の方法でログインし、アカウント > ログイン方法で {provider} のアカウントを連携すると対応付きます。",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name} さんの会社アカウントが無効になりました。ログインは切断しましたが、プライマリーオーナーのままです。サーバーの運用者が別のオーナーに役割を移すと無効になります。",

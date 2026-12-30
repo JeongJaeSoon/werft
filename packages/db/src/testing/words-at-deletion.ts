@@ -304,7 +304,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   login_directories: "kind token_hash account_email company_id broken_reason",
   login_directory_people:
     "external_id former_external_id company_id user_name profile addresses off_as",
-  login_methods: "issuer subject email_at_link",
+  login_methods: "issuer subject account_id email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
   mcp_token_revocations:

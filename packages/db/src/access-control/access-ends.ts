@@ -24,6 +24,7 @@ import {
   offVia,
 } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
+import type { UnlinkedReceipt } from "./unlinked-members.ts";
 
 type Person = { workspaceId: string; userId: string };
 type Held = Awaited<ReturnType<typeof holdForAccess>>;
@@ -32,7 +33,7 @@ export type AccessEndsParts = AccessCutParts & {
   /** Writes the receipt of what nobody asked for. */
   writeReceipt(
     tx: Database,
-    receipt: ReturnType<typeof receiptOf>,
+    receipt: ReturnType<typeof receiptOf> | UnlinkedReceipt,
   ): Promise<unknown>;
   /**
    * Tells the workspace's owners, in the transaction that did it.

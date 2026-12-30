@@ -936,13 +936,6 @@ describe("provider test sign-in", () => {
         entry: "signs_in",
       },
       {
-        // Nor of an account an owner took for a member's.
-        provider: { requireVerifiedEmail: false },
-        known: "theirs",
-        claims: silent,
-        entry: "links",
-      },
-      {
         provider: { allowedDomains: ["elsewhere.example"], jitRole: "member" },
         known: "none",
         claims: alice,
@@ -1282,7 +1275,11 @@ describe("provider sign-in routes", () => {
 
   test("every refusal reads the same and says nothing of why, but a flow not brought back; the log does", async () => {
     const byRules = harness({ result: { outcome: "rejected" } });
-    const responses: Response[] = [await byRules.signIn(alice)];
+    const byList = harness({ result: { outcome: "listed_as_member" } });
+    const responses: Response[] = [
+      await byRules.signIn(alice),
+      await byList.signIn(alice),
+    ];
 
     const h = harness();
     responses.push(await h.signIn({ ...alice, email_verified: false }));
@@ -1344,11 +1341,13 @@ describe("provider sign-in routes", () => {
       });
     }
 
-    const reasons = [...byRules.sink.records, ...h.sink.records]
+    const reasons = [byRules, byList, h]
+      .flatMap(({ sink }) => sink.records)
       .map((record) => JSON.stringify(record))
       .filter((line) => line.includes("Provider sign-in refused"));
     for (const reason of [
       "no_rule_admits",
+      "listed_as_member",
       "flow_missing",
       "state_mismatch",
       "config_changed",

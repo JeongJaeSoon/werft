@@ -1,5 +1,15 @@
-import type { LoginProvider } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { type LoginProvider, listedIdOf } from "@werft-ai/platform";
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -25,12 +35,15 @@ import {
   addressSettled,
   companyAccountOff,
   directoryActs,
+  keepUnprovenApart,
   listedAsAnother,
   onAsAnother,
+  signedInByAnother,
 } from "./company-accounts.ts";
 import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
+import { linkedAgain, unlinked, unlinkedAtOnce } from "./unlinked-members.ts";
 
 // What a provider says of an account is kept first (`active`), and acted on
 // after: `acted` is the word that was, so one that failed is taken up again.
@@ -62,14 +75,19 @@ export type DirectoryNewsParts = AccessEndsParts & {
  * How an account and a member came apart: another one has their address
  * (`held`), theirs was given another id while they are in or not (`unlinked`,
  * `unlinked_off`), theirs went off and is on again with another address
- * (`renamed`), or the same one signs in by another id (`sign_in_changed`).
+ * (`renamed`) or with no id then or now (`unnumbered`), or the same one signs
+ * in by another id (`sign_in_changed`).
  */
 export type HeldAs =
   | "held"
   | "unlinked"
   | "unlinked_off"
   | "renamed"
+  | "unnumbered"
   | "sign_in_changed";
+
+/** What an owner answers by turning the member on, which is not to be undone. */
+const STAYED_OFF: ReadonlySet<HeldAs> = new Set(["renamed", "unnumbered"]);
 
 /**
  * Tells the owners that an account is not taken for a member's, once until the
@@ -95,8 +113,8 @@ export async function tellOfHeldAddress(
       setWhere: sql`${heldAddressNotices.address} <> ${news.account} OR ${
         as === "sign_in_changed"
           ? sql`false`
-          : as === "renamed"
-            ? ne(toldAs, as)
+          : STAYED_OFF.has(as)
+            ? notInArray(toldAs, [...STAYED_OFF])
             : eq(toldAs, "sign_in_changed")
       }`,
     })
@@ -105,7 +123,7 @@ export async function tellOfHeldAddress(
   // Turning somebody off and on is not for the primary owner.
   const primary =
     as !== "sign_in_changed" &&
-    as !== "renamed" &&
+    !STAYED_OFF.has(as) &&
     (await isPrimaryOwner(tx, userId, null));
   const told = await parts.tellOwnersOfHeldAddress(
     tx,
@@ -115,16 +133,36 @@ export async function tellOfHeldAddress(
   if (!told) await addressSettled(tx, userId);
 }
 
-/** Tells the owners that the member's account was given another id. */
-export async function tellOfUnlinked(
+/**
+ * The member's account was given another id and is theirs no more: keeps that,
+ * and tells the owners. `unnumbered`: it is the first id it was given, so
+ * nothing says whether it is the same account.
+ */
+export async function cameApart(
   tx: Database,
   userId: string,
   providerId: string,
+  unnumbered: boolean,
+  parts: DirectoryNewsParts,
+): Promise<void> {
+  const workspaceId = await parts.ownerWorkspace(tx);
+  if (workspaceId === null) return;
+  const person = { workspaceId, userId };
+  await unlinked(tx, person, providerId, parts.writeReceipt);
+  await tellOfUnlinked(tx, userId, providerId, unnumbered, parts);
+}
+
+async function tellOfUnlinked(
+  tx: Database,
+  userId: string,
+  providerId: string,
+  unnumbered: boolean,
   parts: DirectoryNewsParts,
 ): Promise<void> {
   // Whatever they were told before was of an account that was still theirs.
   await addressSettled(tx, userId);
-  const as = (await isIn(tx, userId)) ? "unlinked" : "unlinked_off";
+  const off = unnumbered ? "unnumbered" : "unlinked_off";
+  const as = (await isIn(tx, userId)) ? "unlinked" : off;
   await tellOfMember(tx, userId, providerId, as, parts);
 }
 
@@ -147,18 +185,29 @@ async function tellOfMember(
 }
 
 type Named = Pick<Row, "addresses" | "userName">;
+type Numbered = Named & Pick<Row, "externalId">;
 
 /** What an account is known by: its addresses, or its name when it has none. */
 const namesOf = ({ addresses, userName }: Named): string[] =>
   addresses.length > 0 ? addresses : [userName.toLowerCase()];
 
-/** `offAs` once the account is on: null where it is on as what it went off as. */
+/** `offAs` of an account that goes off: empty where the list has no id for it. */
+export const wentOffAs = (account: Numbered, issuer: string): string[] =>
+  listedIdOf(issuer, account.externalId) === null ? [] : namesOf(account);
+
+/**
+ * `offAs` once the account is on: null where it is on as what it went off as,
+ * under an id both times. Another id makes it another account (`cameApart`).
+ */
 export function stillOffAs(
   offAs: string[] | null,
-  account: Named,
+  account: Numbered,
+  issuer: string,
 ): string[] | null {
+  if (offAs === null) return null;
+  if (listedIdOf(issuer, account.externalId) === null) return [];
   const now = new Set(namesOf(account));
-  return offAs?.length === now.size && offAs.every((name) => now.has(name))
+  return offAs.length === now.size && offAs.every((name) => now.has(name))
     ? null
     : offAs;
 }
@@ -183,6 +232,8 @@ const IN = and(
 const LINKS = "login_provider" as const;
 
 type Row = typeof loginDirectoryPeople.$inferSelect;
+/** An account something was said of, and its provider's issuer. */
+type Heard = Row & { active: boolean; issuer: LoginProvider["issuer"] };
 
 const isNews = sql`${loginDirectoryPeople.active} IS NOT NULL
   AND ${loginDirectoryPeople.active} IS DISTINCT FROM ${loginDirectoryPeople.acted}`;
@@ -191,12 +242,7 @@ const isNews = sql`${loginDirectoryPeople.active} IS NOT NULL
  * The account under its lock, with something said of it to act on. Its
  * provider's row is held first, as whoever stops following it takes the two.
  */
-async function lockedNews(
-  tx: Database,
-  id: string,
-): Promise<
-  (Row & { active: boolean; issuer: LoginProvider["issuer"] }) | null
-> {
+async function lockedNews(tx: Database, id: string): Promise<Heard | null> {
   await tx
     .select({ id: loginProviders.id })
     .from(loginProviders)
@@ -259,7 +305,10 @@ async function membersOf(
         and(
           eq(loginMethods.kind, "oidc"),
           eq(loginMethods.issuer, row.issuer),
-          eq(loginMethods.subject, row.externalId),
+          or(
+            eq(loginMethods.subject, row.externalId),
+            eq(loginMethods.accountId, row.externalId),
+          ),
           notDeleted(loginMethods),
         ),
       );
@@ -289,7 +338,9 @@ async function membersOf(
 /**
  * Finds whose the account is, once: from then on it is theirs by its id. Its
  * address makes it nobody's who has another account there, or whose was
- * deleted: an owner says whether it is the same person.
+ * deleted, or that somebody else signed in with: only they can connect it. One
+ * found by its address alone while the member was off is let go once they are
+ * in.
  */
 async function link(
   tx: Database,
@@ -299,7 +350,25 @@ async function link(
 ): Promise<string | null> {
   const row = await lockedNews(tx, id);
   if (row === null) return null;
-  if (row.userId !== null) return row.userId;
+  const { userId, providerId } = row;
+  if (userId === null) return find(tx, row, workspaceId, parts);
+  if (row.linkedWhileOff && (await isIn(tx, userId))) {
+    const person = { workspaceId, userId };
+    await keepUnprovenApart(tx, person, parts.writeReceipt);
+    return find(tx, row, workspaceId, parts);
+  }
+  // Theirs still, and on again after they came back without it.
+  if (row.active) await linkedAgain(tx, userId, providerId);
+  return userId;
+}
+
+/** `link` of an account that is nobody's. */
+async function find(
+  tx: Database,
+  row: Heard,
+  workspaceId: string,
+  parts: DirectoryNewsParts,
+): Promise<string | null> {
   // Whoever is joining with one of the addresses holds it: this finds them, or
   // they see the account is off.
   for (const address of [...row.addresses].sort()) {
@@ -310,6 +379,7 @@ async function link(
   const { by, found, address } = await membersOf(tx, row, workspaceId);
   const [userId] = found;
   if (userId !== undefined && found.length === 1) {
+    const inNow = await isIn(tx, userId);
     const another =
       by === "id"
         ? (await tx.$count(
@@ -319,9 +389,18 @@ async function link(
               eq(loginDirectoryPeople.userId, userId),
               ne(loginDirectoryPeople.id, row.id),
               isNull(loginDirectoryPeople.deletedAt),
+              // One that is off gives way to what they sign in with now.
+              inNow
+                ? sql`${loginDirectoryPeople.active} IS DISTINCT FROM false`
+                : undefined,
             ),
           )) > 0
-        : await listedAsAnother(tx, row, userId);
+        : (await listedAsAnother(tx, row, userId)) ||
+          (await signedInByAnother(
+            tx,
+            { issuer: row.issuer, ids: [row.externalId] },
+            userId,
+          ));
     if (!another) {
       // An account they had, deleted at the provider since, is theirs no more.
       const before = await tx
@@ -333,20 +412,28 @@ async function link(
             eq(loginDirectoryPeople.userId, userId),
           ),
         )
-        .returning({ offAs: loginDirectoryPeople.offAs });
-      // Theirs is back: that it comes apart again is news.
-      if (before.length > 0) await addressSettled(tx, userId);
-      // Deleted and made anew, it went off as the one before did.
-      const offAs =
-        before.find((one) => one.offAs !== null)?.offAs ?? namesOf(row);
+        .returning({
+          offAs: loginDirectoryPeople.offAs,
+          linkedWhileOff: loginDirectoryPeople.linkedWhileOff,
+        });
+      // Deleted and made anew, it went off as the one before did, and is no
+      // better known to be theirs.
+      const offAs = before.find((one) => one.offAs !== null)?.offAs ?? null;
+      const byAddressAlone =
+        before.length > 0 ? before.every((one) => one.linkedWhileOff) : !inNow;
       await tx
         .update(loginDirectoryPeople)
         .set({
           userId,
-          offAs: row.active ? stillOffAs(offAs, row) : offAs,
-          awaitsBy: null,
+          offAs: row.active
+            ? stillOffAs(offAs, row, row.issuer)
+            : (offAs ?? wentOffAs(row, row.issuer)),
+          linkedWhileOff: by === "address" && byAddressAlone,
         })
         .where(eq(loginDirectoryPeople.id, row.id));
+      await linkedAgain(tx, userId, row.providerId);
+      // Theirs is back: that it comes apart again is news.
+      if (before.length > 0) await addressSettled(tx, userId);
       return userId;
     }
   }
@@ -367,11 +454,51 @@ async function link(
         await parts.tellOwnersOfUnmatched(tx, news, "held_off");
       }
     } else if (by === "address") {
-      await tellOfHeldAddress(tx, userId, news, "held", parts);
+      const as = (await madeAnewUnnumbered(tx, row, userId))
+        ? "unnumbered"
+        : "held";
+      await tellOfHeldAddress(tx, userId, news, as, parts);
     }
   }
   await actedOn(tx, row);
   return null;
+}
+
+/**
+ * Whether the member is off, their account was deleted, and nothing but the
+ * lack of an id tells the new one with their address from it. Not where the
+ * owners were told of one with it already: there is no more to do than then.
+ */
+async function madeAnewUnnumbered(
+  tx: Database,
+  row: Heard,
+  userId: string,
+): Promise<boolean> {
+  const theirs = await tx
+    .select({
+      externalId: loginDirectoryPeople.externalId,
+      deletedAt: loginDirectoryPeople.deletedAt,
+    })
+    .from(loginDirectoryPeople)
+    .where(
+      and(
+        eq(loginDirectoryPeople.providerId, row.providerId),
+        eq(loginDirectoryPeople.userId, userId),
+      ),
+    );
+  const listed = [row, ...theirs].map(({ externalId }) =>
+    listedIdOf(row.issuer, externalId),
+  );
+  return (
+    theirs.length > 0 &&
+    theirs.every(({ deletedAt }) => deletedAt !== null) &&
+    listed.includes(null) &&
+    !(await isIn(tx, userId)) &&
+    (await tx.$count(
+      heldAddressNotices,
+      eq(heldAddressNotices.userId, userId),
+    )) === 0
+  );
 }
 
 /** Does to the member what the provider said of their account. */
@@ -398,11 +525,12 @@ async function act(
       : target.disabledVia) === LINKS
   ) {
     const elsewhere = await companyAccountOff(tx, { userId: person.userId });
-    const renamed = await onAsAnother(tx, person.userId);
+    const another = await onAsAnother(tx, person.userId);
     if (elsewhere !== null) {
       await handEndTo(tx, person, elsewhere.id);
-    } else if (renamed !== null) {
-      await tellOfMember(tx, person.userId, renamed, "renamed", parts);
+    } else if (another !== null) {
+      const { providerId, as } = another;
+      await tellOfMember(tx, person.userId, providerId, as, parts);
     } else {
       const disabled = target.membershipDisabledAt !== null;
       await tx
@@ -414,6 +542,7 @@ async function act(
             eq(memberships.userId, person.userId),
           ),
         );
+      await keepUnprovenApart(tx, person, parts.writeReceipt);
       await addressSettled(tx, person.userId);
       const released =
         disabled &&
@@ -555,31 +684,35 @@ export async function countUnasked(
 /**
  * Forgets the accounts of the company the provider was connected to, ahead of
  * another's. Members who are off stay known as somebody it had: an account
- * with their address at the new company does not bring them back.
+ * with their address at the new company does not bring them back. How many who
+ * are in are left with none.
  */
 export async function leaveCompany(
   tx: Database,
   providerId: string,
-): Promise<void> {
+): Promise<number> {
   const its = eq(loginDirectoryPeople.providerId, providerId);
+  const areIn = inArray(
+    loginDirectoryPeople.userId,
+    tx
+      .select({ id: users.id })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(IN),
+  );
+  const left = await tx
+    .selectDistinct({ userId: loginDirectoryPeople.userId })
+    .from(loginDirectoryPeople)
+    .where(and(its, areIn))
+    .orderBy(loginDirectoryPeople.userId);
   await tx
     .delete(loginDirectoryPeople)
-    .where(
-      and(
-        its,
-        or(
-          isNull(loginDirectoryPeople.userId),
-          inArray(
-            loginDirectoryPeople.userId,
-            tx
-              .select({ id: users.id })
-              .from(memberships)
-              .innerJoin(users, eq(users.id, memberships.userId))
-              .where(IN),
-          ),
-        ),
-      ),
-    );
+    .where(and(its, or(isNull(loginDirectoryPeople.userId), areIn)));
+  await unlinkedAtOnce(
+    tx,
+    left.flatMap(({ userId }) => userId ?? []),
+    providerId,
+  );
   await forgetDirectoryWord(tx, providerId);
   await tx
     .update(loginDirectoryPeople)
@@ -587,6 +720,7 @@ export async function leaveCompany(
       deletedAt: sql`coalesce(${loginDirectoryPeople.deletedAt}, ${DB_NOW})`,
     })
     .where(its);
+  return left.length;
 }
 
 /**

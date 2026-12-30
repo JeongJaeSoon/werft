@@ -27,12 +27,8 @@ export const PASSWORD_FIRST: MessageKey = "workspace.transfer.passwordFirst";
 export type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
 
 const REASONS: Readonly<
-  Record<
-    ReauthReason | "not_eligible" | "new_account_unused" | "no_password",
-    MessageKey
-  >
+  Record<ReauthReason | "not_eligible" | "no_password", MessageKey>
 > = {
-  new_account_unused: "workspace.transfer.newAccount",
   login_time_missing: PASSWORD_FIRST,
   login_time_stale: "loginMethods.notSignedInAgain",
   other_account: "workspace.transfer.otherAccount",

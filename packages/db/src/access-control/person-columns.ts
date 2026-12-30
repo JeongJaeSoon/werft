@@ -205,6 +205,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     answered_by: "record",
   },
   turns: { actor_id: "record", requester_id: "ends" },
+  // What the list of members says of them, in or not.
+  unlinked_members: { user_id: "record" },
   // Deleted DEPARTED_MEMORY_KEPT_DAYS on, like the marks of what they saw.
   user_photos: { user_id: "asked" },
   view_marks: { user_id: "asked" },

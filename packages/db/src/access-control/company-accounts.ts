@@ -1,5 +1,5 @@
 import type { DirectoryKind } from "@werft-ai/contracts";
-import { signInShowsId } from "@werft-ai/platform";
+import { listedIdOf } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -8,7 +8,6 @@ import {
   isNotNull,
   isNull,
   ne,
-  not,
   or,
   type SQL,
   sql,
@@ -20,10 +19,12 @@ import {
   loginDirectoryPeople,
   loginMethods,
   loginProviders,
+  unlinkedMembers,
   users,
   workspaces,
 } from "../schema.ts";
-import { deletedBy, notDeleted } from "../soft-delete.ts";
+import { notDeleted } from "../soft-delete.ts";
+import { unlinked, type WriteUnlinkedReceipt } from "./unlinked-members.ts";
 
 /** Of a directory joined to its provider: what it says changes access now. */
 export const directoryActs = and(
@@ -96,30 +97,73 @@ export async function workspaceToJoin(
   return workspace?.id ?? null;
 }
 
-// The one account with a person's address that is on at a provider where they
-// have none that is: whoever turns them on again says that it is theirs.
-const theirNewAccount = (userId: SQL, providerId: SQL) => sql`(
-  SELECT CASE WHEN count(*) = 1 THEN min(n.id::text) END
+/**
+ * Whether the account (a row of `login_directory_people`) shows to be another
+ * person's than `userId`: they sign in with it or did before they removed it,
+ * or it has an address of theirs.
+ */
+const ofAnother = (account: SQL, userId: SQL) => sql`(
+  EXISTS (
+    SELECT 1 FROM login_methods m
+    JOIN login_providers mp ON mp.issuer = m.issuer
+    WHERE mp.id = ${account}.provider_id AND m.kind = 'oidc'
+      AND m.user_id <> ${userId}
+      AND ${account}.external_id IN (m.subject, m.account_id))
+  OR EXISTS (
+    SELECT 1 FROM users o
+    WHERE o.id <> ${userId} AND o.email = ANY(${account}.addresses)))`;
+
+/**
+ * Whether somebody else signs in with the account, or did before they removed
+ * it, by either id a sign-in with it says or the provider's list has.
+ */
+export const signedInByAnother = async (
+  db: Database,
+  { issuer, ids }: { issuer: string; ids: (string | null | undefined)[] },
+  userId: string,
+): Promise<boolean> => {
+  const known = ids.flatMap((id) => id ?? []);
+  return (
+    known.length > 0 &&
+    (await db.$count(
+      loginMethods,
+      and(
+        eq(loginMethods.kind, "oidc"),
+        eq(loginMethods.issuer, issuer),
+        ne(loginMethods.userId, userId),
+        or(
+          inArray(loginMethods.subject, known),
+          inArray(loginMethods.accountId, known),
+        ),
+      ),
+    )) > 0
+  );
+};
+
+// Whether one account has the person's address now, is on at a provider where
+// they have none that is, and shows to be nobody else's: the company went on
+// to another account of theirs, and the one before says no more of them.
+const hasAnotherOn = (userId: SQL, providerId: SQL) => sql`(
+  SELECT count(*) = 1
   FROM login_directory_people n JOIN users u ON u.id = ${userId}
   WHERE n.provider_id = ${providerId} AND n.user_id IS NULL
     AND n.deleted_at IS NULL AND n.active AND u.email = ANY(n.addresses)
+    AND NOT ${ofAnother(sql`n`, sql`u.id`)}
     AND NOT EXISTS (
       SELECT 1 FROM login_directory_people h
       WHERE h.provider_id = n.provider_id AND h.user_id = u.id
         AND h.deleted_at IS NULL AND h.active))`;
 
-/** The person's accounts that are off and that no new one of theirs replaces. */
+/** The person's accounts that are off and keep `letBackIn` from them. */
 const keptOff = (db: Database, userIds: string[]) =>
   accountsOff(
     db,
     and(
       inArray(loginDirectoryPeople.userId, userIds),
-      isNull(
-        theirNewAccount(
-          sql`${loginDirectoryPeople.userId}`,
-          sql`${loginDirectoryPeople.providerId}`,
-        ),
-      ),
+      sql`NOT ${hasAnotherOn(
+        sql`${loginDirectoryPeople.userId}`,
+        sql`${loginDirectoryPeople.providerId}`,
+      )}`,
     ),
   );
 
@@ -138,33 +182,17 @@ export async function companyAccountsOff(
 }
 
 /**
- * By user id, whether `letBackIn` would take a new account for theirs, and the
- * provider, by name, whose sign-in may not tell that it is them: it neither
- * shows the id its list has for the new account nor has to vouch for an
- * address.
+ * The accounts listed with the address of one of these people that are not
+ * known to be theirs: nobody's, or found by the address alone while they were
+ * off. Those of a provider that is followed no more count too.
  */
-export async function newAccountsOf(
-  db: Database,
-  userIds: string[],
-): Promise<Map<string, { unsureAt: string | null }>> {
-  if (userIds.length === 0) return new Map();
-  const rows = await db
-    .select({
+const unprovenOf = (db: Database, userIds: string[], more?: SQL) =>
+  db
+    .selectDistinct({
       userId: users.id,
-      name: loginProviders.displayName,
-      issuer: loginProviders.issuer,
-      vouches: loginProviders.requireVerifiedEmail,
-      externalId: loginDirectoryPeople.externalId,
+      providerId: loginDirectoryPeople.providerId,
     })
     .from(loginDirectoryPeople)
-    .innerJoin(
-      loginDirectories,
-      eq(loginDirectories.providerId, loginDirectoryPeople.providerId),
-    )
-    .innerJoin(
-      loginProviders,
-      eq(loginProviders.id, loginDirectoryPeople.providerId),
-    )
     .innerJoin(
       users,
       sql`${users.email} = ANY(${loginDirectoryPeople.addresses})`,
@@ -172,37 +200,91 @@ export async function newAccountsOf(
     .where(
       and(
         inArray(users.id, userIds),
-        sql`${loginDirectoryPeople.id}::text = ${theirNewAccount(sql`${users.id}`, sql`${loginProviders.id}`)}`,
+        isNull(loginDirectoryPeople.deletedAt),
+        or(
+          isNull(loginDirectoryPeople.userId),
+          and(
+            eq(loginDirectoryPeople.userId, users.id),
+            eq(loginDirectoryPeople.linkedWhileOff, true),
+          ),
+        ),
+        more,
       ),
     )
-    .orderBy(asc(loginProviders.id));
-  const found = new Map<string, { unsureAt: string | null }>();
-  for (const { userId, name, issuer, vouches, externalId } of rows) {
-    const unsure = !vouches && !signInShowsId(issuer, externalId);
-    const before = found.get(userId)?.unsureAt ?? null;
-    found.set(userId, { unsureAt: before ?? (unsure ? name : null) });
+    .orderBy(asc(loginDirectoryPeople.providerId));
+
+/** Those of the people who have such an account, not known to be off. */
+export async function newAccountsOf(
+  db: Database,
+  userIds: string[],
+): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set();
+  const on = sql`${loginDirectoryPeople.active} IS DISTINCT FROM false`;
+  const rows = await unprovenOf(db, userIds, on);
+  return new Set(rows.map(({ userId }) => userId));
+}
+
+/**
+ * As the person comes back: an account found by their address alone while they
+ * were off is not theirs by that, and one with their address that is not known
+ * to be theirs stays apart until they connect it themselves. Whoever is left
+ * with no account that is on, where they had one or there is such a one, is
+ * `unlinked`. Ask with their rows held.
+ */
+export async function keepUnprovenApart(
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+  writeReceipt: WriteUnlinkedReceipt,
+): Promise<void> {
+  const { userId } = person;
+  const theirs = eq(loginDirectoryPeople.userId, userId);
+  const had = await tx
+    .selectDistinct({ id: loginDirectoryPeople.providerId })
+    .from(loginDirectoryPeople)
+    .where(theirs);
+  const unproven = new Set(
+    (await unprovenOf(tx, [userId])).map(({ providerId }) => providerId),
+  );
+  await tx
+    .update(loginDirectoryPeople)
+    .set({
+      userId: null,
+      linkedWhileOff: false,
+      acted: sql`${loginDirectoryPeople.active}`,
+    })
+    .where(and(theirs, eq(loginDirectoryPeople.linkedWhileOff, true)));
+  const providers = new Set([...had.map(({ id }) => id), ...unproven]);
+  for (const id of [...providers].sort()) {
+    const left = await tx.$count(
+      loginDirectoryPeople,
+      and(
+        theirs,
+        eq(loginDirectoryPeople.providerId, id),
+        isNull(loginDirectoryPeople.deletedAt),
+        sql`${loginDirectoryPeople.active} IS DISTINCT FROM false`,
+      ),
+    );
+    if (left === 0) {
+      await unlinked(tx, person, id, writeReceipt, unproven.has(id));
+    }
   }
-  return found;
 }
 
 /**
  * Asked as somebody turns the person on: `off` while a provider says they are
- * off. Otherwise the account that has their address now is theirs from here
- * on, in place of the one before it (`new_account`), and its first sign-in is
- * theirs. With `expected`, whether whoever asks was told of a new one:
- * nothing is written where that is no longer so. Ask with the person's rows
- * held.
+ * off. Otherwise they come back to the accounts that were theirs, and to no
+ * other (`keepUnprovenApart`). Ask with the person's rows held.
  */
 export async function letBackIn(
   tx: Database,
-  userId: string,
-  by: string,
-  expected?: boolean,
-): Promise<"off" | "not_as_expected" | "new_account" | "back"> {
+  person: { workspaceId: string; userId: string },
+  writeReceipt: WriteUnlinkedReceipt,
+): Promise<"off" | "back"> {
+  const { userId } = person;
   const theirs = eq(loginDirectoryPeople.userId, userId);
   // Ahead of the accounts, as every change of them takes the two.
-  const providers = await tx
-    .select({ id: loginProviders.id, issuer: loginProviders.issuer })
+  await tx
+    .select({ id: loginProviders.id })
     .from(loginProviders)
     .where(
       inArray(
@@ -229,83 +311,28 @@ export async function letBackIn(
     .orderBy(asc(loginDirectoryPeople.id))
     .for("update");
   if ((await keptOff(tx, [userId]).limit(1)).length > 0) return "off";
-  const asNew = (await newAccountsOf(tx, [userId])).size > 0;
-  if (expected !== undefined && expected !== asNew) return "not_as_expected";
-  for (const { id, issuer } of providers) {
-    const [account] = await tx
-      .select()
-      .from(loginDirectoryPeople)
-      .where(
-        and(
-          eq(loginDirectoryPeople.providerId, id),
-          sql`${loginDirectoryPeople.id}::text = ${theirNewAccount(sql`${userId}::uuid`, sql`${id}::uuid`)}`,
-        ),
-      );
-    if (account === undefined) continue;
-    const ways = await tx
-      .select({ subject: loginMethods.subject })
-      .from(loginMethods)
-      .where(waysIn(userId, issuer));
-    const subjects = ways.flatMap(({ subject }) => subject ?? []);
-    const signsIn = subjects.some((subject) => subject === account.externalId);
-    // What they signed in with is another account's where it is still listed.
-    const [listedBeside] = await tx
-      .select({ id: loginDirectoryPeople.id })
-      .from(loginDirectoryPeople)
-      .where(
-        and(
-          eq(loginDirectoryPeople.providerId, id),
-          isNull(loginDirectoryPeople.deletedAt),
-          or(theirs, inArray(loginDirectoryPeople.externalId, subjects)),
-        ),
-      )
-      .limit(1);
-    await tx
-      .update(loginDirectoryPeople)
-      .set({ userId: null, acted: sql`${loginDirectoryPeople.active}` })
-      .where(and(theirs, eq(loginDirectoryPeople.providerId, id)));
-    // Which subject the new one signs in by is not said here. Its first
-    // sign-in tells, and ends those of before then (`accountToJoin`).
-    await tx
-      .update(loginDirectoryPeople)
-      .set({ userId, acted: true, awaitsBy: signsIn ? null : "address" })
-      .where(eq(loginDirectoryPeople.id, account.id));
-    if (listedBeside) {
-      await tx
-        .update(loginMethods)
-        .set(deletedBy(by))
-        .where(
-          and(
-            waysIn(userId, issuer),
-            account.externalId === null
-              ? undefined
-              : ne(loginMethods.subject, account.externalId),
-          ),
-        );
-    }
-  }
+  await keepUnprovenApart(tx, person, writeReceipt);
   // An owner says it is them, whatever became of the account's name.
   await tx.update(loginDirectoryPeople).set({ offAs: null }).where(theirs);
-  // Whoever turned them on knew them: one deleted before says nothing more,
-  // unless it is still open which of the provider's has their address now.
+  // Whoever turned them on knew them: one deleted before says nothing more. It
+  // stays known by its id where another has their address, as it may be made
+  // anew under it.
   await tx
     .update(loginDirectoryPeople)
-    .set({ userId: null, acted: sql`${loginDirectoryPeople.active}` })
-    .where(
-      and(
-        theirs,
-        isNotNull(loginDirectoryPeople.deletedAt),
-        sql`NOT EXISTS (
-          SELECT 1 FROM login_directory_people n
-          JOIN login_directories d ON d.provider_id = n.provider_id
-          JOIN users u ON u.id = ${userId}::uuid
-          WHERE n.provider_id = ${loginDirectoryPeople.providerId}
-            AND n.user_id IS NULL AND n.deleted_at IS NULL
-            AND u.email = ANY(n.addresses))`,
-      ),
-    );
+    .set({
+      active: null,
+      acted: null,
+      userId: sql`CASE WHEN EXISTS (
+        SELECT 1 FROM login_directory_people n
+        JOIN users u ON u.id = ${userId}::uuid
+        WHERE n.provider_id = ${loginDirectoryPeople.providerId}
+          AND n.user_id IS NULL AND n.deleted_at IS NULL
+          AND u.email = ANY(n.addresses))
+        THEN ${loginDirectoryPeople.userId} END`,
+    })
+    .where(and(theirs, isNotNull(loginDirectoryPeople.deletedAt)));
   await addressSettled(tx, userId);
-  return asNew ? "new_account" : "back";
+  return "back";
 }
 
 /** The person's live sign-ins at a provider. */
@@ -318,154 +345,64 @@ export const waysIn = (userId: string, issuer: string) =>
   );
 
 /**
- * The accounts an owner took for a member's whose first sign-in is to come:
- * on, and with the member's address still.
+ * The person connected the account themselves, signed in another way: whatever
+ * the provider's list has with their address is no longer kept apart, and it is
+ * looked at again for whose it is, as is the account by its id.
  */
-const awaited = (db: Database, whose: SQL | undefined) =>
-  db
-    .select({
-      id: loginDirectoryPeople.id,
-      userId: users.id,
-      by: loginDirectoryPeople.awaitsBy,
-    })
-    .from(loginDirectoryPeople)
-    .innerJoin(
-      loginDirectories,
-      eq(loginDirectories.providerId, loginDirectoryPeople.providerId),
-    )
-    .innerJoin(
-      loginProviders,
-      eq(loginProviders.id, loginDirectoryPeople.providerId),
-    )
-    .innerJoin(users, eq(users.id, loginDirectoryPeople.userId))
-    .where(
-      and(
-        isNotNull(loginDirectoryPeople.awaitsBy),
-        eq(loginDirectoryPeople.active, true),
-        directoryActs,
-        sql`${users.email} = ANY(${loginDirectoryPeople.addresses})`,
-        whose,
-      ),
-    );
-
-/** Whether an account an owner took for theirs has yet to sign in. */
-export const awaitsSignIn = async (
-  db: Database,
-  userId: string,
-): Promise<boolean> =>
-  (await awaited(db, eq(users.id, userId)).limit(1)).length > 0;
-
-const primaryOwner = sql`EXISTS (
-  SELECT 1 FROM workspaces w WHERE w.primary_owner_user_id = ${users.id})`;
-
-/**
- * Whose first sign-in with a new account it is, by the id the provider's list
- * has for the one an owner took for theirs. Null when it is nobody's, or could
- * be of more than one.
- */
-export async function accountToJoin(
-  db: Database,
-  {
-    issuer,
-    subject,
-    accountId,
-  }: { issuer: string; subject: string; accountId?: string | null },
-): Promise<string | null> {
-  const found = await awaited(
-    db,
-    and(
-      eq(loginProviders.issuer, issuer),
-      inArray(
-        loginDirectoryPeople.externalId,
-        accountId ? [subject, accountId] : [subject],
-      ),
-      isNull(users.disabledAt),
-      not(primaryOwner),
-    ),
-  ).limit(2);
-  return found.length === 1 ? (found[0]?.userId ?? null) : null;
-}
-
-/**
- * Whether whoever comes first with the person's address, by the provider's
- * word, signs in as them in place of who did before.
- */
-export const joinsByAddress = async (
-  db: Database,
-  { issuer, userId }: { issuer: string; userId: string },
-): Promise<boolean> =>
-  (
-    await awaited(
-      db,
-      and(
-        eq(loginProviders.issuer, issuer),
-        eq(users.id, userId),
-        eq(loginDirectoryPeople.awaitsBy, "address"),
-      ),
-    ).limit(1)
-  ).length > 0;
-
-/**
- * The person signed in at the provider. As a new way in, or by the id its list
- * has for their account, no other is to come. As before, it is the account
- * they had: the address says no more of a new one, and its id still may.
- */
-export async function signedIn(
+export async function connected(
   tx: Database,
-  {
-    issuer,
-    subject,
-    accountId,
-    userId,
-    as,
-  }: {
-    issuer: string;
-    subject: string;
-    accountId?: string | null;
-    userId: string;
-    as: "before" | "new";
-  },
+  { issuer, subject, accountId }: SaidAccount,
+  userId: string,
 ): Promise<void> {
-  const [account] = await tx
-    .select({
-      id: loginDirectoryPeople.id,
-      externalId: loginDirectoryPeople.externalId,
-    })
-    .from(loginDirectoryPeople)
-    .innerJoin(
-      loginProviders,
-      eq(loginProviders.id, loginDirectoryPeople.providerId),
-    )
-    .where(
-      and(
-        eq(loginDirectoryPeople.userId, userId),
-        isNotNull(loginDirectoryPeople.awaitsBy),
-        eq(loginProviders.issuer, issuer),
-      ),
-    );
-  if (!account) return;
-  const { externalId } = account;
-  const done =
-    as === "new" ||
-    externalId === subject ||
-    externalId === accountId ||
-    !signInShowsId(issuer, externalId);
+  const at = tx
+    .select({ id: loginProviders.id })
+    .from(loginProviders)
+    .where(and(eq(loginProviders.issuer, issuer), notDeleted(loginProviders)));
   await tx
     .update(loginDirectoryPeople)
-    .set({ awaitsBy: done ? null : "id" })
-    .where(eq(loginDirectoryPeople.id, account.id));
+    .set({ acted: null })
+    .where(
+      and(
+        inArray(loginDirectoryPeople.providerId, at),
+        or(
+          inArray(
+            loginDirectoryPeople.externalId,
+            accountId ? [subject, accountId] : [subject],
+          ),
+          and(
+            isNull(loginDirectoryPeople.userId),
+            sql`(SELECT email FROM users WHERE id = ${userId}::uuid)
+              = ANY(${loginDirectoryPeople.addresses})`,
+          ),
+        ),
+        eq(loginDirectoryPeople.active, true),
+      ),
+    );
+  await tx
+    .update(unlinkedMembers)
+    .set({ addressHeld: false })
+    .where(
+      and(
+        inArray(unlinkedMembers.providerId, at),
+        eq(unlinkedMembers.userId, userId),
+      ),
+    );
 }
 
 /**
- * The provider whose account of theirs went off and is on again with another
- * address: it may be somebody else's since. Null when none is.
+ * The provider whose account of theirs went off and is on again, with nothing
+ * to say that it is still theirs: it has another address (`renamed`), or no id
+ * then or now (`unnumbered`). Null when none is.
  */
 export async function onAsAnother(
   db: Database,
   userId: string,
-): Promise<string | null> {
+): Promise<{ providerId: string; as: "renamed" | "unnumbered" } | null> {
   const [account] = await db
-    .select({ providerId: loginDirectoryPeople.providerId })
+    .select({
+      providerId: loginDirectoryPeople.providerId,
+      offAs: loginDirectoryPeople.offAs,
+    })
     .from(loginDirectoryPeople)
     .innerJoin(
       loginDirectories,
@@ -485,7 +422,12 @@ export async function onAsAnother(
     )
     .orderBy(asc(loginDirectoryPeople.providerId))
     .limit(1);
-  return account?.providerId ?? null;
+  return account
+    ? {
+        providerId: account.providerId,
+        as: account.offAs?.length === 0 ? "unnumbered" : "renamed",
+      }
+    : null;
 }
 
 /** The next account with the member's address is news to the owners again. */
@@ -505,9 +447,10 @@ async function kindOf(
 
 /**
  * Whether an account the provider's list has with a person's address is not to
- * be taken for theirs: they have another id there, or their account there was
- * deleted. SCIM's ids are compared with one another only, as a service may sign
- * people in by others; Google has one id for both.
+ * be taken for theirs: they have another id there, or none, or their account
+ * there was deleted, or came back with one like it kept apart. SCIM's ids are
+ * compared with one another only, as a service may sign people in by others;
+ * Google has one id for both.
  */
 export async function listedAsAnother(
   tx: Database,
@@ -536,9 +479,19 @@ export async function listedAsAnother(
     held.some(
       ({ externalId, deletedAt }) =>
         deletedAt === null ||
-        externalId === null ||
+        listedIdOf(account.issuer, externalId) === null ||
         externalId !== account.externalId,
     )
+  ) {
+    return true;
+  }
+  if (
+    held.length === 0 &&
+    (await addressHeldAt(
+      tx,
+      userId,
+      eq(unlinkedMembers.providerId, account.providerId),
+    )) !== null
   ) {
     return true;
   }
@@ -561,16 +514,41 @@ export async function listedAsAnother(
   return signedInAs > 0;
 }
 
+/** The provider the person's address is held at, where they came back so. */
+async function addressHeldAt(
+  db: Database,
+  userId: string,
+  at?: SQL,
+): Promise<string | null> {
+  const [held] = await db
+    .select({ id: unlinkedMembers.providerId })
+    .from(unlinkedMembers)
+    .where(
+      and(
+        eq(unlinkedMembers.userId, userId),
+        eq(unlinkedMembers.addressHeld, true),
+        at,
+      ),
+    )
+    .orderBy(asc(unlinkedMembers.providerId))
+    .limit(1);
+  return held?.id ?? null;
+}
+
 /**
- * The followed provider by whose word a member's address is no longer known to
- * be theirs: an account of theirs there was deleted or has another address, or
- * another one has it (`listedAsAnother`). Null when none says so. The list, a
- * sign-in at any provider and an invite all go by this.
+ * The provider by whose word a member's address is no longer known to be
+ * theirs: they came back while an account with it was not known to be theirs,
+ * whether it is followed still or not, or a followed one says that an account
+ * of theirs there was deleted or has another address, or that another one has
+ * it (`listedAsAnother`). Null when none says so. The list, a sign-in at any
+ * provider and an invite all go by this.
  */
 export async function addressGivenAway(
   db: Database,
   { address, userId }: { address: string; userId: string },
 ): Promise<string | null> {
+  const heldAt = await addressHeldAt(db, userId);
+  if (heldAt !== null) return heldAt;
   const accounts = await db
     .select({
       id: loginDirectoryPeople.id,
@@ -580,6 +558,7 @@ export async function addressGivenAway(
       externalId: loginDirectoryPeople.externalId,
       deletedAt: loginDirectoryPeople.deletedAt,
       active: loginDirectoryPeople.active,
+      linkedWhileOff: loginDirectoryPeople.linkedWhileOff,
       hasAddress: sql<boolean>`${address} = ANY(${loginDirectoryPeople.addresses})`,
     })
     .from(loginDirectoryPeople)
@@ -608,7 +587,8 @@ export async function addressGivenAway(
     .orderBy(asc(loginDirectoryPeople.providerId));
   const theirs = accounts.filter((account) => account.userId === userId);
   const gone = theirs.find(
-    ({ deletedAt, hasAddress }) => deletedAt !== null || !hasAddress,
+    ({ deletedAt, hasAddress, linkedWhileOff }) =>
+      deletedAt !== null || !hasAddress || linkedWhileOff,
   );
   if (gone) return gone.providerId;
   for (const account of accounts) {
@@ -626,18 +606,68 @@ export async function addressGivenAway(
   return null;
 }
 
+/** What a sign-in says of the account: by either id a list may have it. */
+type SaidAccount = {
+  issuer: string;
+  subject: string;
+  accountId?: string | null | undefined;
+};
+
+const listedAs = async (
+  db: Database,
+  { issuer, subject, accountId }: SaidAccount,
+  whose: SQL | undefined,
+): Promise<boolean> =>
+  (
+    await db
+      .select({ id: loginDirectoryPeople.id })
+      .from(loginDirectoryPeople)
+      .innerJoin(
+        loginDirectories,
+        eq(loginDirectories.providerId, loginDirectoryPeople.providerId),
+      )
+      .innerJoin(
+        loginProviders,
+        eq(loginProviders.id, loginDirectoryPeople.providerId),
+      )
+      .where(
+        and(
+          eq(loginProviders.issuer, issuer),
+          inArray(
+            loginDirectoryPeople.externalId,
+            accountId ? [subject, accountId] : [subject],
+          ),
+          whose,
+        ),
+      )
+      .limit(1)
+  ).length > 0;
+
+/**
+ * Whether the followed provider's list has the account as a member's, so that
+ * whoever signs in with it is nobody new. It says nothing of who it is, or
+ * whether they are in: neither may tell in the answer. Ask with the lock on
+ * the address held, as the list takes it ahead of saying whose an account is.
+ */
+export const listedAsMember = (
+  db: Database,
+  account: SaidAccount,
+): Promise<boolean> =>
+  listedAs(db, account, isNotNull(loginDirectoryPeople.userId));
+
 /**
  * Whether somebody who signs in with a person's address and no link yet is not
- * to be taken for them. Always false where no provider is followed.
+ * to be taken for them. Always false where no provider was ever followed.
  */
 export async function signsInAsAnother(
   db: Database,
   {
     issuer,
     subject,
+    accountId,
     address,
     userId,
-  }: { issuer: string; subject: string; address: string; userId: string },
+  }: SaidAccount & { address: string; userId: string },
 ): Promise<boolean> {
   const [followed] = await db
     .select({ id: loginProviders.id, kind: loginDirectories.kind })
@@ -654,6 +684,12 @@ export async function signsInAsAnother(
       ),
     );
   if (followed) {
+    const ids = [subject, accountId];
+    if (await signedInByAnother(db, { issuer, ids }, userId)) return true;
+    const anothers = ne(loginDirectoryPeople.userId, userId);
+    if (await listedAs(db, { issuer, subject, accountId }, anothers)) {
+      return true;
+    }
     const theirs = await db
       .select({ externalId: loginDirectoryPeople.externalId })
       .from(loginDirectoryPeople)
@@ -661,25 +697,16 @@ export async function signsInAsAnother(
         and(
           eq(loginDirectoryPeople.providerId, followed.id),
           eq(loginDirectoryPeople.userId, userId),
+          eq(loginDirectoryPeople.linkedWhileOff, false),
         ),
       );
-    // The primary owner's new account is joined by nobody's word: they connect
-    // it themselves, signed in another way.
-    const theirsHere = and(
-      eq(loginProviders.issuer, issuer),
-      eq(users.id, userId),
-      primaryOwner,
-    );
-    if ((await awaited(db, theirsHere).limit(1)).length > 0) return true;
     if (theirs.some(({ externalId }) => externalId === subject)) return false;
     if (followed.kind === "google" && theirs.length > 0) return true;
     const others = await db.$count(
       loginMethods,
       and(waysIn(userId, issuer), ne(loginMethods.subject, subject)),
     );
-    if (others > 0 && !(await joinsByAddress(db, { issuer, userId }))) {
-      return true;
-    }
+    if (others > 0) return true;
   }
   return (await addressGivenAway(db, { address, userId })) !== null;
 }

@@ -7,6 +7,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -97,15 +98,15 @@ export const loginDirectoryPeople = pgTable(
      * The addresses the member's account had as it went off, or its name where
      * it had none. Cleared once it is on with the same ones, or an owner turned
      * the member on: left on an account that is on, it came back as another.
+     * Empty where the provider's list had no id for it as it went off or was
+     * turned on again (`listedIdOf`): nothing then says that it is the same.
      */
     offAs: text("off_as").array(),
     /**
-     * Set as an owner takes the account for the member's: its first sign-in is
-     * theirs in place of those before. By `address` or by the account's id, and
-     * by `id` only once one of those before was used. Null when there is none
-     * to come.
+     * Found by its address alone while the member was off: what it says keeps
+     * them off, and it is not theirs once they come back.
      */
-    awaitsBy: text("awaits_by").$type<"address" | "id">(),
+    linkedWhileOff: boolean("linked_while_off").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -130,10 +131,33 @@ export const loginDirectoryPeople = pgTable(
       "login_directory_people_deleted_check",
       sql`${table.deletedAt} IS NULL OR ${table.active} IS NOT TRUE`,
     ),
-    check(
-      "login_directory_people_awaits_check",
-      sql`${table.awaitsBy} IN ('address', 'id')`,
-    ),
+  ],
+);
+
+/**
+ * Members whose account at the provider is theirs no more: what the provider
+ * says of anybody changes nothing for them until one of its accounts is theirs
+ * again, which deletes the row.
+ */
+export const unlinkedMembers = pgTable(
+  "unlinked_members",
+  {
+    providerId: uuid("provider_id")
+      .notNull()
+      .references(() => loginProviders.id),
+    // No key to `users`, as below.
+    userId: uuid("user_id").notNull(),
+    unlinkedAt: timestamp("unlinked_at", { withTimezone: true }).notNull(),
+    /**
+     * They came back while an account there had their address and was not known
+     * to be theirs: nobody is let in as them by the address until they connect
+     * one themselves.
+     */
+    addressHeld: boolean("address_held").notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.providerId, table.userId] }),
+    index("unlinked_members_user_idx").on(table.userId),
   ],
 );
 

@@ -68,6 +68,8 @@ export type MemberNotice =
          * is on again with another address than it went off with.
          */
         renamed: string[];
+        /** The same, where the provider sent no id for it then or now. */
+        unnumbered: string[];
         /** Addresses whose own account signs in by another id than before. */
         sign_in_changed: string[];
         /** The pending invites that ended with those disabled. */
