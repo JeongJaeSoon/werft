@@ -308,7 +308,9 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
 
 export interface SlackOutboundDeps {
   /** Reads what the line under an agent's post says. */
-  posts: Param<typeof createSlackPostFoot>["posts"] & SurfacePostedWords;
+  posts: Param<typeof createSlackPostFoot>["posts"];
+  /** Keeps what a post shows, before it goes. */
+  words: SurfacePostedWords;
   apiUrl: string;
   /** What the delivery's Slack calls send through; the global fetch when unset. */
   fetch?: typeof fetch;
@@ -342,7 +344,7 @@ export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
     delivery: createRowDelivery({
       slack: api,
       logger,
-      words: posts,
+      words: deps.words,
       foot,
       botToken,
       consoleOrigin: deps.consoleOrigin,

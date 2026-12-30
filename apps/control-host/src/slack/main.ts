@@ -35,6 +35,7 @@ import {
   createPostgresMemberCheckStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresPostedWords,
   createPostgresPostRemovalStore,
   createPostgresRoutinePausedLines,
   createPostgresRoutineRunLines,
@@ -1141,11 +1142,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     // whatever the generation says: a restored database's may be lower.
     await registry.caughtUp();
     await registry.refresh(CATALOG_REFRESH_MS);
-    const consoleOrigin = consoleOriginFrom(environment);
     const outbox = createPostgresSlackOutboxStore(db, {
       neutralize: eventNeutralizer(logger),
-      secretKey,
-      consoleOrigin,
     });
     const drain = await drainSlackInbox({
       inbox: slackInbox(db, logger, secretKey),
@@ -1172,6 +1170,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     });
     if (drain.claimed > 0) logger.info("Slack inbox pass", drain);
     const secrets = createPostgresSecretStore(db, secretKey);
+    const consoleOrigin = consoleOriginFrom(environment);
     const {
       api: slackApi,
       botToken,
@@ -1180,6 +1179,7 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
     } = wireSlackOutbound({
       ...slackOutboundDeps(otel, {
         posts: outbox,
+        words: createPostgresPostedWords(db, secretKey, consoleOrigin),
         apiUrl: calling.apiUrl,
         secrets,
         consoleOrigin,

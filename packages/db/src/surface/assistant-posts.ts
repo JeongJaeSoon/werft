@@ -13,30 +13,29 @@ import {
  * is about to go out: joined, converted and cut. `consoleOrigin`'s own are
  * Werft's words.
  */
-export async function keepPostedWords(
+export function createPostgresPostedWords(
   db: Database,
   box: WebAddressBox,
   consoleOrigin: string | null,
-  {
-    sessionId,
-    conversationTurnId,
-  }: Parameters<SurfacePostedWords["keepWords"]>[0],
-  post: Parameters<SurfacePostedWords["keepWords"]>[1],
-): Promise<void> {
+): SurfacePostedWords {
   const own = consoleOrigin === null ? null : new URL(consoleOrigin).host;
-  const addresses = [...writtenAddressesIn(textsIn(post).values)].filter(
-    (address) => new URL(address).host !== own,
-  );
-  if (addresses.length === 0) return;
-  await db.transaction(async (tx) => {
-    if (sessionId !== null) {
-      const personId = await assistantsPerson(tx, sessionId);
-      if (personId === null) return;
-      await keepSaid(tx, box, { personId, sessionId }, addresses);
-      return;
-    }
-    if (conversationTurnId) {
-      await keepTurnsAddresses(tx, box, conversationTurnId, addresses);
-    }
-  });
+  return {
+    async keepWords({ sessionId, conversationTurnId }, post) {
+      const addresses = [...writtenAddressesIn(textsIn(post).values)].filter(
+        (address) => new URL(address).host !== own,
+      );
+      if (addresses.length === 0) return;
+      await db.transaction(async (tx) => {
+        if (sessionId !== null) {
+          const personId = await assistantsPerson(tx, sessionId);
+          if (personId === null) return;
+          await keepSaid(tx, box, { personId, sessionId }, addresses);
+          return;
+        }
+        if (conversationTurnId) {
+          await keepTurnsAddresses(tx, box, conversationTurnId, addresses);
+        }
+      });
+    },
+  };
 }

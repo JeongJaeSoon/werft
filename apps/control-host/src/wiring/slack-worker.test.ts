@@ -126,11 +126,12 @@ describe("wireSlackOutbound", () => {
   });
 });
 
-test("[보안] what an outbox row shows is kept by the store it is drained from", async () => {
+test("[보안] what an outbox row shows is kept before it is delivered", async () => {
   const kept: unknown[] = [];
   const { delivery } = wireSlackOutbound({
     apiUrl,
-    posts: { keepWords: async (row: unknown) => void kept.push(row) },
+    posts: {},
+    words: { keepWords: async (row: unknown) => void kept.push(row) },
     secrets: { get: async () => randomBytes(12).toString("hex") },
     consoleOrigin: null,
     logger,
@@ -153,13 +154,9 @@ test("[보안] what an outbox row shows is kept by the store it is drained from"
   const main = await Bun.file(
     new URL("../slack/main.ts", import.meta.url),
   ).text();
-  const store = main.slice(
-    main.indexOf("const outbox = createPostgresSlackOutboxStore("),
+  expect(main).toMatch(
+    /wireSlackOutbound\(\{[^}]*words: createPostgresPostedWords\(db, secretKey, consoleOrigin\)/,
   );
-  expect(store.slice(0, store.indexOf("});"))).toMatch(
-    /secretKey,\s+consoleOrigin,/,
-  );
-  expect(main).toMatch(/wireSlackOutbound\(\{[^}]*posts: outbox/);
 });
 
 describe("wireSlackInbound", () => {

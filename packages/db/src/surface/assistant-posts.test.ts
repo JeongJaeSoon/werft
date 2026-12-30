@@ -14,7 +14,7 @@ import {
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { testBox } from "../testing/web-address-key.ts";
-import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresPostedWords } from "./assistant-posts.ts";
 
 let client: PGlite;
 let db: Database;
@@ -27,7 +27,7 @@ afterAll(() => client.close());
 
 const CONSOLE = "https://werft.example";
 const posts = (secretKey: typeof testBox | null = testBox) =>
-  createPostgresSlackOutboxStore(db, { secretKey, consoleOrigin: CONSOLE });
+  createPostgresPostedWords(db, secretKey, CONSOLE);
 const inBlocks = (text: string) => ({
   text: "",
   blocks: [{ type: "section", text: { type: "mrkdwn", text } }],

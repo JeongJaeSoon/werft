@@ -27,7 +27,6 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceOutboxStore,
   SurfacePendingPrompt,
-  SurfacePostedWords,
   SurfaceToldPlace,
   SurfaceUnansweredTurn,
   SurfaceUnpostedInstruction,
@@ -125,7 +124,6 @@ import {
   turnGoesOnColumns,
   turnsJoined,
   turnUnasked,
-  type WebAddressBox,
   waitsAtSave,
   withHowItGoesOn,
   withoutNullNotes,
@@ -133,7 +131,6 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { aiLabelOf, postedAsOf } from "./ai-label.ts";
-import { keepPostedWords } from "./assistant-posts.ts";
 import { closedAs, reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
 import {
   budgetNoticeHolds,
@@ -699,11 +696,8 @@ export function createPostgresSlackOutboxStore(
     noticeVersions?: readonly SlackNoticeVersionEntry[];
     /** Defaults to `SURFACE_PROGRESS_EDIT_INTERVAL_MS`. */
     progressIntervalMs?: number;
-    /** What the addresses in a post are kept with; without it none are. */
-    secretKey?: WebAddressBox;
-    consoleOrigin?: string | null;
   } = {},
-): SurfaceOutboxStore & SurfacePostedWords {
+): SurfaceOutboxStore {
   const noticeVersions = options.noticeVersions ?? SLACK_NOTICE_VERSIONS;
   const progressIntervalMs =
     options.progressIntervalMs ?? SURFACE_PROGRESS_EDIT_INTERVAL_MS;
@@ -725,14 +719,6 @@ export function createPostgresSlackOutboxStore(
   return {
     threadStatus: createPostgresSlackThreadStatusStore(db),
     postFoot: (id) => postFootOf(db, id),
-    keepWords: (row, post) =>
-      keepPostedWords(
-        db,
-        options.secretKey,
-        options.consoleOrigin ?? null,
-        row,
-        post,
-      ),
 
     async enqueue(input, whileHome) {
       if (slackOutboxChannelRefused(input)) {
