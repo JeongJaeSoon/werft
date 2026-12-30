@@ -404,6 +404,7 @@ export function createPostgresSessionCleanup(
           reason: null,
           now: new Date(),
           by: INACTIVE_CLEANUP,
+          work: close,
           async stillDue(tx) {
             const [due] = rowsOf<{ keep: CleanupKeep }>(
               await tx.execute(sql`

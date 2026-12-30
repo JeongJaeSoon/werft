@@ -133,9 +133,11 @@ export { sessionFrozen } from "./frozen.ts";
 export { handedFilesOf } from "./handed-files.ts";
 export type {
   AccountWaitsParticipation,
+  ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -146,6 +148,7 @@ export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
   SessionHoldParticipation,
   SessionInputParticipation,
+  TurnSources,
 } from "./input-participation.ts";
 export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
@@ -434,6 +437,7 @@ export {
   takenOut,
   takesSetAside,
   undoing,
+  waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
 export { resultTextOf } from "./session-titles.ts";
@@ -456,6 +460,7 @@ export type {
   AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
+  ToldReminder,
 } from "./source-participation.ts";
 export {
   addressSettled,

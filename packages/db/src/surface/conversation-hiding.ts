@@ -71,6 +71,7 @@ import {
   hideSessions,
   insertPrincipalReceipt,
   insertRequestReceiptAs,
+  lockSessionForControl,
   receiptExists,
   stopSessionsWork,
   unhideSessions,
@@ -302,6 +303,11 @@ async function withdraw(
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
   const topics = topicsWithCodeChannelsAt(place);
+  // Its sessions, then its follow-ups, then the queue, as a person's stop takes
+  // them.
+  for (const sessionId of (await sessionsNow()).map(({ id }) => id).sort()) {
+    await lockSessionForControl(tx, { sessionId, attempt });
+  }
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the

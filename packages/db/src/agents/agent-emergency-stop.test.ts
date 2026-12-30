@@ -45,6 +45,7 @@ import {
   agentAdmins,
   agentReleases,
   agents,
+  checkpoints,
   conversationTurns,
   memberships,
   pendingRequests,
@@ -1188,6 +1189,13 @@ async function waitingRequest(
         status: "idle",
       })
       .where(eq(sessions.id, sessionId));
+    // The save a worker makes as it parks holds the turn.
+    await loosely(() =>
+      db
+        .update(checkpoints)
+        .set({ turnId: turn.id })
+        .where(eq(checkpoints.sessionId, sessionId)),
+    );
   }
   const requestId = randomUUID();
   await db.insert(pendingRequests).values({

@@ -899,7 +899,7 @@ export function createPostgresSessionUnitOfWork(
         }
         const lost =
           input.continueTurn === undefined
-            ? { message: input.message }
+            ? { message: input.message, ownMessageLength: null }
             : await continuedTurn(tx, session, {
                 sequence: input.continueTurn,
                 onWeb: input.channel === "web",
@@ -952,6 +952,7 @@ export function createPostgresSessionUnitOfWork(
           traceContext: input.traceContext ?? null,
           timeZone: input.timeZone ?? null,
           given: withAuthors(carried.given, passedOn?.textAuthors),
+          ownMessageLength: lost.ownMessageLength,
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}
@@ -960,9 +961,7 @@ export function createPostgresSessionUnitOfWork(
           ...askedBy,
           channel: input.channel ?? null,
           place: from.origin?.place ?? null,
-          ...(passedOn && {
-            requesterAuth: passedThrough(passedOn),
-          }),
+          ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
         await sent.attach({ sessionId, turnSequence: sequence });

@@ -68,6 +68,9 @@ function resultOf(
   if (tells === "listenChanged") {
     return { words: slackWerftWord(locale, "changedAgain") };
   }
+  if (standing === "held") {
+    return { words: slackWerftWord(locale, "heldForWords") };
+  }
   return {
     words: slackWerftWord(locale, standing === "went_on" ? "wentOn" : "over"),
   };
@@ -81,8 +84,9 @@ const hasButtons = (block: unknown) =>
  * (`SLACK_NOTICE_STANDARD`): as its row says while its thing holds; once it
  * does not, a person's turn keeps its words and says how it came out where its
  * buttons were, and a line on what was under way goes. What lapsed says what is
- * so without what its answer would have brought. A muted thread's line on
- * progress says that it stopped.
+ * so without what its answer would have brought. What waits for a person's next
+ * words says so over its buttons. A muted thread's line on progress says that it
+ * stopped.
  */
 export async function slackNoticeNow(
   claim: SurfaceCardClaim,
@@ -170,7 +174,11 @@ export async function slackNoticeNow(
     blocks:
       said === null
         ? []
-        : [...said.filter((block) => !hasButtons(block)), ...under],
+        : [
+            ...said.filter((block) => !hasButtons(block)),
+            ...under,
+            ...(standing === "held" ? said.filter(hasButtons) : []),
+          ],
     whole: true,
   };
 }

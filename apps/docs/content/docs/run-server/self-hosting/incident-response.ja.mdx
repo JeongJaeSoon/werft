@@ -37,7 +37,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
-手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。エージェントの緊急停止で止まったセッションは停止を解除すると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースオーナーがコンソールで[そのセッションだけを緊急停止](/sessions/lifecycle#session-emergency-stop)し、実行権限を取り消します。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。下はその画面が呼ぶ API です（`reason` 必須）。API key からは呼べません。
+手順 1 で終了し、receipt が `succeeded` なら、実行も続ける手段も残っていないので手順 3 に進みます。エージェントの緊急停止で止まったセッションは停止を解除すると続けられ、receipt がまだ `accepted` なら実行は落ちている途中です。そのときはワークスペースオーナーがコンソールで[そのセッションだけを緊急停止](/sessions/start#session-emergency-stop)し、実行権限を取り消します。セッション id だけで足り、共有範囲や非公開チャンネルに関係なく使えます。下はその画面が呼ぶ API です（`reason` 必須）。API key からは呼べません。
 
 ```sh
 # WERFT_COOKIE: the cookie of a signed-in workspace owner
@@ -56,7 +56,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 #### 実行権限の取り消しと復元 [#execution-restore]
 
-セッションの実行権限は、ワークスペースオーナーがコンソールで[セッション 1 件を緊急停止し、解除する](/sessions/lifecycle#session-emergency-stop)ことで取り消し、復元します。オーナーのログインセッションで `POST /v1/workspace/sessions/{id}/execution-revocation` と `POST /v1/workspace/sessions/{id}/execution-restore` に `{"reason": "<value>"}` を送っても同じです。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
+セッションの実行権限は、ワークスペースオーナーがコンソールで[セッション 1 件を緊急停止し、解除する](/sessions/start#session-emergency-stop)ことで取り消し、復元します。オーナーのログインセッションで `POST /v1/workspace/sessions/{id}/execution-revocation` と `POST /v1/workspace/sessions/{id}/execution-restore` に `{"reason": "<value>"}` を送っても同じです。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
 
 `reason` は決まった値から選びます。取り消すときは `secret_exposed`（秘密や個人情報が漏れた）、`unwanted_work`（頼んでいない作業をしている）、`stop_other`（その他）のいずれか、復元するときは `resolved`（原因を見つけて直した）、`not_a_problem`（問題ではなかった）、`lift_other`（その他）のいずれかです。誰がいつどのセッションをなぜ取り消し、復元したかは監査ログに残ります。
 
@@ -170,7 +170,7 @@ API key がなければ、ログインセッションで閉じます。そのセ
 
 セッションは要求と同時に閉じ、再び開くことはできません。待っている入力はキャンセルされ、開いていた質問と承認依頼は閉じ、実行は強制的に停止します。停止の途中で切れたターンは、結果が不明な状態（`outcome_unknown`）で残ることがあります。個人 API key はそのまま使えます。
 
-receipt が `succeeded` であることを確認します。`accepted` のままなら、実行が消えたことがまだ確認できていないので、[実行権限を回収](#execution-revocation)します。作業を続けるには新しいセッションを開きます（[セッションを閉じる](/sessions/close#terminate)）。
+receipt が `succeeded` であることを確認します。`accepted` のままなら、実行が消えたことがまだ確認できていないので、[実行権限を回収](#execution-revocation)します。作業を続けるには新しいセッションを開きます（[セッションを閉じる](/sessions/lifecycle#terminate)）。
 
 ### エージェントの緊急停止 [#emergency-stop]
 
@@ -188,7 +188,7 @@ receipt が `succeeded` であることを確認します。`accepted` のまま
 
 ### 実行権限の回収 [#execution-revocation]
 
-コンソールでは[セッション 1 件の緊急停止](/sessions/lifecycle#session-emergency-stop)です。セッションの worker トークンが要求と同時にすべて失効し、実行は停止します。待っている入力はキャンセルされます。解除するまでセッションは起動しません。セッションの持ち主のアカウントと個人 API key、他のセッションはそのままです。実行が消えた後も、切れたターンには復旧の決定が必要になることがあります。
+コンソールでは[セッション 1 件の緊急停止](/sessions/start#session-emergency-stop)です。セッションの worker トークンが要求と同時にすべて失効し、実行は停止します。待っている入力はキャンセルされます。解除するまでセッションは起動しません。セッションの持ち主のアカウントと個人 API key、他のセッションはそのままです。実行が消えた後も、切れたターンには復旧の決定が必要になることがあります。
 
 調査が終わったら、コンソールの **解除** か `execution-restore` で解除します。実行が消えたことが確認できるまでは拒否されます。解除してもセッションは自動で動かないので、持ち主が再開するか、オーナーが復旧の決定を送ります。
 
@@ -248,4 +248,4 @@ GitHub の App インストール設定でインストールを **Suspend** す�
 
 ## 次に読む [#다음에-읽을-곳]
 
-[障害復旧](/run-server/self-hosting/recover)、[監査記録と監査閲覧](/audit)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/close)。
+[障害復旧](/run-server/self-hosting/recover)、[監査記録と監査閲覧](/audit)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/lifecycle#close)。

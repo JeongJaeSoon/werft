@@ -467,6 +467,7 @@ async function closeAgain(
     turnRowId: null,
     now,
   });
+  await parts.workClosed(tx, session.id);
   if (!(await recordDrainedTaskClose(tx, session, receipt.id))) {
     await parts.stoppedOutside(tx, {
       sessionId: session.id,

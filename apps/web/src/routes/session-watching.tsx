@@ -25,6 +25,8 @@ import {
 import {
   allWatchesQuery,
   askerText,
+  comesDue,
+  endedAsClosed,
   followUpSince,
   lineOf,
   useAskedByMe,
@@ -42,7 +44,7 @@ const NONE: readonly Watch[] = [];
 /** When a line goes on, or since when it stopped or ended, and why. */
 function whenOf(t: Translate, locale: Locale, watch: Watch): readonly string[] {
   if (watch.type === "follow_up") {
-    return watch.follow_up.state === "pending"
+    return comesDue(watch.follow_up)
       ? [
           t("agent.followUps.nextCheck", {
             time: formatTableDateTime(watch.follow_up.due_at, locale),
@@ -158,7 +160,7 @@ export function useSessionWatching(id: string): SessionWatching {
   return { ...lines, card };
 }
 
-/** What the session still watches, at the end of its chat. */
+/** What the session still watches, or gave up as it closed, at the end of its chat. */
 function useWatchCard(
   id: string,
   open: readonly Watch[],
@@ -185,6 +187,12 @@ function useWatchCard(
       const watch = ended.find((one) => lineOf(one).id === lineOf(was).id);
       return watch ? [{ watch, title: watchTitle(t, was) }] : [];
     }),
+    // Nothing else says of these that they come no more.
+    ...ended
+      .filter(
+        (watch) => watch.type === "follow_up" && endedAsClosed(watch.follow_up),
+      )
+      .map((watch) => ({ watch, title: watchTitle(t, watch) })),
   ];
   if (cards.length === 0 && turnOff.dialog === null) return null;
   return (
@@ -199,7 +207,7 @@ function useWatchCard(
         const { dot, label } = watchState(t, watch);
         const { slack_thread } = lineOf(watch);
         const next =
-          watch.type === "follow_up" && watch.follow_up.state === "pending"
+          watch.type === "follow_up" && comesDue(watch.follow_up)
             ? `${t("agent.followUps.nextReminder")} ${formatTableDateTime(watch.follow_up.due_at, locale)}`
             : whenOf(t, locale, watch).join(" · ");
         const button = turnOff.button(watch, manages);

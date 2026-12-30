@@ -43,6 +43,10 @@ import { sessions } from "./schema.ts";
  * an id of its own: `saved_at` is that save, `turn_id` the last turn it does
  * not hold. Until `continued_at` the session waits: first for what `work` says
  * to be confirmed, and once told for a person's next message.
+ *
+ * Also each time an emergency stop gives up what a session had not saved
+ * (unsaved-leave.ts): the same, continued at once with `gone_at` null, and
+ * `saved_at` null too for a session with no save.
  */
 export const sessionEndings = pgTable(
   "session_endings",

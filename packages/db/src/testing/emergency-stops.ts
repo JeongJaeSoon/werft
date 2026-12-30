@@ -21,8 +21,10 @@ export type StopReachName = (typeof STOP_REACHES)[number];
 
 const TO_PERSON = "U0PERSON";
 
-export async function stoppableThread(db: Database) {
-  const { sessionId } = await newPartitionedSession(db, "stop-posts");
+/** Of the session given, which has no thread yet, or of a new one. */
+export async function stoppableThread(db: Database, of?: string) {
+  const sessionId =
+    of ?? (await newPartitionedSession(db, "stop-posts")).sessionId;
   const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
   await db
     .update(sessions)

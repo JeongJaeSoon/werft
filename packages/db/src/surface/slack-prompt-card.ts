@@ -58,6 +58,8 @@ export async function promptCardOf(
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
       ...stopsHandedOn,
+      // A card is only drawn here.
+      remindersStopped: async () => {},
       withheldTurns: judgedTurnsOf,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;

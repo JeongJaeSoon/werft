@@ -17,7 +17,7 @@ import type {
   SurfaceTurnNotes,
   SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
-import { wentOnFromSaveText } from "@werft-ai/platform";
+import { stoppedUnsavedText, wentOnFromSaveText } from "@werft-ai/platform";
 import { mention } from "./slack-prompts.ts";
 import { slackFactLine } from "./slack-werft-said.ts";
 
@@ -224,6 +224,12 @@ function startedFromFact(
             locale === "ja" ? "" : " ",
           )
         : startedFresh,
+    };
+  }
+  if (turn.stoppedUnsaved !== undefined) {
+    return {
+      tells: "save.fell_back",
+      text: stoppedUnsavedText(locale, turn.stoppedUnsaved.savedAt),
     };
   }
   return turn.wentOnFrom === undefined

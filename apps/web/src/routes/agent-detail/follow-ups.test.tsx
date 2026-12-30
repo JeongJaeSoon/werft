@@ -646,6 +646,38 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(row.textContent).not.toContain("다음 리마인드");
   });
 
+  test("a follow-up whose work was stopped says it goes with the next message, not when it is next", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() => page([followUp({ work_stopped: true })])),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain("멈춤");
+    expect(row.textContent).toContain("다시 말하면 그 말과 함께 전합니다");
+    expect(row.textContent).not.toContain("다음 리마인드");
+  });
+
+  test("one that ended as its stopped session closed says why, what and when it was to be looked at", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          followUp({
+            state: "dropped",
+            end_reason: "work_closed",
+            ended_at: SET_AT,
+          }),
+        ]),
+      ),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(row.textContent).toContain(
+      "12월 14일 · 멈춘 뒤 다시 말하기 전에 세션이 닫혀 끝났습니다 · 다시 보기로 한 때 12월 17일 09:00",
+    );
+    expect(row.textContent).not.toContain("다시 말하면");
+  });
+
   test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
     const theirs = { kind: "user", user_id: OTHER_ID } as const;
     renderAt(TAB, {

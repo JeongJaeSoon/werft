@@ -43,7 +43,10 @@ import { talkToldFirst } from "./talk-told.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionSourceParticipation, "alsoInheriting" | "directSourceDeletedAt"> &
+  Pick<
+    SessionSourceParticipation,
+    "alsoInheriting" | "directSourceDeletedAt" | "remindersToldWith"
+  > &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -215,7 +218,8 @@ export async function prepareTurnHandoff(
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
-  await nameTakenAlong(tx, turn, sources);
+  const reminders = await sources.remindersToldWith(tx, turn);
+  await nameTakenAlong(tx, turn, sources, reminders);
   const block = saveBlockOfRow(session);
   for (const line of [
     await sources.threadPosts(tx, turn, {
@@ -230,7 +234,7 @@ export async function prepareTurnHandoff(
     session.checkpointPendingAttemptId === attempt.id && block !== null
       ? saveBlockLine(block)
       : null,
-    await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await takenAlongLine(tx, turn, session.workspaceId, sources, reminders),
     await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
   ]) {

@@ -72,7 +72,7 @@ Treat any unrecognized `activation` value as not switched on.
 An agent with no current settings is **not published** and visible only to its agent managers, the people of its managing team and additional teams, and workspace owners. Only agent managers and workspace owners start a preview session. To test changes privately before publishing:
 
 1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
-2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
+2. Start a [preview session](/reference/api-guide#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
 3. Once verified, publish them with [Use as the current settings](#activate). Using the settings held by `draft` clears `draft`; going back to earlier settings leaves `draft` intact.
 
 ## Check Docker use [#docker]
@@ -124,7 +124,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack page ([Session lifecycle](/sessions/lifecycle)).
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack page ([Session state and control](/sessions/lifecycle#turn-states)).
 
 This agent's managers, the team members of its managing team and additional teams, and workspace owners can press it. Only agent managers and workspace owners lift the stop. An API key can do neither.
 
@@ -135,14 +135,15 @@ This agent's managers, the team members of its managing team and additional team
 When the agent stops:
 
 - Running turns stop where they are, and sessions take no new input.
-- A session with a checkpoint is paused. A session that needs recovery or has stopped already is left as it is.
+- A session with a checkpoint is paused. The stop waits for no save, so what was done after the last save is not kept. A session that needs recovery or has stopped already is left as it is.
+- A tool call that was cut off shows as "Stopped" on the session screen.
 - Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
 - Until the stop is lifted, the agent takes no new session or conversation, from Slack channels and routines included.
 - Until the stop is lifted, nothing new such as an answer or a finish notice is posted in Slack, and lines and cards already up are edited in place. For the posts that still go out, such as the notice of the stop, see [Slack posts under an emergency stop](/integrations/slack-use#turn-it-on-and-off).
 - A band under the agent's header shows who stopped it, when, and why.
 - Work already done outside (a push, for example) is not undone.
 
-To lift the stop, press **Lift stop** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away. What the agent was [waiting for](/sessions/waiting-and-resume) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
+To lift the stop, press **Lift stop** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; it goes on from its last save once someone who can control the session presses **Resume** on the session screen, and takes no one's messages before that. A session with no checkpoint makes a new start with the next message that comes once the stop is lifted, with no **Resume**; one sent through the API counts too. A session whose checkpoint can no longer be trusted cannot go on: its screen says why and offers only **Start over**. If work was not saved, what was not kept, and why, is shown once on the session screen and under the first answer in the thread, and the agent is told too. Either way, no request that was cut off is run again by itself. What the agent was [waiting for](/autonomy/waiting-and-handoffs#waits) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
 
 This action is console-only and is not for API keys or scripts.
 
@@ -177,4 +178,4 @@ Past sessions can no longer be given work. Their title and sharing can still cha
 - [Tool permissions and approval](/agents/permissions): permission modes and approval rules
 - [Agent managers and agent members](/agents/managers): the responsible team
 - [Connect MCP servers](/agents/mcp-servers): add work tools
-- [Start a session](/sessions/start): repositories, empty workspaces, preview sessions, and `Idempotency-Key`
+- [Start and follow a session](/sessions/start): start, share and end in the web console

@@ -2664,13 +2664,13 @@ export function createSlackSessionHandler(
           placeObserved: [event.channel],
           ...slackTraceOf(claim),
           origin: messageOrigin(slackMessage, {
+            ownMessageLength: message.length,
             topic: {
               topicId,
               engagement: "bound",
               ...(await replyJudgment()),
               ...taken,
-              // Each reply a stop left unheard is the turn's input under its
-              // poster, as a carried post that is context.
+              // Each reply a stop left unheard is its poster's, as context.
               ...(sent.kept === 0
                 ? {}
                 : {

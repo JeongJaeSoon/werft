@@ -287,19 +287,21 @@ async function mention(state: "queued" | "ended", dealtWith: boolean) {
   );
 }
 
-const lookBack = (state: "pending" | "cancelled") => () =>
+const lookBack = (state: "pending" | "held" | "cancelled") => () =>
   run(
     `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
-       source_ts, due_at, state, note, end_reason, ended_at)
+       source_ts, due_at, state, note, end_reason, held_at, ended_at)
      VALUES ($1, $2, $3, $1, $1, $1, 'user', $4, '900.000100',
        now() + interval '1 day', $5,
-       CASE WHEN $5 = 'pending' THEN 'look again' END,
-       CASE WHEN $5 = 'cancelled' THEN 'cancelled_by_person' END,
+       CASE WHEN $5 <> 'cancelled' THEN 'look again' END,
+       CASE $5 WHEN 'cancelled' THEN 'cancelled_by_person'
+         WHEN 'held' THEN 'work_stopped' END,
+       CASE WHEN $5 = 'held' THEN now() END,
        CASE WHEN $5 = 'cancelled' THEN now() END)
      ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
        note = EXCLUDED.note, end_reason = EXCLUDED.end_reason,
-       ended_at = EXCLUDED.ended_at`,
+       held_at = EXCLUDED.held_at, ended_at = EXCLUDED.ended_at`,
     LOOK_BACK,
     world.workspaceId,
     agentId,
@@ -340,7 +342,7 @@ type Scene = {
   key: () => string;
   row?: () => Parameters<typeof up>[2];
   after: () => Promise<unknown>;
-  comes: "went_on" | "lapsed" | "over" | null;
+  comes: "went_on" | "lapsed" | "held" | "over" | null;
   /** The end may be taken back. */
   back?: true;
 };
@@ -387,6 +389,17 @@ const waiting = {
   tells: "mentionWaiting",
   key: () => `mention_retry_notice:wait:${MENTION}`,
   row: () => ({ ofSession: false }),
+} as const;
+const looksBack = {
+  before: lookBack("pending"),
+  tells: "schedule.stop_asked",
+  key: () => `scheduled_line:${LOOK_BACK}`,
+  row: () => ({
+    kind: "routine_notice",
+    ofSession: false,
+    body: { stop_follow_up_id: LOOK_BACK },
+  }),
+  after: lookBack("cancelled"),
 } as const;
 const docker = {
   before: askedOfDocker,
@@ -640,20 +653,10 @@ const SCENES: [string, Scene][] = [
     "a mention's that waits, between two tries",
     { ...waiting, after: () => mention("ended", false), comes: null },
   ],
+  ["a look back's, let go", { ...looksBack, comes: "over" }],
   [
-    "a look back's, let go",
-    {
-      before: lookBack("pending"),
-      tells: "schedule.stop_asked",
-      key: () => `scheduled_line:${LOOK_BACK}`,
-      row: () => ({
-        kind: "routine_notice",
-        ofSession: false,
-        body: { stop_follow_up_id: LOOK_BACK },
-      }),
-      after: lookBack("cancelled"),
-      comes: "over",
-    },
+    "a look back's, stopped with its work",
+    { ...looksBack, after: lookBack("held"), comes: "held", back: true },
   ],
   [
     "a session's up for cleanup, kept",
@@ -708,6 +711,24 @@ test.each(SCENES)("%s", async (_, scene) => {
     scene.comes === null ? [] : [scene.back],
   );
   expect(await settledNotices(db)).toEqual([]);
+});
+
+test("a look back's post reads as before once its work goes on, and one still to go is sent while it is held", async () => {
+  await lookBack("held")();
+  await up(looksBack.tells, looksBack.key(), looksBack.row());
+  expect(await settledNotices(db)).toMatchObject([
+    { standing: "held", forNow: true },
+  ]);
+  await lookBack("pending")();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
+
+  await lookBack("held")();
+  await up(looksBack.tells, `${looksBack.key()}:next`, {
+    ...looksBack.row(),
+    status: "pending",
+  });
+  const outbox = createPostgresSlackOutboxStore(db);
+  expect(await outbox.claim({ limit: 5, leaseMs: 30_000 })).toHaveLength(1);
 });
 
 test("one in a DM's own talk goes once the talk goes on, not by a turn in a thread of that DM", async () => {
