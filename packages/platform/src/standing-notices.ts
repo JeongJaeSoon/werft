@@ -17,6 +17,10 @@ export type StandingFact =
    * session, its thread's work or conversation did.
    */
   | "later_turn"
+  /** A turn of its session after its own runs, or waits to. */
+  | "later_turn_open"
+  /** A turn of its session after its own ran to its end. */
+  | "later_turn_done"
   /**
    * A turn goes on from its own, or waits to: a [Continue] would make none,
    * until that turn is cancelled before it begins.
@@ -77,10 +81,18 @@ export type StandingFact =
 
 /**
  * What became of the thing: work went on, or there is nothing left to do.
+ * `finished`: what went on is done. `broke_off`: it failed or was stopped.
  * `lapsed`: what it said would come of an answer does not any more. `held`: it
  * waits for a person's next words, its buttons as good as before.
  */
-export type StandingEnd = "went_on" | "over" | "muted" | "lapsed" | "held";
+export type StandingEnd =
+  | "went_on"
+  | "finished"
+  | "broke_off"
+  | "over"
+  | "muted"
+  | "lapsed"
+  | "held";
 export type Standing = "up" | StandingEnd;
 /**
  * The same as one word, `now:` before an end that may be taken back: its post
@@ -111,10 +123,17 @@ type Rule = readonly (
 const HIDDEN = ["session_hidden", "over", "for_now"] as const;
 const SESSION = [HIDDEN, ["session_over", "over"]] as const satisfies Rule;
 const WORK = [...SESSION, ["later_turn", "went_on"]] as const satisfies Rule;
-/** A cut-off turn's, with its [Continue]. */
+/**
+ * A cut-off turn's, with its [Continue]. It says how what went on came out,
+ * and until that is done, how it stands.
+ */
 const CUT = [
-  ...WORK,
-  ["gone_on", "went_on", "for_now"],
+  HIDDEN,
+  ["later_turn_done", "finished"],
+  ["session_over", "over"],
+  ["later_turn_open", "went_on", "for_now"],
+  ["later_turn", "broke_off", "for_now"],
+  ["gone_on", "broke_off", "for_now"],
 ] as const satisfies Rule;
 const HELD = [
   ...SESSION,

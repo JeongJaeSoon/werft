@@ -33,8 +33,13 @@ export type SlackWerftWord =
   | "halted"
   | "stopped"
   | "stoppedBy"
+  | "denied"
+  | "deniedBy"
+  | "mentionToGoOn"
   | "resumed"
   | "wentOn"
+  | "finished"
+  | "brokeOff"
   | "over"
   | "heldForWords"
   | "changedAgain"
@@ -83,10 +88,16 @@ const ko = {
   halted: "멈춤",
   stopped: "{at}에 멈췄어요",
   stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  denied: "요청을 거절했어요",
+  deniedBy: "{name} 님이 요청을 거절했어요",
+  // After either of the two, where a reply that names no one stays unheard.
+  mentionToGoOn: "이어서 하려면 에이전트를 멘션하세요",
   resumed: "{at}에 다시 켜졌어요",
   // Under a notice that asked something of a person, where its buttons were:
   // the work went on, or there is nothing left to do of it.
   wentOn: "이어서 하고 있어요",
+  finished: "이어서 했어요",
+  brokeOff: "이어서 하다가 멈췄어요",
   over: "이제 하지 않아도 돼요",
   heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
   changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
@@ -140,8 +151,13 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "停止",
     stopped: "{at} に停止しました",
     stoppedBy: "{name} さんが {at} に停止しました",
+    denied: "リクエストを拒否しました",
+    deniedBy: "{name} さんがリクエストを拒否しました",
+    mentionToGoOn: "続けるにはエージェントをメンションしてください",
     resumed: "{at} に再開しました",
     wentOn: "続きを進めています",
+    finished: "続きを終えました",
+    brokeOff: "続きを進めましたが、途中で止まりました",
     over: "もう対応しなくて大丈夫です",
     heldForWords:
       "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
@@ -190,8 +206,13 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "Stopped",
     stopped: "Stopped at {at}",
     stoppedBy: "Stopped by {name} at {at}",
+    denied: "Request denied",
+    deniedBy: "{name} denied the request",
+    mentionToGoOn: "Mention the agent to go on",
     resumed: "Turned back on at {at}",
     wentOn: "Carrying on with it",
+    finished: "Carried on and finished",
+    brokeOff: "Carried on, then stopped partway",
     over: "You no longer need to do this",
     heldForWords:
       "Paused. Write again, and it goes to the agent with your message",

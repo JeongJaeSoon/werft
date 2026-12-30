@@ -90,6 +90,60 @@ const CONSENT = [
 ];
 
 describe("연동 계정의 MCP 서버", () => {
+  test.each([
+    [server(), "docs에 내 계정 연결"],
+    [
+      signedIn({}, { state: "needs_reauth", reauth_reason: "expired" }),
+      "docs에 내 계정 연결",
+    ],
+    [signedIn(), "docs"],
+    // An owner has to set it up first, which its row there says.
+    [
+      server({ accepted_auth_kinds: ["oauth"], sign_in_ready: false }),
+      "계정 연결",
+    ],
+  ])(
+    "a link to one server opens the page at connecting it: %#",
+    async (one, name) => {
+      const { api } = renderAt(
+        "/account?server=docs#linked-accounts",
+        routes([server({ server_id: randomUUID(), name: "wiki" }), one]),
+      );
+      const user = await setupUser();
+      const dialog = await screen.findByRole("dialog", { name });
+      expect(writes(api.calls)).toEqual([]);
+      await user.click(
+        within(dialog).getAllByRole("button", {
+          name: /^(닫기|취소)$/,
+        })[0] as HTMLElement,
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    },
+  );
+
+  test("a link to a server that is not there opens the list alone", async () => {
+    renderAt("/account?server=gone#linked-accounts", routes([signedIn()]));
+    await rowOf("docs");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a token with a space in it is refused at its field, in words that say why, and is not sent", async () => {
+    const { api } = renderAt(
+      "/account?server=docs#linked-accounts",
+      routes([server({ accepted_auth_kinds: ["bearer"] })]),
+    );
+    const user = await setupUser();
+    const dialog = await screen.findByRole("dialog");
+    const field = within(dialog).getByLabelText<HTMLInputElement>("내 토큰");
+    await user.type(field, ` ${"x".repeat(12)}`);
+    expect(field.validationMessage).toContain("공백");
+    await user.click(within(dialog).getByRole("button", { name: /동의하고/ }));
+    expect(writes(api.calls)).toEqual([]);
+    await user.clear(field);
+    await user.type(field, "x".repeat(12));
+    expect(field.validationMessage).toBe("");
+  });
+
   test("each connection's window says how it stands and offers only what can be done with it", async () => {
     const rows: [
       item: PersonalMcpConnection,
@@ -396,9 +450,14 @@ describe("연동 계정의 MCP 서버", () => {
       },
     });
     const user = await setupUser();
-    expect((await rowOf("docs")).textContent).toContain(
-      "새 도구 2개 · 없어진 도구 1개",
-    );
+    // A phone's row has room for the sum alone.
+    const [onPhone, wider] = [
+      ...(await rowOf("docs")).querySelectorAll('[data-slot="badge"]'),
+    ];
+    expect(onPhone?.textContent).toBe("도구 3개 바뀜");
+    expect(onPhone?.className).toContain("md:hidden");
+    expect(wider?.className).toContain("max-md:hidden");
+    expect(wider?.textContent).toContain("새 도구 2개 · 없어진 도구 1개");
     const details = await openRow(user, "docs");
     expect(details.textContent).toContain("이 서버의 도구가 바뀌었습니다");
     const [again] = within(details).getAllByRole("button", {

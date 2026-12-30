@@ -93,7 +93,7 @@ function whatOf(payload: unknown): string {
  * The requests of the session a person can answer now, the oldest first: those
  * the people's own list has, and none of a turn whose message was deleted.
  */
-async function openApprovals(
+export async function openApprovals(
   db: Database,
   sources: Parameters<typeof sourceKept>[0],
   sessionId: string,

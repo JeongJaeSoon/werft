@@ -10,7 +10,8 @@ import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.t
  * waits on a person (its public status; the lowest turn with a request still
  * answerable, parked or not, its kind, and the one person who answers it), `queued`, `start_late`, `running`, `provider_wait`,
  * `reconnecting` or `fresh` for the first unfinished turn, `stopped:<turn>:<at>`
- * for work a person stopped, `source_deleted`, `recovery`, `paused` or
+ * for work a person stopped, `denied:<turn>:<at>` for work that stopped at a
+ * call they denied, `source_deleted`, `recovery`, `paused` or
  * `halted` for a session held, and once a message is up and no turn is
  * unfinished `waiting:<last turn>:<what>[:<Slack user>]` or `idle:<last turn>`.
  * `^<count>` follows when the agent could not read that many of the work's
@@ -29,10 +30,10 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   sourcesTurn: number | null;
   /**
    * The person `state` names, by their name: whom the work waits on, or who
-   * stopped it. Null where the thread may not be told a name, whoever reads it.
+   * stopped it or denied its call. Null where the thread may not be told a name, whoever reads it.
    */
   personName: string | null;
-  /** When a stop was made, in epoch seconds; null for any other state. */
+  /** When a stop or a denial was made, in epoch seconds; null for any other. */
   since: number | null;
   /** Whether a person may move the work to a code channel from here. */
   movable: boolean;

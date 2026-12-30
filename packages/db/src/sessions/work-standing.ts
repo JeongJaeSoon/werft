@@ -2,6 +2,7 @@ import {
   TURN_PERMISSION_REVOKED_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
+import { REQUEST_DENIED } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
@@ -55,6 +56,31 @@ export const personStopMark = (session: Expression) => sql`(
   SELECT 'stopped:' || (${lastTurnSequence(session, "mt")})
     || ':' || floor(extract(epoch FROM ps.at))::bigint
   FROM (${personStop(session)}) ps)`;
+
+/**
+ * The denied call `session`'s last turn ended at, whether its worker was still
+ * there or not, unless a person stopped the work since: a row of its turn,
+ * `at` and `by` (null for a key's).
+ */
+export const lastDenial = (session: Expression) => sql`
+  SELECT dt.sequence AS turn, dp.answered_at AS at,
+    (dp.answered_by->>'actor_user_id')::uuid AS by
+  FROM turns dt
+  JOIN pending_requests dp ON dp.session_id = dt.session_id AND dp.turn_id = dt.id
+    AND dp.settled_reason = ${REQUEST_DENIED}
+  WHERE dt.session_id = ${session} AND dt.status = 'interrupted'
+    AND dt.sequence = (${lastTurnSequence(session, "mt")})
+    AND NOT EXISTS (
+      SELECT 1 FROM (${personStop(session)}) ps WHERE ps.at > dp.settled_at)
+  ORDER BY dp.answered_at DESC LIMIT 1`;
+
+/**
+ * What a person did that `session`'s work stands stopped for, as a mark:
+ * denied:<last turn>:<epoch second>, or that of their stop, or null.
+ */
+export const personEndMark = (session: Expression) => sql`coalesce((
+  SELECT 'denied:' || ld.turn || ':' || floor(extract(epoch FROM ld.at))::bigint
+  FROM (${lastDenial(session)}) ld), ${personStopMark(session)})`;
 
 /**
  * `session`'s last turn once none is unfinished: idle:<turn>, and `:cut` after

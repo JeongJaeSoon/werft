@@ -17,15 +17,20 @@ import { useWerft } from "../provider.tsx";
 import { cutTurnNotes, cutTurnWords } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 
-const standingOf = (turn: TurnSummary) =>
-  turn.notices?.find(({ name }) => name === "cut_off")?.standing;
+const cutOffOf = (turn: TurnSummary) =>
+  turn.notices?.find(({ name }) => name === "cut_off");
+
+const CAME_TO = {
+  finished: "session.notice.finished",
+  broke_off: "session.notice.brokeOff",
+} as const;
 
 /**
  * Whether a cut-off turn still asks to be carried on. A server from before
  * the field says nothing, and refuses a press that comes too late.
  */
 export const cutTurnAsks = (turn: TurnSummary): boolean =>
-  (standingOf(turn) ?? "up") === "up";
+  (cutOffOf(turn)?.standing ?? "up") === "up";
 
 /** Where a turn was cut off, once nobody is asked to carry it on. */
 export function CutTurnLine({
@@ -45,7 +50,8 @@ export function CutTurnLine({
     t,
     locale,
   );
-  const wentOn = standingOf(turn) === "went_on";
+  const cut = cutOffOf(turn);
+  const wentOn = cut?.standing === "went_on";
   return (
     <ChatNotice
       data-slot="session-cut"
@@ -54,7 +60,11 @@ export function CutTurnLine({
       detail={
         <>
           {lost ? <p className="m-0">{lost}</p> : null}
-          {wentOn ? <p className="m-0">{t("session.notice.wentOn")}</p> : null}
+          {wentOn ? (
+            <p className="m-0">
+              {t(cut.came_to ? CAME_TO[cut.came_to] : "session.notice.wentOn")}
+            </p>
+          ) : null}
         </>
       }
     >

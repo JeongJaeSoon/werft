@@ -142,15 +142,20 @@ export function standingOf(handoff: HandoffView): HandoffStanding {
   return STOPPED.has(reason) ? "stopped" : "failed";
 }
 
-/** What the line of several says: any of them awaited, else what they came to. */
+/**
+ * What the line of several says: what needs a person first, then any of them
+ * awaited, else what they came to.
+ */
 export function lineStanding(
   handoffs: readonly HandoffView[],
-): "waiting" | "held" | "done" | "failed" | "stopped" {
+): "approval" | "waiting" | "held" | "done" | "partly" | "failed" | "stopped" {
+  if (handoffs.some((one) => one.waits_for_person)) return "approval";
   const going = handoffs.filter(({ state }) => state !== "ended");
   if (going.length > 0) {
     return going.every(({ state }) => state === "held") ? "held" : "waiting";
   }
   const ended = handoffs.map(standingOf);
-  if (ended.includes("done")) return "done";
+  if (ended.every((one) => one === "done")) return "done";
+  if (ended.includes("done")) return "partly";
   return ended.every((one) => one === "stopped") ? "stopped" : "failed";
 }

@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -56,7 +56,10 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../../components/mcp-server-mark.tsx";
-import { mcpToolsUnreadText } from "../../components/mcp-tool-changes.tsx";
+import {
+  mcpToolsUnreadSum,
+  mcpToolsUnreadText,
+} from "../../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
@@ -94,6 +97,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const managesWorkspace = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  const { server: asked } = useSearch({ strict: false });
   const cut = useTeamCut(agentId);
   useAgentMcpConnected(setOutcome);
   // Each save sends a whole set, so it starts from the set as it is now: one
@@ -262,6 +266,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
                 <ServerRow
                   key={server.server_id}
                   server={server}
+                  asked={server.name === asked}
                   cut={
                     server.agent_connection?.state === "none" &&
                     cut?.mcp_servers.some(
@@ -308,8 +313,12 @@ const STATE_DOT = {
   needs_reauth: "wait",
 } as const satisfies Record<AgentWorkspaceMcpServer["state"], StatusDotStatus>;
 
+const intoView = (row: HTMLElement | null) =>
+  row?.scrollIntoView?.({ block: "center" });
+
 function ServerRow({
   server,
+  asked,
   cut = false,
   locked,
   busy,
@@ -318,6 +327,8 @@ function ServerRow({
   connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
+  /** A link opened the page at it. */
+  readonly asked: boolean;
   /** The agent's own account went when its managing team changed. */
   readonly cut?: boolean | undefined;
   readonly locked: boolean;
@@ -332,7 +343,8 @@ function ServerRow({
   const detailId = useId();
   // What asks for a person opens by itself.
   const open =
-    toggled ?? (cut || server.agent_connection?.state === "needs_reauth");
+    toggled ??
+    (asked || cut || server.agent_connection?.state === "needs_reauth");
   const opens =
     connection !== null ||
     server.connected_by !== null ||
@@ -342,6 +354,7 @@ function ServerRow({
     t,
     server.agent_connection?.tools_unread,
   );
+  const changed = mcpToolsUnreadSum(t, server.agent_connection?.tools_unread);
   const name = (
     <>
       <McpServerMark id={server.server_id} server={server} size="cell" />
@@ -394,6 +407,7 @@ function ServerRow({
             <TableFacts
               oneLine
               facts={[
+                changed && <Badge variant="blue">{changed}</Badge>,
                 state,
                 toolCount === null
                   ? t("workspaceMcp.unchecked.toolsUnread")
@@ -431,7 +445,9 @@ function ServerRow({
               )}
               {cut ? <CutBadge /> : null}
               {toolsUnread === null ? null : (
-                <Badge variant="blue">{toolsUnread}</Badge>
+                <Badge variant="blue" className="max-md:hidden">
+                  {toolsUnread}
+                </Badge>
               )}
             </span>
             {caveat ? (
@@ -465,7 +481,7 @@ function ServerRow({
         </TableCell>
       </TableRow>
       {open && opens ? (
-        <TableRow id={detailId}>
+        <TableRow id={detailId} ref={asked ? intoView : undefined}>
           <TableCell colSpan={4} className="whitespace-normal py-3">
             <div className="flex flex-col gap-3">
               {/* Google Drive's lines name the account itself. */}

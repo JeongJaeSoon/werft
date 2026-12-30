@@ -297,7 +297,7 @@ export const networkAccessKo = {
   "networkAccess.tab.requests": "요청",
   "networkAccess.requests.title": "접속 요청",
   "networkAccess.requests.description":
-    "에이전트 관리자가 막힌 주소를 열어 달라고 보낸 요청입니다. 같은 주소는 한 줄로 모입니다.",
+    "일을 시킨 사람이나 에이전트 관리자가 막힌 주소를 열어 달라고 보낸 요청입니다. 같은 주소는 한 줄로 모입니다.",
   "networkAccess.requests.show": "보기",
   "networkAccess.requests.show.open": "열린 요청",
   "networkAccess.requests.show.closed": "처리한 요청",
@@ -677,7 +677,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.requests": "Requests",
   "networkAccess.requests.title": "Access requests",
   "networkAccess.requests.description":
-    "Agent managers ask to open a blocked address. Requests for one address share a row.",
+    "Whoever asked for the work, or an agent manager, asks to open a blocked address. Requests for one address share a row.",
   "networkAccess.requests.show": "Show",
   "networkAccess.requests.show.open": "Open requests",
   "networkAccess.requests.show.closed": "Decided requests",
@@ -1059,7 +1059,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.requests": "申請",
   "networkAccess.requests.title": "接続の申請",
   "networkAccess.requests.description":
-    "エージェント管理者からの、ブロックされたアドレスを開く申請です。同じアドレスは 1 行にまとまります。",
+    "作業を頼んだ人やエージェント管理者からの、ブロックされたアドレスを開く申請です。同じアドレスは 1 行にまとまります。",
   "networkAccess.requests.show": "表示",
   "networkAccess.requests.show.open": "未処理の申請",
   "networkAccess.requests.show.closed": "処理済みの申請",

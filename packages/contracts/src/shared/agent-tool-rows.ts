@@ -73,9 +73,13 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   AGENT_NOT_IN_CHANNEL: asksRequester(
     "The channel was not read: this agent is not in it. A person can invite it there.",
   ),
-  CHANNEL_NOT_FOUND: asksRequester(
-    "No channel of that name, id or link can be found from here. That is all that can be told of it.",
-  ),
+  CHANNEL_NOT_FOUND: told("not_found", {
+    message:
+      "No channel of that name, id or link can be found from here. That is all that can be told of it. `channel` takes a channel's name, id or link; `here` works only in a channel. If the person means a service or an MCP server and not a channel, do not ask about a channel or say it is not set up: start a task, which is told of the servers.",
+    next: ["fix_call", "ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
   CHANNEL_NOT_READ: later(
     "The channel was not read: Slack did not answer the read.",
   ),
@@ -85,9 +89,12 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     who: "agent_manager",
     actor: "werft",
   }),
-  CHANNEL_PRIVATE_ELSEWHERE: final(
-    "No public channel of that name can be read here. What is in private channels other than this one is not dealt with here, and whether there is such a channel is not said.",
-  ),
+  CHANNEL_PRIVATE_ELSEWHERE: told("not_found", {
+    message:
+      "No public channel of that name can be read here. What is in private channels other than this one is not dealt with here, and whether there is such a channel is not said. If the person means the channel you are in, call again with `here` as `channel`.",
+    next: ["fix_call"],
+    actor: "werft",
+  }),
   CHANNEL_SHARED: final(
     "The channel was not read: another organization shares it.",
   ),

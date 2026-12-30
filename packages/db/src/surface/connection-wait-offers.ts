@@ -103,6 +103,6 @@ export function saidToConnect<Body extends SurfaceOutboxBody>(
     text: slackMcpWaitText(locale, "needed", wait),
     // Once it would not go on by itself any more.
     over: plain,
-    connects: { account, again: wait.again },
+    connects: { account, again: wait.again, server: wait.server },
   };
 }

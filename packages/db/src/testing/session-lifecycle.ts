@@ -477,6 +477,7 @@ export async function sessionLifecycle(client: PGlite) {
         readByMembersOnly: async () => false,
         threadPosts: async () => null,
         stoppedHandoffs: async () => null,
+        absentConnections: async () => null,
         askedLanguage: async () => null,
         notices: slackSessionThreadNotices,
         stoppedOutside: surface.stoppedOutside,

@@ -146,6 +146,8 @@ function keepTildeFences(text: string, kept: Kept): string {
 
 const LINK =
   /!?\[([^[\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g;
+/** A link to nowhere is its label. */
+const EMPTY_LINK = /!?\[([^[\]\n]+)\]\(\s*\)/g;
 const CONTROL = /<[^<>\n]+>/g;
 const BARE_URL = /\bhttps?:\/\/[^\s<>]+/g;
 
@@ -199,6 +201,7 @@ function inline(text: string, kept: Kept, mode: Inline): string {
         ? kept.keep(`\`${inner}\``)
         : token;
     })
+    .replace(EMPTY_LINK, "$1")
     .replace(LINK, (_whole, label: string, url: string) => {
       const shown = marks(label, mode.marks);
       // Slack refuses a link whose label holds a control or code.

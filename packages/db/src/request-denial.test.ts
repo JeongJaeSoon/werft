@@ -38,6 +38,7 @@ import {
   pendingRequests,
   queueMessages,
   receipts,
+  sessionStops,
   sessions,
   turnContinuations,
   turns,
@@ -45,6 +46,9 @@ import {
 import { enqueueWithin } from "./sessions/enqueue.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
 import { deniedLine } from "./sessions/request-denial.ts";
+import { expression } from "./sessions/session-fragments.ts";
+import { personEndMark } from "./sessions/work-standing.ts";
+import { rowsOf } from "./statement-rows.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { newWorkspaceAdmin } from "./testing/people.ts";
@@ -368,7 +372,7 @@ test("work is stopped by a call its person denied, and finished by a post of its
   expect(await found(answered)).toMatchObject({ answer: null });
 });
 
-test("work whose worker left stands the same once its request was denied, and is under way only while one can be answered", async () => {
+test("work waits for a person only while one can answer it, and once its request was denied stands the same with its worker gone", async () => {
   const [call, post, cut] = [await running(), await running(), await running()];
   const asked = new Map([
     [call, await asks(call)],
@@ -376,11 +380,20 @@ test("work whose worker left stands the same once its request was denied, and is
     [cut, await asks(cut)],
   ]);
   for (const [worker, requestId] of asked) {
-    await park(worker, [requestId]);
-    expect(await found(worker)).toMatchObject({
-      state: "in_progress",
+    const waiting = {
+      state: "waits_for_a_person",
       reason: null,
-    });
+      waitsFor: [
+        {
+          what: worker === post ? THREAD_POST_REQUEST_TOOL : "Bash",
+          kind: "permission",
+        },
+      ],
+    };
+    // While its worker is there, and once that one left.
+    expect(await workOf(worker)).toMatchObject(waiting);
+    await park(worker, [requestId]);
+    expect(await workOf(worker)).toMatchObject(waiting);
     if (worker !== cut) await answers(worker, requestId, "deny");
   }
   expect(await found(call)).toEqual({
@@ -751,6 +764,44 @@ test("a person's stop is told apart from their denial", async () => {
       }),
     },
   ]);
+});
+
+/** What a person did that the session's work stands stopped for, as told. */
+const toldEnd = async ({ sessionId }: Worker) => {
+  const [read] = rowsOf<{ mark: string | null }>(
+    await db.execute(
+      sql`SELECT ${personEndMark(expression(sql`${sessionId}::uuid`))} AS mark`,
+    ),
+  );
+  return read?.mark?.split(":")[0] ?? null;
+};
+
+test("work a denial stopped is told as denied, its worker there or gone, and as stopped once a person stops it", async () => {
+  const [live, parked] = [await running(), await running()];
+  const requests = [await asks(live), await asks(parked)] as const;
+  await park(parked, [requests[1]]);
+  expect(await toldEnd(parked)).toBeNull();
+  await answers(live, requests[0], "deny");
+  await answers(parked, requests[1], "deny");
+  // Its worker is still to end the turn.
+  expect(await toldEnd(live)).toBeNull();
+  await ends(live);
+  expect(await toldEnd(live)).toBe("denied");
+  expect(await toldEnd(parked)).toBe("denied");
+  const allowed = await running();
+  await answers(allowed, await asks(allowed), "allow");
+  await ends(allowed);
+  expect(await toldEnd(allowed)).toBeNull();
+
+  await db.insert(sessionStops).values({
+    sessionId: live.sessionId,
+    idempotencyKey: randomUUID(),
+    cancelled: 1,
+  });
+  expect(await toldEnd(live)).toBe("stopped");
+
+  await sendInput(db, owner, parked.sessionId, "go on without it");
+  expect(await toldEnd(parked)).toBeNull();
 });
 
 test("a denial ends what the session handed to other agents", async () => {

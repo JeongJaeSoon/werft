@@ -18,16 +18,22 @@ import type {
   AccountNoticeStore,
 } from "./ports/account-notice-store.ts";
 
-/** Where in the console an account of an MCP server is connected. */
-export const connectPathOf = (
+/**
+ * Where in the console an account of an MCP server is connected: the page opens
+ * at `server`, or, for a line kept by an earlier release, at its list.
+ */
+export function connectPathOf(
   account: NonNullable<AccountNotice["account"]>,
   agentId: string,
-) =>
-  ({
-    own: "/account#linked-accounts",
-    agent: `/agents/${agentId}?tab=mcp`,
-    workspace: "/settings/workspace/mcp-servers",
-  })[account];
+  server: string | undefined,
+) {
+  const at = server === undefined ? "" : `server=${encodeURIComponent(server)}`;
+  return {
+    own: `/account${at && `?${at}`}#linked-accounts`,
+    agent: `/agents/${agentId}?tab=mcp${at && `&${at}`}`,
+    workspace: `/settings/workspace/mcp-servers${at && `?${at}`}`,
+  }[account];
+}
 
 /**
  * What Slack asked a person about an account, for the Home tab and the web's

@@ -1,5 +1,11 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -57,7 +63,10 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
-import { mcpToolsUnreadFacts } from "../components/mcp-tool-changes.tsx";
+import {
+  mcpToolsUnreadSum,
+  mcpToolsUnreadText,
+} from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -149,6 +158,8 @@ export function WorkspaceMcpServers() {
   );
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
+  const { server: asked } = useSearch({ strict: false });
+  const askedId = servers.data?.items.find(({ name }) => name === asked)?.id;
   // Read from the history entry, not a mark taken once: on its way in from
   // the callback the screen mounts twice and the second would find it spent.
   const connected = useLocation({
@@ -185,6 +196,14 @@ export function WorkspaceMcpServers() {
       });
   };
 
+  if (askedId !== undefined)
+    return (
+      <Navigate
+        to="/settings/workspace/mcp-servers/$serverId"
+        params={{ serverId: askedId }}
+        replace
+      />
+    );
   return (
     <Section
       title={t("workspaceMcp.title")}
@@ -330,7 +349,8 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const { state, account } = server.connection;
-  const toolsUnread = mcpToolsUnreadFacts(t, server.tools_unread);
+  const toolsUnread = mcpToolsUnreadText(t, server.tools_unread);
+  const changed = mcpToolsUnreadSum(t, server.tools_unread);
   const auth = account?.service_account
     ? t("drive.key")
     : authName(t, server.auth_kind);
@@ -349,6 +369,8 @@ function ServerRow({
           <TableFacts
             oneLine
             facts={[
+              // First, where the line's end is never cut off it.
+              changed && <Badge variant="blue">{changed}</Badge>,
               // Beside [Connect] a phone has no room for it.
               server.unchecked && t(uncheckedState(server)),
               server.session_left_out && t("workspaceMcp.leftOut.short"),
@@ -359,11 +381,6 @@ function ServerRow({
               server.agents?.length ? (
                 <AgentNames key="agents" agents={server.agents} short />
               ) : null,
-              ...toolsUnread.map((fact) => (
-                <Badge key={fact} variant="blue">
-                  {fact}
-                </Badge>
-              )),
             ]}
           />
         }
@@ -409,9 +426,9 @@ function ServerRow({
             </Badge>
           ) : null}
           {/* On a phone it is with the facts: here it would take the name's room. */}
-          {toolsUnread.length === 0 ? null : (
+          {toolsUnread === null ? null : (
             <span className="max-md:hidden">
-              <Badge variant="blue">{toolsUnread.join(" · ")}</Badge>
+              <Badge variant="blue">{toolsUnread}</Badge>
             </span>
           )}
         </span>
@@ -649,6 +666,7 @@ export function TokenInput({
   readonly hint: string;
   readonly required?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <Field>
       <FieldLabel>{label}</FieldLabel>
@@ -658,6 +676,13 @@ export function TokenInput({
         required={required}
         minLength={8}
         maxLength={16 * 1024}
+        // The API's rule, told at the field it is about.
+        onInput={(event) => {
+          const { value } = event.currentTarget;
+          event.currentTarget.setCustomValidity(
+            /[^\x21-\x7e]/.test(value) ? t("workspaceMcp.tokenCharacters") : "",
+          );
+        }}
         autoComplete="off"
         spellCheck={false}
       />

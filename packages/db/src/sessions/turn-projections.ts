@@ -977,8 +977,9 @@ const JS_WHITESPACE = String.fromCharCode(
 const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
 /**
- * The last text the agent wrote in `turn`, an alias of `turns`: the engine's
- * end of a turn holds none. One kept in parts (`continuesText`) is read whole.
+ * The last text the agent wrote of `turn`, an alias of `turns`: the engine's
+ * end of a turn holds none. What it said once background work of the turn
+ * ended is the turn's too. One kept in parts (`continuesText`) is read whole.
  * Null for one whose events are archived.
  */
 export const lastTextOfTurn = (turn: SQL) => {
@@ -988,9 +989,8 @@ export const lastTextOfTurn = (turn: SQL) => {
   const said = (x: SQL) => sql`${x}.session_id = ${turn}.session_id
       AND ${x}.turn_id = ${turn}.id AND ${x}.attempt_id = ${turn}.attempt_id
       AND ${x}.type = 'assistant'
-      -- Not a subagent's, nor what the engine said after the turn ended.
+      -- Not a subagent's.
       AND ${x}.payload ->> 'parent_tool_use_id' IS NULL
-      AND (${x}.neutral ->> 'after_turn') IS NULL
       AND ${textOf(x)} <> ''`;
   const [w, part, start] = [sql.raw("w"), sql.raw("part"), sql.raw("start")];
   return sql<string | null>`(

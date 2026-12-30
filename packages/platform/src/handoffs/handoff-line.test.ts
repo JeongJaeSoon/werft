@@ -77,6 +77,7 @@ const work = (
   messages = 1,
 ): HandoffLineWork => ({
   id: crypto.randomUUID() as HandoffId,
+  receiverId: receiverName,
   receiverName,
   standing,
   readable: false,
@@ -92,7 +93,7 @@ const work = (
 describe("the line as it stays in Slack till its next edit", () => {
   test.each<[HandoffLineStanding, HandoffLineStanding]>([
     ["receiver", "handed"],
-    ["approval", "handed"],
+    ["approval", "approval"],
     ["giver", "asked"],
     ["asker", "asked"],
     ["unconfirmed", "unconfirmed"],
@@ -143,11 +144,14 @@ describe("the first words of a line", () => {
     expect(title(work("North", "receiver"), work("South", "receiver"))).toBe(
       "Waiting for 2 agents · 2 messages",
     );
+    expect(title(work("South", "receiver"), work("South", "receiver"))).toBe(
+      "Waiting for South · 2 messages",
+    );
   });
 
   test("say first what needs a person", () => {
     expect(title(work("North", "receiver"), work("South", "approval"))).toBe(
-      "Work handed to South waits for an approval · 2 messages",
+      "Work handed to South waits for a person · 2 messages",
     );
     expect(title(work("North", "receiver"), work("South", "asker"))).toBe(
       "Waiting for Kim · 2 messages",
@@ -160,14 +164,19 @@ describe("the first words of a line", () => {
     );
   });
 
-  test("say what was done once it is over, and of those that did it alone", () => {
-    expect(title(work("North", "failed"), work("South", "done", 2))).toBe(
-      "South finished the work · 3 messages",
-    );
-    expect(title(work("North", "done"), work("South", "done"))).toBe(
-      "2 agents finished the work · 2 messages",
-    );
-  });
+  test.each<[HandoffLineStanding, HandoffLineStanding, string]>([
+    ["done", "done", "2 agents finished the work"],
+    ["failed", "done", "Work handed to 2 agents is over · 1 not done"],
+    ["stopped", "done", "Work handed to 2 agents is over · 1 not done"],
+    ["stopped", "failed", "2 agents could not do the work"],
+  ])(
+    "say once it is over how much was not done: %s and %s",
+    (north, south, said) => {
+      expect(title(work("North", north), work("South", south, 2))).toBe(
+        `${said} · 3 messages`,
+      );
+    },
+  );
 
   test("keep a name as it is, whatever it holds", () => {
     for (const locale of USER_LOCALE_VALUES) {
