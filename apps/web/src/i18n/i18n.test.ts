@@ -498,9 +498,12 @@ describe("i18n", () => {
   test("a refused sign-in, and a refused invite, name where whoever uses Werft already connects the account", () => {
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
-      const place = `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`;
-      expect(catalog["login.provider.rejected"]).toContain(place);
-      expect(catalog["invite.provider.refused"]).toContain(place);
+      const place = `${catalog["menu.account"]} > ${catalog["menu.loginMethods"]}`;
+      for (const key of [
+        "login.provider.rejected",
+        "invite.provider.refused",
+      ] as const)
+        expect(translate(locale, key)).toContain(place);
     }
   });
 

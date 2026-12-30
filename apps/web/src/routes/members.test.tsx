@@ -768,7 +768,7 @@ describe("멤버 화면", () => {
       expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
     });
 
-    const CONNECTS = "내 계정 > 로그인 수단에서";
+    const CONNECTS = "내 계정 > 로그인 방법에서";
     const NO_WAY = "이 사람은 다시 활성화해도 로그인할 방법이 없습니다";
     const STUCK = "계정을 연결할 수 있는 다른 수단이 없습니다";
     test.each([
@@ -922,7 +922,7 @@ describe("멤버 화면", () => {
         expect(
           text.includes("같은 사람의 것인지 알 수 없어 이어지지 않습니다"),
         ).toBe(new_account);
-        expect(text.includes("내 계정 > 로그인 수단에서 연결")).toBe(
+        expect(text.includes("내 계정 > 로그인 방법에서 연결")).toBe(
           new_account,
         );
       },

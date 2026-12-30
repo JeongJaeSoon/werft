@@ -916,7 +916,7 @@ describe("로그인 공급자 상세", () => {
     expect(writes(api.calls).map((call) => call.method)).toEqual(["DELETE"]);
   });
 
-  const HOW = "내 계정 > 로그인 수단에서 그 서비스를 연결해야 합니다";
+  const HOW = "내 계정 > 로그인 방법에서 그 서비스를 연결해야 합니다";
   const FIRST = "삭제하기 전에 이 공급자를 다시 켜고";
   test.each([
     ["nobody", [], []],
@@ -943,7 +943,7 @@ describe("로그인 공급자 상세", () => {
       });
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: "이 공급자 삭제" }),
+        await screen.findByRole("button", { name: "이 로그인 서비스 삭제" }),
       );
       const dialog = await screen.findByRole("dialog");
       const confirm = within(dialog).getByRole("button", { name: "삭제" });
@@ -957,7 +957,7 @@ describe("로그인 공급자 상세", () => {
       ).toEqual(
         people.map(
           ({ display_name, email, stuck: none }) =>
-            `${display_name} (${email})${none ? ": 다른 로그인 수단 없음" : ""}`,
+            `${display_name} (${email})${none ? ": 다른 로그인 방법 없음" : ""}`,
         ),
       );
       const text = dialog.textContent ?? "";
