@@ -68,7 +68,16 @@ function resultOf(
     return { words: slackWerftWord(locale, "heldForWords") };
   }
   return {
-    words: slackWerftWord(locale, standing === "went_on" ? "wentOn" : "over"),
+    words: slackWerftWord(
+      locale,
+      standing === "went_on"
+        ? "wentOn"
+        : standing === "finished"
+          ? "finished"
+          : standing === "broke_off"
+            ? "brokeOff"
+            : "over",
+    ),
   };
 }
 

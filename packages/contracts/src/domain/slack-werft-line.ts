@@ -37,6 +37,8 @@ export type SlackWerftWord =
   | "mentionToGoOn"
   | "resumed"
   | "wentOn"
+  | "finished"
+  | "brokeOff"
   | "over"
   | "heldForWords"
   | "changedAgain"
@@ -92,6 +94,8 @@ const ko = {
   // Under a notice that asked something of a person, where its buttons were:
   // the work went on, or there is nothing left to do of it.
   wentOn: "이어서 하고 있어요",
+  finished: "이어서 했어요",
+  brokeOff: "이어서 하다가 멈췄어요",
   over: "이제 하지 않아도 돼요",
   heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
   changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
@@ -149,6 +153,8 @@ export const SLACK_WERFT_LINE: Readonly<
     mentionToGoOn: "続けるにはエージェントをメンションしてください",
     resumed: "{at} に再開しました",
     wentOn: "続きを進めています",
+    finished: "続きを終えました",
+    brokeOff: "続きを進めましたが、途中で止まりました",
     over: "もう対応しなくて大丈夫です",
     heldForWords:
       "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
@@ -201,6 +207,8 @@ export const SLACK_WERFT_LINE: Readonly<
     mentionToGoOn: "Mention the agent to go on",
     resumed: "Turned back on at {at}",
     wentOn: "Carrying on with it",
+    finished: "Carried on and finished",
+    brokeOff: "Carried on, then stopped partway",
     over: "You no longer need to do this",
     heldForWords:
       "Paused. Write again, and it goes to the agent with your message",

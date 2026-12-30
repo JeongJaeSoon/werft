@@ -4451,19 +4451,26 @@ describe("a turn its worker's lost lease cut off", () => {
     expect(within(await card()).getByText(CUT_WHY)).toBeTruthy();
   });
 
-  const cutOff = (standing: string) => ({
+  const cutOff = (standing: string, came_to?: string) => ({
     ...lost,
-    notices: [{ name: "cut_off", standing }],
+    notices: [{ name: "cut_off", standing, came_to }],
   });
 
-  test("a turn carried on elsewhere asks for nothing here, and says in the chat that it goes on", async () => {
-    render(() => [cutOff("went_on")]);
-    const line = (await screen.findByText(CUT)).closest(
-      "[data-slot='session-cut']",
-    ) as HTMLElement;
-    expect(line.textContent).toMatch(/ · \d\d:\d\d이어서 하고 있습니다$/);
-    expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
-  });
+  test.each([
+    [undefined, "이어서 하고 있습니다"],
+    ["finished", "이어서 했습니다"],
+    ["broke_off", "이어서 하다가 멈췄습니다"],
+  ])(
+    "a turn carried on elsewhere asks for nothing here, and says in the chat how that stands (%s)",
+    async (cameTo, said) => {
+      render(() => [cutOff("went_on", cameTo)]);
+      const line = (await screen.findByText(CUT)).closest(
+        "[data-slot='session-cut']",
+      ) as HTMLElement;
+      expect(line.textContent).toMatch(new RegExp(` · \\d\\d:\\d\\d${said}$`));
+      expect(screen.queryAllByRole("button", CONTINUE)).toHaveLength(0);
+    },
+  );
 
   test("a cut-off turn nothing goes on from any more keeps its line, and says no more", async () => {
     render(() => [cutOff("over")]);

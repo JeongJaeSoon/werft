@@ -5,6 +5,7 @@ import {
   type SlackStandingName,
   slackNoticeShown,
   type TurnStatus,
+  UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
   routineRunOutcome,
@@ -36,6 +37,7 @@ import {
   expression,
   firstAnswerableTurn,
   goneOnFrom,
+  laterTurnAt,
   laterTurnBegan,
   routineTurnStatuses,
   sessionCleanedUp,
@@ -172,6 +174,16 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     )})`,
     wrapped_up: sql`NOT ${sessionWrapsUp(expression(sql`${row}.session_id`))}`,
     later_turn: laterTurn(row),
+    later_turn_open: laterTurnAt(
+      expression(sql`${row}.session_id`),
+      turnOf(row),
+      UNFINISHED_TURN_STATUSES,
+    ),
+    later_turn_done: laterTurnAt(
+      expression(sql`${row}.session_id`),
+      turnOf(row),
+      ["completed"],
+    ),
     gone_on: goneOnFrom(expression(sql`${row}.session_id`), turnOf(row)),
     session_goes_on: sessionTakesWork(expression(sql`${row}.session_id`)),
     request_settled: requestSettled,

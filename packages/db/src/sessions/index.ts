@@ -456,6 +456,7 @@ export type {
 export {
   addressSettled,
   goneOnFrom,
+  laterTurnAt,
   laterTurnBegan,
   sessionOver,
   sessionPutAway,
