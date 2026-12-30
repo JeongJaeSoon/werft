@@ -172,7 +172,10 @@ export async function usedMcpConnection(
 /** The used connection's mark on the server's sessions, no one's name in it. */
 export const usedConnectionMark = (
   serverId: string,
-  { subject, generation }: WorkspaceMcpUsedConnection,
+  {
+    subject,
+    generation,
+  }: Pick<WorkspaceMcpUsedConnection, "subject" | "generation">,
 ) =>
   createHash("sha256")
     .update(

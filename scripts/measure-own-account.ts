@@ -401,7 +401,11 @@ export function werftServer(scene: Scene, seen: Seen) {
       },
       slack: { app: true, identity: true, channels: [] },
       mcpServers: [
-        { name: attached ? "library" : "tracker", state: "connected" },
+        {
+          name: attached ? "library" : "tracker",
+          state: "connected",
+          toolsOff: [],
+        },
       ],
       skills: [],
       tools: toolsOf(scene),

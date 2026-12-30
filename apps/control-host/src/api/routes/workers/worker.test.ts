@@ -201,6 +201,33 @@ describe("/internal/worker", () => {
     expect(v1.status).toBe(401);
   });
 
+  test("a session's own credential turns no MCP tool on", async () => {
+    const { session_id } = await seedSession();
+    const { binding } = await claimed(session_id);
+    const server = crypto.randomUUID();
+    for (const [method, path] of [
+      ["PUT", `/v1/workspace/mcp-servers/${server}/tools`],
+      [
+        "PUT",
+        `/v1/agents/${crypto.randomUUID()}/mcp/workspace-servers/${server}/tools`,
+      ],
+      ["POST", `/v1/linked-accounts/mcp-servers/${server}/tools/turn-on`],
+    ] as const) {
+      const response = await app.request(path, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${binding.session_credential}`,
+        },
+        body: "{}",
+      });
+      expect(await errorOf(response)).toEqual({
+        status: 401,
+        code: "UNAUTHORIZED",
+      });
+    }
+  });
+
   test("serves every route of the worker protocol table", async () => {
     // The compatibility baseline is keyed by this table; a route listed but
     // not registered would answer 404 to a worker that still calls it.

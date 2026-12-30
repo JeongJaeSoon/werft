@@ -179,6 +179,8 @@ describe("tool call audit contract", () => {
   test("the mcp server is read from the tool name", () => {
     expect(mcpServerOf("mcp__github__create_issue")).toBe("github");
     expect(mcpServerOf("mcp__my_server__do_thing")).toBe("my_server");
+    expect(mcpServerOf("mcp__werft___do_thing")).toBe("werft_");
+    expect(mcpServerOf("mcp___docs__do_thing")).toBeNull();
     expect(mcpServerOf("Bash")).toBeNull();
   });
 });

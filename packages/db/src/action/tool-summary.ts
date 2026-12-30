@@ -1,5 +1,7 @@
 import {
+  builtinMcpToolOf,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  GITHUB_MCP_SERVER,
   GITHUB_MCP_TOOL_ARGUMENTS,
   type GitHubMcpTool,
   isRecord,
@@ -11,8 +13,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agents, catalogRepositories, sessions } from "../schema.ts";
-
-const GITHUB_TOOL = "mcp__github__";
 
 /** The tools that act on one repository: the session's when none is named. */
 const ON_A_REPOSITORY: ReadonlySet<string> = new Set<GitHubMcpTool>([
@@ -102,9 +102,7 @@ async function namedByInput(
     const agent = await agentWrittenTo(db, sessionId, tool, input);
     return agent === null ? {} : { agent };
   }
-  const name = tool.startsWith(GITHUB_TOOL)
-    ? tool.slice(GITHUB_TOOL.length)
-    : "";
+  const name = builtinMcpToolOf(GITHUB_MCP_SERVER, tool) ?? "";
   if (name !== "attach_repository" && !ON_A_REPOSITORY.has(name)) return {};
   const parsed =
     GITHUB_MCP_TOOL_ARGUMENTS[name as GitHubMcpTool].safeParse(input);

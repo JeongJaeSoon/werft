@@ -48,6 +48,27 @@ Blocked tools fail from the next call even in running sessions; allowed tools ap
 
 A save of **Tool access**, the [sign-in methods](#workspace-mcp-accepted-auth-kinds) or the [connection levels](#workspace-mcp-connection-layers) never overwrites what someone else saved. If another person saved the same settings after you opened the screen, nothing changes: the screen says so and reads the saved values again. A block for one agent changes only the tool you clicked. Over the API, send the values you last read in the fields that start with `expected_`; if they have changed since, the request is refused with `412` (`VERSION_MISMATCH`). For a tool the server no longer lists, a block stays through a save and an allow is removed by it. The screen names those tools above the save button before you save, and the save's receipt names them afterwards. While the server is disconnected, or if its tool list could not be read to the end, allows are not removed either.
 
+### When a server's tools change [#mcp-tool-changes]
+
+When a server adds a tool, removes one or changes one between reading and writing, the connection screens tell you. If the list a session got from the server differs from the one Werft read before, the server shows what kind of change it was and how many, such as **New tools: 2**. Press **Read tools again** to see the names. Werft does not call the server on its own to compare the lists, so a change stays unseen until a session uses the server.
+
+| Change | After reading again |
+| --- | --- |
+| New tool | Off, even when the server's default allows every tool |
+| Now writes | Turned off on a server that allows reading only, even if it was allowed before |
+| Now only reads | A tool that was off does not turn on by itself |
+| Removed | Only its name is shown |
+
+- **Who turns a tool on**: for the workspace's and agents' connections, a workspace owner does on the server's screen. An agent manager can read the tools again and see what changed on the agent's **MCP servers** page. You turn on a tool only your own account has under **My account › Linked accounts**, unless an owner blocked it or the server's default does not allow it.
+- **Asking the agent**: with `get_status`, an agent can see whether its servers have tools that are not turned on yet, and ask for them to be turned on. It cannot turn them on itself. In a one-to-one conversation with someone who can see the agent's settings, it gives the names and the number of tools for each server. Elsewhere it gives only the total, and where someone from outside the company can read, it says nothing about them. As on the screen, only people who manage the agent are told the names and number of tools that only the agent's own account has. The descriptions and input fields a server wrote are never part of this answer.
+- **First connection**: tools found by the first read follow the server's default, so on a server that allows reading only, a tool that writes stays off here too. When you reconnect or switch accounts, the new list is compared with the one before. Disconnecting a personal connection deletes its list, so the next connection counts as the first again.
+- **An agent first connected after the tools changed**: the tools it is given then follow the default for that agent alone, and so do tools that now only read. When the same tool newly appears on the workspace's, a person's or another agent's connection, it is off there. Once an owner turns it on from the server's screen, it is on for the workspace and every agent. A tool that appears later starts off for this agent too.
+- **A tool already on for one connection**: it stays on there even when it newly appears on another connection and is off there. If it is found to write now, it turns off for every connection on a server that allows reading only.
+- **When a tool that is off leaves the list**: it stays off. Disconnecting and connecting again, changing the agent's managing team or reading the tools again on another connection does not turn it on. The server's screen shows it under **Tool access** as **Not listed now**, and an owner allows or blocks it there.
+- **If the list cannot be read to the end**: the earlier list stays and no tool is turned off.
+- **Running sessions**: they do not stop. A tool that is off is refused from the next call.
+- **Records**: what changed is kept in the `read_workspace_mcp_tools` receipt, and who turned on which tool in the `set_workspace_mcp_tools` receipt. For a personal connection, they keep only numbers, not tool names.
+
 ### Session loading limit (2 MiB · 20 seconds) [#session-load-limit]
 
 Servers and tools have no fixed count cap, but a session loads up to **2 MiB** total for enabled server names, URLs, and tool names (about 10,000 tools at 128 bytes each). When exceeded, whole servers are loaded in priority order and overflow servers are dropped whole (never partial tools), with names and reasons shown once before the first input:
@@ -135,7 +156,7 @@ Per-tool allow and block goes by the tool's name, whichever account calls it. A 
 
 ### Your own account [#workspace-mcp-personal-account]
 
-In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts**, click **Connect account**, pick the server, and sign in or put in a token. To disconnect it, open its row in the list. The window you pick from has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Owners can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those.
+In your Slack DMs and in web sessions only you can see, an agent can use MCP servers with your own account. In a channel thread it [asks you first](#slack-account-card). Under **My account › Linked accounts**, click **Connect account**, pick the server, and sign in or put in a token. To disconnect it, open its row in the list. The window you pick from has the servers used by agents you can use. A server you connected stays in the list with the reason when you cannot use it now, and then you can only disconnect it. Owners can neither see nor change the sign-in you store, and the names of tools only your account has never show on anyone else's screen. The server's default for unset tools applies to those. A tool that appears after you connected [stays off until you turn it on](#mcp-tool-changes).
 
 Your account is used only for a call that meets all of these. When one of them does not hold or cannot be confirmed, [the next account of that place](/agents/access-by-place#places) is used.
 

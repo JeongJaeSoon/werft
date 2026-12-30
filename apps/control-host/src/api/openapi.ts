@@ -669,6 +669,7 @@ import {
   timelineResponseSchema,
   transferPrimaryOwnerRequestSchema,
   turnIdParamsSchema,
+  turnOnPersonalMcpToolsRequestSchema,
   turnSummarySchema,
   UPLOAD_KEPT_HOURS,
   UPLOAD_NAME_HEADER,
@@ -1327,6 +1328,7 @@ const responseComponents = {
   DeleteWorkspaceMcpServerResponse: deleteWorkspaceMcpServerResponseSchema,
   PersonalMcpConnection: personalMcpConnectionSchema,
   PersonalMcpConnectionList: personalMcpConnectionListSchema,
+  TurnOnPersonalMcpToolsRequest: turnOnPersonalMcpToolsRequestSchema,
   DisconnectPersonalMcpConnectionResponse:
     disconnectPersonalMcpConnectionResponseSchema,
   AgentWorkspaceMcpServerList: agentWorkspaceMcpServerListSchema,
@@ -1949,6 +1951,8 @@ const EXAMPLE_MCP_IMPACT = { agents: 2, channels: 5, routines: 3 };
 /** What a save that names the values it began from answers, over newer ones. */
 const savedSince = (...fields: string[]) =>
   `Send what you last read as ${fields.map((field) => `\`${field}\``).join(" and ")}: if someone else saved since, the call answers 412 \`VERSION_MISMATCH\` and changes nothing.`;
+const MCP_TOOL_CHANGES =
+  "The answer's `tool_changes` names the tools added, removed, or now marked as writing or as reading since the list before; it is absent on a connection's first reading, and all four lists are empty when nothing changed. A tool added is off until a person turns it on, whatever the server's default. So is one that now writes on a server that lets only reading tools through, and one that now reads stays off there. A list that could not be read to its end turns nothing off: the one before it stays, and `tool_changes` has `unfinished: true`. Changes are written to a `read_workspace_mcp_tools` receipt.";
 const PERSONAL_MCP_CALLERS =
   "Any member signed in to the console as a person, for their own connection only; never an API key.";
 const PERSONAL_MCP_SERVER = `${PERSONAL_MCP_CALLERS} A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 \`no_agent\`.`;
@@ -10764,15 +10768,45 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshPersonalMcpTools",
     tag: "Linked accounts",
     summary: "Read a server's tools again with the caller's own connection",
-    description: `${PERSONAL_MCP_SERVER} Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: \`tool_count\` is all of it any answer gives. A server the caller has not connected answers 400.`,
+    description: `${PERSONAL_MCP_SERVER} Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: answers give its \`tool_count\`, and the names of the tools that changed or are off. ${MCP_TOOL_CHANGES} The receipt has the numbers and not the names. A server the caller has not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,
       schema: "PersonalMcpConnection",
       description: "The server with the caller's connection.",
-      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+      example: {
+        ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+        tool_changes: {
+          added: ["export_issues"],
+          now_writes: [],
+          now_reads: [],
+          removed: ["old_search"],
+        },
+        tools_off: [
+          { name: "export_issues", reason: "new", can_turn_on: true },
+        ],
+      },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/tools/turn-on",
+    operationId: "turnOnPersonalMcpTools",
+    tag: "Linked accounts",
+    summary: "Turn on tools that are off in the caller's own list",
+    description: `${PERSONAL_MCP_SERVER} \`tools\` names tools of \`tools_off\` with \`can_turn_on: true\`; the others stay off. The workspace's rules still hold: a tool they block answers 400 \`tool_blocked\`, and a name that is not off in the caller's own list 400 \`tool_unknown\`. Either changes nothing. A session gets the tools from its next turn. Writes a \`set_workspace_mcp_tools\` receipt on the caller's connection with how many were turned on.`,
+    auth: "session",
+    body: "TurnOnPersonalMcpToolsRequest",
+    requestExample: { tools: ["export_issues"] },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "Turned on; the server with the caller's connection.",
+      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
@@ -10832,7 +10866,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Read a workspace MCP server's tools again",
-    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in \`tools_skipped\`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets \`session_left_out: "server_too_large"\`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets \`session_left_out: "tools_unfinished"\` until a read ends in time. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean, or with \`annotations\` that is present and not an object (\`hint\` is then \`annotations\`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.`,
+    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. Tools are not counted. A tool whose name cannot be an MCP tool name, or that repeats one already listed, is left out and counted in \`tools_skipped\`. A list whose names and descriptions come to more than a session carries (2 MiB) stops there, no description is dropped, and the server gets \`session_left_out: "server_too_large"\`: sessions do not get it at all. A read is given 20 seconds for every page together; one that has not reached the list's end by then stops the same way, keeps what it read, and the server gets \`session_left_out: "tools_unfinished"\` until a read ends in time. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean, or with \`annotations\` that is present and not an object (\`hint\` is then \`annotations\`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. ${MCP_TOOL_CHANGES} A server not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,
@@ -10849,7 +10883,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Set which of a workspace MCP server's tools agents may call",
-    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no owner chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every owner word for the tools last read, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`); of the words for tools the server no longer lists, a \`block\` stays and an \`allow\` goes, unless the workspace is not connected to the server or its list was not read to the end. ${savedSince("expected_tool_default", "expected_tool_choices")} A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after, and in \`dropped_allows\` the tools whose \`allow\` went that way, which the server's \`tool_allows_dropped\` names before the save; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no owner chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every owner word for the tools last read, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later is off (its \`off\` says why) until a save gives it a word, \`allow\` to turn it on, and a save that gives it none leaves it off. Every name must be one of the tools last read (400 \`tool_unknown\`); of the words for tools the server no longer lists, a \`block\` stays and an \`allow\` goes, unless the workspace is not connected to the server or its list was not read to the end. ${savedSince("expected_tool_default", "expected_tool_choices")} A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after, and in \`dropped_allows\` the tools whose \`allow\` went that way, which the server's \`tool_allows_dropped\` names before the save; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpToolsRequest",
     requestExample: {
@@ -14595,7 +14629,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshAgentMcpTools",
     tag: "Agents",
     summary: "Read a workspace MCP server's tools again as the agent",
-    description: `${AGENT_MCP_CONNECTION_MANAGERS} Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. An agent not connected to the server answers 400.`,
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. ${MCP_TOOL_CHANGES} The changes are in the server's \`agent_connection\`, and a workspace owner turns the tools on (PUT /v1/workspace/mcp-servers/{id}/tools). An agent not connected to the server answers 400.`,
     auth: "session",
     success: {
       status: 200,

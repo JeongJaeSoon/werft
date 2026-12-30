@@ -414,8 +414,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
   // A workspace MCP server's tool default and an owner's word by tool, before
-  // and after.
+  // and after; or how many of a person's own tools they turned on.
   "set_workspace_mcp_tools",
+  // What a workspace MCP server's tools, read again, were found to have changed
+  // in, and which it turned off; of a person's own connection, how many.
+  "read_workspace_mcp_tools",
   // Whether an agent created from now on starts with a workspace MCP server
   // on, or with a skill attached: before and after.
   "set_workspace_mcp_default_install",

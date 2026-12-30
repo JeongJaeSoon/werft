@@ -1577,6 +1577,7 @@
       "/agents/mcp-servers#slack-account-card": ["slack-account-card"],
       "/agents/mcp-servers#mcp-connection-wait": ["mcp-connection-wait"],
       "/agents/mcp-servers#mcp-notice-places": ["mcp-notice-places"],
+      "/agents/mcp-servers#mcp-tool-changes": ["mcp-tool-changes"],
       "/agents/mcp-servers#mcp-refusal-notice": ["mcp-refusal-notice"],
       "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
         "workspace-mcp-accepted-auth-kinds"
