@@ -65,6 +65,8 @@ export const agentRoutinesKo = {
   "agent.routines.paused": "멈췄습니다.",
   "agent.routines.alreadyPaused": "이미 멈춰 있었습니다.",
   "agent.routines.resumed": "다시 켰습니다. 다음 시각부터 돕니다.",
+  "agent.routines.resumedUnposted":
+    "다시 켰습니다. 다음 시각부터 돕니다. 이 채널에는 시작과 결과를 올리지 않습니다. 회차 기록에서 확인할 수 있습니다.",
   "agent.routines.alreadyOn": "이미 켜져 있었습니다.",
   "agent.routines.deleted": "삭제했습니다.",
   "agent.routines.created": "만들고 켰습니다.",
@@ -174,7 +176,7 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.channel_guests":
     "채널에 게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.packages_unread":
-    "저장소의 패키지를 확인하지 못했습니다",
+    "저장소의 패키지를 확인하지 못했거나, 에이전트의 GitHub 설정에서 저장소가 꺼져 있었습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.no_sources": "볼 곳이 없어 열지 않음",
   "agent.routines.sources.none":
@@ -402,6 +404,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused": "Paused.",
   "agent.routines.alreadyPaused": "It was paused already.",
   "agent.routines.resumed": "On again. It runs from its next scheduled time.",
+  "agent.routines.resumedUnposted":
+    "On again. It runs from its next scheduled time. Its starts and results are not posted in this channel. See them under Runs.",
   "agent.routines.alreadyOn": "It was on already.",
   "agent.routines.deleted": "Deleted.",
   "agent.routines.created": "Created and on.",
@@ -512,7 +516,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.channel_guests":
     "A guest or someone from another organization was in the channel, or we couldn't check",
   "agent.routines.run.reason.packages_unread":
-    "Could not check the repository's packages",
+    "Could not check the repository's packages, or the repository was off in the agent's GitHub settings",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.no_sources": "Nothing to look at, not started",
   "agent.routines.sources.none":
@@ -744,6 +748,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.paused": "停止しました。",
   "agent.routines.alreadyPaused": "すでに停止していました。",
   "agent.routines.resumed": "再開しました。次の予定時刻から実行します。",
+  "agent.routines.resumedUnposted":
+    "再開しました。次の予定時刻から実行します。このチャンネルには開始も結果も投稿しません。実行記録で確認できます。",
   "agent.routines.alreadyOn": "すでに有効でした。",
   "agent.routines.deleted": "削除しました。",
   "agent.routines.created": "作成して有効にしました。",
@@ -854,7 +860,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.channel_guests":
     "チャンネルにゲストや他の組織の人がいるか、いるかどうかを確認できませんでした",
   "agent.routines.run.reason.packages_unread":
-    "リポジトリのパッケージを確認できませんでした",
+    "リポジトリのパッケージを確認できなかったか、エージェントの GitHub 設定でリポジトリがオフでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.no_sources": "確認する場所がないため実行せず",
   "agent.routines.sources.none":

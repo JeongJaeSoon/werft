@@ -681,11 +681,12 @@ describe("a press of a proposal's [Start]", () => {
       ["others, not open", { elsewhere: true, open: false }, true, ["C0READ"]],
       ["others, not known which", { elsewhere: true, open: false }, true, null],
       ["its own, not open", { elsewhere: false, open: false }, true, undefined],
+      ["work closed to guests", { elsewhere: true, open: true }, false, []],
     ] as const)(
       `[보안] ${how} of one whose turn read %s asks its task, and keeps the channels it is told of, as that stands`,
       async (_name, standing, cardAlone, told) => {
         asMember();
-        const channels = told === null ? null : ["C0READ"];
+        const channels = told === undefined ? ["C0READ"] : told && [...told];
         reads = { ...standing, channels };
         const words =
           how === "a reply"

@@ -187,6 +187,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   listWorkflowRunJobs: "read",
   readJobLog: "read",
   getCommitCi: "read",
+  getDependabotAlerts: "read",
   hasActiveWorkflow: "read",
   createPullRequest: "write",
   updatePullRequest: "write",

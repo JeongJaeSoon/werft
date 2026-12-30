@@ -3,14 +3,17 @@ import { type HandoffReturnRef, textAuthorsOf } from "@werft-ai/platform";
 import type {
   HandedInput,
   HandedSessionParticipation,
+  WordsOf,
 } from "../sessions/index.ts";
 import {
   markTold,
   type UntoldReturn,
   untoldReturns,
+  writtenIn,
 } from "./handoff-returns.ts";
 import {
   askerOf,
+  type HandoffRow,
   lockHandoff,
   markTaken,
   moveHandoff,
@@ -20,11 +23,18 @@ import {
 } from "./handoff-rows.ts";
 import { toldToTurn } from "./handoff-wakes.ts";
 
+/** Where the giver of a handoff writes to its receiver from. */
+const ofGiver = ({ giverSessionId, giverTurnId }: HandoffRow): WordsOf => ({
+  sessions: giverSessionId === null ? [] : [giverSessionId],
+  turns: giverTurnId === null ? [] : [giverTurnId],
+});
+
 /** What came back as the input of the giver's that takes it; null for nothing. */
 function wordsBack(back: readonly UntoldReturn[]): HandedInput | null {
   const [first] = back;
   if (first === undefined) return null;
   return {
+    wordsOf: writtenIn(back),
     requesterAuth: askerOf(first.handoff).auth,
     viaAgentIds: [
       ...new Set(back.map(({ handoff }) => handoff.receiverAgentId)),
@@ -50,6 +60,7 @@ export const handedSessions: HandedSessionParticipation = {
     const request = await untakenMessage(tx, id, "request");
     if (request?.body == null) return null;
     return {
+      wordsOf: ofGiver(handoff),
       requesterAuth: askerOf(handoff).auth,
       viaAgentIds: [handoff.giverAgentId],
       textAuthors: textAuthorsOf(request.textAuthors),
@@ -80,6 +91,7 @@ export const handedSessions: HandedSessionParticipation = {
     const answer = await untakenMessage(tx, handoff.id, "answer");
     if (answer?.id !== messageId || answer.body === null) return null;
     return {
+      wordsOf: ofGiver(handoff),
       requesterAuth: askerOf(handoff).auth,
       viaAgentIds: [handoff.giverAgentId],
       textAuthors: textAuthorsOf(answer.textAuthors),

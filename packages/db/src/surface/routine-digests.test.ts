@@ -755,12 +755,66 @@ describe("what the overnight digest reads", () => {
       threadTs: "60.000100",
       answer: NOT_DONE,
       place: { channelId: "C1", agentId: world.agentId },
+      membersOnly: false,
     });
     await share(sessionId, "private");
     expect(await store().leftUndone(10)).toEqual([]);
     await share(sessionId, "workspace");
     await line(runId, sessionId);
     expect(await store().leftUndone(10)).toEqual([]);
+  });
+
+  test("[보안] a routine told of an update has its undone work told of to members alone, where it ran; a look-around's runs are of the home channel", async () => {
+    const task = await routine();
+    const rounds = await routine({
+      kind: "look_around",
+      sources: [
+        { id: randomUUID(), kind: "issues", repositoryId: randomUUID() },
+      ],
+    });
+    const { runId, sessionId } = await run(task);
+    await reply(sessionId, NOT_DONE);
+    await refusal(sessionId, 65);
+    const looked = await run(rounds);
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      surface: "slack",
+      installationId: world.installationId,
+      externalSurfaceId: "CHOME",
+      surfaceKind: "public_channel",
+      mode: "on",
+      status: "ready",
+      home: true,
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+    const told = async () => [
+      (await store().leftUndone(10)).map((left) => [
+        left.runId,
+        left.place.channelId,
+        left.membersOnly,
+      ]),
+      Object.fromEntries(
+        (await read()).flatMap((at) =>
+          at.runs.map((one) => [one.runId, at.place.channelId]),
+        ),
+      ),
+    ];
+    expect(await told()).toEqual([
+      [[runId, "C1", false]],
+      { [runId]: "C1", [looked.runId]: "C1" },
+    ]);
+    await client.query("UPDATE routines SET told_updates = $1::jsonb", [
+      JSON.stringify([
+        { work_id: randomUUID(), channel_ids: [], told_words: true },
+      ]),
+    ]);
+    expect(await told()).toEqual([
+      [[runId, "C1", true]],
+      { [runId]: "C1", [looked.runId]: "CHOME" },
+    ]);
   });
 
   test("a call refused outside the run's own turns is not the run's", async () => {

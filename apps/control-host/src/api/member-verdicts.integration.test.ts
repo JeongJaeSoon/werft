@@ -299,11 +299,13 @@ integration("the member list offers what the writes accept", () => {
             member_disabled: 409,
             account_disabled: 409,
             last_owner: 409,
+            company_account_off: 409,
           } as const;
           expect(answer, label).toEqual({
             status: statuses[verdict.reason],
             code:
-              verdict.reason === "primary_owner"
+              verdict.reason === "primary_owner" ||
+              verdict.reason === "company_account_off"
                 ? "REVISION_CONFLICT"
                 : verdict.reason.toUpperCase(),
           });

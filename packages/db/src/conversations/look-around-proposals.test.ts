@@ -753,6 +753,24 @@ describe("a proposal of the agent's about the same thing, open in the channel", 
     expect(await lookAround()).toEqual(opened);
   });
 
+  test("[보안] of a routine told of a package update, is told of in the agent's home channel alone", async () => {
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, home,
+        ceiling_actions, ceiling_disclosure)
+      VALUES (gen_random_uuid(), ${world.workspaceId}, ${world.agentId},
+        'slack', ${world.installationId}, 'C0HOME', 'public_channel', 'on',
+        true, '{}', 'summary')`);
+    expect(await lookAround()).toEqual(opened);
+    await db.update(schema.routines).set({
+      toldUpdates: [
+        { work_id: crypto.randomUUID(), channel_ids: [], told_words: true },
+      ],
+    });
+    expect(await lookAround({ channelId: "C0HOME" })).toEqual(already);
+    expect(await lookAround()).toEqual(opened);
+  });
+
   test("made in a thread, keeps a look-around from proposing it", async () => {
     expect((await inThread("Fix #7")).outcome).toEqual(opened);
     expect(await lookAround()).toEqual(already);

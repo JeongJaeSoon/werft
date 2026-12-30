@@ -6,7 +6,11 @@ import type {
   SetAgentManagingTeamResponse,
 } from "@werft-ai/contracts";
 import { accepted, personOf } from "./agent-admin-service.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  conversationViewerFor,
+} from "./policy.ts";
 import type { ManagingTeamStore } from "./ports/managing-team-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import { SessionServiceError } from "./service-errors.ts";
@@ -29,6 +33,10 @@ export function createManagingTeamService(deps: {
     });
     return { principal: caller, ...personOf(caller) };
   };
+
+  const isGuest = async (caller: Caller, agentId: string) =>
+    (await conversationViewerFor(authorization, caller, [agentId])).guest !==
+    undefined;
 
   return {
     /**
@@ -113,7 +121,8 @@ export function createManagingTeamService(deps: {
         kind: "agent",
         id: agentId,
       });
-      return { review: await store.review(caller.ownerId, agentId) };
+      const guest = await isGuest(caller, agentId);
+      return { review: await store.review(caller.ownerId, agentId, guest) };
     },
 
     /** Marks one part of that change as gone through. */
@@ -124,7 +133,13 @@ export function createManagingTeamService(deps: {
     ): Promise<GetManagingTeamReviewResponse> {
       const actor = await adminOf(caller, agentId);
       const result = accepted(
-        await store.markReviewed({ actor, agentId, part, changedAt }),
+        await store.markReviewed({
+          actor,
+          agentId,
+          part,
+          changedAt,
+          guest: await isGuest(caller, agentId),
+        }),
       );
       return { review: result.review };
     },

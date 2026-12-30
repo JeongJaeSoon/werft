@@ -119,6 +119,7 @@ const reachArb = fc.record({
       { maxLength: 3 },
     ),
   ),
+  keptFromGuests: fc.boolean(),
 }) satisfies fc.Arbitrary<MemoryTurnReach>;
 
 const rank = (access: MemoryAccess) => MEMORY_ACCESS_VALUES.indexOf(access);
@@ -133,6 +134,7 @@ const OPEN: MemoryTurnReach = {
   preview: false,
   conversation: false,
   taken: [],
+  keptFromGuests: false,
 };
 
 describe("the folders of a turn's readers", () => {
@@ -199,6 +201,24 @@ describe("the memory a turn is handed", () => {
       const plan = memoryPlanOf({ ...OPEN, audiences: [audience] });
       expect(texts(plan.read)).toEqual(reads);
       expect(textOf(plan.write)).toBe(writes);
+    }
+  });
+
+  test("[보안] one that holds what is kept from guests reads as any does, and writes only the folder of its person or of a channel with none of them in it", () => {
+    for (const [, audience, reads, writes] of ROWS) {
+      const reach = {
+        ...OPEN,
+        audiences: [audience],
+        keptFromGuests: true,
+      };
+      const plan = memoryPlanOf(reach);
+      expect(texts(plan.read)).toEqual(reads);
+      const own = audience.kind === "person" || audience.kind === "channel";
+      expect(textOf(plan.write)).toBe(own ? writes : null);
+      // Whoever asks for something to be remembered is told where it would be.
+      expect(memorySavingOf(reach, "member")).toBe(
+        own ? "here" : writes === null ? "nowhere" : "update",
+      );
     }
   });
 
@@ -320,6 +340,27 @@ describe("the memory a turn is handed", () => {
       { audiences: [{ kind: "members" }] },
       "member",
       "nowhere",
+    ],
+    [
+      "a session with a package update's words",
+      { keptFromGuests: true },
+      "member",
+      "update",
+    ],
+    [
+      "one person's with them",
+      {
+        keptFromGuests: true,
+        audiences: [{ kind: "person", userId: "a", teamId: "a" }],
+      },
+      "member",
+      "here",
+    ],
+    [
+      "one with them that would not save anyway",
+      { keptFromGuests: true, taken: "unknown" },
+      "member",
+      "new_thread",
     ],
     ["a preview", { preview: true }, "member", "nowhere"],
     ["an agent whose memory is off", { agentAccess: "off" }, "member", null],

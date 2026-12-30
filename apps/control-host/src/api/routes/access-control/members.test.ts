@@ -141,6 +141,12 @@ const MEMBER_ROW: MemberRowRecord = {
   accountDisabled: false,
   primaryOwner: false,
   blockedAt: null,
+  endedByProvider: null,
+  offAtProvider: null,
+  newCompanyAccount: false,
+  unlinkedFromProvider: null,
+  toConnect: false,
+  wayBackIn: null,
   tokenRevocations: [],
   assignedAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
@@ -210,12 +216,12 @@ function app(
             service.listFrozenSessions(asPerson(caller)),
           disableMember: (caller, id, reason) =>
             service.disableMember(asPerson(caller), id, reason),
-          enableMember: (caller, id, reason) =>
-            service.enableMember(asPerson(caller), id, reason),
+          enableMember: (caller, ...asked) =>
+            service.enableMember(asPerson(caller), ...asked),
           disableUser: (caller, id, reason) =>
             service.disableUser(asPerson(caller), id, reason),
-          enableUser: (caller, id, reason) =>
-            service.enableUser(asPerson(caller), id, reason),
+          enableUser: (caller, ...asked) =>
+            service.enableUser(asPerson(caller), ...asked),
           getDeparture: (caller, id) =>
             service.getDeparture(asPerson(caller), id),
           unblockMember: (caller, id) =>
@@ -390,6 +396,14 @@ describe("GET /v1/members", () => {
             unblock: { allowed: false, reason: "unchanged" },
           },
           blocked_at: null,
+          company_account: {
+            ended_by: null,
+            off_at: null,
+            new_account: false,
+            unlinked_from: null,
+            to_connect: false,
+            way_in: null,
+          },
           token_revocations: [],
           assigned_agents: [
             {
@@ -918,6 +932,18 @@ describe.each([
       const last = await post(answering({ outcome: "last_owner" }));
       expect(last.status).toBe(409);
       expect((await errorOf(last)).code).toBe("LAST_OWNER");
+    });
+  }
+  if (!disabled) {
+    test("whose company account is off is not enabled, and the refusal says why", async () => {
+      const response = await post(
+        answering({ outcome: "company_account_off" }),
+      );
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "company_account_off" },
+      });
     });
   }
   if (!disabled && scope === "membership") {

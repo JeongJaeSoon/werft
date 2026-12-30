@@ -17,13 +17,22 @@ export const memberSignsIn = (workspaceId: SQL, userId: SQL) => sql`EXISTS (
   WHERE sm.workspace_id = ${workspaceId} AND sm.user_id = ${userId}
     AND sm.disabled_at IS NULL AND sm.blocked_at IS NULL)`;
 
+/** What `blocked_at` takes with it as a block ends. */
+export const BLOCK_OFF = {
+  blockedAt: null,
+  blockedVia: null,
+  endedByProviderId: null,
+};
+
 /** A membership turned on again. When it was last cut off is kept. */
 export const MEMBERSHIP_ON = {
   disabledAt: null,
   disabledVia: null,
-  blockedAt: null,
-  blockedVia: null,
+  ...BLOCK_OFF,
 };
+
+/** Turned on again by the company's word: whatever their role was, a member. */
+export const BACK_AS_MEMBER = { ...MEMBERSHIP_ON, role: "member" };
 
 /**
  * Ends the person's open password link, if any. Ask with their user row

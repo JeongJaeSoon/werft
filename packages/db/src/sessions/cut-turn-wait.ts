@@ -165,7 +165,11 @@ export async function messageGoesOnFromSave(
   if (session?.admissionState !== "recovery_required") return null;
   const point = await savedPointOf(tx, session);
   if (point === null) return null;
-  const waited = await waitingAtSave(tx, sessionId, point.turn.id);
+  // A resume that failed after an operator settled the wait leaves its row.
+  const waited =
+    session.status === "idle"
+      ? await waitingAtSave(tx, sessionId, point.turn.id)
+      : null;
   if (waited !== null) return { session, point, waited, work: [] };
   if (unsettled(session, point.turn)) {
     const { work } = await judgeCutTurn(tx, session, point.turn);
