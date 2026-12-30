@@ -15,6 +15,7 @@ import {
   lockSlackChannelMarks,
   lockSlackSourceMark,
   sourceSetHoldsMark,
+  tellTalksOfSource,
 } from "../conversations/index.ts";
 import {
   claimDeletionRecord,
@@ -219,6 +220,7 @@ export function createPostgresSlackSourceMarkStore(
         if (rowsOf(inserted).length === 0) {
           return { recorded: "duplicate" as const, held };
         }
+        await tellTalksOfSource(tx, mark);
         await tx.execute(stampedLast("deleted_sources", mark));
         return { recorded: "recorded" as const, held };
       });

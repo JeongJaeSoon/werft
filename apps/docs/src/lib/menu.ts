@@ -30,6 +30,7 @@ export const guides: MenuEntry[] = [
       "agents/what-agents-can-do",
       "sessions/start",
       "sessions/waiting-and-resume",
+      "my-account",
     ],
   },
   {
@@ -74,7 +75,7 @@ export const guides: MenuEntry[] = [
     },
     pages: [
       "integrations/github",
-      "approvals/request",
+      "integrations/github-work",
       "sessions/repository-config",
     ],
   },
@@ -93,6 +94,7 @@ export const guides: MenuEntry[] = [
       "usage-and-limits",
       "achievements",
       "audit",
+      "hidden-conversations",
     ],
   },
   {

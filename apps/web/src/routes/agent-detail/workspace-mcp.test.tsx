@@ -530,6 +530,33 @@ describe("에이전트 계정 연결", () => {
     }
   });
 
+  test("a row counts the tools of the account that stands: the workspace's alone, the agent's alone, the agent's over both", async () => {
+    const agents = own({ state: "active", tool_count: 3 });
+    const none = { state: "none", connected_by: null } as const;
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, { tool_count: 5 }),
+            server(2, { ...none, agent_connection: agents }),
+            server(3, { tool_count: 5, agent_connection: agents }),
+          ],
+        }),
+    });
+    const mcp = await section();
+    await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
+    expect(
+      [1, 2, 3].map(
+        (n) =>
+          within(mcp)
+            .getByRole("switch", { name: `srv-${n} 켜기` })
+            .closest("tr")?.children[2]?.textContent,
+      ),
+    ).toEqual(["5", "3", "3"]);
+  });
+
   test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {
     const value = crypto.randomUUID();
     const before = [server(1, { agent_connection: own() })];

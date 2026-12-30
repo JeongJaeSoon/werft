@@ -7,43 +7,10 @@ description: Choose a Werft guide by role
 
 Werft is a self-hosted platform where companies build and run AI agents that work on their own. Agents talk with your team in Slack and on the web, run on a schedule and suggest work themselves. When they get stuck or need approval, they ask the right person. Give them work such as sorting customer inquiries, weekly reports, research or code changes.
 
-## Members [#team-members]
-
-Give agents work in Slack or the web console, and answer what they ask.
-
-In the console, everything waiting for you is in the **Inbox**. Pick an approval request or a question and answer it right there. For a session an agent suggests, **Start** makes you the requester and opens the session, and **Skip** removes it from your list only. Stopped work and the setup left to agent managers appear here too.
-
-Find agents, sessions and screens by name with the search in the sidebar or ⌘K (Ctrl K on Windows and Linux). On a phone, a tab line at the bottom replaces the sidebar, and the owner screens and **My account** are under **More**.
-
-- [Use agents in Slack](/integrations/slack-use)
-- [One-to-one conversations](/agents/dm)
-- [Approve and answer from the inbox](/sessions/waiting-and-resume)
-
-## Owners [#administrators]
-
-Create agents and set up permissions, teams, GitHub and Slack.
-
-- [Create your first agent and ask it in Slack](/getting-started/first-agent)
-- [Create an agent and its change history](/agents/create)
-- [Tool permissions and approval](/agents/permissions)
-- [Members and teams](/members)
-- [Connect GitHub](/integrations/github)
-- [Connect and configure Slack](/integrations/slack)
-
-## HTTP API developers
-
-Create and control sessions with the `/v1` HTTP API. A local trial server lets you try it right away.
-
-- [Run a local trial server](/run-server/dev-server)
-- [Your first session with the API](/getting-started/quickstart)
-- [API guide](/reference/api-guide)
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
-
-## Self-hosting operators
-
-Install and run Werft on a single server or Kubernetes.
-
-- [Choose an installation method and pre-flight checklist](/run-server/self-hosting)
-- [From first install to a Slack reply](/run-server/self-hosting/first-install)
-- [Logs and monitoring](/run-server/self-hosting/observability)
-- [Configuration, keys, and ports](/run-server/self-hosting/reference/configuration)
+<Cards>
+  <Card id="team-members" title="I want to hand over work" href="/integrations/slack-use" description="Members: ask agents in Slack and on the web, and answer what they ask." />
+  <Card title="I want to build an agent" href="/getting-started/first-agent" description="Agent managers: create agents and set their work, tools and permissions." />
+  <Card id="administrators" title="I run it for the company" href="/members" description="Owners: members and teams, Slack, budgets and the audit log." />
+  <Card id="http-api-developers" title="I want to connect through the API" href="/getting-started/quickstart" description="Developers: create and control sessions with the HTTP API." />
+  <Card id="self-hosting-operators" title="I install it on a server" href="/run-server/self-hosting" description="Those who install and run it: a single server or Kubernetes." />
+</Cards>

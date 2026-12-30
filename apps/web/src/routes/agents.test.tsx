@@ -4363,8 +4363,10 @@ describe("에이전트 상세", () => {
       n: number,
       status: "succeeded" | "failed",
       result: unknown,
+      actor?: unknown,
     ) => ({
       id: `00000000-0000-4000-8000-0000000000e${n}`,
+      ...(actor ? { actor } : {}),
       operation: "set_agent_mcp",
       target_ref: {
         resource: { kind: "agent", id: AGENT_ID },
@@ -4379,25 +4381,46 @@ describe("에이전트 상세", () => {
       created_at: `2026-10-11T01:00:${10 + n}.000Z`,
       updated_at: `2026-10-11T01:00:${10 + n}.000Z`,
     });
+    const saver = crypto.randomUUID();
+    const by = (kind: "user" | "api_key") => ({
+      principal: { kind, id: saver },
+      actor_user_id: saver,
+      agent_id: null,
+    });
     const server = agentServer({
+      people: [{ user_id: saver, display_name: "김미소", active: true }],
       activity: [
-        receipt(1, "succeeded", {
+        receipt(4, "succeeded", {
           before: null,
-          after: {
-            server: "docs",
-            allowed_tools: ["mcp__docs__read"],
-            credential_refs: ["docs-key"],
-            token: "sk-LEAKED-VALUE",
-          },
+          after: { server: "wiki", allowed_tools: [], credential_refs: [] },
         }),
-        receipt(2, "succeeded", {
-          before: {
-            server: "docs",
-            allowed_tools: ["mcp__docs__read"],
-            credential_refs: ["docs-key"],
+        receipt(
+          1,
+          "succeeded",
+          {
+            before: null,
+            after: {
+              server: "docs",
+              allowed_tools: ["mcp__docs__read"],
+              credential_refs: ["docs-key"],
+              token: "sk-LEAKED-VALUE",
+            },
           },
-          after: { server: null, allowed_tools: [], credential_refs: [] },
-        }),
+          by("user"),
+        ),
+        receipt(
+          2,
+          "succeeded",
+          {
+            before: {
+              server: "docs",
+              allowed_tools: ["mcp__docs__read"],
+              credential_refs: ["docs-key"],
+            },
+            after: { server: null, allowed_tools: [], credential_refs: [] },
+          },
+          by("api_key"),
+        ),
         receipt(3, "failed", {}),
       ],
     });
@@ -4408,8 +4431,13 @@ describe("에이전트 상세", () => {
       [
         ...screen.getByRole("table").querySelectorAll('[data-kind="access"]'),
       ] as HTMLElement[];
-    await waitFor(() => expect(rows()).toHaveLength(2));
-    const [second, first] = rows();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [unrecorded, second, first] = rows();
+    // Who saved it: a person by name, a key as a key, no record as the others.
+    expect(first?.textContent).toContain("김미소");
+    expect(second?.textContent).toContain(`API key ${saver.slice(0, 8)}`);
+    expect(second?.textContent).not.toContain("김미소");
+    expect(unrecorded?.textContent).toContain("작성자 정보 없음");
     expect(first?.textContent).toContain("MCP 설정 저장");
     expect(first?.textContent).toContain("되돌리기에 들지 않음");
     expect(first?.textContent).toContain("처음 저장");
@@ -4487,7 +4515,7 @@ describe("에이전트 상세", () => {
     expect(within(oldRow).getByText("첫 설정")).toBeTruthy();
     await user.click(
       within(newRow).getByRole("button", {
-        name: "바뀐 것: 허용 저장소 · 자격 증명",
+        name: "허용 저장소 · 자격 증명",
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -4509,7 +4537,7 @@ describe("에이전트 상세", () => {
     expect(
       document.activeElement ===
         within(newRow).getByRole("button", {
-          name: "바뀐 것: 허용 저장소 · 자격 증명",
+          name: "허용 저장소 · 자격 증명",
         }),
     ).toBe(true);
   });

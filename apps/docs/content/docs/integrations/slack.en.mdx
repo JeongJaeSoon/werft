@@ -49,22 +49,6 @@ Click a feature's name to see what happens until it is approved and which Slack 
 - **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace owner deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own managers can't. The [Werft app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention, which also says so when the bot token may still work. A workspace owner deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
 
-## Link a Slack account
-
-Members must link their Slack account to their Werft web account to request work, answer approvals, or use DMs. Linking uses Sign in with Slack (OpenID Connect) and requires `CONSOLE_ORIGIN`, an App Configuration Token, and a verified Slack installation.
-
-1. Open **My account > Linked accounts**, click **Connect account** and pick **Slack** (`POST /v1/linked-accounts/slack/start`, web cookie session only).
-2. Finish Slack consent in the same browser within 10 minutes.
-3. `GET /v1/linked-accounts` records `external_user_name` and `external_tenant_name`. Werft does not store Slack user tokens.
-
-| Response | Meaning |
-| --- | --- |
-| 409 `SLACK_NOT_INSTALLED` | No verified Slack installation exists for this workspace |
-| 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
-| 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
-| 409 `LINK_EXISTS` | You already have a link for that Slack team |
-| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an owner selects **Create again** under [Werft app](#werft-app)) |
-
 ## Werft app and security notices [#werft-app]
 
 The Werft app is the workspace's one system app. Members link their Slack accounts through it, and once installed it sends security notices to the person concerned by Slack DM. Until then notices show in the console only. Linking an account needs this app or an agent app to be installed.
@@ -74,7 +58,7 @@ The Werft app is the workspace's one system app. Members link their Slack accoun
 1. An owner registers an App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. A token that is already registered is used as it is.
 2. On the same screen, click **Install to Slack** under **Werft app**. Werft creates the app if there is none, and fills in its name, icon and permissions.
 3. Click **Allow** on Slack's approval screen within 10 minutes. Back in the console the state is **Connected**.
-4. Click **Send me a test**. It goes to the owner who clicked it and nobody else. That owner has to [link their own Slack account](#link-a-slack-account) first.
+4. Click **Send me a test**. It goes to the owner who clicked it and nobody else. That owner has to [link their own Slack account](/my-account#slack) first.
 
 Only a signed-in owner can install it, disconnect it or send a test, never an API key. **Members who can get a DM** shows counts only, not who has no linked account.
 
@@ -139,7 +123,7 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 
 ## Channel settings and permission boundaries
 
-Agent managers manage Slack apps and channel bindings on the agent detail's Slack page in the console. The page's channel list also shows which Slack channels the agent is listening to now. These screens are not for API keys or scripts.
+Agent managers manage Slack apps and channel bindings on the agent detail's Slack page in the console. The page's channel list also shows which Slack channels the agent is listening to now. A code channel is marked "Code channel". Once its work ended or went back to its thread and the channel was archived, only one under an emergency stop or one that is the home channel stays in the list. One opened again in Slack comes back to the list, and leaves it when archived again. These screens are not for API keys or scripts.
 
 | On the screen | Purpose |
 | --- | --- |
@@ -177,7 +161,7 @@ Three switches decide what an agent may do in these channels.
 
 Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace owner sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. When it needs more, it goes on to earlier ones.
 
-For what is kept of the messages, see [Data handling and storage](/integrations/slack-data).
+For what is kept of the messages, see [Slack data handling and storage](/integrations/slack-data).
 
 ## Task reports
 
@@ -218,9 +202,6 @@ When the judgment model's answer cannot be read, Werft asks once more. If that a
 All bot messages are ignored by default. Agent managers can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
 
 If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns.
-## Notification language
-
-Platform notices and their **Open on the web** (web console) and **View PR on GitHub** (pull request) links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
 
 ## Original Slack message link
 

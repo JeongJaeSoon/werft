@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// What the GitHub page tells a person of an agent's calls, in each language.
+// What the code work page tells a person of an agent's calls, in each language.
 
 const pageOf = (locale: "ko" | "en" | "ja") =>
   readFileSync(
     join(
       import.meta.dir,
-      `../apps/docs/content/docs/integrations/github${locale === "ko" ? "" : `.${locale}`}.mdx`,
+      `../apps/docs/content/docs/integrations/github-work${locale === "ko" ? "" : `.${locale}`}.mdx`,
     ),
     "utf8",
   );
@@ -17,7 +17,7 @@ const pageOf = (locale: "ko" | "en" | "ja") =>
 const sectionOf = (page: string, id: string) =>
   page.split(`[#${id}]`)[1]?.split(/\n#+ /)[0] ?? "";
 
-describe("the GitHub page", () => {
+describe("the code work page", () => {
   test.each([
     ["ko", "workflow를 실행할 때 넘기는 값도 칸마다 검사"],
     ["en", "The inputs a workflow is run with are checked too, each of them"],
@@ -52,7 +52,7 @@ describe("the GitHub page", () => {
         .filter(
           (paragraph) =>
             paragraph.includes(lasting) &&
-            paragraph.includes("(/approvals/request#receipts)"),
+            paragraph.includes("(/integrations/github-work#receipts)"),
         );
       expect(card).toHaveLength(1);
     },

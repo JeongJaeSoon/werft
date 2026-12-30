@@ -1404,6 +1404,7 @@ export { notDeleted } from "./soft-delete.ts";
 export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
+export { agentsBoundTo } from "./surface/binding-reads.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";

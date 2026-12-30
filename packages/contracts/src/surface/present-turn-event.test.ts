@@ -1295,7 +1295,7 @@ describe("presentTurnEvent", () => {
   );
 
   test("background work stopped to give the slot to a waiting person says so, still naming only the checked commands", () => {
-    const stopped = (reason: unknown) =>
+    const stopped = (reason: unknown, stored: object = {}) =>
       presentTurnEvent({
         event: "system",
         data: {
@@ -1303,8 +1303,13 @@ describe("presentTurnEvent", () => {
           subtype: "background_tasks_stopped",
           commands: ["npm", "npm run dev --token=[REDACTED]", "tsc"],
           reason,
+          ...stored,
         },
       });
+    // A worker of an older release gave that reason for a person's stop.
+    expect(stopped("seat_handover", { stopped_by_person: true })).toEqual(
+      stopped("turn_interrupted"),
+    );
     expect(stopped("seat_handover")).toEqual({
       label: { key: "session.event.kind.system" },
       summary: [

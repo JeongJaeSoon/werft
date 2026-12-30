@@ -148,6 +148,7 @@ export function surfaceBindingView(
     external_shared: record.externalShared === true,
     shared_tools: record.sharedTools === true,
     shared_files: record.sharedFiles === true,
+    ...(record.codeChannel ? { code_channel: true } : {}),
     revision: record.revision,
     created_at: record.createdAt.toISOString(),
     revoked_at: record.revokedAt?.toISOString() ?? null,

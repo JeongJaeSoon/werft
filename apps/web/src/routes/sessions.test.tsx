@@ -5920,6 +5920,54 @@ describe("session runtime", () => {
     expect(document.activeElement?.tagName).toBe("TEXTAREA");
   });
 
+  test("work left running behind an ended turn is told and stopped, and is said to have stopped only once it has", async () => {
+    const user = await setupUser();
+    const idle = { ...detail, status: "idle", current_turn_id: null };
+    let state: object = {
+      ...idle,
+      background_work: { turn_id: "1", stopping: false },
+    };
+    const { api, services } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, state),
+      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: () => {
+        state = { ...idle, background_work: { turn_id: "1", stopping: true } };
+        return receiptAccepted();
+      },
+    });
+    const stop = await screen.findByRole("button", STOP);
+    screen.getByText("배경 작업을 하고 있습니다.");
+    await user.click(stop);
+    await screen.findByText("배경 작업을 멈추는 중입니다.");
+    await user.click(screen.getByRole("button", STOP));
+    expect(posts(api).map(({ body }) => body)).toEqual([
+      { target_turn_id: "1" },
+    ]);
+
+    state = { ...idle, background_work: null };
+    await act(() => services.queryClient.refetchQueries());
+    await screen.findByRole("button", { name: "보내기" });
+    expect(screen.queryByText(/배경 작업을/)).toBeNull();
+  });
+
+  test("a server that does not say what runs in the background offers no stop of it", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          durability: {
+            ...detail.durability,
+            checkpoint_pending_reason: "background_writer",
+          },
+        }),
+    });
+    await screen.findByRole("button", { name: "보내기" });
+    expect(screen.queryByRole("button", STOP)).toBeNull();
+  });
+
   test("after a pause the keyboard lands on resume", async () => {
     const user = await setupUser();
     let state = { ...detail };
@@ -6982,6 +7030,14 @@ describe("세션 상세 레이아웃", () => {
       expect(meta.textContent).not.toContain("정서윤");
       expect(meta.textContent).toContain(from);
       expect(meta.textContent).not.toContain("API에서 시작");
+      // The details say the same two, and name nobody else.
+      const info = document.querySelector("[data-slot='session-info']");
+      const said = (label: string) =>
+        [...(info?.querySelectorAll("dt") ?? [])].find(
+          (name) => name.textContent === label,
+        )?.nextElementSibling?.textContent;
+      expect(said("요청자")).toBe(deleted ? "삭제된 루틴" : "루틴");
+      expect(said("시작한 곳")).toBe(from.replace("에서 시작", ""));
       // Centred, and a long name wraps inside the line.
       expect(line.className).toContain("text-center");
       expect(line.className).toContain("[overflow-wrap:anywhere]");

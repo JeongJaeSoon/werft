@@ -960,6 +960,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle.",
   }),
+  background_work: z
+    .object({ turn_id: turnIdSchema, stopping: z.boolean() })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it.",
+    }),
   attention: sessionAttentionSchema.nullable(),
   start_fresh_available: z.boolean().optional().meta({
     description:

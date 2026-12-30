@@ -652,7 +652,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 - PR は `POST …/pull-requests` に `{"head": "<ブランチ>", "title": "…"}` を送って開きます。
 - `409 PUSH_NOT_PUSHED`: このセッションがそのブランチを push した記録がありません。
 
-push が拒否される理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
+push が拒否される理由は [push が拒否される場合](/integrations/github-work#push-refused)を参照してください。
 
 ## 11. セッションの出力を一覧してダウンロードする
 

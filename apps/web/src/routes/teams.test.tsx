@@ -285,12 +285,20 @@ function teamServer({
         const { channel_id } = (await request.json()) as {
           channel_id: string | null;
         };
-        if (team)
-          team = {
-            ...team,
-            managing_slack_channel_id: channel_id,
-            revision: team.revision + 1,
-          };
+        // As the server tells them: no id with a channel it has no name for.
+        const { managing_slack_channel_id: _, ...rest } = team as TeamDetail;
+        const name = publicChannels?.[channel_id ?? ""];
+        team = {
+          ...rest,
+          ...(channel_id === null || name
+            ? { managing_slack_channel_id: channel_id }
+            : {}),
+          managing_slack_channel:
+            channel_id === null
+              ? null
+              : { name: name ?? null, is_private: name ? false : null },
+          revision: rest.revision + 1,
+        };
         return change();
       },
       [`DELETE ${path}`]: () => {
@@ -2276,9 +2284,13 @@ describe("팀 화면", () => {
       await user.click(saveButton(input));
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
-      expect(await screen.findByText("지정됨: C0123ABCD")).toBeDefined();
       expect(
-        await screen.findByText("관리 채널을 정했습니다: C0123ABCD"),
+        await screen.findByText("지정됨: 이름을 확인하지 못한 채널"),
+      ).toBeDefined();
+      expect(
+        await screen.findByText(
+          "관리 채널을 정했습니다: 이름을 확인하지 못한 채널",
+        ),
       ).toBeDefined();
       await closed();
       const again = await field();
@@ -2316,7 +2328,7 @@ describe("팀 화면", () => {
       await user.click(saveButton(input));
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0PAY0002" } });
-      expect(await screen.findByText("지정됨: C0PAY0002")).toBeDefined();
+      expect(await screen.findByText("지정됨: #payments-alerts")).toBeDefined();
       await closed();
       // Nothing matches: say so, and keep the paste as the way in.
       const again = await field();
@@ -2448,6 +2460,55 @@ describe("팀 화면", () => {
       expect(((await field()) as HTMLInputElement).value).toBe("C0TEAM000");
       expect(screen.getByRole("button", { name: "저장" })).toBeDefined();
     });
+
+    for (const [what, told, shown] of [
+      [
+        "공개 채널",
+        {
+          managing_slack_channel_id: "C0TEAM000",
+          managing_slack_channel: { name: "ops", is_private: false },
+        },
+        "#ops",
+      ],
+      [
+        "들어가 있는 비공개 채널",
+        {
+          managing_slack_channel_id: "C0TEAM000",
+          managing_slack_channel: { name: "deals", is_private: true },
+        },
+        "#deals",
+      ],
+      [
+        "볼 수 없는 비공개 채널",
+        { managing_slack_channel: { name: null, is_private: true } },
+        "비공개 채널",
+      ],
+      [
+        "Slack이 알려 주지 않은 채널",
+        { managing_slack_channel: { name: null, is_private: null } },
+        "이름을 확인하지 못한 채널",
+      ],
+    ] as const) {
+      test(`${what}은 이름이나 볼 수 있는 만큼으로 보이고, 고치지 않고 저장하면 그대로다`, async () => {
+        const server = teamServer();
+        const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+          ...server.routes,
+          [`GET /v1/teams/${TEAM_ID}`]: () =>
+            json(200, { ...server.team, ...told }),
+        });
+        const user = await setupUser();
+        expect(await screen.findByText(`지정됨: ${shown}`)).toBeDefined();
+        const input = await field();
+        expect((input as HTMLInputElement).value).toBe(shown);
+        expect(document.body.textContent).not.toContain("C0TEAM000");
+        await user.click(saveButton(input));
+        await closed();
+        expect(puts(api)).toHaveLength(0);
+        expect(
+          api.calls.filter((call) => call.path.endsWith("/slack-channels")),
+        ).toEqual([]);
+      });
+    }
 
     test("속하지 않은 멤버에게는 바꾸는 단추 없이 정한 채널만 보인다", async () => {
       const outside: TeamDetail = {

@@ -183,7 +183,7 @@ export function SettingsChangesSummary({
           size="sm"
           className="h-auto min-w-0 justify-start whitespace-normal px-0 text-left text-caption"
         >
-          {t("agent.settingsHistory.changesSummary", { areas })}
+          {areas}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -307,9 +307,12 @@ export function SettingsChangeList({
             aria-label={t(AREA[area])}
             className="flex min-w-0 flex-col gap-2"
           >
-            <Heading level={3} size="section">
-              {t(AREA[area])}
-            </Heading>
+            {/* An item of the area's own name heads it already. */}
+            {mine.some((one) => t(labelKey(one)) === t(AREA[area])) ? null : (
+              <Heading level={3} size="section">
+                {t(AREA[area])}
+              </Heading>
+            )}
             {area === "secrets" ? (
               <Text as="div" variant="meta">
                 {t("agent.settingsHistory.secretsHidden")}

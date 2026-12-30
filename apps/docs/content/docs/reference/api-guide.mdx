@@ -652,7 +652,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 - PR은 `POST …/pull-requests`에 `{"head": "<브랜치>", "title": "…"}`를 보내 연다.
 - `409 PUSH_NOT_PUSHED`: 이 세션이 그 브랜치를 push한 기록이 없다.
 
-push의 거절 이유는 [push가 거절되는 경우](/integrations/github#push가-거절되는-경우)를 본다.
+push의 거절 이유는 [push가 거절되는 경우](/integrations/github-work#push-refused)를 본다.
 
 ## 11. 세션 성과물 목록과 내려받기
 

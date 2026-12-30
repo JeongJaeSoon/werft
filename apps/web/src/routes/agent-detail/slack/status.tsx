@@ -12,6 +12,7 @@ import {
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { SlackMark } from "../../../components/brand-marks.tsx";
+import { homeChannelText } from "../../../components/channel-text.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
@@ -21,11 +22,7 @@ import {
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
 import { SlackWarnings } from "./parts.tsx";
-import {
-  useSlackBindings,
-  useSlackChannelNames,
-  useSlackChannels,
-} from "./queries.ts";
+import { useSlackBindings, useSlackChannelNames } from "./queries.ts";
 import {
   SECTION,
   SECTION_TARGET,
@@ -59,22 +56,19 @@ export function SlackHeader({
   const { app, identities, identity, record } = slack;
   const bindings = useSlackBindings(agentId);
   const home = bindings.data?.items.find((row) => row.home);
-  // The app's whole list is its managers' to read; anyone else asks for the
-  // one name.
-  const channels = useSlackChannels(agentId, "", connected && manages);
+  const homeId = home?.external_surface_id;
   const named = useSlackChannelNames(
     agentId,
-    home?.external_surface_id ? [home.external_surface_id] : [],
-    connected && !manages,
+    homeId ? [homeId] : [],
+    connected,
   );
-  const homeName = manages
-    ? channels.data?.pages
-        .flatMap((page) => page.items)
-        .find((channel) => channel.id === home?.external_surface_id)?.name
-    : named.data?.items.find(
-        (item) =>
-          item.id === home?.external_surface_id && item.state === "known",
-      )?.name;
+  const [homeLabel, homeText] = homeId
+    ? homeChannelText(t, named.data?.items, {
+        id: homeId,
+        isPrivate: home.surface_kind === "private_channel",
+      })
+    : [t("slack.home"), t("slack.homeUnset")];
+  const homePending = bindings.isPending || (homeId && named.isPending);
   // The home may be one of the private channels this reader is only counted.
   const homeUntold = !home && (bindings.data?.hidden_private_channels ?? 0) > 0;
   const bindingsLost = bindings.isError && !bindings.data;
@@ -113,22 +107,12 @@ export function SlackHeader({
       )}
       {connected
         ? item(
-            t("slack.homeChannel"),
-            bindings.isPending ||
-              (home && (manages ? channels : named).isPending)
+            homePending ? t("slack.home") : homeLabel,
+            homePending
               ? placeholder(!app.isPending)
               : bindingsLost || homeUntold
                 ? "—"
-                : homeName
-                  ? `#${homeName}`
-                  : home?.external_surface_id
-                    ? t(
-                        home.surface_kind === "private_channel"
-                          ? "slack.privateChannel"
-                          : "slack.channelId",
-                        { id: home.external_surface_id },
-                      )
-                    : t("slack.homeUnset"),
+                : homeText,
           )
         : null}
       {connected ? (

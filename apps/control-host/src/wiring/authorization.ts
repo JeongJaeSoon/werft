@@ -1,4 +1,5 @@
 import {
+  agentsBoundTo,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentAdminStore,
@@ -20,11 +21,13 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  conversationChannels,
   createAgentAdminService,
   createManagingTeamService,
   createPermissionService,
   createReadingPolicy,
   createTeamService,
+  type SessionStartChannels,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
 import { isStorageUnavailable } from "../api/app.ts";
@@ -147,10 +150,27 @@ export function wireAuthorization(deps: {
       authorization,
       store: permissionReader,
     }),
-    teams: createTeamService({
-      authorization,
-      store: createPostgresTeamStore(db),
-    }),
+    teams: (startChannels: SessionStartChannels) =>
+      createTeamService({
+        authorization,
+        store: createPostgresTeamStore(db),
+        // Asked with an agent that is in the channel, where there is one: no
+        // other can say what a private channel is.
+        async channels(caller, channelIds, waitMs) {
+          const bound = await agentsBoundTo(db, caller.ownerId, channelIds);
+          const other = channelIds.every((id) => bound.has(id))
+            ? null
+            : await deps.appStore.findInstalledAgentApp(caller.ownerId);
+          return conversationChannels(startChannels)(
+            caller,
+            channelIds.map((channelId) => {
+              const agentId = bound.get(channelId) ?? other?.agentId;
+              return agentId ? { agentId, channelId } : null;
+            }),
+            waitMs,
+          );
+        },
+      }),
     agentAdmins: createAgentAdminService({
       authorization,
       store: createPostgresAgentAdminStore(db),

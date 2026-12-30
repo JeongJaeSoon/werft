@@ -1,0 +1,62 @@
+---
+title: "Your account and connections"
+description: "How to link your Slack and GitHub accounts and your own MCP server accounts, and manage notice language and sign-ins on other devices"
+---
+
+Read this page to let an agent work under your name and permissions, to unlink an account, or to end a sign-in on another device. In the console this is **My account** in the account menu.
+
+## Slack account [#slack]
+
+Members must link their Slack account to their Werft web account to request work, answer approvals, or use DMs. Linking uses Sign in with Slack (OpenID Connect) and requires `CONSOLE_ORIGIN`, an App Configuration Token, and a verified Slack installation.
+
+1. Open **My account > Linked accounts**, click **Connect account** and pick **Slack** (`POST /v1/linked-accounts/slack/start`, web cookie session only).
+2. Finish Slack consent in the same browser within 10 minutes.
+3. `GET /v1/linked-accounts` records `external_user_name` and `external_tenant_name`. Werft does not store Slack user tokens.
+
+| Response | Meaning |
+| --- | --- |
+| 409 `SLACK_NOT_INSTALLED` | No verified Slack installation exists for this workspace |
+| 409 `LINK_TEAM_MISMATCH` | The Slack account belongs to an uninstalled Slack team |
+| 409 `LINK_TAKEN` | Another Werft user already linked that Slack account |
+| 409 `LINK_EXISTS` | You already have a link for that Slack team |
+| 409 `SLACK_APP_CREATING` | The link app is still being created (after 60s with `uncertain: true`, an owner selects **Create again** under [Werft app](/integrations/slack#werft-app)) |
+
+## GitHub account [#github]
+
+Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the App is the author, and you are the co-author.
+
+1. Open **My account > Linked accounts**, click **Connect account**, pick **GitHub**, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+2. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
+
+Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).
+
+## Your own account on an MCP server [#mcp]
+
+**My account > Linked accounts** is also where you connect your own account on an MCP server. Where it is used and what disconnecting it changes are in [your own account](/agents/mcp-servers#workspace-mcp-personal-account).
+
+## When you unlink an account [#unlink]
+
+Every agent uses the same link. If you unlink an account on one agent's Home tab, it is unlinked for the other agents and in the web console too.
+
+- **Slack account**: Work you started from Slack stops, and requests waiting for an answer are declined. Routines you made keep running. A [reminder](/autonomy/waiting-and-handoffs#look-back) in a private channel is cancelled unless you link the account again before it is due. Link the account again to ask for new work.
+- **GitHub account**: Commits of the work you ask for no longer carry your name. Link the account again and new commits carry it.
+
+## Notification language [#language]
+
+Platform notices and their **Open on the web** (web console) and **View PR on GitHub** (pull request) links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
+
+## Ending sign-ins on other devices [#login-sessions]
+
+**My account > Signed-in devices** lists your live sign-ins. Press **Log out** on one you do not recognise, or **Log out everywhere else** to keep only the browser you are using. No address or location is stored.
+
+A person sees and ends only their own sign-ins, from a sign-in session of their own. An API key cannot (`403`).
+
+- `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
+- `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
+- An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+- Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
+
+## Next steps
+
+- [Use agents in Slack](/integrations/slack-use): mentions, DMs, approvals, stopping
+- [API keys](/api-keys): issuing and revoking personal keys

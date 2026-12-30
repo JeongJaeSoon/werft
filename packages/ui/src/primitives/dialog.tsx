@@ -87,9 +87,12 @@ export function DialogOverlay({
   );
 }
 
-/** A title beside a phone page's way back: two lines of a long one. */
+/**
+ * A title beside a phone page's way back: two lines of a long one. The room
+ * around it is outside it: a third line would show in its padding.
+ */
 export const PAGE_TITLE_CLASS =
-  "m-0 min-w-0 py-2 line-clamp-2 wrap-anywhere text-part leading-6";
+  "mx-0 my-2 min-w-0 line-clamp-2 wrap-anywhere text-part leading-6";
 
 /** Where the window around it has its title drawn: beside a phone page's way back. */
 const TitlePlaceContext = createContext<HTMLElement | null>(null);
