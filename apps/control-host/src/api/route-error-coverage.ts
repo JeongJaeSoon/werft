@@ -33,6 +33,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "POST /v1/auth/bootstrap",
     "POST /v1/auth/setup-link/check",
     "POST /v1/auth/login",
+    "POST /v1/auth/password-reset/check",
     "POST /v1/auth/password-reset",
     "POST /v1/auth/logout",
     "POST /v1/workspaces/{id}/members/{userId}/password-reset",

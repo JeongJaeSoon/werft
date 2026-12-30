@@ -5263,7 +5263,6 @@ describe.each(ENGINES)(
             await refreshed;
             return tasks.spawn(turnId);
           },
-          spawnWeb: (turnId) => tasks.spawnWeb(turnId),
           route: (turnId) => tasks.route(turnId),
         },
         limit: 10,
@@ -7787,7 +7786,8 @@ describe.each(ENGINES)(
       });
       return id;
     };
-    const dmPosts = (threadTs: string) =>
+    /** Null: at the top of the DM. */
+    const dmPosts = (threadTs: string | null) =>
       slack.messages.filter(
         (posted) =>
           posted.method === "chat.postMessage" &&
@@ -7795,7 +7795,7 @@ describe.each(ENGINES)(
           posted.threadTs === threadTs,
       );
 
-    test("a DM handed to the person's standalone session: the DM thread is its link, the message its turn, the thread told once", async () => {
+    test("a DM handed to the person's standalone session: the message's thread is its link, the message its turn, the DM told once", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const task = await standaloneOf(fixture);
       await deliver(fixture, {
@@ -7878,15 +7878,18 @@ describe.each(ENGINES)(
         [2, "carry on with that session"],
       ]);
       await sendOutbox();
-      // The line once, and the task's report (its progress message, the
-      // DM's mode) in the DM thread; the session's earlier turn is not posted.
-      expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
+      // The line once in the DM itself, and the task's report (its progress
+      // message, the DM's mode) in the message's thread; the session's earlier
+      // turn is not posted.
+      expect(dmPosts(null).map((post) => post.text)).toEqual([
         SLACK_NOTICE_MESSAGES.en.routeStandalone,
+      ]);
+      expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
         `${QUEUED}\n\nAI agent · Werft · ${QUEUED}`,
       ]);
       // The progress message carries [Stop].
       expect(
-        JSON.stringify(dmPosts("100.000100")[1]?.options.blocks),
+        JSON.stringify(dmPosts("100.000100")[0]?.options.blocks),
       ).toContain(SLACK_INTERACTION_ACTIONS.workStop);
       expect(
         slack.messages.filter((posted) => posted.text.includes("earlier work")),
@@ -7939,6 +7942,7 @@ describe.each(ENGINES)(
       });
       await sendOutbox();
       expect(dmPosts("100.000100")).toEqual([]);
+      expect(dmPosts(null)).toEqual([]);
     });
 
     test("a standalone hand-off written before a crash is settled on the next run: one input, one link, one line", async () => {
@@ -7969,7 +7973,7 @@ describe.each(ENGINES)(
       expect(await boundTo(task)).toEqual([["D0OWNER", "100.000100", null]]);
       await sendOutbox();
       expect(
-        dmPosts("100.000100").filter((post) =>
+        dmPosts(null).filter((post) =>
           post.text.includes(SLACK_NOTICE_MESSAGES.en.routeStandalone),
         ),
       ).toHaveLength(1);
@@ -9058,12 +9062,13 @@ describe.each(ENGINES)(
       });
     }
 
-    // v1-b/DM2: a DM turn's thread is set back on each of those ends too,
-    // in the DM, on the thread of the person's post.
+    // A turn of a DM's thread is set back on each of those ends too; the DM's
+    // own talk is in no thread to set.
+    const dmReply = () => dmPost("100.000300", { thread_ts: "100.000100" });
     for (const [name, end, , tries] of ends) {
-      test(`a DM turn ended by ${name} sets its DM thread back to active once`, async () => {
+      test(`a turn of a DM's thread ended by ${name} sets the thread back to active once`, async () => {
         const fixture = await agentInSlack("main", { rollout: "on" });
-        await deliver(fixture, dmPost("100.000100"));
+        await deliver(fixture, dmReply());
         await drain(handler().handle);
         for (let tried = 1; tried <= tries; tried += 1) {
           await end(await leased());
@@ -9083,9 +9088,9 @@ describe.each(ENGINES)(
       });
     }
 
-    test("a DM turn an emergency stop ended sets its DM thread back to active", async () => {
+    test("a turn of a DM's thread an emergency stop ended sets the thread back to active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, dmPost("100.000100"));
+      await deliver(fixture, dmReply());
       await drain(handler().handle);
       const turn = await leased();
       await db.execute(sql`
@@ -9105,7 +9110,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("a DM turn's answer, and a DM reply's, go in the thread of the person's DM post", async () => {
+    test("a DM turn's answer goes in the DM itself and sets no status; a DM reply's in its thread", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { handle } = handler();
       await deliver(fixture, dmPost("100.000100"));
@@ -9121,7 +9126,8 @@ describe.each(ENGINES)(
         await endings();
       };
       await answer("first answer");
-      await deliver(fixture, dmPost("100.000300", { thread_ts: "100.000100" }));
+      expect(slack.statuses).toEqual([]);
+      await deliver(fixture, dmReply());
       await drain(handle);
       await answer("second answer");
       slack.messages.length = 0;
@@ -9132,7 +9138,7 @@ describe.each(ENGINES)(
       expect(
         posts.map((posted) => [posted.channelId, posted.threadTs]),
       ).toEqual([
-        ["D0OWNER", "100.000100"],
+        ["D0OWNER", null],
         ["D0OWNER", "100.000100"],
       ]);
       expect(posts.every((posted) => posted.text.includes("answer"))).toBe(
@@ -13286,7 +13292,7 @@ describe.each(ENGINES)(
         .where(eq(schema.conversationTurns.agentId, fixture.agentId))
         .orderBy(asc(schema.conversationTurns.createdAt));
 
-    test("rollout on: a top-level DM is one turn of its thread, in the person's DM conversation, and no session", async () => {
+    test("rollout on: a top-level DM is one turn of the DM's own talk, in the person's DM conversation, and no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { handle, notices } = handler();
       await deliver(fixture, dmPost("100.000100"));
@@ -13297,12 +13303,12 @@ describe.each(ENGINES)(
         state: "running",
         requesterKind: "user",
         requesterId: fixture.ownerId,
-        threadTs: "100.000100",
+        threadTs: null,
       });
       expect(await turnPlacesOf(fixture)).toMatchObject([
         { kind: "dm", personUserId: fixture.ownerId },
       ]);
-      expect(statusesOf("100.000100")).toEqual(["processing"]);
+      expect(slack.statuses).toEqual([]);
       expect(await sessionsOf(fixture)).toEqual([]);
       expect(await links()).toEqual([]);
       expect(notices).toEqual([]);
@@ -13317,9 +13323,13 @@ describe.each(ENGINES)(
       await deliver(fixture, dmPost("100.000100", withFile));
       await drain(handle);
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
-      expect((await leased()).input.text).toBe(
+      const first = await leased();
+      expect(first.input.text).toBe(
         "what changed this week\n\n\u{1F4CE} F0PLAN",
       );
+      // The talk's next turn waits for the one before.
+      await quiet(first, "hm");
+      await endings();
 
       const alone = dmPost("100.000200", { ...withFile, text: "" });
       await deliver(fixture, alone);
@@ -13380,7 +13390,7 @@ describe.each(ENGINES)(
       expect(fileAlone).toEqual(text);
     });
 
-    test("rollout on: two top-level DMs of one person are two topics of one DM conversation, and no session", async () => {
+    test("rollout on: two top-level DMs of one person are two turns of one talk, and no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { handle } = handler();
       await deliver(fixture, dmPost("100.000100"));
@@ -13388,22 +13398,26 @@ describe.each(ENGINES)(
       await drain(handle);
       expect(
         (await mentionTurnsOf(fixture)).map((turn) => turn.threadTs),
-      ).toEqual(["100.000100", "100.000200"]);
+      ).toEqual([null, null]);
       const [first, second] = await turnPlacesOf(fixture);
       expect(first?.conversationId).toBe(second?.conversationId);
-      expect(first?.topicId).not.toBe(second?.topicId);
+      expect(first?.topicId).toBe(second?.topicId);
       expect(await sessionsOf(fixture)).toEqual([]);
     });
 
-    test("rollout on: a reply in a DM thread with no work is a turn of that thread's topic", async () => {
+    test("rollout on: a reply in a DM thread with no work is a turn of that thread's topic, not of the talk", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { handle } = handler();
       await deliver(fixture, dmPost("100.000100"));
       await deliver(fixture, dmPost("100.000300", { thread_ts: "100.000100" }));
       await drain(handle);
-      const places = await turnPlacesOf(fixture);
-      expect(places).toHaveLength(2);
-      expect(places[0]?.topicId).toBe(places[1]?.topicId);
+      await deliver(fixture, dmPost("100.000400", { thread_ts: "100.000100" }));
+      await drain(handle);
+      const [talk, reply, next, ...more] = await turnPlacesOf(fixture);
+      expect(more).toEqual([]);
+      expect(next).toBeDefined();
+      expect(reply?.topicId).toBe(next?.topicId);
+      expect(reply?.topicId).not.toBe(talk?.topicId);
       expect(await sessionsOf(fixture)).toEqual([]);
     });
 
@@ -13607,7 +13621,7 @@ describe.each(ENGINES)(
       await drain(handle);
       expect(
         (await mentionTurnsOf(fixture)).map((turn) => turn.threadTs),
-      ).toEqual(["200.000100"]);
+      ).toEqual([null]);
       expect(threadNotices).toHaveLength(1);
     });
 

@@ -19,6 +19,11 @@ import type {
   TopicSessionLedger,
 } from "./ports/topic-session-ledger.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
+import {
+  TALK_GOES_ON_WITH_SOURCES,
+  type TalkTold,
+  tellsMoreThan,
+} from "./talk-told.ts";
 
 /** How far the database's clock may be from this process's. */
 const CLOCKS_APART_MS = 60_000;
@@ -138,6 +143,11 @@ export function createTopicSessionChecks(deps: {
   outsidersRead: (turnId: ConversationTurnId) => Promise<boolean>;
   /** What the turn is told of the time now. Absent, or unread, nothing. */
   clockNote?: (turnId: ConversationTurnId) => Promise<string>;
+  /** Keeps what a DM's turn holds as it is handed out (`TalkToldStore.told`). */
+  keepTold?: (
+    turnId: ConversationTurnId,
+    told: Pick<TalkTold, "sources" | "notes">,
+  ) => Promise<void>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -154,7 +164,13 @@ export function createTopicSessionChecks(deps: {
     basis: string | null,
     at: number,
   ): Promise<
-    (TopicSessionEntry & { keys: SourceKey[]; endedAt: Date }) | null
+    | (TopicSessionEntry & {
+        keys: SourceKey[];
+        endedAt: Date;
+        /** The session holds the agent's notes of its DM, which list no sources. */
+        notes: boolean;
+      })
+    | null
   > {
     // A turn never reported, or that failed, leaves no session to go on in.
     if (entry === null || entry.endedAt === null) return null;
@@ -194,6 +210,7 @@ export function createTopicSessionChecks(deps: {
             endedAt: entry.endedAt,
             keys: merged.keys,
             internal,
+            notes: before.toldNotes,
             toldWork,
           };
     } catch {
@@ -319,6 +336,7 @@ export function createTopicSessionChecks(deps: {
       const assembled = await deps.contexts
         .assemble(topic, {
           instructions: instructions ?? "",
+          turnId: turn.turn_id,
           threadOnly,
           room,
           ...(clock === undefined ? {} : { clock }),
@@ -331,8 +349,17 @@ export function createTopicSessionChecks(deps: {
         })
         .catch(() => null);
       const internal = assembled?.outcome === "assembled" && assembled.internal;
+      const dm = assembled?.outcome === "assembled" ? assembled.dm : null;
+      const mergedWith = (keys: SourceKey[]) =>
+        assembled?.outcome === "assembled"
+          ? mergeSources([keys, assembled.sources.keys])
+          : null;
+      const goingOn = held === null ? null : mergedWith(held.keys);
       const keep =
         held !== null &&
+        // Started anew before work opened from it could not be told of it all.
+        (dm === null ||
+          (goingOn?.keys.length ?? 0) <= TALK_GOES_ON_WITH_SOURCES) &&
         instructions !== null &&
         timedFits &&
         (notice === undefined ||
@@ -341,10 +368,7 @@ export function createTopicSessionChecks(deps: {
         (internal || !held.internal) &&
         !(threadOnly && held.unposted) &&
         mayBeTold(held, unseen);
-      const merged =
-        assembled?.outcome === "assembled"
-          ? mergeSources([keep ? held.keys : [], assembled.sources.keys])
-          : null;
+      const merged = keep ? goingOn : mergedWith([]);
       const overflow =
         merged?.overflow === true ||
         (assembled?.outcome === "assembled" && assembled.sources.overflow);
@@ -402,6 +426,18 @@ export function createTopicSessionChecks(deps: {
           fresh_input: { ...turn.fresh_input, text: timed },
           topic_session: "drop",
         };
+      }
+      if (dm !== null) {
+        // Not kept, the turn is taken to have held anything.
+        await deps
+          .keepTold?.(turn.turn_id, {
+            sources: { direct: [], inherited: merged.keys, overflow },
+            notes:
+              dm.notes ||
+              tellsMoreThan(merged.keys, dm.said) ||
+              (goesOn && held?.notes === true),
+          })
+          .catch(() => undefined);
       }
       await keepEntry(
         topic,

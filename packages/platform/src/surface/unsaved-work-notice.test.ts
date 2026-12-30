@@ -85,6 +85,8 @@ const WHO = {
   program_running: "agent",
   too_large: "agent",
   git_limit: "agent",
+  contents_missing: "agent",
+  repository_unreachable: "owner",
   storage: "operator",
   unknown: "operator",
 } as const satisfies Record<
@@ -162,6 +164,7 @@ const BY_ITSELF: readonly SaveBlockKind[] = [
   "changing",
   "program_running",
   "git_limit",
+  "repository_unreachable",
   "storage",
   "unknown",
 ];

@@ -37,6 +37,8 @@ export const sessionCarryKo = {
     "이 에이전트의 담당 팀에 속한 사람만 팀 세션을 열 수 있습니다.",
   "sessionCarry.refused.notPrivate":
     "이미 다른 사람도 보는 세션이라 여기서 그대로 이어 갈 수 있습니다.",
+  "sessionCarry.refused.staysPrivate":
+    "1:1 대화에서 시작한 본인만 보는 세션이라 팀 세션으로 이어 갈 수 없습니다.",
   "sessionCarry.refused.place":
     "비공개 채널의 세션과 미리보기 세션은 새 세션으로 이어 갈 수 없습니다.",
   "sessionCarry.refused.handed":
@@ -84,6 +86,8 @@ export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
     "Only people in the team responsible for this agent can open a team session.",
   "sessionCarry.refused.notPrivate":
     "Others can already see this session, so it can go on right here.",
+  "sessionCarry.refused.staysPrivate":
+    "This session started from a one-to-one conversation and is only yours, so it cannot continue in a team session.",
   "sessionCarry.refused.place":
     "A private channel's session or a preview cannot continue in a new session.",
   "sessionCarry.refused.handed":
@@ -131,6 +135,8 @@ export const sessionCarryJa: Record<keyof typeof sessionCarryKo, string> = {
     "チームのセッションを開けるのは、このエージェントの担当チームに所属する人だけです。",
   "sessionCarry.refused.notPrivate":
     "すでにほかの人も見られるセッションなので、ここでそのまま続けられます。",
+  "sessionCarry.refused.staysPrivate":
+    "1対1の会話から始まった本人だけのセッションのため、チームのセッションでは続けられません。",
   "sessionCarry.refused.place":
     "非公開チャンネルのセッションとプレビューのセッションは、新しいセッションで続けられません。",
   "sessionCarry.refused.handed":

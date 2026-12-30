@@ -134,9 +134,19 @@ export function memoryHarvestWrite(input: {
 export function storedMemoryHarvestAnswer(
   result: MemoryHarvestFileResult,
   documentId: string | undefined,
+  besideId?: string,
 ): StoredMemoryHarvestAnswer {
   if (result.outcome === "accepted" && documentId !== undefined) {
-    return { outcome: "accepted", documentId, revision: result.revision };
+    return {
+      outcome: "accepted",
+      documentId,
+      revision: result.revision,
+      ...(result.beside !== undefined && besideId !== undefined
+        ? {
+            beside: { documentId: besideId, revision: result.beside.revision },
+          }
+        : {}),
+    };
   }
   if (result.outcome === "quarantined") {
     return { outcome: "quarantined", revision: result.revision };

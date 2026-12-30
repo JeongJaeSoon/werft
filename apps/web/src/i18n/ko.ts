@@ -36,6 +36,7 @@ import { characterKo } from "./character.ts";
 import { commonKo } from "./common.ts";
 import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
+import { dmTalkKo } from "./dm-talk.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
@@ -519,6 +520,7 @@ export const ko = {
   ...mcpToolChangesKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...dmTalkKo,
   ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,

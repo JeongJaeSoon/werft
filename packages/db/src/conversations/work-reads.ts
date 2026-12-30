@@ -194,7 +194,10 @@ export function createWorkReadStoreWith(
         const turnRowId = await tellRunningSession(
           tx,
           call,
-          channelsOf(works),
+          {
+            channels: channelsOf(works),
+            staysPrivate: works.some(({ staysPrivate }) => staysPrivate),
+          },
           async (id) => {
             const [row] = await tx
               .select({ channelId: conversations.channelId })

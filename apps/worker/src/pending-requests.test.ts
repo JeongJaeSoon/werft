@@ -536,6 +536,7 @@ describe("PendingRequestRegistry", () => {
           file_check: true,
           grant_folder: true,
           classifier_blocked: true,
+          contents_on_demand: true,
         });
       }
     });

@@ -36,6 +36,7 @@ import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
+import { dmTalkJa } from "./dm-talk.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -522,6 +523,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...dmTalkJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,

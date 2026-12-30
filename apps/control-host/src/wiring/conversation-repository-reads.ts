@@ -1,4 +1,7 @@
-import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
+import {
+  type ConversationRuntimeTurn,
+  TALK_RECORD_TOOL,
+} from "@werft-ai/contracts";
 import {
   activeAgentCard,
   allowTurnRequestBytes,
@@ -7,6 +10,8 @@ import {
   createPostgresConversationWaitStore,
   createPostgresLinkedAccountStore,
   createPostgresSharedChannelReader,
+  createPostgresTalkRecordStore,
+  createPostgresTalkToldStore,
   createPostgresToldFollowUps,
   createPostgresTopicSessionLedger,
   createPostgresTopicTurnContexts,
@@ -25,11 +30,13 @@ import {
   createConversationRepositoryReads,
   createConversationWaitTool,
   createFollowUpTool,
+  createTalkRecordTool,
   createTopicSessionChecks,
   createTurnPeople,
   docsSearchTool,
   type FOLLOW_UP_WAKING,
   readSkillTool,
+  type ThreadPostTexts,
   turnChannelSharingNow,
   turnToolOf,
 } from "@werft-ai/platform";
@@ -125,6 +132,8 @@ export function wireConversationReads(
       > &
         SlackTimeZoneDeps["logger"] &
         ScheduledWorkDeps["logger"];
+      /** What a DM's earlier messages say, which Slack alone keeps. */
+      postTexts?: ThreadPostTexts;
       /** `FOLLOW_UP_WAKING`; a test sets its own. */
       waking?: typeof FOLLOW_UP_WAKING;
     },
@@ -139,6 +148,7 @@ export function wireConversationReads(
   const contexts = createPostgresTopicTurnContexts(
     deps.db,
     channelSharingNow(asks),
+    deps.postTexts,
   );
   const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   const sharingOf = turnChannelSharingNow(asks);
@@ -174,6 +184,19 @@ export function wireConversationReads(
     ),
     readSkillTool<Call>(),
   ];
+  const handoffs = wireConversationHandoffs({
+    turns: store,
+    agents: deps.agents,
+    others: everyTurn,
+    channelReads: deps.channels,
+    sharingOf,
+    slack: deps,
+  });
+  const talkRecord = createTalkRecordTool({
+    turns: store,
+    record: createPostgresTalkRecordStore(deps.db),
+    postTexts: deps.postTexts,
+  });
   return {
     everyTurnTools: everyTurn.map((tool) => turnToolOf(tool)),
     followUpTool: createFollowUpTool({
@@ -221,16 +244,16 @@ export function wireConversationReads(
       allowRequestBytes: (turnId, bytes) =>
         allowTurnRequestBytes(deps.db, turnId, bytes),
       clockNote: clock.ofConversation,
+      keepTold: createPostgresTalkToldStore(deps.db).keepTold,
       logger: deps.logger,
     }),
     readTools,
-    handoffTools: wireConversationHandoffs({
-      turns: store,
-      agents: deps.agents,
-      others: everyTurn,
-      channelReads: deps.channels,
-      sharingOf,
-      slack: deps,
-    }),
+    // The tools a turn carries whole.
+    handoffTools: {
+      call: (request: Parameters<typeof handoffs.call>[0]) =>
+        request.tool === TALK_RECORD_TOOL
+          ? talkRecord.call(request)
+          : handoffs.call(request),
+    },
   };
 }

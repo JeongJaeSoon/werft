@@ -10,17 +10,19 @@ import {
   submitPullRequestReviewResponseSchema,
 } from "../api/github-work.ts";
 import {
-  closeOtherPullRequestRequestSchema,
   closeOtherPullRequestResponseSchema,
-  commentPullRequestRequestSchema,
   commentPullRequestResponseSchema,
-  mergePullRequestRequestSchema,
   mergePullRequestResponseSchema,
-  openPullRequestRequestSchema,
   openPullRequestResponseSchema,
-  updatePullRequestRequestSchema,
   updatePullRequestResponseSchema,
 } from "../api/pull-request.ts";
+import {
+  closeOtherPullRequestRequestSchema,
+  commentPullRequestRequestSchema,
+  mergePullRequestRequestSchema,
+  openPullRequestRequestSchema,
+  updatePullRequestRequestSchema,
+} from "../api/pull-request-requests.ts";
 import { pullRequestNumberSchema } from "../github/github-repository.ts";
 import { actionResultSchema } from "./action-broker.ts";
 

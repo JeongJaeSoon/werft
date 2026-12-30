@@ -23,6 +23,7 @@ import {
 import { createSpoolDirectories, spoolBody } from "../disk-spool.ts";
 import type {
   HandedFileReader,
+  MessageFileOwner,
   MessageFileStore,
   StoredMessageFile,
 } from "./ports/message-files.ts";
@@ -42,14 +43,27 @@ export async function keepMessageFile(
   sessionId: string,
   file: StoredMessageFile,
 ): Promise<string> {
-  const key = `${sessionObjectPrefix(sessionId)}${MESSAGE_FILES_OBJECT_DIRECTORY}/${file.id}.bin`;
+  const key = sessionCopyKey(sessionId, file);
   if (file.stored) return key;
-  const from = uploadKey(file);
-  const put = await deps.objects.putImmutable(key, {
+  await copyObject(deps.objects, file, uploadKey(file), key);
+  await deps.store.markStored(file.id);
+  return key;
+}
+
+const sessionCopyKey = (sessionId: string, { id }: { id: string }) =>
+  `${sessionObjectPrefix(sessionId)}${MESSAGE_FILES_OBJECT_DIRECTORY}/${id}.bin`;
+
+async function copyObject(
+  objects: Objects,
+  file: { bytes: number; sha256: string },
+  from: string,
+  to: string,
+): Promise<void> {
+  const put = await objects.putImmutable(to, {
     bytes: file.bytes,
     sha256: file.sha256,
     async *open() {
-      const upload = await deps.objects.stream(from);
+      const upload = await objects.stream(from);
       if (upload === undefined) throw new Error("an upload is not in store");
       yield* upload;
     },
@@ -57,8 +71,35 @@ export async function keepMessageFile(
   if (put.outcome === "conflict") {
     throw new Error("another file is stored under an upload's name");
   }
-  await deps.store.markStored(file.id);
-  return key;
+}
+
+/**
+ * Files of a person's message as another session can take them. A file is one
+ * session's at most: one a session has goes as a new upload of its own.
+ */
+export async function messageFilesAgain(
+  deps: { store: Pick<MessageFileStore, "add" | "ofOwner">; objects: Objects },
+  owner: MessageFileOwner,
+  ids: readonly string[],
+): Promise<string[]> {
+  const again: string[] = [];
+  for (const file of await deps.store.ofOwner(owner, ids)) {
+    const { sessionId, stored, ...sent } = file;
+    if (sessionId === null) {
+      again.push(file.id);
+      continue;
+    }
+    const copy = { ...sent, ...owner, id: randomUUID().replaceAll("-", "") };
+    await deps.store.add(copy);
+    await copyObject(
+      deps.objects,
+      file,
+      stored ? sessionCopyKey(sessionId, file) : uploadKey(file),
+      uploadKey(copy),
+    );
+    again.push(copy.id);
+  }
+  return again;
 }
 
 /** The store's chunks hold only until the next; an answer queues them. */
@@ -169,8 +210,10 @@ export function createMessageFileService(deps: {
       if (turn === undefined) throw NOT_FOUND();
       const withheld = await deps.withheld.withheldFiles(sessionId);
       if (
-        withheld.turn(turn) !== null ||
-        (handed && withheld.output(handed.path, { turn }) !== null)
+        (handed === null
+          ? withheld.message(turn)
+          : (withheld.turn(turn) ?? withheld.output(handed.path, { turn }))) !==
+        null
       ) {
         throw NOT_FOUND();
       }

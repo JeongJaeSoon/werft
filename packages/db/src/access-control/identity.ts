@@ -62,7 +62,6 @@ import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
   emergencyLoginOf,
-  type LockedLoginSettings,
   liftBlockAsSystem,
   lockLoginSettings,
   moveEmergencyLogin,
@@ -76,6 +75,8 @@ import {
 } from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
+  livePasswordReset,
+  operatorLinkOpenTo,
   recordPrimaryOwnerReset,
   resetVerdictOn,
 } from "./password-reset-verdict.ts";
@@ -516,8 +517,8 @@ export async function issueOperatorPasswordReset(
   | { outcome: "issued"; userId: string; workspaceId: string; expiresAt: Date }
   /** No live owner has this address. */
   | { outcome: "not_found" }
-  /** Passwords are closed, and only the primary owner signs in with one. */
-  | { outcome: "not_primary_owner" }
+  /** Another owner has to unblock them first (`operatorLinkOpenTo`). */
+  | { outcome: "blocked" }
 > {
   return db.transaction(async (tx) => {
     const settings = await lockLoginSettings(tx, "share");
@@ -527,25 +528,16 @@ export async function issueOperatorPasswordReset(
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "not_found" };
-    // An owner where their sign-in lands: it is to let them back in as one.
+    // An owner where their sign-in lands: that is where they act as one.
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
     const person = { userId: user.id, workspaceId: owned.workspaceId };
-    if (!(await passwordUsableBy(tx, settings, person)))
-      return { outcome: "not_primary_owner" };
+    if (!(await operatorLinkOpenTo(tx, settings, person)))
+      return { outcome: "blocked" };
     const expiresAt = await writeOperatorPasswordLink(tx, person, input);
     return { outcome: "issued", ...person, expiresAt };
   });
 }
-
-/** Whether a password set now lets this owner in: any owner while passwords are open, else the primary owner. */
-const passwordUsableBy = async (
-  tx: Database,
-  settings: LockedLoginSettings,
-  person: { userId: string; workspaceId: string },
-): Promise<boolean> =>
-  settings.passwordLogin === "on" ||
-  (await isPrimaryOwner(tx, person.userId, person.workspaceId));
 
 export type OperatorPasswordLink = {
   id: string;
@@ -654,21 +646,13 @@ export async function consumePasswordReset(
         issuedBy: passwordResets.issuedBy,
       })
       .from(passwordResets)
-      .where(
-        and(
-          eq(passwordResets.tokenHash, input.tokenHash),
-          isNull(passwordResets.usedAt),
-          isNull(passwordResets.revokedAt),
-          gt(passwordResets.expiresAt, DB_NOW),
-        ),
-      )
+      .where(livePasswordReset(input.tokenHash))
       .for("update");
     if (!reset) {
       return null;
     }
-    // A password nobody can log in with is not worth setting. Read without a
-    // lock: recovery holds the membership before the user row, the reverse
-    // of this transaction.
+    // Only a live member sets one. Read without a lock: recovery holds the
+    // membership before the user row, the reverse of this transaction.
     const roles = await tx
       .select({
         userId: memberships.userId,
@@ -711,13 +695,12 @@ export async function consumePasswordReset(
         .where(eq(passwordResets.id, reset.id));
       return { outcome: "withdrawn" };
     }
-    // The operator's link is for an owner, and still for one when used; while
-    // passwords are closed, for the primary owner alone, who signs in with one.
+    // The operator's link is for an owner, and still for one when used.
     if (
       byOperator &&
       ((await adminBySignIn(tx, reset.userId))?.workspaceId !==
         reset.workspaceId ||
-        !(await passwordUsableBy(tx, settings, reset)))
+        !(await operatorLinkOpenTo(tx, settings, reset)))
     ) {
       return null;
     }
@@ -741,7 +724,9 @@ export async function consumePasswordReset(
     }
     // The link is the server operator's word that they may come back in.
     if (byOperator) await liftBlockAsSystem(tx, reset, "password_reset");
-    const moved = await moveEmergencyLogin(tx, settings, reset.userId);
+    const moved = (await isPrimaryOwner(tx, reset.userId, reset.workspaceId))
+      ? await moveEmergencyLogin(tx, settings, reset.userId)
+      : null;
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,

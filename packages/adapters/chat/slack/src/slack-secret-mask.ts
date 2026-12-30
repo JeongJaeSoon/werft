@@ -69,8 +69,15 @@ export function slackMaskedBody(
   body: SurfaceOutboxBody,
   approved = body.proposal_id !== undefined,
 ): SurfaceOutboxBody {
-  // The link is Werft's own, and its blocks hold what their buttons send back.
-  const { link_url, blocks, routine_proposal, proposals, ...words } = body;
+  // The links are Werft's own, and its blocks hold what their buttons send back.
+  const {
+    link_url,
+    not_started,
+    blocks,
+    routine_proposal,
+    proposals,
+    ...words
+  } = body;
   const offered = {
     ...(routine_proposal === undefined ? {} : { routine_proposal }),
     ...(proposals === undefined ? {} : { proposals }),
@@ -81,6 +88,7 @@ export function slackMaskedBody(
       : maskAnswer(words, body.locale)),
     ...maskForReader(offered, body.locale),
     ...(link_url === undefined ? {} : { link_url }),
+    ...(not_started === undefined ? {} : { not_started }),
     ...(blocks === undefined
       ? {}
       : { blocks: maskedBlocks(blocks, body.locale) as unknown[] }),

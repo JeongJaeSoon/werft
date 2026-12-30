@@ -78,6 +78,14 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
       why: "저장할 때 git이 쓸 수 있는 메모리나 시간, 크기를 넘었어요.",
       todo: "필요 없는 아주 큰 파일이나 변경을 지워 달라고 말해 주세요.",
     },
+    contents_missing: {
+      why: "저장에 필요한 예전 파일의 내용이 작업 공간에 없고, 이 세션의 저장소에도 없어요.",
+      todo: "그 내용이 있는 원격에서 받거나, 그 내용이 필요한 커밋을 빼 달라고 말해 주세요.",
+    },
+    repository_unreachable: {
+      why: "저장에 필요한 예전 파일의 내용을 저장소에서 받지 못했어요.",
+      todo: "계속 이러면 워크스페이스 오너에게 이 저장소의 접근 권한과 네트워크를 확인해 달라고 해 주세요.",
+    },
     storage: {
       why: "작업을 저장하는 서버에 올리지 못했어요.",
       todo: "계속 이러면 Werft를 운영하는 분에게 알려 주세요.",
@@ -152,6 +160,14 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
       why: "保存のときに git が使えるメモリ、時間、サイズを超えました。",
       todo: "不要なとても大きいファイルや変更を削除するよう伝えてください。",
     },
+    contents_missing: {
+      why: "保存に必要な古いファイルの内容が、作業スペースにもこのセッションのリポジトリにもありません。",
+      todo: "その内容があるリモートから取得するか、その内容が必要なコミットを外すよう伝えてください。",
+    },
+    repository_unreachable: {
+      why: "保存に必要な古いファイルの内容を、リポジトリから取得できませんでした。",
+      todo: "続くようなら、ワークスペースオーナーにこのリポジトリのアクセス権とネットワークを確認するよう頼んでください。",
+    },
     storage: {
       why: "作業を保存するサーバーにアップロードできませんでした。",
       todo: "続くようなら、Werft の運用担当者に知らせてください。",
@@ -225,6 +241,14 @@ const COPY: Record<UserLocale, Record<SaveBlockKind, Said>> = {
     git_limit: {
       why: "Saving took more memory, time or space than git may use.",
       todo: "Ask me to delete very large files or changes that are not needed.",
+    },
+    contents_missing: {
+      why: "Saving needs contents of old files that are neither in the workspace nor in this session's repository.",
+      todo: "Ask me to download them from a remote that has them, or to drop the commits that need them.",
+    },
+    repository_unreachable: {
+      why: "I couldn't download the contents of old files that saving needs from the repository.",
+      todo: "If this goes on, ask a workspace owner to check the access to this repository and the network.",
     },
     storage: {
       why: "The work could not be uploaded to the server that keeps it.",

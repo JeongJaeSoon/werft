@@ -31,6 +31,32 @@ export const standaloneTaskOf = (
 )`);
 
 /**
+ * Work of a DM's thread that is in no Slack thread, as when its person has no
+ * Slack: theirs alone, and never linked.
+ */
+export const unlinkedDmTaskOf = (
+  session: SessionAlias,
+  conversationId: string,
+) =>
+  condition(sql`(${privateSession(session)}
+  AND ${session}.parent_conversation_id = ${conversationId}::uuid
+  AND NOT EXISTS (SELECT 1 FROM session_links ssl
+    WHERE ssl.session_id = ${session}.id))`);
+
+/** Work in no Slack thread that a DM's own person may hand a message to. */
+export const ownDmTaskOf = (
+  session: SessionAlias,
+  input: {
+    conversationId: string;
+    workspaceId: string;
+    agentId: string;
+    personUserId: string;
+  },
+) =>
+  condition(sql`(${unlinkedDmTaskOf(session, input.conversationId)}
+    OR ${standaloneTaskOf(session, input)})`);
+
+/**
  * A DM task shown to its person alone whose open thread is in this DM: the
  * installation's and the DM channel's. False when either is unknown.
  */
@@ -91,25 +117,6 @@ export async function syncHandOffClosing(
     unlinked,
     closing: handOffClosing(),
   });
-}
-/**
- * Whether the conversation turn that hands an input on has ended other than
- * handed, or an emergency stop gave its hand-off up: such a turn hands
- * nothing on.
- */
-export async function handOffTurnEnded(
-  tx: Database,
-  conversationTurnId: string,
-): Promise<boolean> {
-  return (
-    rowsOf<{ ended: boolean }>(
-      await tx.execute(sql`
-              SELECT given_up_at IS NOT NULL
-                OR (task_effect IS NOT NULL AND task_effect <> 'routed') AS ended
-              FROM conversation_turns
-              WHERE id = ${conversationTurnId}::uuid`),
-    )[0]?.ended === true
-  );
 }
 
 /**

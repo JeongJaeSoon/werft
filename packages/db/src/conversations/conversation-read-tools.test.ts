@@ -876,6 +876,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(admitted.outcome === "admitted" && admitted.turn.place).toEqual({
       kind: "dm",
       personUserId: userId,
+      channel: { teamId: TEAM, channelId: "D0DM" },
     });
     expect(
       admitted.outcome === "admitted" && admitted.turn.thread?.channelId,
@@ -1744,8 +1745,17 @@ describe("the read tools' store on PostgreSQL", () => {
       sources: readSources([read]),
       overflow: false,
       readInternal: false,
+      // What it was told is not kept: it may have been anything.
+      toldNotes: true,
       toldWork: false,
     });
+    await db
+      .update(conversationTurns)
+      .set({ told: { sources: { direct: [], inherited: [] }, notes: false } })
+      .where(eq(conversationTurns.id, first.turnId));
+    expect(
+      (await store_.previousTurn({ ...ask, turnId: second }))?.toldNotes,
+    ).toBe(false);
     expect(await store_.markInternalRead(first.turnId)).toBe(true);
     await db
       .insert(schema.agentWorkReads)

@@ -30,6 +30,7 @@ import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
+import { quotedOf } from "./quoted-work.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -599,15 +600,19 @@ const CARRIED_FROM = sql`CASE
   THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
 
 /**
- * Whether turn `asked` is one of those whose request is quoted to the turn that
- * is told of the unsaved work after `after`, through `through` (`unsavedWork`).
+ * The turns before turn `t` of its session that it goes on from as its next
+ * part: the one a limit cut, or whose request was allowed or answered.
  */
-const quotedOf = (after: SQL, through: SQL) => sql`asked.sequence > ${after}
-          AND asked.sequence <= ${through}
-          AND asked.delivery_started_at IS NOT NULL
-          AND asked.status <> 'cancelled'
-          AND (asked.sent_by_person OR asked.from_person_message
-            OR asked.sequence = ${through})`;
+export const goesOnFrom = sql<number[]>`ARRAY(
+  SELECT DISTINCT part.turn::int FROM (
+    SELECT ${CARRIED_FROM} AS turn
+    WHERE lower(COALESCE(t.requester_auth #>> '{carried_from,session_id}',
+      t.session_id::text)) = t.session_id::text
+    UNION ALL
+    SELECT parked.sequence FROM turn_continuations c
+    JOIN turns parked ON parked.id = c.parked_turn_id
+    WHERE c.turn_id = t.id) part
+  WHERE part.turn < t.sequence)`;
 
 /**
  * The turns of the session `named` picks out, as rows of `own`, and the turns

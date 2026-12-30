@@ -21,7 +21,12 @@ import {
   sourceSetOf,
   storedSourceSet,
   summaryFoldContexts,
+  TALK_RECENT_MESSAGES,
+  TALK_THREADS_TOLD,
+  type TalkMessage,
+  type TalkRecordStore,
   type TopicTurnContexts,
+  talkMessageSources,
   topicTurnContexts,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -34,7 +39,11 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import {
+  topicHidden,
+  topicHiddenAt,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -43,6 +52,8 @@ import {
   POSTS_OF_TURN,
 } from "./input-texts.ts";
 import { leftItsThread } from "./session-work.ts";
+import { heldOf, talkMessages, talkThreads } from "./talk-messages.ts";
+import { talkStretches } from "./topic-summaries.ts";
 
 /** The conversation columns a fragment's scope is read off. */
 type ConversationColumns = {
@@ -92,8 +103,13 @@ export function createPostgresSummaryFoldContexts(
 export function createPostgresTopicTurnContexts(
   db: Database,
   sharingNow: Parameters<typeof topicTurnContexts>[1],
+  postTexts?: Parameters<typeof topicTurnContexts>[2],
 ): TopicTurnContexts {
-  return topicTurnContexts(createPostgresContextFragmentSource(db), sharingNow);
+  return topicTurnContexts(
+    createPostgresContextFragmentSource(db),
+    sharingNow,
+    postTexts,
+  );
 }
 
 export function createPostgresContextFragmentSource(
@@ -175,6 +191,26 @@ export function createPostgresContextFragmentSource(
             WHERE t.id = ${ref.topicId}::uuid AND ct.conversation_id = c.id
               -- A turn that decided nothing left its thread a notice instead.
               AND ct.state = 'decided' AND ${POSTS_OF_TURN}
+          ), (
+            -- A talk goes on from a summary that names none of its messages:
+            -- any of its DM's deleted since may be in what it was told.
+            SELECT max(d.marked_at)
+            FROM conversation_topics t
+            JOIN deleted_sources d ON d.workspace_id = t.workspace_id
+              AND d.team_id = t.slack_team_id
+              AND d.channel_id = t.slack_channel_id
+            WHERE t.conversation_id = c.id AND EXISTS (
+              SELECT 1 FROM conversation_topics f
+              WHERE f.id = ${ref.topicId}::uuid AND f.floor
+                AND f.conversation_id = c.id)
+          ), (
+            -- Nor does it go on knowing of a thread an owner hid since.
+            SELECT max(${topicHiddenAt(sql`t.id`)})
+            FROM conversation_topics t
+            WHERE t.conversation_id = c.id AND NOT t.floor AND EXISTS (
+              SELECT 1 FROM conversation_topics f
+              WHERE f.id = ${ref.topicId}::uuid AND f.floor
+                AND f.conversation_id = c.id)
           )) AS records_deleted_at
           FROM conversations c
           WHERE c.id = ${ref.conversationId}::uuid
@@ -207,7 +243,7 @@ export function createPostgresContextFragmentSource(
 
     read(
       key: ConversationKey,
-      options?: { topicId?: ConversationTopicId },
+      options?: { topicId?: ConversationTopicId; turnId?: ConversationTurnId },
     ): Promise<ContextRead> {
       return db.transaction(async (tx) => {
         const [conversation] = rowsOf<ConversationColumns & { id: string }>(
@@ -225,6 +261,22 @@ export function createPostgresContextFragmentSource(
         if (conversation === undefined) return { fragments: [], unreadable: 0 };
         const fragments: ContextFragment[] = [];
         let summaryVersion: number | undefined;
+
+        if (
+          conversation.person_user_id !== null &&
+          options?.topicId !== undefined &&
+          (await isFloor(tx, conversation.id, options.topicId))
+        ) {
+          return talkRead(
+            tx,
+            {
+              ...conversation,
+              personUserId: conversation.person_user_id,
+            },
+            options.topicId,
+            options.turnId,
+          );
+        }
 
         // Every agent of the channel reads its one summary.
         if (conversation.kind === "channel") {
@@ -325,11 +377,12 @@ export function createPostgresContextFragmentSource(
             ConversationColumns & {
               turn_id: ConversationTurnId;
               sources: unknown;
+              told: unknown;
               ended_at: Date | string;
             }
           >(
             await tx.execute(sql`
-              SELECT ct.id AS turn_id, ct.sources, ct.ended_at,
+              SELECT ct.id AS turn_id, ct.sources, ct.told, ct.ended_at,
                 ${conversationColumns("c")}
               FROM conversation_turns ct
               JOIN conversations c ON c.id = ct.conversation_id
@@ -358,6 +411,7 @@ export function createPostgresContextFragmentSource(
               turnId: row.turn_id,
               answer: answer.text,
               posted: answer.posted,
+              held: heldOf(row.told),
               endedAt: new Date(row.ended_at),
             });
           }
@@ -485,29 +539,156 @@ export function createPostgresContextFragmentSource(
   };
 }
 
+async function isFloor(
+  tx: Database,
+  conversationId: string,
+  topicId: ConversationTopicId,
+): Promise<boolean> {
+  return (
+    rowsOf(
+      await tx.execute(sql`
+        SELECT 1 FROM conversation_topics tp
+        WHERE tp.id = ${topicId}::uuid AND tp.floor
+          AND tp.conversation_id = ${conversationId}::uuid`),
+    ).length > 0
+  );
+}
+
+/** What a DM's own talk is gone on with from, for its person alone. */
+async function talkRead(
+  tx: Database,
+  conversation: ConversationColumns & { id: string; personUserId: string },
+  topicId: ConversationTopicId,
+  before: ConversationTurnId | undefined,
+): Promise<ContextRead> {
+  const scope = scopeOfRow(conversation);
+  // The messages first: one summed up meanwhile is then told twice, not lost.
+  const messages = await talkMessages(
+    tx,
+    { floorTopicId: topicId },
+    {
+      limit: TALK_RECENT_MESSAGES,
+      newest: true,
+      ...(before === undefined ? {} : { before }),
+    },
+  );
+  const stretches = await talkStretches(tx, topicId);
+  const threads = await talkThreads(tx, conversation, TALK_THREADS_TOLD);
+  const { workspace_id: workspaceId } = conversation;
+  // Every mark lock at once, in their one order: the two below take no other.
+  await deletedAmong(tx, workspaceId, [
+    ...messages.flatMap(talkMessageSources),
+    ...threads.flatMap(({ sources }) => sources),
+  ]);
+  const keptMessages = await messagesNotDeleted(tx, workspaceId, messages);
+  const keptThreads = await withoutDeletedSources(tx, workspaceId, threads);
+  return {
+    // No sources of its own: a mark of any message it sums up removes it.
+    fragments: [
+      ...stretches.map(
+        (stretch): ContextFragment => ({
+          kind: "talk_summary",
+          scope,
+          sources: [],
+          stretch,
+        }),
+      ),
+      ...keptThreads.map(
+        (thread): ContextFragment => ({
+          kind: "talk_thread",
+          scope,
+          sources:
+            thread.result === null ? thread.titleSources : thread.sources,
+          thread,
+        }),
+      ),
+      ...keptMessages.map(
+        (message): ContextFragment => ({
+          kind: "talk_message",
+          scope,
+          sources: talkMessageSources(message),
+          message,
+        }),
+      ),
+    ],
+    unreadable:
+      messages.length -
+      keptMessages.length +
+      threads.length -
+      keptThreads.length,
+  };
+}
+
+/**
+ * The messages none of whose sources Slack deleted. An answer that read one
+ * deleted since goes alone: what the person wrote did not come from it.
+ */
+async function messagesNotDeleted(
+  tx: Database,
+  workspaceId: string,
+  messages: readonly TalkMessage[],
+): Promise<TalkMessage[]> {
+  const withSources = (message: TalkMessage) => ({
+    message,
+    sources: talkMessageSources(message),
+  });
+  const told = messages.map(withSources);
+  const kept = await withoutDeletedSources(tx, workspaceId, told);
+  const left = told.map((each) =>
+    kept.includes(each) ? each : withSources({ ...each.message, answer: null }),
+  );
+  return (await withoutDeletedSources(tx, workspaceId, left)).map(
+    ({ message }) => message,
+  );
+}
+
+/** What a DM's record holds, for the DM's own turns. */
+export function createPostgresTalkRecordStore(db: Database): TalkRecordStore {
+  return {
+    page({ workspaceId, conversationId, turnId, limit, ...at }) {
+      return db.transaction(async (tx) => {
+        const messages = await talkMessages(
+          tx,
+          { conversationId },
+          { limit: limit + 1, newest: true, before: turnId, ...at },
+        );
+        // Oldest first: the one past the limit is the first.
+        const asked = messages.slice(-limit);
+        return {
+          messages: await messagesNotDeleted(tx, workspaceId, asked),
+          olderThan: messages.length > limit ? (asked[0]?.id ?? null) : null,
+        };
+      });
+    },
+  };
+}
+
 /**
  * Drops each fragment with a source Slack deleted. The first call takes every
  * source's mark lock, in the one order lockedDeletedSource keeps, and finds
  * whether any is deleted at all; only then is each fragment judged, under locks
  * this transaction already holds.
  */
-async function withoutDeletedSources(
+async function withoutDeletedSources<T extends { sources: SourceKey[] }>(
   tx: Database,
   workspaceId: string,
-  fragments: ContextFragment[],
-): Promise<ContextFragment[]> {
-  const judge = (direct: SourceKey[]) =>
-    lockedDeletedSource(tx, {
-      workspaceId,
-      sessionId: null,
-      sources: storedSourceSet({ direct, inherited: [], overflow: false }),
-      throughTurn: null,
-    });
+  fragments: T[],
+): Promise<T[]> {
   const all = fragments.flatMap((fragment) => fragment.sources);
-  if ((await judge(all)) === null) return fragments;
-  const kept: ContextFragment[] = [];
+  if ((await deletedAmong(tx, workspaceId, all)) === null) return fragments;
+  const kept: T[] = [];
   for (const fragment of fragments) {
-    if ((await judge(fragment.sources)) === null) kept.push(fragment);
+    if ((await deletedAmong(tx, workspaceId, fragment.sources)) === null) {
+      kept.push(fragment);
+    }
   }
   return kept;
 }
+
+const deletedAmong = (tx: Database, workspaceId: string, direct: SourceKey[]) =>
+  lockedDeletedSource(tx, {
+    workspaceId,
+    sessionId: null,
+    sources: storedSourceSet({ direct, inherited: [], overflow: false }),
+    throughTurn: null,
+  });

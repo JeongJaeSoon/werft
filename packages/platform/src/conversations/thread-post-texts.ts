@@ -1,4 +1,7 @@
-import { CONVERSATION_THREAD_READ_MESSAGE_LIMIT } from "@werft-ai/contracts";
+import {
+  CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
+  isChannelThread,
+} from "@werft-ai/contracts";
 import type {
   ConversationThreadRead,
   ConversationThreadReader,
@@ -242,7 +245,12 @@ function postTextsOver(
       ...range,
       texts,
       withheld,
-      reached,
+      // A whole channel's pages go back from the newest: until the last, a
+      // post not come yet may be older.
+      reached:
+        isChannelThread(input.thread.ts) && cursor !== undefined
+          ? null
+          : reached,
       ended: cursor === undefined,
     };
   }

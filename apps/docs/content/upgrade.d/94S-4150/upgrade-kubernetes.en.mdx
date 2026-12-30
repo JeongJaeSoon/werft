@@ -1,0 +1,3 @@
+### Release that downloads old file contents of large repositories later [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
+
+From the release after `vPREVIOUS`, a new session on a repository that GitHub says is 200 MB or larger starts with the commit history and the current files only, and the contents of old files are downloaded when a command reads them. There is nothing to set and no database migration. You can roll back to `vPREVIOUS`, but it may be unable to save a session on a large repository that was never saved before. For what to do before you roll back, see [this release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스).

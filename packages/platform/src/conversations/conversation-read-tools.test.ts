@@ -152,6 +152,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     added: [] as SourceKey[][],
     written: [] as unknown[],
     marked: [] as string[],
+    /** The turns taken to have held the agent's notes of a DM. */
+    notes: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
     outsiderAsks: [] as unknown[],
@@ -201,6 +203,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.marked.push(turnId);
       if (state.marks instanceof Error) throw state.marks;
       return state.marks;
+    },
+    async markNotesRead(turnId) {
+      seen.notes.push(turnId);
     },
     async withheldAmong(_workspaceId, places) {
       return places.filter((place) => state.deleted.has(place.ts));
@@ -688,6 +693,8 @@ describe("createConversationReadTools", () => {
     );
     await dm.call("read_thread");
     expect(dm.seen.threadDms).toEqual([true]);
+    // [보안] What it read there may have come from the agent's notes.
+    expect(dm.seen.notes).toHaveLength(1);
     const channel = setup(
       turnOf({ thread: { teamId: "T1", channelId: "D1", ts: "100.0" } }),
     );
@@ -1604,7 +1611,7 @@ describe("the decision tools as the control host answers them", () => {
     expect(await setup().decide(spawn)).toEqual({ outcome: "accepted" });
   });
 
-  test("a web turn may answer, stay quiet or start a task, and is refused a hand-off", async () => {
+  test("a web turn may answer, stay quiet, open a task or hand one on, and nothing a DM's turn may not", async () => {
     const web = () =>
       turnOf({
         installationId: null,
@@ -1613,14 +1620,15 @@ describe("the decision tools as the control host answers them", () => {
     for (const decision of ALL) {
       const s = setup(web());
       s.state.tasks = [task(taskId)];
-      const allowed = decision.tool !== "route_to_task";
-      expect(await s.decide(decision)).toEqual(
-        allowed
-          ? { outcome: "accepted" }
-          : { outcome: "refused", reason: "tool_not_allowed" },
-      );
-      expect(s.seen.decisions).toHaveLength(allowed ? 1 : 0);
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toHaveLength(1);
     }
+    const proposing = setup(web());
+    expect(await proposing.decide(PROPOSAL)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(proposing.seen.decisions).toEqual([]);
     // An operator's turn has no installation either, and keeps all four.
     for (const decision of ALL) {
       const s = setup(

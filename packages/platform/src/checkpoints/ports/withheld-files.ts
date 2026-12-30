@@ -11,9 +11,11 @@ export interface WithheldFiles {
    * checkpoints name are left out; empty when none is.
    */
   readonly unnamed: readonly FilesWithheld[];
+  /** Why the files that came with the turn's message are; null when not. */
+  message(sequence: number): FilesWithheld | null;
   /**
-   * Why the files that came with the turn, or that it handed over, are, and
-   * what its tools were called with; null when they are not.
+   * Why the files the turn handed over are, and what its tools were called
+   * with; null when they are not.
    */
   turn(sequence: number): FilesWithheld | null;
   /**
