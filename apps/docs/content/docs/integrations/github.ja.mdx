@@ -27,11 +27,23 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **PR のマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
+**Dependabot アラートの読み取り** にはスイッチがなく、作成用 App に `vulnerability_alerts: read`（GitHub の画面での名前は **Dependabot alerts**）があればオンになる。Dependabot が見つけた脆弱性を[パッケージセキュリティ](#dependabot-alerts)の画面に一緒に表示するためだけに使い、なくてもほかの機能はそのまま動く。
+
 各機能は 2 か所の両方がオンのときだけ動く。ワークスペース全体はオーナーが **アプリ連携 > GitHub** で、エージェントごとはエージェント管理者かオーナーがエージェントの **GitHub** 画面で切り替える。ワークスペースでオフの機能はエージェントの GitHub 画面ではオンにできず、その理由とオンにする場所がスイッチの横に表示される。オフにすると次の呼び出しから、オンにすると同じ会話の次のメッセージから適用され、セッションはそのまま続く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。エージェントは、このエージェントではできないことと、オンにする場所を答えるよう指示されている。
 
 **PR のマージ** がオンのエージェントは、人がその会話で頼んだ PR をマージする。ほかの人やほかのセッションが開いた PR も対象である。GitHub の ruleset は回避しない（`bypass_rules: false`）。マージの方式は GitHub のリポジトリ設定に従う。指定がなければ squash、squash がオフなら merge commit、それもオフなら rebase を使う。どの方式でマージしたかは、ツールの答えと receipt に残る。[シークレットの検査](#secret-check)の設定ファイルを変える PR はマージしない。
 
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできない。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守る。
+
+### Dependabot アラート [#dependabot-alerts]
+
+サーバーは Dependabot アラートを読み、[パッケージセキュリティの更新一覧](/run-server/self-hosting/explanation/isolation#vulnerable-packages)にまとめる。コンソールから新しく作る App にはこの権限が入っている。すでに使っている App には次のように追加する。
+
+1. 作成用 App の GitHub 設定で **Permissions & events → Repository permissions → Dependabot alerts** を `Read-only` に変えて保存する。パッケージセキュリティ画面の **GitHub で権限を追加** がこの画面を開く。
+2. App をインストールした組織やアカウントのオーナーが、GitHub で新しい権限を承認する。承認するまで、パッケージセキュリティ画面に「承認待ち」と表示される。
+3. リポジトリの **Settings → Advanced Security** で Dependabot alerts がオンになっているかを確認する。オフのリポジトリには読むアラートがない。
+
+権限は読み取りだけである。Werft はアラートを閉じたり変更したりしない。
 
 ### 既定ブランチの保護 [#default-branch-protection]
 
