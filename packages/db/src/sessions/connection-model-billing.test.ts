@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole } from "@werft-ai/contracts";
+import { CONNECTION_MODELS_MAX, scopesForRole } from "@werft-ai/contracts";
 import {
   admitsReservations,
   type BudgetChoice,
   callerFor,
   chargeSettledUsage,
+  type ListChange,
   PRICE_VERSION,
   type ProviderUsage,
   parseSettingsDocument,
@@ -144,7 +145,11 @@ async function made(
     }),
   ).toMatchObject({ outcome: "done" });
   expect(
-    await store().setConnectionModels(id, { models: connection.models }, owner),
+    await store().setConnectionModels(
+      id,
+      { add: connection.models, remove: [] },
+      owner,
+    ),
   ).toMatchObject({ outcome: "done" });
 }
 
@@ -507,15 +512,66 @@ describe("no write makes a priced model cost nothing without the warning and a r
     expect(
       await store().setConnectionModels(
         "lite-old",
-        { models: [UNLISTED, "claude-sonnet-5"] },
+        { add: ["claude-sonnet-5"], remove: [] },
         owner,
       ),
     ).toMatchObject({ outcome: "done", zeroedModels: ["claude-sonnet-5"] });
     expect((await receiptsOf("set_connection_models")).at(-1)?.result).toEqual({
       connection_id: "lite-old",
-      models: [UNLISTED, "claude-sonnet-5"],
+      added: ["claude-sonnet-5"],
+      removed: [],
       zeroed_models: ["claude-sonnet-5"],
     });
+  });
+
+  test("two people's changes of one connection's models both stay", async () => {
+    await made("lite-two", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["model-a", "model-b"],
+    });
+    const send = (change: ListChange) =>
+      store().setConnectionModels("lite-two", change, owner);
+    const listed = async () =>
+      (await store().listRows("connection")).find(
+        (row) => row.id === "lite-two",
+      )?.models;
+    expect(await send({ add: ["model-c"], remove: [] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await send({ add: [], remove: ["model-a"] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await listed()).toEqual(["model-b", "model-c"]);
+    // A whole list says what it wants, not what it saw.
+    expect(await send({ whole: ["model-a", "model-b"] })).toEqual({
+      outcome: "conflict",
+      reason: "list_changed",
+    });
+    expect(await send({ whole: ["model-c", "model-b"] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await listed()).toEqual(["model-b", "model-c"]);
+  });
+
+  test("a connection's models stay within the most it lists", async () => {
+    await made("lite-full", {
+      endpoint: RELAY,
+      network: "private",
+      models: Array.from(
+        { length: CONNECTION_MODELS_MAX },
+        (_, index) => `model-${index}`,
+      ),
+    });
+    const send = (change: ListChange) =>
+      store().setConnectionModels("lite-full", change, owner);
+    expect(await send({ add: ["one-more"], remove: [] })).toEqual({
+      outcome: "conflict",
+      reason: "too_many_models",
+    });
+    expect(
+      await send({ add: ["one-more"], remove: ["model-0"] }),
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("an imported connection made billing: none that lists a priced model", async () => {
@@ -1052,7 +1108,7 @@ test("an export names a model's setting and an import of it reads back the same"
   // A setting of a model taken off the list stays on the row, unexported.
   await store().setConnectionModels(
     "lite-internal",
-    { models: ["claude-opus-5"] },
+    { add: ["claude-opus-5"], remove: ["claude-sonnet-5"] },
     owner,
   );
   expect((await exportedEntries(db)).entries).not.toHaveProperty(

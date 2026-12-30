@@ -2,6 +2,7 @@ import type { ModelRates, UserId } from "@werft-ai/contracts";
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
 import type { ConnectionNetwork } from "../../catalog/index.ts";
 import type { ModelBilling } from "../../limits/index.ts";
+import type { ListChange } from "../../list-change.ts";
 import type {
   SettingsEntries,
   SettingsImportAdd,
@@ -130,11 +131,12 @@ export interface SettingsDocumentStore {
   /**
    * The models an agent may name on the connection. Beside the definition,
    * never in it: the list changes over a connection's life where what it
-   * points at does not. A disabled connection is refused.
+   * points at does not. A disabled connection is refused. The receipt says
+   * what the change added and removed.
    */
   setConnectionModels(
     id: string,
-    models: { models: readonly string[] },
+    change: ListChange,
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
   /**
@@ -231,6 +233,8 @@ export type SettingsConsoleResult =
        * `kind_unsupported`: the locked connection is of a kind this build
        * no longer runs, as an older replica may still write; it may only be
        * disabled.
+       * `list_changed`: a whole list that is not the stored one.
+       * `too_many_models`: the changed list is over `CONNECTION_MODELS_MAX`.
        */
       reason:
         | "already_exists"
@@ -240,5 +244,7 @@ export type SettingsConsoleResult =
         | "definition_active"
         | "needs_value"
         | "kind_unsupported"
-        | "model_not_listed";
+        | "model_not_listed"
+        | "list_changed"
+        | "too_many_models";
     };

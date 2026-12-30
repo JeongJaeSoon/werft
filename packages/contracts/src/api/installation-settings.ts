@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { connectionKindSchema } from "../shared/provider-kind.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
 import { settingsPlanSchema } from "./settings-transfer.ts";
 
 const entries = z.record(z.string().min(1), z.record(z.string(), z.unknown()));
@@ -338,12 +339,32 @@ export const setSettingsCredentialRequestSchema = z
   .object({ value: credentialValue })
   .strict();
 
-/** PUT /v1/settings/connections/{id}/models: the whole list, replaced. */
+/** The most models one connection lists. */
+export const CONNECTION_MODELS_MAX = 64;
+
+const connectionModelNamesSchema = z
+  .array(z.string().trim().min(1).max(128))
+  .max(CONNECTION_MODELS_MAX)
+  .optional();
+
 export const setConnectionModelsRequestSchema = z
   .object({
-    models: z.array(z.string().trim().min(1).max(128)).max(64),
+    add_models: connectionModelNamesSchema,
+    remove_models: connectionModelNamesSchema,
+    models: connectionModelNamesSchema.meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("models", "add_models", "remove_models"),
+    LIST_OR_CHANGE,
+  );
+export type SetConnectionModelsRequest = z.infer<
+  typeof setConnectionModelsRequestSchema
+>;
 
 /**
  * POST /v1/installation/settings/connections/{id}/model-billing: one model's charge.

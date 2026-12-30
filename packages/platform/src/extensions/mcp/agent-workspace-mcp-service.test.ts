@@ -88,14 +88,17 @@ describe("the agent workspace MCP service", () => {
     ).toBe("FORBIDDEN:web_session_required:");
     expect(puts).toHaveLength(0);
     await service.put(owner("web"), AGENT, {
+      add_server_ids: [SERVER.toUpperCase()],
+    });
+    await service.put(owner("web"), AGENT, {
       server_ids: [SERVER.toUpperCase()],
+      seen_server_ids: [SERVER.toUpperCase()],
     });
-    expect(puts[0]).toMatchObject({
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      serverIds: [SERVER],
-      userId: USER,
-    });
+    const by = { workspaceId: WORKSPACE, agentId: AGENT, userId: USER };
+    expect(puts).toMatchObject([
+      { ...by, change: { add: [SERVER], remove: [] } },
+      { ...by, change: { whole: [SERVER] }, seenServerIds: [SERVER] },
+    ]);
   });
 
   test("each store refusal maps to its error", async () => {
@@ -104,6 +107,7 @@ describe("the agent workspace MCP service", () => {
         { outcome: "server_unknown", at: 2 },
         "BAD_REQUEST:server_unknown:server_ids.2",
       ],
+      [{ outcome: "list_changed" }, "REVISION_CONFLICT:list_changed:"],
       [{ outcome: "not_found" }, "NOT_FOUND::"],
       [{ outcome: "actor_inactive" }, "FORBIDDEN::"],
       [{ outcome: "outranked" }, "FORBIDDEN:role:"],
