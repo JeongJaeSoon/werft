@@ -30,6 +30,7 @@ export {
   type AgentWhere,
   type AgentWho,
   agentMenuOf,
+  agentWhereOf,
 };
 
 export type AgentError = {

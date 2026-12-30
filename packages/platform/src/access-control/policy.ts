@@ -31,7 +31,6 @@ import {
   AGENT_READ_ACTIONS,
   authorityScopes,
   CONVERSATION_ACTIONS,
-  MEMBERS_ONLY_ACTIONS,
   type Needs,
   namesChange,
   needsOf,
@@ -52,6 +51,7 @@ import {
 } from "./channel-ceiling.ts";
 import { createChannelDoors, holds, same, viewerOf } from "./channel-doors.ts";
 import {
+  closedToOutsiders,
   createOutsiderStanding,
   type GuestStanding,
   type OutsiderStanding,
@@ -1043,15 +1043,8 @@ export function createAuthorizationPolicy(
       ) {
         return ["role", scopes];
       }
-      if (MEMBERS_ONLY_ACTIONS.has(action)) {
-        const who = await outsiderOf(reading, surface);
-        if (
-          who.guest?.reason === "guest_disabled" ||
-          who.externalUserId !== undefined
-        ) {
-          return ["role", scopes];
-        }
-      }
+      const standing = () => outsiderOf(reading, surface);
+      if (await closedToOutsiders(action, standing)) return ["role", scopes];
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];
     } else if (

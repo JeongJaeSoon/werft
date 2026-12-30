@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
@@ -13,11 +14,14 @@ import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { uuidIn } from "./conversation-visibility.ts";
 import { agentUsable } from "./relations.ts";
-import { sessionShownTo } from "./session-shares.ts";
+import {
+  createPostgresSessionShareStore,
+  sessionShownTo,
+} from "./session-shares.ts";
 import { sessionShownToPerson } from "./session-shown-to-person.ts";
 
-// One rule in two forms: of a viewer read before, and of a person a statement
-// reads. Every place, share and person, each asked of both, of an agent's own
+// One rule in two forms: of a viewer read before, asked of one statement and of
+// many sessions together, and of a person a statement reads. Every place, share and person, each asked of both, of an agent's own
 // work and of work another agent handed it.
 
 const ws = randomUUID();
@@ -202,6 +206,8 @@ test("[보안] a person a statement reads is shown just what they are shown as a
         ids.push(id);
         named.set(id, `${how}, ${place}, ${share}`);
       }
+  // `visibleTo` leaves hidden ones to whoever asks it.
+  const notHidden = ids.filter((id) => !named.get(id)?.startsWith("hidden"));
   const asViewer = async (
     userId: string,
     agentIds: string[],
@@ -257,8 +263,33 @@ test("[보안] a person a statement reads is shown just what they are shown as a
         );
         if (use?.usable) agentIds.push(id);
       }
+      const shares = createPostgresSessionShareStore(oneRead(db));
+      const together = new Map(
+        await Promise.all(
+          Object.entries(PRESENT).map(async ([present, privateChannels]) => {
+            const seen = await Promise.all(
+              notHidden.map((id) =>
+                shares.visibleTo(ws, id, {
+                  userId,
+                  apiKeyId: null,
+                  agentIds,
+                  privateChannels,
+                }),
+              ),
+            );
+            const names = notHidden.filter((_, at) => seen[at]);
+            return [present, names.map((id) => named.get(id))] as const;
+          }),
+        ),
+      );
       for (const [present, privateChannels] of Object.entries(PRESENT)) {
         const viewed = await asViewer(userId, agentIds, privateChannels);
+        expect({
+          who,
+          closed,
+          present,
+          shown: together.get(present)?.sort(),
+        }).toEqual({ who, closed, present, shown: [...viewed].sort() });
         expect({
           who,
           closed,
