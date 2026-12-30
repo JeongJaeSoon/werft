@@ -17,6 +17,7 @@ describe("slackSessionStatus", () => {
     needs_input: ["suspended", "active"],
     needs_look: ["active", "active"],
     cut_off: ["active", "active"],
+    background: ["active", "active"],
     idle: ["active", "active"],
     queued: ["processing", "active"],
     running: ["processing", "active"],

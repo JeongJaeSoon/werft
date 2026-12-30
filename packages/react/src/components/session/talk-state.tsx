@@ -15,6 +15,7 @@ const DOING: Record<SessionState, CharacterState> = {
   needs_input: "wait",
   needs_look: "stuck",
   cut_off: "stuck",
+  background: "work",
   idle: "done",
   queued: "wait",
   running: "work",

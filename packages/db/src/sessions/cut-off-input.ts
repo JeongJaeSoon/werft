@@ -11,6 +11,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   isNotNull,
   lt,
   lte,
@@ -20,7 +21,14 @@ import {
 } from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
-import { attempts, events, sessionEndings, turns } from "../schema.ts";
+import {
+  attempts,
+  controlIntents,
+  events,
+  receipts,
+  sessionEndings,
+  turns,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
@@ -109,10 +117,32 @@ export const OUTSIDE_UNKNOWN_LINE =
 /** The line between a cut-off turn's input and the turn's own. */
 export const NEW_REQUEST_LINE = "The new request:";
 
+type StoppedBackground = {
+  commands: readonly string[];
+  byPerson: boolean;
+  /** Whether it is known to have stopped. */
+  seen: boolean;
+};
+
 /**
- * The line a turn's input starts with when the background work the session had
- * left running was stopped before it: by an idle worker, or with a turn a
- * person stopped. Command names only.
+ * The line a turn's input starts with when a person had the background work the
+ * session left running stopped; not `seen` to stop, it may run still.
+ */
+export function backgroundStoppedByPersonLine(
+  commands: readonly string[],
+  seen = true,
+): string {
+  const named = commands.length === 0 ? "" : `: ${commands.join(", ")}`;
+  const work =
+    "the background work this session had left running after your last turn";
+  return seen
+    ? `A person stopped ${work}${named}. Do not start it again unless the new request asks for it. If you say why it stopped, say that a person stopped it.`
+    : `A person asked to stop ${work}, and whether it stopped is not known. Look whether it still runs, and stop it if it does, unless the new request says otherwise. If you say why, say that a person asked for it.`;
+}
+
+/**
+ * The same when no person asked for it: an idle worker stopped the work.
+ * Command names only.
  */
 export function stoppedBackgroundLine(
   commands: readonly string[],
@@ -370,9 +400,15 @@ export async function deliveredTurnInput(
     ...quotedUnder(leftTrace),
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
+    // Ahead of the new worker's line, which else reads as why it is gone.
+    ...(stopped?.byPerson
+      ? [backgroundStoppedByPersonLine(stopped.commands, stopped.seen || moved)]
+      : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
-    ...(stopped === null ? [] : [stoppedBackgroundLine(stopped, moved)]),
+    ...(stopped === null || stopped.byPerson
+      ? []
+      : [stoppedBackgroundLine(stopped.commands, moved)]),
   ];
   return {
     message: [...lines, message].join("\n\n"),
@@ -796,17 +832,20 @@ async function lostWakeups(
 }
 
 /**
- * The commands an idle worker stopped after the last turn before this one
- * that was neither cut off nor cancelled, or null: the engine restored for
- * this turn would otherwise go on as if they were still running. Read from
- * the stored notice, so every delivery of the turn says the same.
+ * What became of the background work of the last turn before this one that was
+ * neither cut off nor cancelled, or null where nothing stopped it: the engine
+ * would otherwise go on as if it were still running.
  */
 async function stoppedBackground(
   tx: Database,
   turn: DeliveredTurn,
-): Promise<string[] | null> {
+): Promise<StoppedBackground | null> {
   const [before] = await tx
-    .select({ id: turns.id, attemptId: turns.attemptId })
+    .select({
+      id: turns.id,
+      attemptId: turns.attemptId,
+      endedAt: turns.endedAt,
+    })
     .from(turns)
     .where(
       and(
@@ -858,9 +897,30 @@ async function stoppedBackground(
     )
     .orderBy(desc(recent.sequence))
     .limit(1);
-  return notice === undefined
-    ? null
-    : stoppedBackgroundCommands(notice.payload);
+  const commands =
+    notice === undefined ? null : stoppedBackgroundCommands(notice.payload);
+  const asked = await tx
+    .select({ status: receipts.status })
+    .from(controlIntents)
+    .innerJoin(receipts, eq(receipts.id, controlIntents.receiptId))
+    .where(
+      and(
+        eq(controlIntents.targetTurnId, before.id),
+        eq(controlIntents.kind, "interrupt"),
+        sql`${receipts.result} ->> 'no_op' IS DISTINCT FROM 'true'`,
+        // With no notice, one of the turn itself says nothing of other work.
+        commands === null && before.endedAt !== null
+          ? gte(controlIntents.issuedAt, before.endedAt)
+          : undefined,
+      ),
+    );
+  if (commands === null && asked.length === 0) return null;
+  return {
+    commands: commands ?? [],
+    byPerson: asked.length > 0,
+    seen:
+      commands !== null || asked.some(({ status }) => status === "succeeded"),
+  };
 }
 
 /**

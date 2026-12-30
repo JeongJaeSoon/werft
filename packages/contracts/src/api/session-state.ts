@@ -18,6 +18,7 @@ export const SESSION_STATE_VALUES = [
   "needs_input",
   "needs_look",
   "cut_off",
+  "background",
   "idle",
   "queued",
   "running",
@@ -27,7 +28,14 @@ export type SessionState = (typeof SESSION_STATE_VALUES)[number];
 /** The tabs a list files its sessions under: every state is under one. */
 export const SESSION_TAB_STATES = {
   needs_input: ["needs_approval", "needs_input"],
-  running: ["ending", "stopping", "resuming", "queued", "running"],
+  running: [
+    "ending",
+    "stopping",
+    "resuming",
+    "background",
+    "queued",
+    "running",
+  ],
   idle: ["stopped", "cut_off", "idle"],
   needs_look: ["needs_look"],
   ended: ["ended"],
@@ -66,6 +74,7 @@ export const SESSION_STATE_WORDS: Readonly<
     needs_input: "답변 대기",
     needs_look: "확인 필요",
     cut_off: "끊김",
+    background: "배경 작업 중",
     idle: "쉬는 중",
     queued: "대기 중",
     running: "진행 중",
@@ -80,6 +89,7 @@ export const SESSION_STATE_WORDS: Readonly<
     needs_input: "Waiting for an answer",
     needs_look: "Needs a look",
     cut_off: "Cut off",
+    background: "Working in the background",
     idle: "Idle",
     queued: "Queued",
     running: "In progress",
@@ -94,6 +104,7 @@ export const SESSION_STATE_WORDS: Readonly<
     needs_input: "回答待ち",
     needs_look: "要確認",
     cut_off: "中断",
+    background: "バックグラウンド作業中",
     idle: "待機中",
     queued: "開始待ち",
     running: "進行中",
@@ -143,6 +154,8 @@ export type SessionStateFacts = Pick<
      * Left out, its status says so, but of one an older release stopped.
      */
     readonly waits_at_save?: boolean;
+    /** What still runs behind its last turn, while none is open. */
+    readonly background_work?: object | null | undefined;
   };
 
 // The states the admission says by itself, before anything else is asked.
@@ -185,7 +198,9 @@ export function sessionStateOf(session: SessionStateFacts): SessionState {
   if (admission === "recovery_required")
     return (session.waits_at_save ?? status === "idle") ? "idle" : "needs_look";
   if (status === "failed") return "needs_look";
-  return status === "idle" && session.last_turn_cut_off ? "cut_off" : status;
+  if (status !== "idle") return status;
+  if (session.last_turn_cut_off) return "cut_off";
+  return session.background_work ? "background" : "idle";
 }
 
 /** Why it is at `state`, where the word alone does not say. */

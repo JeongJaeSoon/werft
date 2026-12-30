@@ -31,6 +31,8 @@ const SHOWN_AS: Readonly<Record<SessionState, SlackThreadStatus>> = {
   stopped: "active",
   needs_look: "active",
   cut_off: "active",
+  // The answer is out, so nobody in the thread waits for one.
+  background: "active",
   idle: "active",
 };
 

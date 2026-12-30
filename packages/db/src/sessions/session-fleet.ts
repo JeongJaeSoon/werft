@@ -31,6 +31,7 @@ import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
+import { worksInBackground } from "./background-stop.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
@@ -165,22 +166,30 @@ export const lastTurnCutOff = (
       ? LAST_TURN_CUT_OFF
       : not(LAST_TURN_CUT_OFF);
 
-/** Of the sessions `ids`, those cut off and those that rest at their last save. */
-export async function cutShortSessions(
+/**
+ * Of the sessions `ids`, those cut off, those that rest at their last save,
+ * and those with work running behind their last turn.
+ */
+export async function restingSessions(
   db: Database,
   ids: string[],
-): Promise<Record<"cutOff" | "atSave", Set<string>>> {
+): Promise<Record<"cutOff" | "atSave" | "behind", Set<string>>> {
   const rows = await db
     .select({
       id: sessions.id,
       cutOff: LAST_TURN_CUT_OFF,
       atSave: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}`,
+      behind: worksInBackground(sessionAlias("sessions")),
     })
     .from(sessions)
     .where(inArray(sessions.id, ids));
-  const those = (is: "cutOff" | "atSave") =>
+  const those = (is: "cutOff" | "atSave" | "behind") =>
     new Set(rows.filter((row) => row[is]).map(({ id }) => id));
-  return { cutOff: those("cutOff"), atSave: those("atSave") };
+  return {
+    cutOff: those("cutOff"),
+    atSave: those("atSave"),
+    behind: those("behind"),
+  };
 }
 
 /**

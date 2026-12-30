@@ -55,6 +55,11 @@ export {
   turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
+export {
+  backgroundWork,
+  upInBackground,
+  worksInBackground,
+} from "./background-stop.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {

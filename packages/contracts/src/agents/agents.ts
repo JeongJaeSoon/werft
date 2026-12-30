@@ -475,6 +475,12 @@ export const agentSummarySchema = z
     needs_input_count: z.number().int().nonnegative(),
     running_count: z.number().int().nonnegative(),
     /**
+     * Of the agent's sessions the caller can see, those with no turn open
+     * whose last one left work running. Absent from a server older than the
+     * field.
+     */
+    background_count: z.number().int().nonnegative().optional(),
+    /**
      * Of the agent's sessions the caller can see, those paused on a request
      * the clock parked that no one has answered yet.
      */

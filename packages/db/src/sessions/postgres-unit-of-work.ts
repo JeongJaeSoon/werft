@@ -212,8 +212,8 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import {
-  cutShortSessions,
   lastTurnCutOff,
+  restingSessions,
   sessionFilter,
 } from "./session-fleet.ts";
 import {
@@ -1223,7 +1223,7 @@ export function createPostgresSessionReader(
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
     const turnTimes = await finishedTurnTimes(executor, ids);
-    const { cutOff, atSave } = await cutShortSessions(executor, ids);
+    const { cutOff, atSave, behind } = await restingSessions(executor, ids);
     const merged = await closedByMerge(executor, ids);
     const firstTurnOf = (session: SessionRow) =>
       firstTurns.find((turn) => turn.sessionId === session.id);
@@ -1294,6 +1294,7 @@ export function createPostgresSessionReader(
       const state = sessionStateOf({
         ...stands,
         waits_at_save: atSave.has(row.id),
+        background_work: behind.has(row.id) ? {} : null,
         ending: row.executionId !== null,
       });
       return {

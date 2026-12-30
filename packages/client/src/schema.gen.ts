@@ -13426,6 +13426,7 @@ export interface components {
                 needs_input: number;
                 needs_look: number;
                 cut_off: number;
+                background: number;
                 idle: number;
                 queued: number;
                 running: number;
@@ -13441,6 +13442,7 @@ export interface components {
                 needs_input: number;
                 needs_look: number;
                 cut_off: number;
+                background: number;
                 idle: number;
                 queued: number;
                 running: number;
@@ -13596,10 +13598,10 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
             /**
-             * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.
+             * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.
              * @enum {string}
              */
-            state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+            state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
             /** @description Why it is at `state`, where the state alone does not say: of `ended`, `pr_merged` or `unfinished` (as `closed_unfinished`); of `needs_look`, `turn_failed` or `workspace_unopened`; of `queued`, `waiting_for_slot`. Null otherwise. Absent from a server older than the field. */
             state_reason?: ("pr_merged" | "unfinished" | "workspace_unopened" | "turn_failed" | "waiting_for_slot") | null;
             /** @description While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field. */
@@ -13852,10 +13854,10 @@ export interface components {
              */
             status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
             /**
-             * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.
+             * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.
              * @enum {string}
              */
-            state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+            state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
             /** @description Why it is at `state`, where the state alone does not say: of `ended`, `pr_merged` or `unfinished` (as `closed_unfinished`); of `needs_look`, `turn_failed` or `workspace_unopened`; of `queued`, `waiting_for_slot`. Null otherwise. Absent from a server older than the field. */
             state_reason?: ("pr_merged" | "unfinished" | "workspace_unopened" | "turn_failed" | "waiting_for_slot") | null;
             /** @description While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field. */
@@ -14261,7 +14263,7 @@ export interface components {
                  * @description As the session's own `state`. Absent from a server older than the field.
                  * @enum {string}
                  */
-                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                 /** Format: date-time */
                 created_at: string;
                 revision: number;
@@ -15210,7 +15212,7 @@ export interface components {
                      * @description As the session's own `state`. Absent from a server older than the field.
                      * @enum {string}
                      */
-                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                     /** @description The requests of the session a person can still answer now, as GET /v1/sessions/{id}/pending-requests lists them; empty when none. */
                     open_request_ids: string[];
                 }[];
@@ -16336,7 +16338,7 @@ export interface components {
                  * @description As the session's own `state`. Absent from a server older than the field.
                  * @enum {string}
                  */
-                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                 /** @enum {string} */
                 share_scope: "private" | "people" | "team" | "workspace" | "private_channel";
                 /** @description Frozen when its owner was disabled. */
@@ -16415,7 +16417,7 @@ export interface components {
                     /** @enum {string} */
                     status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                     /** @enum {string} */
-                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                     agent_id: string | null;
                     requested_by_user_id: string | null;
                     waiting_count: number;
@@ -16500,7 +16502,7 @@ export interface components {
                     /** @enum {string} */
                     status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                     /** @enum {string} */
-                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                     agent_id: string | null;
                     requested_by_user_id: string | null;
                     waiting_count: number;
@@ -21275,7 +21277,7 @@ export interface components {
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 /** @enum {string} */
-                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
                 /** Format: date-time */
                 held_since: string;
             }[];
@@ -22654,6 +22656,7 @@ export interface components {
                     managers: (string | null)[];
                     needs_input_count: number;
                     running_count: number;
+                    background_count?: number;
                     parked_wait_count: number;
                     cost_usd?: string;
                     current_task?: {
@@ -29186,10 +29189,15 @@ export interface components {
                     closed_unfinished: boolean;
                     awaiting: ("permission" | "question")[];
                     /**
-                     * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.
+                     * @description What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.
                      * @enum {string}
                      */
-                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "idle" | "queued" | "running";
+                    state?: "ended" | "ending" | "stopping" | "stopped" | "resuming" | "needs_approval" | "needs_input" | "needs_look" | "cut_off" | "background" | "idle" | "queued" | "running";
+                    /** @description What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it. */
+                    background_work?: {
+                        turn_id: string;
+                        stopping: boolean;
+                    } | null;
                 } | null;
                 from_talk: {
                     turn_id: string;

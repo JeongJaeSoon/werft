@@ -1021,7 +1021,7 @@
           "state": {
             "description": "Keeps sessions whose `state` is any of these comma-separated values, for example `needs_approval,needs_input`. Every session has exactly one `state`. A server older than the parameter ignores it.",
             "type": "string",
-            "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running))*$"
+            "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running))*$"
           },
           "relation": {
             "description": "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it); a session one agent opened to hand another its work is not among them. `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `assigned`: a session of an agent the caller administers, directly or through a team.",
@@ -2078,7 +2078,7 @@
           "state": {
             "description": "Keeps sessions whose `state` is any of these comma-separated values, for example `needs_approval,needs_input`. Every session has exactly one `state`. A server older than the parameter ignores it.",
             "type": "string",
-            "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running))*$"
+            "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running))*$"
           },
           "relation": {
             "description": "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it); a session one agent opened to hand another its work is not among them. `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `assigned`: a session of an agent the caller administers, directly or through a team.",
@@ -11128,6 +11128,11 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "background": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "idle": {
                 "type": "integer",
                 "minimum": 0,
@@ -11154,6 +11159,7 @@
               "needs_input",
               "needs_look",
               "cut_off",
+              "background",
               "idle",
               "queued",
               "running"
@@ -11209,6 +11215,11 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "background": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "idle": {
                 "type": "integer",
                 "minimum": 0,
@@ -11235,6 +11246,7 @@
               "needs_input",
               "needs_look",
               "cut_off",
+              "background",
               "idle",
               "queued",
               "running"
@@ -11803,7 +11815,7 @@
             "description": "While `admission_state` is `active`, what the session's turns say: running with one in flight, else queued with one waiting, else failed when the last turn that ran failed, else idle. A turn a person stopped leaves the session idle; how it ended is on the turn. A session whose model left its connection reads failed though input waits. needs_input is derived when read: a running session or turn with at least one pending request a client can still answer (open, unexpired, raised by the attempt that holds the turn), or an idle session whose turn was parked on requests still open (`input_wait.state: parked`). It returns to running as soon as none is left, whether by an answer, the worker settling the request, expiry or the attempt losing the session, with no change to updated_at. The event stream reports both edges as status events: needs_input right after the question that opened the wait, and the status read here once the wait ends — at the answer or settlement that ended it, or within one reconciler pass when nothing was written (expiry, a lost attempt)."
           },
           "state": {
-            "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.",
+            "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
             "type": "string",
             "enum": [
               "ended",
@@ -11815,6 +11827,7 @@
               "needs_input",
               "needs_look",
               "cut_off",
+              "background",
               "idle",
               "queued",
               "running"
@@ -12856,7 +12869,7 @@
             "description": "While `admission_state` is `active`, what the session's turns say: running with one in flight, else queued with one waiting, else failed when the last turn that ran failed, else idle. A turn a person stopped leaves the session idle; how it ended is on the turn. A session whose model left its connection reads failed though input waits. needs_input is derived when read: a running session or turn with at least one pending request a client can still answer (open, unexpired, raised by the attempt that holds the turn), or an idle session whose turn was parked on requests still open (`input_wait.state: parked`). It returns to running as soon as none is left, whether by an answer, the worker settling the request, expiry or the attempt losing the session, with no change to updated_at. The event stream reports both edges as status events: needs_input right after the question that opened the wait, and the status read here once the wait ends — at the answer or settlement that ended it, or within one reconciler pass when nothing was written (expiry, a lost attempt)."
           },
           "state": {
-            "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.",
+            "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
             "type": "string",
             "enum": [
               "ended",
@@ -12868,6 +12881,7 @@
               "needs_input",
               "needs_look",
               "cut_off",
+              "background",
               "idle",
               "queued",
               "running"
@@ -14795,6 +14809,7 @@
                     "needs_input",
                     "needs_look",
                     "cut_off",
+                    "background",
                     "idle",
                     "queued",
                     "running"
@@ -18275,6 +18290,7 @@
                             "needs_input",
                             "needs_look",
                             "cut_off",
+                            "background",
                             "idle",
                             "queued",
                             "running"
@@ -22566,6 +22582,7 @@
                         "needs_input",
                         "needs_look",
                         "cut_off",
+                        "background",
                         "idle",
                         "queued",
                         "running"
@@ -23027,6 +23044,7 @@
                                 "needs_input",
                                 "needs_look",
                                 "cut_off",
+                                "background",
                                 "idle",
                                 "queued",
                                 "running"
@@ -23529,6 +23547,7 @@
                             "needs_input",
                             "needs_look",
                             "cut_off",
+                            "background",
                             "idle",
                             "queued",
                             "running"
@@ -48784,6 +48803,7 @@
                     "needs_input",
                     "needs_look",
                     "cut_off",
+                    "background",
                     "idle",
                     "queued",
                     "running"
@@ -56288,6 +56308,11 @@
                       "maximum": 9007199254740991
                     },
                     "running_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "background_count": {
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -90022,7 +90047,7 @@
                           }
                         },
                         "state": {
-                          "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.",
+                          "description": "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
                           "type": "string",
                           "enum": [
                             "ended",
@@ -90034,9 +90059,35 @@
                             "needs_input",
                             "needs_look",
                             "cut_off",
+                            "background",
                             "idle",
                             "queued",
                             "running"
+                          ]
+                        },
+                        "background_work": {
+                          "description": "What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "turn_id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "stopping": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "turn_id",
+                                "stopping"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         }
                       },
@@ -133340,7 +133391,7 @@
             "schema": {
               "description": "Keeps sessions whose `state` is any of these comma-separated values, for example `needs_approval,needs_input`. Every session has exactly one `state`. A server older than the parameter ignores it.",
               "type": "string",
-              "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running))*$"
+              "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running))*$"
             }
           },
           {
@@ -133679,7 +133730,7 @@
             "schema": {
               "description": "Keeps sessions whose `state` is any of these comma-separated values, for example `needs_approval,needs_input`. Every session has exactly one `state`. A server older than the parameter ignores it.",
               "type": "string",
-              "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|idle|queued|running))*$"
+              "pattern": "^(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running)(?:,(?:ended|ending|stopping|stopped|resuming|needs_approval|needs_input|needs_look|cut_off|background|idle|queued|running))*$"
             }
           },
           {

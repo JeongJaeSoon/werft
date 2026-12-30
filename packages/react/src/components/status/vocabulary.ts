@@ -71,6 +71,7 @@ const session: Record<SessionState, StatusDescriptor> = {
   needs_look: { tone: "danger", inFlight: false },
   // Someone has to write again for it to go on.
   cut_off: { tone: "attention", inFlight: false },
+  background: { tone: "progress", inFlight: true },
   idle: { tone: "neutral", inFlight: false },
   queued: { tone: "neutral", inFlight: false },
   running: { tone: "progress", inFlight: true },

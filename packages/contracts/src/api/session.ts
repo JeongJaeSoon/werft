@@ -673,7 +673,7 @@ export const sessionSummarySchema = z.object({
   status: sessionStatusSchema.meta({ description: STATUS_PROJECTION }),
   state: z.enum(SESSION_STATE_VALUES).optional().meta({
     description:
-      "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `idle`, `queued`, `running`. Absent from a server older than the field.",
+      "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
   }),
   state_reason: z.enum(SESSION_STATE_REASON_VALUES).nullable().optional().meta({
     description:

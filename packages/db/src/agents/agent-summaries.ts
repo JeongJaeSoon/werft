@@ -45,7 +45,9 @@ import {
 import {
   actionableOfSession,
   parkedGroupWaits,
+  sessionAlias,
   sessionCleanedUp,
+  upInBackground,
 } from "../sessions/index.ts";
 import { withoutJit } from "../statement-rows.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
@@ -243,6 +245,27 @@ export async function agentSummaries(
           .groupBy(agentReleases.agentId),
       )
     ).map((row) => [row.agentId, row]),
+  );
+  const behind = new Map(
+    (
+      await db
+        .select({
+          agentId: agentReleases.agentId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(sessions)
+        .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .where(
+          and(
+            eq(sessions.ownerId, workspaceId),
+            inArray(agentReleases.agentId, found),
+            upInBackground(sessionAlias("sessions")),
+            sessionVisibleTo(db, viewer),
+            sql`NOT ${sessionCleanedUp(sessions.id)}`,
+          ),
+        )
+        .groupBy(agentReleases.agentId)
+    ).map((row) => [row.agentId, row.count]),
   );
 
   // The agent's created app as its Slack page reads it: an active bot
@@ -540,6 +563,7 @@ export async function agentSummaries(
       managers: managers.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
+      background_count: behind.get(version.agentId) ?? 0,
       parked_wait_count: parked.get(version.agentId)?.size ?? 0,
       slack_action: slack.get(version.agentId) ?? null,
       pending_channel_count: pendingChannels.get(version.agentId) ?? 0,

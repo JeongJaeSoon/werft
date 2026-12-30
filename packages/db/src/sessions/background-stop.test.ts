@@ -28,7 +28,7 @@ import {
   expireOverdueInterrupts,
 } from "../index.ts";
 import * as schema from "../schema.ts";
-import { controlIntents } from "../schema.ts";
+import { controlIntents, turns } from "../schema.ts";
 import { finalizeTurn, testWorkerGateway } from "../testing/gateway.ts";
 import { newWorkspaceAdmin, person } from "../testing/people.ts";
 import {
@@ -38,6 +38,10 @@ import {
 } from "../testing/session-at-work.ts";
 import { receiptRow, sendInput } from "../testing/sessions.ts";
 import { sampleAppSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  backgroundStoppedByPersonLine,
+  NEW_WORKER_LINE,
+} from "./cut-off-input.ts";
 
 // A turn that ended with work still running behind it, and a person who stops
 // that work: from the press until the worker runs none of it.
@@ -62,11 +66,9 @@ beforeEach(async () => {
   gateway = testWorkerGateway(db, sampleAppSessionCatalog());
 });
 
-const { goes, noOneSends, running, setAside } = sessionAtWork(() => ({
-  db,
-  gateway,
-  owner,
-}));
+const { goes, nextWorker, noOneSends, running, setAside } = sessionAtWork(
+  () => ({ db, gateway, owner }),
+);
 
 const work = () => createPostgresWorkerUnitOfWork(db);
 const fenceOf = ({ scope }: Worker): WorkerFence => ({
@@ -207,7 +209,60 @@ test("the session's waiting worker and open screens hear when work runs behind t
   expect(heard).toBe(2);
   await cannotSave(worker, "publish_failed");
   expect(heard).toBe(3);
+  await cannotSave(worker, "background_writer");
+  expect(heard).toBe(4);
+  await saves(worker);
+  expect(heard).toBeGreaterThan(4);
   await stop();
+});
+
+describe("what the next words tell the agent of work a person had stopped", () => {
+  const next = async (worker: Worker) => {
+    await sendInput(db, owner, worker.sessionId, "why did it stop?");
+    return (await polls(worker)).input;
+  };
+
+  test("that a person stopped it, ahead of anything else that may read as why", async () => {
+    const worker = await leftRunning();
+    await stops(worker);
+    await saves(worker);
+    expect(await next(worker)).toBe(
+      `${backgroundStoppedByPersonLine([])}\n\nwhy did it stop?`,
+    );
+  });
+
+  test("the same in a new worker, whose machine is not why", async () => {
+    const worker = await leftRunning();
+    await stops(worker);
+    await saves(worker);
+    await goes["with no word"](worker);
+    await sendInput(db, owner, worker.sessionId, "why did it stop?");
+    const { input } = await polls(await nextWorker(worker.sessionId));
+    expect(input).toStartWith(
+      `${backgroundStoppedByPersonLine([])}\n\n${NEW_WORKER_LINE}`,
+    );
+  });
+
+  test("that it is not known to have stopped, once the worker is told no longer", async () => {
+    const worker = await leftRunning();
+    await stops(worker);
+    await askedAgo(121_000);
+    // The turn it was asked of had ended by then.
+    await db
+      .update(turns)
+      .set({ endedAt: new Date(Date.now() - 122_000) })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await next(worker)).toContain(
+      `${backgroundStoppedByPersonLine([], false)}\n\n`,
+    );
+  });
+
+  test("nothing of a stop that came once the work had ended", async () => {
+    const worker = await leftRunning();
+    await saves(worker);
+    await stops(worker);
+    expect(await next(worker)).toBe("why did it stop?");
+  });
 });
 
 test.each([{ ofRestart: true }, { ofMessage: true }] as const)(

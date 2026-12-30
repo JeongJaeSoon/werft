@@ -47,10 +47,13 @@ import {
   sessionStanding,
   sessionStateIs,
   sessionStateWord,
+  upInBackground,
   waitsAtSave,
+  worksInBackground,
 } from "./sessions/index.ts";
 import { sessionAlias } from "./sessions/session-fragments.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
+import { leavesWork } from "./testing/left-work.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
@@ -336,7 +339,14 @@ describe("the one state a session is at", () => {
     ),
   );
 
-  test.each(["nothing", "question", "permission", "cut_off", "save"] as const)(
+  test.each([
+    "nothing",
+    "question",
+    "permission",
+    "cut_off",
+    "save",
+    "background",
+  ] as const)(
     "the list's filter and the screen's word agree on every session, with %s left by its last turn",
     async (open) => {
       const id = await sessionAt(
@@ -347,6 +357,7 @@ describe("the one state a session is at", () => {
       );
       if (open === "permission")
         await db.update(pendingRequests).set({ kind: "permission" });
+      if (open === "background") await leavesWork(db, id, "exec-held");
       if (open === "cut_off" || open === "save") {
         const [turn] = await db
           .update(turns)
@@ -379,6 +390,8 @@ describe("the one state a session is at", () => {
             awaiting: awaitingOfSession(db),
             cutOff: LAST_TURN_CUT_OFF,
             atSave: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}`,
+            behind: worksInBackground(sessionAlias("sessions")),
+            up: upInBackground(sessionAlias("sessions")),
             is: columns,
             read: sessionStateWord(db),
           })
@@ -392,14 +405,20 @@ describe("the one state a session is at", () => {
           termination: stand.adminStop,
           execution_revocation: stand.executionRevokedAt,
           waits_at_save: row.atSave,
+          background_work: row.behind ? {} : null,
           ending: stand.executionId !== null,
         });
         const listed = SESSION_STATE_VALUES.filter((state) => row.is[state]);
-        if (listed.join() !== word || row.read !== word)
+        if (
+          listed.join() !== word ||
+          row.read !== word ||
+          row.up !== row.behind
+        )
           wrong.push({ stand, word, listed, read: row.read });
         seen.add(word);
       }
       expect(wrong).toEqual([]);
+      expect(seen.has("background")).toBe(open === "background");
       expect(seen.size).toBeGreaterThan(6);
     },
     60_000,
@@ -429,6 +448,8 @@ describe("the one state a session is at", () => {
       closedUnfinished: true,
     });
     const rests = await at(7, "idle");
+    const behind = await at(8, "idle");
+    await leavesWork(db, behind);
 
     const page = await service().listSessions(OWNER, { limit: 50 });
     expect(
@@ -443,6 +464,7 @@ describe("the one state a session is at", () => {
       [unopened]: ["needs_look", "workspace_unopened"],
       [ended]: ["ended", "unfinished"],
       [rests]: ["idle", null],
+      [behind]: ["background", null],
     });
     expect(await ids({ state: "needs_look" })).toEqual([unopened, failed]);
     expect(await ids({ state: "ended,stopped" })).toEqual([
@@ -464,6 +486,7 @@ describe("the one state a session is at", () => {
       needs_input: 1,
       needs_look: 2,
       cut_off: 0,
+      background: 1,
       idle: 1,
       queued: 0,
       running: 0,

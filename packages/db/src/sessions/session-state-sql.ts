@@ -20,6 +20,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { events, sessions, turns } from "../schema.ts";
+import { worksInBackground } from "./background-stop.ts";
 import {
   actionableOfSession,
   publicStatusOfSessionIs,
@@ -75,6 +76,8 @@ export function sessionStateIs(db: Database, state: SessionState): SQL {
   const asks = sessionNeedsInput(db) as SQL;
   const atSave = waitsAtSave(sessionAlias("sessions"));
   const approval = actionableOfSession(db, "permission");
+  const rests = and(does("idle"), not(unopened), not(LAST_TURN_CUT_OFF));
+  const behind = worksInBackground(sessionAlias("sessions"));
   const where = (): SQL | undefined => {
     switch (state) {
       case "ended":
@@ -119,10 +122,12 @@ export function sessionStateIs(db: Database, state: SessionState): SQL {
         );
       case "cut_off":
         return and(does("idle"), not(unopened), LAST_TURN_CUT_OFF);
+      case "background":
+        return and(rests, behind);
       case "idle":
         return or(
           and(works, unopened, not(asks), atSave),
-          and(does("idle"), not(unopened), not(LAST_TURN_CUT_OFF)),
+          and(rests, not(behind)),
         );
       case "queued":
       case "running":

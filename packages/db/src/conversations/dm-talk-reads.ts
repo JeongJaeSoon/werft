@@ -35,6 +35,7 @@ import {
   afterTurnResultOf,
   afterTurnResults,
   awaitingOfSession,
+  backgroundWork,
   expression,
   finalAnswers,
   fromSessions,
@@ -47,6 +48,7 @@ import {
   sessionStanding,
   takesAnswers,
   waitsAtSave,
+  worksInBackground,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -122,7 +124,7 @@ type SessionWork = NonNullable<DmThread["session"]>;
 /** The work a page of threads reads beside each; nulls for a thread without. */
 type ThreadWork = Pick<
   SessionWork,
-  "title" | "admission_state" | "pause_reason" | "awaiting"
+  "title" | "admission_state" | "pause_reason" | "awaiting" | "background_work"
 > & {
   session_id: string | null;
   status: SessionStatus | null;
@@ -143,6 +145,7 @@ function threadSession(row: ThreadWork): DmThread["session"] {
       row.awaiting,
     ),
     last_turn_cut_off: row.cut_off,
+    background_work: row.background_work,
   };
   return {
     id: row.session_id,
@@ -590,7 +593,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           WITH work AS (${visibleWork(db, input, person)}),
           standing AS (
             SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
-              ${s}.updated_at,
+              ${s}.updated_at, ${worksInBackground(s)} AS behind,
               ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
               ${sessionNeedsInput(db)} AS needs_input
             ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
@@ -599,7 +602,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               standing.session_id, standing.title, standing.status,
               standing.needs_input, at_work.open,
               CASE WHEN standing.needs_input THEN 0
-                WHEN at_work.open OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
+                WHEN at_work.open OR standing.behind
+                  OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
                   THEN 1 ELSE 2 END AS rank,
               GREATEST(tp.created_at, standing.updated_at,
                 (SELECT max(i.received_at) FROM conversation_inputs i
@@ -657,6 +661,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               ${s}.execution_revoked_at IS NOT NULL AS revoked,
               ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
               ${s}.execution_id IS NOT NULL AS holds_worker,
+              ${backgroundWork(db, s)} AS background_work,
               ${awaitingOfSession(db)} AS awaiting
             ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
           ) stands ON true
