@@ -5088,9 +5088,9 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-wakes.ts",
     ]);
     expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/conversations/turn-voices.ts",
       // Lends nothing: what a session not opened yet would read.
       "packages/db/src/conversations/web-task-drafts.ts",
-      "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
       "packages/db/src/sessions/memory-turns.ts",

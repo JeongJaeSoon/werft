@@ -301,7 +301,7 @@ test("the counts, the fleet's figures and the timeline are read with JIT off, an
   await fleet.costOf(ws, {}, viewer);
   expect(readWith.splice(0)).toEqual(["off"]);
   await fleet.agentFleet(ws, [known.id], viewer);
-  expect(readWith.splice(0)).toEqual(["off", "off", "off"]);
+  expect(readWith.splice(0)).toEqual(["off", "off", "off", "off"]);
   // The live counts and the parked ones; the small reads beside them stay out.
   await agentSummaries(through, ws, [known.id], viewer);
   expect(readWith.splice(0)).toEqual(["off", "off"]);

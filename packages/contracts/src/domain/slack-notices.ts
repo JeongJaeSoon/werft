@@ -5,14 +5,11 @@ import type {
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
 import {
-  SESSION_STATE_WORDS,
-  type SessionState,
-} from "../api/session-state.ts";
-import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SESSION_STATE_WORDS, type SessionState } from "./session-state.ts";
 import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
 import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";

@@ -39,7 +39,6 @@ import {
   uuidIn,
 } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
-import { memoryHiddenWith } from "../conversations/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
@@ -66,7 +65,12 @@ import {
   sha256,
   staysIn,
 } from "./folder.ts";
-import { currentTexts, linesOf, saveLineSessions } from "./line-sessions.ts";
+import {
+  currentTexts,
+  linesOf,
+  memoryHiddenWith,
+  saveLineSessions,
+} from "./line-sessions.ts";
 import { createMemoryMoves, managingTeam } from "./memory-moves.ts";
 import { receiptTarget } from "./memory-store.ts";
 import type { MemoryChannels } from "./readers.ts";

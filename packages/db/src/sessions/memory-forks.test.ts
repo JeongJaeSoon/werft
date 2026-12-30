@@ -8,6 +8,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationTurnMemory } from "../conversations/turn-voices.ts";
 import { memoryFoldersOf, type SlackAudience } from "../memory/index.ts";
 import { createMemoryStoreWith } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
@@ -206,7 +207,7 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
       db,
       s.readers,
       "disabled",
-      async () => {},
+      conversationTurnMemory,
     );
     return (await store.conversationFolders(turnId)).map(({ key }) => key.kind);
   };

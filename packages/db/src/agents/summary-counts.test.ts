@@ -4,7 +4,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
+import {
+  createPostgresSessionFleet,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -162,14 +165,18 @@ test("a session at rest with work running behind it counts by itself, and to no 
   if (begun.outcome !== "accepted") throw new Error(begun.outcome);
   await leavesWork(db, begun.response.session_id);
   const counts = async (viewer: typeof theirs) => {
-    const summary = (
-      await agentSummaries(db, world.workspaceId, [agentId], {
-        userId: viewer.actor?.userId ?? "",
-        apiKeyId: null,
-        agentIds: [],
-      })
-    ).get(agentId);
-    return [summary?.background_count, summary?.running_count];
+    const seen = {
+      userId: viewer.actor?.userId ?? "",
+      apiKeyId: null,
+      agentIds: [],
+    };
+    const read = [world.workspaceId, [agentId], seen] as const;
+    const fleet = await createPostgresSessionFleet(db).agentFleet(...read);
+    const summaries = await agentSummaries(db, ...read);
+    return [
+      fleet.get(agentId)?.backgroundCount,
+      summaries.get(agentId)?.running_count,
+    ];
   };
   expect(await counts(theirs)).toEqual([1, 0]);
   expect(await counts(other)).toEqual([0, 0]);

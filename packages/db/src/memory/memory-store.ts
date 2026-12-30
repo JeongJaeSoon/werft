@@ -18,6 +18,7 @@ import {
   type MemoryRefusalListStore,
   type MemoryRevisionErasure,
   type MemoryStore,
+  type MemoryTurnReach,
   memoryBodyOf,
   memoryFileMove,
   memoryFolderFull,
@@ -26,7 +27,6 @@ import {
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { memoryFileToldTo, userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
-import { conversationVoiceKindOf } from "../conversations/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -192,17 +192,25 @@ export async function purgeDocument(
 }
 
 /**
- * `recordTurnFolders` writes the conversation turn's row, which is not
- * memory's. `merge` is how two sessions' versions of one file become one.
+ * `turns` reads and writes the conversation turns' rows, which are not
+ * memory's: `recordFolders` keeps what a turn read, and `voiceKind` is the
+ * widest kind among those whose words it is given. `merge` is how two
+ * sessions' versions of one file become one.
  */
 export function createMemoryStoreWith(
   db: Database,
   readers: MemoryReaders,
   deletions: DeletionRecords,
-  recordTurnFolders: (
-    db: Database,
-    ...read: Parameters<MemoryStore["recordConversationRead"]>
-  ) => Promise<void>,
+  turns: {
+    recordFolders: (
+      db: Database,
+      ...read: Parameters<MemoryStore["recordConversationRead"]>
+    ) => Promise<void>;
+    voiceKind: (
+      db: Database,
+      turnId: string,
+    ) => Promise<MemoryTurnReach["askerKind"]>;
+  },
   merge = mergeMemoryLines,
 ): MemoryStore {
   async function revisionRow(
@@ -313,13 +321,13 @@ export function createMemoryStoreWith(
         ceiling: row.ceiling,
         requesterKind:
           requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
-        askerKind: await conversationVoiceKindOf(db, turnId),
+        askerKind: await turns.voiceKind(db, turnId),
       } as const;
       return conversationMemory(db, agent, conversationId, reach, readers);
     },
 
     recordConversationRead: (turnId, folderIds) =>
-      recordTurnFolders(db, turnId, folderIds),
+      turns.recordFolders(db, turnId, folderIds),
 
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {

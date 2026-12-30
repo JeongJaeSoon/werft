@@ -1,5 +1,5 @@
 import { z } from "zod";
-
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentIdSchema,
   personSchema,
@@ -7,7 +7,6 @@ import {
   timestampSchema,
 } from "../shared/index.ts";
 import { sessionStatusSchema } from "./session.ts";
-import { SESSION_STATE_VALUES } from "./session-state.ts";
 
 /** How far back GET /v1/execution-queue looks, in seconds. */
 export const EXECUTION_QUEUE_WINDOW_SEC = 3600;

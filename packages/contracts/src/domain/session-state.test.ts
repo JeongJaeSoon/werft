@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { slackNoticeText } from "../domain/slack-notices.ts";
 import {
   SESSION_STATE_REASON_VALUES,
   SESSION_STATE_REASON_WORDS,
@@ -8,6 +7,7 @@ import {
   SESSION_TAB_STATES,
   sessionStateReasonOf,
 } from "./session-state.ts";
+import { slackNoticeText } from "./slack-notices.ts";
 
 test("every state is under exactly one tab", () => {
   expect(Object.values(SESSION_TAB_STATES).flat().sort()).toEqual(

@@ -6,12 +6,12 @@ import {
   sessionDetailSchema,
   sessionStatusSchema,
 } from "../api/session.ts";
-import { SESSION_STATE_VALUES } from "../api/session-state.ts";
 import { turnSummarySchema } from "../api/turn.ts";
 import {
   conversationKindSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,

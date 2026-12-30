@@ -43,7 +43,7 @@ export const OLD_MENU_NAMES = {
     /조직 관리 키/,
     /개인 설정/,
     /실효 권한/,
-    /작업 중(?! 답글)/,
+    /(?<!배경 )작업 중(?! 답글)/,
   ],
   en: [
     OLD_ISOLATION_NAMES.en,
@@ -57,7 +57,7 @@ export const OLD_MENU_NAMES = {
     /Connections & tools [>›→] (Model providers|External addresses|Packages)/,
     /Organization admin keys/,
     /Personal settings/,
-    /\bWorking\b(?! (through earlier|tree|on it))/,
+    /\bWorking\b(?! (through earlier|tree|on it|in the background))/,
   ],
   ja: [
     OLD_ISOLATION_NAMES.ja,
@@ -74,6 +74,6 @@ export const OLD_MENU_NAMES = {
     /接続・ツール/,
     /組織管理キー/,
     /個人設定/,
-    /作業中(?!の(ターン|返信|スレッド))/,
+    /(?<!バックグラウンド)作業中(?!の(ターン|返信|スレッド))/,
   ],
 } as const;

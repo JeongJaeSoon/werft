@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { sessionStatusSchema } from "../api/session.ts";
-import { SESSION_STATE_VALUES } from "../api/session-state.ts";
 import {
   CONVERSATION_DELETE_REASON_VALUES,
   CONVERSATION_DELETION_VALUES,
@@ -9,6 +8,7 @@ import {
   HIDDEN_CONVERSATION_STATE_VALUES,
 } from "../domain/hidden-conversations.ts";
 import { HIDDEN_SESSION_RELATION_VALUES } from "../domain/hidden-sessions.ts";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,

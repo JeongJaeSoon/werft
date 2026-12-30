@@ -14,7 +14,6 @@ import {
   sessionShownTo,
   userDisplayName,
 } from "../access-control/index.ts";
-import { memoryHiddenWith } from "../conversations/index.ts";
 import {
   decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
@@ -26,7 +25,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { refusalKeySql } from "./folder.ts";
-import { shownFiles } from "./line-sessions.ts";
+import { memoryHiddenWith, shownFiles } from "./line-sessions.ts";
 import { eraseMemoryRevision } from "./memory-store.ts";
 
 type PageRow = {

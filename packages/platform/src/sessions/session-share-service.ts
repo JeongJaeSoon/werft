@@ -7,6 +7,7 @@ import {
   type SessionShareAccess,
   type SessionShareAccessQuery,
   type SessionShareView,
+  type SessionState,
   type SetSessionShareRequest,
   type SetSessionShareResponse,
 } from "@werft-ai/contracts";
@@ -97,6 +98,8 @@ function shareView(share: SessionShare): SessionShareView {
 export function createSessionShareService(deps: {
   authorization: AuthorizationPolicy;
   store: SessionShareStore;
+  /** The state each session is at now; absent, an audit's list names none. */
+  statesOf?: (ids: readonly string[]) => Promise<Map<string, SessionState>>;
   newId?: () => string;
 }) {
   const { authorization, store } = deps;
@@ -239,7 +242,7 @@ export function createSessionShareService(deps: {
         );
       }
       const { viewer } = await viewerFor(authorization, caller);
-      return store.auditTargets({
+      const page = await store.auditTargets({
         ownerId: caller.ownerId,
         workspaceId,
         userId: query.user_id,
@@ -248,6 +251,19 @@ export function createSessionShareService(deps: {
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         limit: query.limit,
       });
+      const states = await deps.statesOf?.(
+        page.items.flatMap((item) =>
+          item.kind === "session" ? [item.id] : [],
+        ),
+      );
+      return {
+        ...page,
+        items: page.items.map((item) =>
+          item.kind === "session"
+            ? { ...item, state: states?.get(item.id) }
+            : item,
+        ),
+      };
     },
 
     async listForAdmin(caller: Caller): Promise<ListAdminSessionsResponse> {

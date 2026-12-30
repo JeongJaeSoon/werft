@@ -70,7 +70,6 @@ import {
   sessionFrozen,
   sessionHiddenByAdmin,
   sessionHidingOf,
-  sessionStateWord,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { approverCandidatePages } from "./approver-candidates.ts";
@@ -1214,20 +1213,6 @@ async function auditTargetsPage(
   );
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
-  // Read for the page alone: the list above weighs every row it leaves out.
-  const ids = page.flatMap((row) =>
-    row.conversation_kind === null ? [row.id] : [],
-  );
-  const states = new Map(
-    ids.length === 0
-      ? []
-      : (
-          await db
-            .select({ id: sessions.id, state: sessionStateWord(db) })
-            .from(sessions)
-            .where(inArray(sessions.id, ids))
-        ).map((row) => [row.id, row.state]),
-  );
   return {
     items: page.map((row) => {
       const shared = {
@@ -1242,7 +1227,6 @@ async function auditTargetsPage(
             kind: "session" as const,
             agent_id: row.agent_id,
             status: row.status,
-            state: states.get(row.id),
             share_scope: row.share_scope,
             frozen: row.frozen,
           }

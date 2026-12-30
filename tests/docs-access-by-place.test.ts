@@ -752,7 +752,7 @@ async function memoryOf({ id }: Session) {
   if (row === undefined) throw new Error("no turn");
   const { read, write } = await memoryNow(
     db,
-    { ...row, prepended: null, quoted: null },
+    { ...row, prepended: [], quoted: null },
     slackSessionPlaceParticipation,
   );
   return {

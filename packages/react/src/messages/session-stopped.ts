@@ -133,7 +133,7 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
     "Someone who can write in this session chooses how it goes on.",
   "session.decideBy": "It ends unless someone decides by {at}.",
   "session.unconfirmed":
-    "We could not confirm whether this finished before the session ended:{work}. It may already have taken effect, and the agent will not do it again.",
+    "We could not confirm whether this finished before the session ended: {work}. It may already have taken effect, and the agent will not do it again.",
   "session.unconfirmed.unnamed":
     "We could not confirm whether the work in progress finished before the session ended. It may already have taken effect, and the agent will not do it again.",
   "session.unconfirmed.push": "pushing branch {branch} to {repo} on GitHub",

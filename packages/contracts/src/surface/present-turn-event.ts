@@ -30,9 +30,9 @@ import {
   WORKSPACE_STARTED_OVER_SUBTYPE,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
-import type { SessionState } from "../api/session-state.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
+import type { SessionState } from "../domain/session-state.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*

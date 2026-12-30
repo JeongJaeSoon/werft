@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { creditedRequesterKindOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { recordTurnMemoryFolders } from "./conversation-turns.ts";
 import { wokenTurns } from "./turn-asks.ts";
 
 type VoiceKind = Awaited<ReturnType<typeof creditedRequesterKindOf>>;
@@ -14,7 +15,7 @@ const WIDEST_FIRST = ["unknown", "external", "guest", "member"] as const;
  * in its text; null when no one's is known to Slack. An agent's or a bot's
  * post counts nobody, and one nobody kept the writer of is `unknown`.
  */
-export async function conversationVoiceKindOf(
+async function conversationVoiceKindOf(
   db: Database,
   turnId: string,
 ): Promise<VoiceKind> {
@@ -54,3 +55,9 @@ export async function conversationVoiceKindOf(
   }
   return WIDEST_FIRST.find((kind) => kinds.includes(kind)) ?? null;
 }
+
+/** What the memory asks of a conversation's turn, and keeps on it. */
+export const conversationTurnMemory = {
+  recordFolders: recordTurnMemoryFolders,
+  voiceKind: conversationVoiceKindOf,
+};

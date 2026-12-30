@@ -717,6 +717,9 @@ describe("i18n", () => {
   // boundary has a sentence that must pass and a name that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
+    ["ko", "배경 작업 중"],
+    ["en", "Working in the background"],
+    ["ja", "バックグラウンド作業中"],
     ["en", "Working through earlier requests."],
     ["en", "Working tree changed"],
     ["en", "Working on it"],

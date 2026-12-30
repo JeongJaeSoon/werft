@@ -24,6 +24,8 @@ export type AgentFleetRead = {
   currentTask: { session_id: string; title: string | null } | null;
   /** Every session the viewer sees of the agent, whatever its status. */
   sessionCount: number;
+  /** Those of them at rest whose last turn left work running. */
+  backgroundCount: number;
 };
 
 /**

@@ -149,7 +149,6 @@ export {
   lockedThreadHiding,
   lockedTopicHidden,
   lockThreadHiding,
-  memoryHiddenWith,
   proposalOfHidden,
   threadHidden,
   threadHidingOf,
@@ -282,7 +281,6 @@ export {
   outboxSources,
   sourceSetHoldsMark,
 } from "./turn-sources.ts";
-export { conversationVoiceKindOf } from "./turn-voices.ts";
 export { keptTurnWords } from "./turn-words.ts";
 export {
   draftMemoryRead,

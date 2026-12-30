@@ -58,6 +58,11 @@ import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { focusLost } from "./focus-lost.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
+import {
+  RECOVERY_TEXT,
+  recoveryChoices,
+  waitsForDecision,
+} from "./recovery-choices.ts";
 import { listTitle, nextRequest } from "./request-focus.ts";
 import {
   type PermissionAllow,
@@ -157,23 +162,6 @@ function useHeldBack() {
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
-type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
-
-const RECOVERY_TEXT = {
-  abandon: {
-    label: "session.recovery.abandon",
-    hint: "session.recovery.abandon.hint",
-  },
-  retryRestore: {
-    label: "session.recovery.retryRestore",
-    hint: "session.recovery.retryRestore.hint",
-  },
-  startFresh: {
-    label: "session.recovery.startFresh",
-    hint: "session.recovery.startFresh.hint",
-  },
-} as const satisfies Record<RecoveryKey, { label: string; hint: string }>;
-
 /**
  * The decisions a session waiting on a person offers whoever may write to it:
  * give up the turn whose outcome is unknown and resume, or, where no
@@ -210,66 +198,9 @@ export function RecoveryDecisions({
   const [decidedOn, setDecidedOn] = useState<number | null>(null);
   const hintIds = useId();
   const titleId = useId();
-  // A server that lists what the session takes is believed; for an older one
-  // it is read off the session's state.
-  const taken = session.available_actions;
-  const waiting =
-    session.revision !== decidedOn &&
-    // Stopped before its first answer, it goes on from its own notice.
-    session.stopped_before_answer == null &&
-    // Cut off after its last save, it goes on with the next message.
-    session.continues_from_save == null &&
-    (taken !== undefined || session.admission_state === "recovery_required");
-  const restoreGivenUp =
-    taken?.includes("retry_restore") ??
-    (session.attention?.code === "RESTORE_FAILED" &&
-      session.attention.retry_at === null);
-  const freshOffered =
-    taken?.includes("start_fresh") ??
-    ((session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
-      (restoreGivenUp &&
-        (session.start_fresh_available ?? unknownTurnId === null)));
-  const abandonOffered = taken?.includes("abandon") ?? true;
-  const choices: readonly {
-    readonly key: RecoveryKey;
-    readonly choice: RecoveryChoice;
-  }[] = waiting
-    ? [
-        ...(unknownTurnId === null || !abandonOffered
-          ? []
-          : [
-              {
-                key: "abandon" as const,
-                choice: {
-                  decision: "abandon" as const,
-                  turnId: unknownTurnId,
-                  revision: session.revision,
-                },
-              },
-            ]),
-        ...(restoreGivenUp && mayRecover
-          ? [
-              {
-                key: "retryRestore" as const,
-                choice: {
-                  decision: "retry_restore" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-        ...(freshOffered
-          ? [
-              {
-                key: "startFresh" as const,
-                choice: {
-                  decision: "start_fresh" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-      ]
+  const waiting = session.revision !== decidedOn && waitsForDecision(session);
+  const choices = waiting
+    ? recoveryChoices(session, unknownTurnId, mayRecover)
     : [];
   const shown = choices.length;
 

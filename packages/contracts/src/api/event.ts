@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   attemptIdSchema,
   opaqueCursorSchema,
@@ -10,7 +11,6 @@ import {
 } from "../shared/index.ts";
 import { FILES_WITHHELD_VALUES } from "./output.ts";
 import { admissionStateSchema, SESSION_STATUS_VALUES } from "./session.ts";
-import { SESSION_STATE_VALUES } from "./session-state.ts";
 
 export const SESSION_EVENT_NAMES = [
   "system",

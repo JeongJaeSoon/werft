@@ -459,6 +459,7 @@ export {
 export {
   LAST_TURN_CUT_OFF,
   sessionStateIs,
+  sessionStatesOf,
   sessionStateWord,
 } from "./session-state-sql.ts";
 export { resultTextOf } from "./session-titles.ts";

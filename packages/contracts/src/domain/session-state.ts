@@ -1,5 +1,5 @@
 import type { UserLocale } from "../access-control/auth.ts";
-import type { AdmissionState, SessionSummary } from "./session.ts";
+import type { AdmissionState, SessionSummary } from "../api/session.ts";
 
 // No runtime import, zod included: the web console takes these as values
 // through @werft-ai/core's root entry, as it does admission-sets.ts.

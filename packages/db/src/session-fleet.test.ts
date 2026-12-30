@@ -293,6 +293,7 @@ describe("the fleet reads the sessions the list shows", () => {
         title: `task ${ids.mine.slice(0, 4)}`,
       },
       sessionCount: 4,
+      backgroundCount: 0,
     });
 
     const other = viewerOf(member, [privConv]);
@@ -305,6 +306,7 @@ describe("the fleet reads the sessions the list shows", () => {
           title: `task ${ids.priv.slice(0, 4)}`,
         },
         sessionCount: 4,
+        backgroundCount: 0,
       },
     );
   });
@@ -332,6 +334,7 @@ describe("the fleet reads the sessions the list shows", () => {
         title: `task ${ids.open.slice(0, 4)}`,
       },
       sessionCount: 3,
+      backgroundCount: 0,
     });
   });
 
@@ -340,9 +343,15 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await fleet().costOf(ws, {}, outside)).toBe("0");
     expect(await requested(outside)).toEqual([]);
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], outside);
+    const nothing = {
+      costUsd: "0",
+      currentTask: null,
+      sessionCount: 0,
+      backgroundCount: 0,
+    };
     expect([...byAgent]).toEqual([
-      [agentA, { costUsd: "0", currentTask: null, sessionCount: 0 }],
-      [agentB, { costUsd: "0", currentTask: null, sessionCount: 0 }],
+      [agentA, nothing],
+      [agentB, nothing],
     ]);
   });
 
@@ -571,6 +580,7 @@ describe("the fleet reads the sessions the list shows", () => {
       costUsd: "32.000000",
       currentTask: null,
       sessionCount: 1,
+      backgroundCount: 0,
     });
 
     // needs_input is in flight too: a viewer who sees only that session.
@@ -782,7 +792,12 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await fleet().costOf(ws, {}, outside)).toBeNull();
     expect(
       (await fleet().agentFleet(ws, [agentB], outside)).get(agentB),
-    ).toEqual({ costUsd: null, currentTask: null, sessionCount: 1 });
+    ).toEqual({
+      costUsd: null,
+      currentTask: null,
+      sessionCount: 1,
+      backgroundCount: 0,
+    });
 
     const admin = randomUUID();
     await db.insert(users).values({

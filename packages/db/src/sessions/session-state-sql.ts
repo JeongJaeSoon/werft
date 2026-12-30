@@ -146,3 +146,16 @@ export const sessionStateWord = (db: Database) =>
     ),
     sql` `,
   )} END)`;
+
+/** The state each of the sessions `ids` is at now. */
+export async function sessionStatesOf(
+  db: Database,
+  ids: readonly string[],
+): Promise<Map<string, SessionState>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: sessions.id, state: sessionStateWord(db) })
+    .from(sessions)
+    .where(inArray(sessions.id, [...ids]));
+  return new Map(rows.map(({ id, state }) => [id, state]));
+}

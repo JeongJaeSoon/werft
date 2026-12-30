@@ -74,6 +74,7 @@ import {
   openLostCheckpointNotices,
   readSettingsGeneration,
   recordEgressAccess,
+  sessionStatesOf,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -1234,6 +1235,7 @@ const apiKeys = createApiKeyService({
 const shares = createSessionShareService({
   authorization,
   store: sessionShares,
+  statesOf: (ids) => sessionStatesOf(db, ids),
 });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({

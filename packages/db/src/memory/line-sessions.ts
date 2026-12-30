@@ -16,7 +16,6 @@ import {
 import { breathe } from "@werft-ai/system";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
-import { memoryHiddenWith } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryLineSessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -36,6 +35,17 @@ export type RevisionText = {
 
 const uuids = (ids: Iterable<string>): SQL =>
   sql`${`{${[...ids].join(",")}}`}::uuid[]`;
+
+/**
+ * Whether what the session wrote in memory is hidden with it: an owner hid
+ * it, unless its conversation is deleted by now and memory was to stay.
+ * `also` narrows the hidings, each `hc`.
+ */
+export const memoryHiddenWith = (sessionId: SQL, also: SQL = sql`true`): SQL =>
+  sql`EXISTS (SELECT 1 FROM hidden_sessions hs
+    JOIN hidden_conversations hc ON hc.id = hs.hidden_id
+    WHERE hs.session_id = ${sessionId} AND ${also}
+      AND NOT (hc.state = 'deleted' AND hc.delete_memory IS NOT TRUE))`;
 
 /**
  * The sessions with a line in a revision of the file, or that wrote one.

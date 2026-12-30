@@ -6,6 +6,7 @@ import {
   messageWithFilesInputSchema,
   saysSomething,
 } from "../domain/message-files-input.ts";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -24,7 +25,6 @@ import {
   sessionRelationSchema,
   sessionTitleSchema,
 } from "./session.ts";
-import { SESSION_STATE_VALUES } from "./session-state.ts";
 import { LONG_WAIT_MINUTES, windowEdgeSchema } from "./timeline.ts";
 import { sessionMessageSchema } from "./turn.ts";
 

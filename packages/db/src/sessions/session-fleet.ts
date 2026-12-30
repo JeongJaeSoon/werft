@@ -31,7 +31,7 @@ import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
-import { worksInBackground } from "./background-stop.ts";
+import { upInBackground, worksInBackground } from "./background-stop.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
@@ -394,14 +394,17 @@ export function createPostgresSessionFleet(
         sessionFilter(db, sources, ownerId, {}, viewer),
         ofAgents,
       );
-      const [totals, costs, tasks] = await Promise.all([
+      const counted = (which: SQL | undefined) =>
         withoutJit(db, (tx) =>
           tx
             .select({ agentId: agent, count: sql<number>`count(*)::int` })
             .from(sessions)
-            .where(seen)
+            .where(and(seen, which))
             .groupBy(sql`1`),
-        ),
+        );
+      const [totals, behind, costs, tasks] = await Promise.all([
+        counted(undefined),
+        counted(upInBackground(sessionAlias("sessions"))),
         withoutJit(db, (tx) =>
           tx
             .select({ agentId: agent, cost: costSum(db, viewer) })
@@ -448,6 +451,8 @@ export function createPostgresSessionFleet(
                 : null,
               sessionCount:
                 totals.find((row) => row.agentId === id)?.count ?? 0,
+              backgroundCount:
+                behind.find((row) => row.agentId === id)?.count ?? 0,
             },
           ];
         }),
