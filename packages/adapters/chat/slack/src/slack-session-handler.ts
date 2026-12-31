@@ -129,10 +129,10 @@ import {
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
-  stoppedWorkKeptNotice,
   stoppedWorkLineKey,
   stoppedWorkLocale,
   stoppedWorkNotice,
+  tellKept,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
 import {
@@ -1523,10 +1523,8 @@ export function createSlackSessionHandler(
       return null;
     };
 
-    // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
-    let tellKept:
-      | ((appended: Parameters<typeof stoppedWorkKeptNotice>[1]) => unknown)
-      | undefined;
+    // The paused work the call is kept for; set by `stoppedWorkEnds`.
+    let keptFor: StoppedWork | null = null;
     /**
      * A post in the thread of work that is stopped or paused: no
      * turn is made of it. An unmentioned reply has a line enqueued for its
@@ -1584,25 +1582,7 @@ export function createSlackSessionHandler(
       // alone, once the session took it. A call the session already refused
       // is not asked of it again.
       if (handling === "take" && resume) {
-        if (!fromBot) {
-          tellKept = async (appended) => {
-            const kept = stoppedWorkKeptNotice(stopped, appended, {
-              installationId: agent.installationId,
-              surfaceRef,
-              sessionId,
-              slackUserId: event.user,
-              ts: event.ts,
-            });
-            if (kept === null) return;
-            await deps.notices.record({
-              ...line,
-              notice: { message: kept.message },
-              slackUserId: event.user,
-              reason: "work_stopped",
-              onceKey: kept.onceKey,
-            });
-          };
-        }
+        keptFor = stopped;
         return false;
       }
       if (handling === "take" && fromBot) return true;
@@ -2701,20 +2681,13 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
-        await tellKept?.(appended);
-        // Its turn begins only once a person answers: whoever asks how it
-        // goes is told so now.
-        if (
-          tellKept === undefined &&
-          !fromBot &&
-          (await deps.boundReplies.waitsForPerson(joined))
-        ) {
-          await deps.notices.record({
-            ...here,
-            notice: { message: "workWaitsInputHeld" },
+        if (!fromBot) {
+          await tellKept(deps, here, keptFor, appended, {
+            installationId: agent.installationId,
+            surfaceRef,
+            sessionId: joined,
             slackUserId: event.user,
-            reason: "work_waits",
-            onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:work_waits:${event.ts}`,
+            ts: event.ts,
           });
         }
         if (sent.kept > 0) {
