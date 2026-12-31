@@ -542,14 +542,15 @@ describe("one frame on every screen of the menus", () => {
         await page.locator("[data-slot=detail-panel]").first().isVisible(),
       ).toBe(column);
       if (!column) await page.keyboard.press("Escape");
-      for (const tab of ["권한표", "역할", "역할 지정", "멤버별 권한"]) {
+      for (const tab of ["역할", "멤버", "팀"]) {
         await page.getByRole("tab", { name: tab, exact: true }).click();
         await settle(page);
         const off = await page.evaluate(() => {
           const frame = document.querySelector("[data-slot=page-frame-body]");
           const full = frame?.getBoundingClientRect();
           return [
-            "[data-slot=page-header]",
+            // A phone says the title in its own bar, and the head is empty.
+            ...(innerWidth < 768 ? [] : ["[data-slot=page-header]"]),
             "[role=tablist]",
             '[role=tabpanel][data-state="active"]',
             'section[aria-label="저장하지 않은 변경이 있습니다."]',
@@ -570,9 +571,7 @@ describe("one frame on every screen of the menus", () => {
             );
           });
         });
-        const sizes = await page.evaluate(offScale);
-        // The gaps inside its own parts are still to go to the scale.
-        off.push(...sizes.filter((what) => !what.startsWith("a gap")));
+        off.push(...(await page.evaluate(offScale)));
         expect([tab, off]).toEqual([tab, []]);
       }
       await page.context().close();
