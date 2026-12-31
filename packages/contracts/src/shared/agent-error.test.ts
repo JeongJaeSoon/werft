@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { agentErrorSchema } from "../action/action-broker.ts";
+import {
+  type ConversationToolKind,
+  conversationRefusalError,
+} from "../domain/conversation-refusals.ts";
 import { GITHUB_REFUSAL_VALUES } from "../github/github-settings.ts";
 import {
   type AgentError,
@@ -144,6 +148,32 @@ describe("what the table tells an agent", () => {
       );
     }
     expect(agentError("FORBIDDEN").type).toBe("cause_withheld");
+  });
+
+  test("[보안] a channel, session or repository that cannot be seen is of the kind its one answer has", () => {
+    const said = (kind: ConversationToolKind, reason: string) => {
+      const { code, type } = conversationRefusalError(kind, { reason });
+      return [reason, code, type];
+    };
+    expect([
+      said("channel", "not_found"),
+      said("channel", "private_elsewhere"),
+      said("decision", "unknown_task"),
+      said("decision", "unknown_repository"),
+      said("repository", "private_repository"),
+      said("wait", "not_readable"),
+      said("scheduled_work", "not_found"),
+      said("channel", "a reason of another release"),
+    ]).toEqual([
+      ["not_found", "channel_not_found", "invalid_request"],
+      ["private_elsewhere", "channel_private_elsewhere", "werft_rule"],
+      ["unknown_task", "task_not_open", "invalid_request"],
+      ["unknown_repository", "repository_unknown", "invalid_request"],
+      ["private_repository", "repository_not_public", "no_permission"],
+      ["not_readable", "not_found", "invalid_request"],
+      ["not_found", "not_found", "invalid_request"],
+      ["a reason of another release", "forbidden", "cause_withheld"],
+    ]);
   });
 
   test("a row without a kind, or of an unknown one, does not compile", () => {
