@@ -22,6 +22,8 @@ import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   actIn,
   deletedBy,
+  HIDING_CHANNEL,
+  HIDING_TEAM,
   type HidingWorld,
   hiddenBy,
   hidingWorld,
@@ -30,6 +32,7 @@ import { agentOf, teamFolders, teamMemory } from "../testing/memory-scenes.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 let client: PGlite;
 let db: Database;
@@ -45,7 +48,7 @@ afterAll(() => client.close());
 
 const FILE = "customers.md";
 
-test("hiding, restoring and deleting a conversation leave the memory as it was, for the agent and on its page", async () => {
+test("a message deleted in Slack, and hiding, restoring and deleting its conversation, leave the memory as it was, for the agent and on its page", async () => {
   const store = createPostgresMemoryStore(db, "disabled");
   const memory = teamMemory(db, store);
   const workspaceId = world.workspaceId as WorkspaceId;
@@ -137,8 +140,25 @@ test("hiding, restoring and deleting a conversation leave the memory as it was, 
   ]);
   expect(before.found).toBe(1);
 
-  const hiding = createPostgresConversationHiding(db, "disabled");
+  // The message that asked for it, deleted in Slack.
+  const ts = "1700000001.000100";
+  const at = { team_id: HIDING_TEAM, channel_id: HIDING_CHANNEL, ts };
+  await client.query(
+    "UPDATE turns SET channel = 'slack', slack_message = $2, sources = $3 WHERE session_id = $1",
+    [first, at, { direct: [at], inherited: [] }],
+  );
+  expect(
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId,
+      teamId: HIDING_TEAM,
+      channelId: HIDING_CHANNEL,
+      ts,
+      at: new Date(),
+    }),
+  ).toBe("recorded");
+  expect(await shown()).toEqual(before);
 
+  const hiding = createPostgresConversationHiding(db, "disabled");
   const once = await hiddenBy(db, world, world.primaryOwner, first);
   expect(await shown()).toEqual(before);
   expect(

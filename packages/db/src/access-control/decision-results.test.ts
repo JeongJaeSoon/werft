@@ -554,5 +554,8 @@ test("every person is answered as recorded, but for what is written here, for ev
     "additional team: team.members.manage: additional_team_manager",
     "managing team: team.members.manage: managing_team_manager",
     "workspace: conversation.delete: owner",
+    ...PEOPLE.filter((who) => who !== "owner" && who !== "primary_owner")
+      .map((who) => `workspace: conversation.hide: ${who}`)
+      .sort(),
   ]);
 }, 600_000);
