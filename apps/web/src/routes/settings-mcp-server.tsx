@@ -56,6 +56,7 @@ import {
   TakenBoxes,
   workspaceMcpServersQuery,
 } from "./workspace-mcp-servers.tsx";
+import { toolsCountText } from "./workspace-mcp-tools.tsx";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -278,9 +279,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                   {[
                     unchecked
                       ? t("workspaceMcp.unchecked.toolsUnread")
-                      : t("workspaceMcp.tools", {
-                          count: String(server.tools.length),
-                        }),
+                      : toolsCountText(t, server.tools),
                     server.tools_skipped > 0
                       ? t("workspaceMcp.toolsSkipped", {
                           count: String(server.tools_skipped),

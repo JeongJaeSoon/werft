@@ -8526,7 +8526,7 @@ export interface paths {
         };
         /**
          * Which of the workspace's MCP servers the agent may call
-         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
+         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -25755,6 +25755,8 @@ export interface components {
                 read_only: boolean;
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
+                /** @constant */
+                unavailable?: true;
                 /** @enum {string} */
                 off?: "new" | "now_writes" | "now_reads";
                 /** @constant */
@@ -25933,6 +25935,8 @@ export interface components {
                     read_only: boolean;
                     choice: ("allow" | "block") | null;
                     allowed: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     /** @constant */
@@ -26308,6 +26312,8 @@ export interface components {
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     agent_blocked: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @constant */
                     agent_account_only?: true;
                 }[];

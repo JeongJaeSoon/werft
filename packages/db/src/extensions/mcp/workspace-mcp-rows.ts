@@ -2,6 +2,7 @@ import {
   type Principal,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   WORKSPACE_MCP_WORKSPACE,
+  type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
   type WorkspaceMcpNetwork,
   type WorkspaceMcpSubject,
@@ -182,18 +183,28 @@ export const RECONNECTED = { ...replaced, state: "active" as const };
 
 /**
  * The connection's columns once it is taken out. An agent's keeps the list it
- * had, shown nowhere: who connects it again need not be one who may turn tools
- * on, and with nothing to compare every new one would open.
+ * had: who connects it again need not be one who may turn tools on, and with
+ * nothing to compare every new one would open. It goes on showing, its tools
+ * unavailable, only with `shown`.
  */
 export const takenOut = (
   connection: Pick<
     typeof workspaceMcpConnections.$inferSelect,
     "subject" | "generation" | "toolList"
   >,
-) => ({
-  ...DISCONNECTED,
-  ...(connection.subject.startsWith("agent:")
-    ? { toolList: connection.toolList }
-    : {}),
-  generation: connection.generation + 1,
-});
+  shown: boolean,
+) => {
+  const { kept: _before, ...list } = connection.toolList ?? {};
+  return {
+    ...DISCONNECTED,
+    ...(connection.subject.startsWith("agent:") && connection.toolList !== null
+      ? {
+          toolList: {
+            ...(list as WorkspaceMcpHeldToolList),
+            ...(shown ? { kept: true as const } : {}),
+          },
+        }
+      : {}),
+    generation: connection.generation + 1,
+  };
+};

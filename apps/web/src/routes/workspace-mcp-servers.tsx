@@ -83,6 +83,7 @@ import {
   PrivateAddressDialog,
   uncheckedState,
 } from "./workspace-mcp-connect.tsx";
+import { usableTools } from "./workspace-mcp-tools.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -352,7 +353,7 @@ function ServerRow({
     : authName(t, server.auth_kind);
   const tools = server.unchecked
     ? t("workspaceMcp.unchecked.toolsUnread")
-    : server.tools.length;
+    : usableTools(server.tools).length;
   const layers =
     server.auth_kind === "none" || !server.connection_layers
       ? null

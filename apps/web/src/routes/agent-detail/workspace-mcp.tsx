@@ -363,8 +363,11 @@ function ServerRow({
   const toolCount = server.unchecked
     ? null
     : own
-      ? (own.tool_count ?? (server.tool_count || null))
-      : server.tool_count;
+      ? own.state === "active"
+        ? (own.tool_count ?? (server.tool_count || null))
+        : 0
+      : server.tool_count -
+        server.tools.filter((tool) => tool.unavailable).length;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (

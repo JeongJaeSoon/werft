@@ -173,7 +173,10 @@ export function listedTo<Row extends ListColumns>(
  * alone when given) and not to the workspace's, by server id. One is marked
  * read-only when every connection it is listed to marks it. `whole` when each
  * of those connections stands and its list was read to the end. `on` is what
- * is on for `agentSubject` though off for others.
+ * is on for `agentSubject` though off for others. `now` is every tool a
+ * connection that is active is listed; `inUse` is false where there is none
+ * but one that was disconnected, and `unread` true where an active one's list
+ * is still to be read.
  */
 export async function agentOnlyToolsOf(
   db: Database,
@@ -186,6 +189,9 @@ export async function agentOnlyToolsOf(
       tools: WorkspaceMcpHeldToolList["tools"];
       whole: boolean;
       on: readonly string[];
+      now: ReadonlySet<string>;
+      inUse: boolean;
+      unread: boolean;
     }
   >
 > {
@@ -215,13 +221,26 @@ export async function agentOnlyToolsOf(
       const own = new Map<string, WorkspaceMcpHeldToolList["tools"][number]>();
       let whole = true;
       let on: readonly string[] = [];
+      const now = new Set<string>();
+      let inUse = false;
+      let unread = false;
       for (const connection of connections) {
         if (connection.serverId !== server.id) continue;
-        if (connection.state === "none") continue;
-        const list = heldToolListOf(connection);
-        if (agentSubject !== undefined) on = list?.on ?? [];
-        whole &&= connection.state === "active" && list?.incomplete === null;
+        const active = connection.state === "active";
+        const gone = connection.state === "none";
+        const list = gone
+          ? connection.toolList?.kept
+            ? connection.toolList
+            : null
+          : heldToolListOf(connection);
+        if (!gone) {
+          inUse = true;
+          if (agentSubject !== undefined) on = list?.on ?? [];
+          whole &&= active && list?.incomplete === null;
+          unread ||= active && list === null;
+        }
         for (const tool of list?.tools ?? []) {
+          if (active) now.add(tool.name);
           if (shared.has(tool.name)) continue;
           const seen = own.get(tool.name) ?? tool;
           own.set(tool.name, {
@@ -230,7 +249,8 @@ export async function agentOnlyToolsOf(
           });
         }
       }
-      return [server.id, { tools: [...own.values()], whole, on }];
+      const tools = [...own.values()];
+      return [server.id, { tools, whole, on, now, inUse, unread }];
     }),
   );
 }

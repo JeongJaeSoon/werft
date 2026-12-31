@@ -61,6 +61,11 @@ export function AgentWorkspaceMcpTools({
                         : "workspaceMcp.toolRules.hint.write",
                     )}`}
                   </Badge>
+                  {tool.unavailable ? (
+                    <Badge variant="gray">
+                      {t("workspaceMcp.toolRules.unavailable")}
+                    </Badge>
+                  ) : null}
                   {tool.agent_account_only ? (
                     <Badge variant="gray">
                       {t("workspaceMcp.toolRules.agentAccountOnly")}

@@ -168,7 +168,6 @@ export const googleDriveKo = {
   "drive.range.read": "읽기만 허용",
   "drive.range.all": "모두 허용",
   "drive.range.each": "도구별 설정",
-  "drive.range.eachCount": "도구 {count}개",
   "drive.range.show": "도구 보기",
   "drive.range.hide": "접기",
   "mcpImpact.counts":
@@ -355,7 +354,6 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.range.read": "Read only",
   "drive.range.all": "Everything",
   "drive.range.each": "Per-tool settings",
-  "drive.range.eachCount": "{count} tools",
   "drive.range.show": "Show tools",
   "drive.range.hide": "Hide",
   "mcpImpact.counts":
@@ -547,7 +545,6 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.range.read": "読み取りのみ許可",
   "drive.range.all": "すべて許可",
   "drive.range.each": "ツール別の設定",
-  "drive.range.eachCount": "ツール{count}個",
   "drive.range.show": "ツールを見る",
   "drive.range.hide": "閉じる",
   "mcpImpact.counts":

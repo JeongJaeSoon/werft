@@ -366,6 +366,140 @@ describe("the tools a server lists to each account", () => {
     expect(refused.tool_count).toBe(null);
   });
 
+  describe("a disconnected account's tools stay and read as unavailable", () => {
+    /** Each tool, `false` where it cannot be used now, on the workspace's page and the agent's. */
+    const shownOn = async (at: World) => {
+      const [server] = (await at.service.list(at.admin)).items;
+      const [row] = (await at.agentTab.list(at.admin, at.agentId)).items;
+      const usable = (
+        tools: readonly { name: string; unavailable?: true | undefined }[] = [],
+      ) =>
+        Object.fromEntries(
+          tools.map((tool) => [tool.name, tool.unavailable !== true]),
+        );
+      return { page: usable(server?.tools), tab: usable(row?.tools) };
+    };
+    const both = (tools: Record<string, boolean>) => ({
+      page: tools,
+      tab: tools,
+    });
+    const connectAgent = (at: World, ...tools: unknown[]) =>
+      at.service.putAgentBearerToken(at.admin, at.agentId, at.server.id, {
+        token: at.account(...tools),
+      });
+
+    test("the workspace's account alone", async () => {
+      const at = await world();
+      expect(await shownOn(at)).toEqual(both({ search: true }));
+      await at.service.disconnect(at.admin, at.server.id);
+      expect(await shownOn(at)).toEqual(both({ search: false }));
+    });
+
+    test("an agent's account alone", async () => {
+      const at = await world();
+      await db
+        .delete(workspaceMcpConnections)
+        .where(eq(workspaceMcpConnections.serverId, at.server.id));
+      await db
+        .update(workspaceMcpServers)
+        .set({ tools: [], toolsReadOnly: [] })
+        .where(eq(workspaceMcpServers.id, at.server.id));
+      await connectAgent(at, { name: "file_report" });
+      expect(await shownOn(at)).toEqual(both({ file_report: true }));
+      await at.service.disconnectAgent(at.admin, at.agentId, at.server.id);
+      expect(await shownOn(at)).toEqual(both({ file_report: false }));
+    });
+
+    test("both accounts: only what the one taken out was listed", async () => {
+      const at = await world();
+      await connectAgent(at, { name: "file_report" });
+      expect((await shownOn(at)).page).toEqual({
+        search: true,
+        file_report: true,
+      });
+      await at.service.disconnect(at.admin, at.server.id);
+      expect(await shownOn(at)).toEqual(
+        both({ search: false, file_report: true }),
+      );
+
+      const other = await world();
+      await connectAgent(other, { name: "file_report" });
+      await other.service.disconnectAgent(
+        other.admin,
+        other.agentId,
+        other.server.id,
+      );
+      expect(await shownOn(other)).toEqual(
+        both({ search: true, file_report: false }),
+      );
+    });
+
+    test("an agent whose own sign-in lapsed is not told it can use the workspace's", async () => {
+      const at = await world();
+      await connectAgent(at, read("search"), { name: "file_report" });
+      await db
+        .update(workspaceMcpConnections)
+        .set({ state: "needs_reauth", reauthReason: "invalid_grant" })
+        .where(
+          and(
+            eq(workspaceMcpConnections.serverId, at.server.id),
+            eq(workspaceMcpConnections.subject, `agent:${at.agentId}`),
+          ),
+        );
+      expect(await shownOn(at)).toEqual({
+        page: { search: true, file_report: false },
+        tab: { search: false, file_report: false },
+      });
+    });
+
+    test("connecting again reads the tools anew: one that is gone leaves the list, and every word given for them stays", async () => {
+      const at = await world();
+      const tool_choices = { search: "allow", close: "block" } as const;
+      await at.service.putBearerToken(at.admin, at.server.id, {
+        token: at.account(read("search"), read("close"), read("old")),
+      });
+      await at.service.putTools(at.admin, at.server.id, {
+        tool_default: "allow_all",
+        tool_choices,
+        expected_tool_default: "read_only",
+        expected_tool_choices: {},
+      });
+      await at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
+        tool_choices: { search: "block" },
+        expected_tool_choices: {},
+      });
+      await at.service.disconnect(at.admin, at.server.id);
+      expect(await shownOn(at)).toEqual(
+        both({ search: false, close: false, old: false }),
+      );
+
+      await at.service.putBearerToken(at.admin, at.server.id, {
+        token: at.account(read("search"), read("close")),
+      });
+      expect(await shownOn(at)).toEqual(both({ search: true, close: true }));
+      expect((await at.store.get(at.ws, at.server.id))?.toolChoices).toEqual(
+        tool_choices,
+      );
+      const [row] = (await at.agentTab.list(at.admin, at.agentId)).items;
+      expect(
+        row?.tools.filter((tool) => tool.agent_blocked).map(({ name }) => name),
+      ).toEqual(["search"]);
+    });
+
+    test("what an agent's account was listed is not shown to the team that takes the agent over", async () => {
+      const at = await world();
+      await connectAgent(at, { name: "file_report" });
+      await db.transaction((tx) =>
+        cutAgentOwnConnections(
+          tx as unknown as Database,
+          { workspaceId: at.ws, agentId: at.agentId },
+          { secretIds: new Set(), serverIds: new Set() },
+        ),
+      );
+      expect(await shownOn(at)).toEqual(both({ search: true }));
+    });
+  });
+
   test("a replaced credential's list is not read as the new one's", async () => {
     const at = await world();
     await at.service.putPersonalBearerToken(at.ada, at.server.id, {
