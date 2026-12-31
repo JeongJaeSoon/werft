@@ -574,7 +574,7 @@ function Inbox() {
         }}
       >
         <RowAgentTile row={item} size="lg" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           {request ? (
             <Link
               to="/sessions/$id"
@@ -715,19 +715,14 @@ function Inbox() {
               value={tab}
               onValueChange={(value) => goToTab(value as InboxTab)}
             >
-              {/* The rule runs the page's width; the kit's bar, 1px past each tab, sits on it. */}
+              {/* The rule runs the page's width. */}
               <TabsList
                 variant="line"
                 aria-label={t("inbox.tabs")}
-                className="w-auto justify-start gap-4.5 border-b max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
+                className="w-auto justify-start border-b max-md:-mx-4 max-md:max-w-none max-md:px-4 md:w-full"
               >
                 {TABS.filter((name) => present.has(name)).map((name) => (
-                  <TabsTrigger
-                    key={name}
-                    value={name}
-                    count={counts[name]}
-                    className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-2 group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
-                  >
+                  <TabsTrigger key={name} value={name} count={counts[name]}>
                     {t(TAB_LABEL[name])}
                   </TabsTrigger>
                 ))}
@@ -764,8 +759,8 @@ function Inbox() {
                         {titleOf(picked)}
                       </h2>
                     </div>
-                    <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
-                      <span className="inline-flex items-center gap-1.5">
+                    <p className="m-0 flex flex-wrap items-center gap-x-1 text-caption text-subtle-foreground">
+                      <span className="inline-flex items-center gap-2">
                         <RowAgentTile row={picked} />
                         {picked.agent}
                       </span>
@@ -950,7 +945,7 @@ const dockerTarget = (agentId: string) =>
 const Facts = ({ children }: { readonly children: ReactNode }) => (
   <span
     data-slot="row-facts"
-    className="flex min-w-0 items-center text-description text-subtle-foreground [&>*+*]:before:mx-1.5 [&>*+*]:before:text-subtle-foreground [&>*+*]:before:content-['·'] [&>.max-md\:hidden:first-child+*]:max-md:before:content-none"
+    className="flex min-w-0 items-center text-description text-subtle-foreground [&>*+*]:before:mx-1 [&>*+*]:before:text-subtle-foreground [&>*+*]:before:content-['·'] [&>.max-md\:hidden:first-child+*]:max-md:before:content-none"
   >
     {children}
   </span>
