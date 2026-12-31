@@ -189,7 +189,7 @@ const linesOf = async (dm: Dm) => {
       ? [item.body, item.threads.map(({ topic_id }) => topic_id)]
       : item.kind === "answer"
         ? ["answer", item.text]
-        : ["asks", item.asks],
+        : [item.kind, item.id],
   );
 };
 

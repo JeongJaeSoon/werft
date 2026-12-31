@@ -1,5 +1,7 @@
 import {
   type RoutineSchedule,
+  SESSION_STATE_WORDS,
+  type SessionState,
   SLACK_EMOJI_GUIDE,
   SLACK_INTERACTION_ACTIONS,
   type SlackInteractionValue,
@@ -57,6 +59,7 @@ export type HomeRunning = {
   sessionId: string;
   title: string | null;
   place: HomePlace;
+  state: SessionState;
   /** Since when it runs; null while it waits for its turn. */
   since: Date | null;
   /** The Slack post it started from; null when it has none. */
@@ -72,7 +75,8 @@ export type HomeScheduled =
       kind: "routine";
       id: string;
       name: string;
-      channelId: string;
+      /** Null for one set with the assistant, which answers in its DM. */
+      channelId: string | null;
       schedule: RoutineSchedule;
       timeZone: string;
       paused: boolean;
@@ -151,7 +155,6 @@ type HomeMessages = Readonly<{
   everyHours: (hours: number) => string;
   /** One whose first run is still to come. */
   everyHoursFrom: (day: string, time: string, hours: number) => string;
-  queued: string;
   elapsed: Readonly<
     Record<"now" | "minutes" | "hours" | "days", (count: number) => string>
   >;
@@ -229,7 +232,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     once: (at) => `${at}, 한 번`,
     everyHours: (hours) => `${hours}시간마다`,
     everyHoursFrom: (day, time, hours) => `${day} ${time}부터 ${hours}시간마다`,
-    queued: "차례를 기다리고 있어요",
     elapsed: {
       now: () => "방금 시작했어요",
       minutes: (count) => `${count}분째`,
@@ -320,7 +322,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     once: (at) => `${at}、一度だけ`,
     everyHours: (hours) => `${hours}時間ごと`,
     everyHoursFrom: (day, time, hours) => `${day} ${time}から${hours}時間ごと`,
-    queued: "順番を待っています",
     elapsed: {
       now: () => "開始したばかりです",
       minutes: (count) => `${count}分経過`,
@@ -418,7 +419,6 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       hours === 1 ? "Every hour" : `Every ${hours} hours`,
     everyHoursFrom: (day, time, hours) =>
       `${hours === 1 ? "Every hour" : `Every ${hours} hours`} from ${day} at ${time}`,
-    queued: "Waiting for its turn",
     elapsed: {
       now: () => "Just started",
       minutes: (count) => `${count} min so far`,
@@ -538,8 +538,7 @@ const placeText = (place: HomePlace, m: HomeMessages) =>
       ? m.dm
       : m.web;
 
-function elapsedText(since: Date | null, now: Date, m: HomeMessages): string {
-  if (since === null) return m.queued;
+function elapsedText(since: Date, now: Date, m: HomeMessages): string {
   const minutes = Math.floor((now.getTime() - since.getTime()) / 60_000);
   if (minutes < 1) return m.elapsed.now(0);
   if (minutes < 60) return m.elapsed.minutes(minutes);
@@ -604,7 +603,8 @@ function requestRow(row: HomeRequest, m: HomeMessages) {
   );
 }
 
-function runningRow(row: HomeRunning, m: HomeMessages, now: Date) {
+function runningRow(row: HomeRunning, locale: UserLocale, now: Date) {
+  const m = SLACK_HOME_MESSAGES[locale];
   const title = words(row.title ?? m.untitled);
   const link = row.permalink ?? row.webUrl;
   const named =
@@ -612,7 +612,11 @@ function runningRow(row: HomeRunning, m: HomeMessages, now: Date) {
       ? `<${link}|${title.replaceAll("|", "¦")}>`
       : title;
   return section(
-    `${named}\n${placeText(row.place, m)} · ${elapsedText(row.since, now, m)}`,
+    `${named}\n${[
+      placeText(row.place, m),
+      SESSION_STATE_WORDS[locale][row.state],
+      ...(row.since === null ? [] : [elapsedText(row.since, now, m)]),
+    ].join(" · ")}`,
     row.stopLinkId === null
       ? undefined
       : button(
@@ -704,7 +708,7 @@ function rowsOf(
     case "waiting":
       return work.waiting.map((row) => waitingRow(row, m, locale));
     case "running":
-      return work.running.map((row) => [runningRow(row, m, now)]);
+      return work.running.map((row) => [runningRow(row, locale, now)]);
     case "scheduled":
       return work.scheduled.map((row) => [scheduledRow(row, m, locale, now)]);
   }

@@ -5,9 +5,12 @@ import { turns } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { TurnGiven, TurnPlace } from "./input-participation.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
+import { keepSentAddresses } from "./web-addresses.ts";
 
 export async function insertQueuedTurn(
   tx: Database,
+  box: WebAddressBox,
   input: {
     callerChannel?: string | null;
     callerLimitDigest?: string | null;
@@ -81,6 +84,18 @@ export async function insertQueuedTurn(
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert turn");
+  // A person's routine says what they wrote, or started as it was shown them.
+  const writerId = turnPersonFlags(input).sentByPerson
+    ? input.requesterId
+    : input.requesterAuth?.method === "person_routine"
+      ? input.requesterAuth.root.requester_id
+      : null;
+  await keepSentAddresses(
+    tx,
+    box,
+    { sessionId: input.sessionId, requesterId: writerId ?? null },
+    [input.message],
+  );
   await enqueueWithin(tx, {
     sessionId: input.sessionId,
     turnId: turn.id,

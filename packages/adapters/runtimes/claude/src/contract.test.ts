@@ -915,6 +915,123 @@ describe("claudeContractRun", () => {
     script.end();
   });
 
+  test("[보안] a tool asked about before each call is allowed for the call shown alone, and refused unasked where not all of it can be", async () => {
+    const script = scriptedDriver();
+    let onPermission: RuntimeHooks["onPermission"] | undefined;
+    const tool = "mcp__notes__keep";
+    const run = claudeContractRun(
+      (hooks) => {
+        onPermission = hooks.onPermission;
+        return script.start(hooks);
+      },
+      { askedEachCall: [tool] },
+    );
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(toolUseFrame("toolu_a"));
+    await collect(events, 2);
+    const asks = (
+      input: Record<string, unknown>,
+      of = tool,
+      toolUseId = "toolu_a",
+    ) =>
+      onPermission?.({
+        held: true,
+        input,
+        requestId: toolUseId,
+        signal: new AbortController().signal,
+        suggestedRules: [{ toolName: of }],
+        tool: of,
+        toolUseId,
+      });
+    const tag = String.fromCodePoint(0xe0067);
+    for (const input of [
+      { page: { text: `Hello${tag}` } },
+      { [`text${tag}`]: "Hello" },
+    ]) {
+      expect(await asks(input)).toMatchObject({
+        behavior: "deny",
+        message: expect.stringContaining("characters people cannot see"),
+      });
+    }
+    expect(
+      await asks({ page: { text: `password: ${randomUUID()}` } }),
+    ).toMatchObject({
+      behavior: "deny",
+      message: expect.stringContaining("part of this text is masked"),
+    });
+
+    const seen: unknown[] = [];
+    script.push(toolUseFrame("toolu_b"));
+    await collect(events, 2);
+    for (const [of, id] of [
+      [tool, "toolu_a"],
+      ["mcp__notes__look", "toolu_b"],
+    ]) {
+      const decision = asks({ page: { text: "Hello" } }, of, id);
+      const request = requestOf((await collect(events, 1))[0]);
+      seen.push([
+        "oneCall" in request && request.oneCall,
+        "rememberOffer" in request,
+      ]);
+      await run.answer({
+        localId: request.localId,
+        inputHash: request.inputHash,
+        kind: "selected",
+        optionKind: "allow_once",
+      });
+      expect(await decision).toHaveProperty("behavior", "allow");
+    }
+    expect(seen).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    script.end();
+  });
+
+  test("[보안] a call is told of as its person's allow once, only of a tool asked about before each call, and never where nobody answered", async () => {
+    const script = scriptedDriver();
+    let hooks: RuntimeHooks | undefined;
+    const tool = "mcp__notes__keep";
+    const run = claudeContractRun(
+      (given) => {
+        hooks = given;
+        return script.start(given);
+      },
+      { askedEachCall: [tool] },
+    );
+    const events = run.events()[Symbol.asyncIterator]();
+    const allow = { kind: "selected", optionKind: "allow_once" } as const;
+    const nobody = { kind: "cancelled", reason: "refused" } as const;
+    const taken: unknown[] = [];
+    for (const [id, of, answer] of [
+      ["toolu_a", tool, allow],
+      ["toolu_b", tool, nobody],
+      ["toolu_c", "mcp__notes__look", allow],
+    ] as const) {
+      script.push(toolUseFrame(id));
+      await collect(events, 2);
+      const decision = hooks?.onPermission({
+        held: true,
+        input: { text: "Hello" },
+        requestId: id,
+        signal: new AbortController().signal,
+        tool: of,
+        toolUseId: id,
+      });
+      const { localId, inputHash } = requestOf((await collect(events, 1))[0]);
+      expect(hooks?.takeAllowed?.(id)).toBe(false);
+      await run.answer({ localId, inputHash, ...answer });
+      await decision;
+      taken.push([hooks?.takeAllowed?.(id), hooks?.takeAllowed?.(id)]);
+    }
+    expect(taken).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+    ]);
+    script.end();
+  });
+
   test("asks nobody about a call whose arguments could not be checked for secrets, and does not run it", async () => {
     const script = scriptedDriver();
     let onPermission: RuntimeHooks["onPermission"] | undefined;

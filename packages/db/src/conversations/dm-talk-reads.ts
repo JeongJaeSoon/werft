@@ -10,6 +10,7 @@ import {
   type MessageThreadPlacer,
   type SessionId,
   type SessionStatus,
+  sessionStateOf,
   type TERMINAL_TURN_STATUS_VALUES,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
@@ -27,13 +28,20 @@ import {
   encodeMicrosCursor,
   encodeRankedCursor,
 } from "../cursors.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
+import {
+  type NamedPersonRun,
+  namedPersonRuns,
+  openedByPersonRoutine,
+} from "../routines/index.ts";
 import {
   actionableOfSession,
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResults,
   awaitingOfSession,
+  backgroundWork,
   expression,
   finalAnswers,
   fromSessions,
@@ -45,6 +53,8 @@ import {
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
+  waitsAtSave,
+  worksInBackground,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -117,8 +127,50 @@ const NOT_RUN_AGAIN = sql`(t.status = 'completed' OR NOT EXISTS (
 
 type SessionWork = NonNullable<DmThread["session"]>;
 
+/** The work a page of threads reads beside each; nulls for a thread without. */
+type ThreadWork = Pick<
+  SessionWork,
+  "title" | "admission_state" | "pause_reason" | "awaiting" | "background_work"
+> & {
+  session_id: string | null;
+  status: SessionStatus | null;
+  closed_unfinished: boolean | null;
+  admin_stop: object | null;
+  revoked: boolean;
+  cut_off: boolean;
+  at_save: boolean;
+  holds_worker: boolean;
+};
+
+function threadSession(row: ThreadWork): DmThread["session"] {
+  if (row.session_id === null || row.status === null) return null;
+  const stands = {
+    admission_state: row.admission_state,
+    ...sessionStanding(
+      { status: row.status, pauseReason: row.pause_reason },
+      row.awaiting,
+    ),
+    last_turn_cut_off: row.cut_off,
+    background_work: row.background_work,
+  };
+  return {
+    id: row.session_id,
+    title: row.title,
+    ...stands,
+    state: sessionStateOf({
+      ...stands,
+      termination: row.admin_stop,
+      execution_revocation: row.revoked ? {} : null,
+      waits_at_save: row.at_save,
+      ending: row.holds_worker,
+    }),
+    closed_unfinished:
+      row.admission_state === "closed" && row.closed_unfinished === true,
+  };
+}
+
 /** What a thread's work told the DM, as the page's query gives it. */
-type Work = { session_id: string; sequence: number; at: string } & (
+type TurnWork = { session_id: string; sequence: number; at: string } & (
   | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
   | { kind: "after_turn"; result: number }
   | {
@@ -128,6 +180,7 @@ type Work = { session_id: string; sequence: number; at: string } & (
       open: boolean;
     }
 );
+type Work = TurnWork | { session_id: string; at: string; kind: "routine" };
 type TalkRow = {
   key: string;
   us: string;
@@ -138,14 +191,24 @@ type TalkRow = {
 const turnName = (turn: { session_id: string; sequence: number }) =>
   `${turn.session_id}:${turn.sequence}`;
 
-function workItem(row: TalkRow, work: Work, answers: Answers): DmTalkItem {
-  const at = {
+function workItem(
+  row: TalkRow,
+  work: Work,
+  answers: Answers,
+  runs: readonly NamedPersonRun[],
+): DmTalkItem {
+  const place = {
     id: row.key,
     topic_id: row.topic_id,
     session_id: work.session_id,
-    turn_id: String(work.sequence),
     sent_at: iso(work.at),
   };
+  if (work.kind === "routine") {
+    const run = runs.find(({ sessionId }) => sessionId === work.session_id);
+    const name = run === undefined || run.deleted ? null : run.name;
+    return { ...place, kind: "routine", name };
+  }
+  const at = { ...place, turn_id: String(work.sequence) };
   return work.kind === "request"
     ? {
         ...at,
@@ -177,7 +240,7 @@ type Answers = Map<
 async function answersOf(
   db: Database,
   workspaceId: string,
-  turns: readonly Work[],
+  turns: readonly TurnWork[],
 ): Promise<Answers> {
   if (turns.length === 0) return new Map();
   const rows = rowsOf<{
@@ -206,22 +269,25 @@ async function answersOf(
     string,
     Pick<TurnRecord, "sent_files" | "files_withheld">
   >();
-  for (const sessionId of sessionIds) {
-    const handed = rows.flatMap((row) => {
-      const sent_files = filesOfTurn(row.session_id, row.sequence);
-      return row.session_id !== sessionId ||
-        row.deleted ||
-        sent_files.length === 0
-        ? []
-        : [{ turn_id: String(row.sequence), sent_files }];
-    });
-    for (const { turn_id, ...given } of await withoutWithheldFiles<
-      Pick<TurnRecord, "turn_id" | "sent_files" | "files_withheld">
-    >(db, sessionId, handed)) {
-      const sequence = Number(turn_id);
-      files.set(turnName({ session_id: sessionId, sequence }), given);
-    }
-  }
+  const together = oneRead(db);
+  await Promise.all(
+    sessionIds.map(async (sessionId) => {
+      const handed = rows.flatMap((row) => {
+        const sent_files = filesOfTurn(row.session_id, row.sequence);
+        return row.session_id !== sessionId ||
+          row.deleted ||
+          sent_files.length === 0
+          ? []
+          : [{ turn_id: String(row.sequence), sent_files }];
+      });
+      for (const { turn_id, ...given } of await withoutWithheldFiles<
+        Pick<TurnRecord, "turn_id" | "sent_files" | "files_withheld">
+      >(together, sessionId, handed)) {
+        const sequence = Number(turn_id);
+        files.set(turnName({ session_id: sessionId, sequence }), given);
+      }
+    }),
+  );
   const said = await finalAnswers(
     db,
     rows.flatMap((row) =>
@@ -267,22 +333,22 @@ async function saidAfterTurns(
         AND ${directSourceDeletedAt(sql`et.sources`, sql`${workspaceId}::uuid`)}
           IS NULL`),
   );
-  const answers: Answers = new Map();
-  for (const row of rows) {
-    const said = rowsOf<{
-      payload: unknown;
-      neutral: Record<string, unknown> | null;
-    }>(
-      await afterTurnEvents(db, {
+  const together = oneRead(db);
+  const said = await Promise.all(
+    rows.map((row) =>
+      afterTurnEvents(together, {
         sessionId: row.session_id,
         resultId: row.id,
         previousId: row.previous_id,
         turnRowId: row.turn_id,
         attemptId: row.attempt_id,
       }),
-    ).reverse();
+    ),
+  );
+  const answers: Answers = new Map();
+  for (const [index, row] of rows.entries()) {
     const text = finalReplyText(
-      said.map(({ payload, neutral }) => ({
+      (said[index] ?? []).reverse().map(({ payload, neutral }) => ({
         payload: withStoredNeutralFields(payload, neutral),
       })),
     );
@@ -393,6 +459,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT DISTINCT ON (said.topic_id) said.*
             FROM said JOIN own_topics o ON o.id = said.topic_id
             WHERE NOT o.floor
+              AND NOT ${openedByPersonRoutine(sql`o.session_id`)}
               AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
                 WHERE mt.topic_id = o.id)
               AND NOT EXISTS (SELECT 1 FROM in_talk
@@ -403,6 +470,13 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT topic_id, key, us, NULL::jsonb AS work FROM in_talk
             UNION ALL
             SELECT topic_id, key, us, NULL FROM began
+            UNION ALL
+            SELECT work.topic_id, ${idOf(sql`'routine:' || work.session_id`)},
+              ${microsOf(sql`o.created_at`)}, jsonb_build_object(
+                'kind', 'routine', 'session_id', work.session_id,
+                'at', o.created_at)
+            FROM work JOIN own_topics o ON o.id = work.topic_id
+            WHERE ${openedByPersonRoutine(sql`work.session_id`)}
             UNION ALL
             SELECT work.topic_id, ${idOf(sql`'answer:' || t.id`)},
               ${microsOf(sql`t.ended_at`)}, jsonb_build_object('kind', 'answer',
@@ -481,6 +555,16 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           ),
         )),
       ]);
+      const runs =
+        person === null
+          ? []
+          : await namedPersonRuns(
+              db,
+              { workspaceId: input.workspaceId, userId: person },
+              page.flatMap(({ work }) =>
+                work?.kind === "routine" ? [work.session_id] : [],
+              ),
+            );
       const [oldest] = page;
       return {
         topic_id: floor?.id ?? null,
@@ -497,7 +581,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             !answers.has(String(row.work.result))
           )
             return [];
-          if (row.work !== null) return [workItem(row, row.work, answers)];
+          if (row.work !== null)
+            return [workItem(row, row.work, answers, runs)];
           const found = messages.find((each) => each.key === row.key);
           if (found === undefined) return [];
           return [
@@ -527,33 +612,27 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         input.conversationId,
       );
       const s = sessionAlias("sessions");
-      const rows = rowsOf<{
-        id: ConversationTopicId;
-        rank: number;
-        us: string;
-        created_at: Date | string;
-        last_at: Date | string;
-        slack_channel_id: string | null;
-        slack_thread_ts: string | null;
-        first_web_id: ConversationInputId | null;
-        first_web_at: Date | string | null;
-        first_other_at: Date | string | null;
-        open: boolean;
-        session_id: string | null;
-        title: string | null;
-        status: SessionStatus | null;
-        admission_state: SessionWork["admission_state"];
-        pause_reason: SessionWork["pause_reason"];
-        closed_unfinished: boolean | null;
-        cut_off: boolean;
-        awaiting: SessionWork["awaiting"];
-        from_talk: DmThread["from_talk"];
-      }>(
+      const rows = rowsOf<
+        {
+          id: ConversationTopicId;
+          rank: number;
+          us: string;
+          created_at: Date | string;
+          last_at: Date | string;
+          slack_channel_id: string | null;
+          slack_thread_ts: string | null;
+          first_web_id: ConversationInputId | null;
+          first_web_at: Date | string | null;
+          first_other_at: Date | string | null;
+          open: boolean;
+          from_talk: DmThread["from_talk"];
+        } & ThreadWork
+      >(
         await db.execute(sql`
           WITH work AS (${visibleWork(db, input, person)}),
           standing AS (
             SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
-              ${s}.updated_at,
+              ${s}.updated_at, ${worksInBackground(s)} AS behind,
               ${servedTitle("sessions", { db, viewer: { userId: person, apiKeyId: null } })} AS title,
               ${sessionNeedsInput(db)} AS needs_input
             ${fromSessions("sessions")} JOIN work ON work.session_id = ${s}.id
@@ -562,7 +641,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               standing.session_id, standing.title, standing.status,
               standing.needs_input, at_work.open,
               CASE WHEN standing.needs_input THEN 0
-                WHEN at_work.open OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
+                WHEN at_work.open OR standing.behind
+                  OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
                   THEN 1 ELSE 2 END AS rank,
               GREATEST(tp.created_at, standing.updated_at,
                 (SELECT max(i.received_at) FROM conversation_inputs i
@@ -616,7 +696,11 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           ) first_web ON true
           LEFT JOIN LATERAL (
             SELECT ${s}.admission_state, ${s}.pause_reason,
-              ${s}.closed_unfinished, ${LAST_TURN_CUT_OFF} AS cut_off,
+              ${s}.closed_unfinished, ${s}.admin_stop,
+              ${s}.execution_revoked_at IS NOT NULL AS revoked,
+              ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
+              ${s}.execution_id IS NOT NULL AS holds_worker,
+              ${backgroundWork(db, s)} AS background_work,
               ${awaitingOfSession(db)} AS awaiting
             ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
           ) stands ON true
@@ -634,6 +718,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         items: page.map(
           (row): DmThread => ({
             id: row.id,
+            session: threadSession(row),
             started_at: iso(row.created_at),
             last_activity_at: iso(row.last_at),
             first_message: firstMessageOf(row, texts),
@@ -643,22 +728,6 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               row.slack_thread_ts,
             ),
             group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
-            session:
-              row.session_id === null || row.status === null
-                ? null
-                : {
-                    id: row.session_id,
-                    title: row.title,
-                    admission_state: row.admission_state,
-                    ...sessionStanding(
-                      { status: row.status, pauseReason: row.pause_reason },
-                      row.awaiting,
-                    ),
-                    last_turn_cut_off: row.cut_off,
-                    closed_unfinished:
-                      row.admission_state === "closed" &&
-                      row.closed_unfinished === true,
-                  },
             from_talk: row.from_talk,
           }),
         ),

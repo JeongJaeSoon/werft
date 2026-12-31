@@ -236,7 +236,7 @@ While you are rolled back, do not do the following in the console, in Slack or i
 - Do not answer the request of a session that is waiting for an answer. The same goes for sending a message after all its requests have expired.
 - Do not send a message to a session that stopped because it used many tokens.
 
-A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`, even one with no repository. If you already resumed a session and it stopped in "Needs recovery", do not choose **Start over**, and leave it as it is: starting over does not bring back changes in the workspace that were not pushed. For why, for what works after you upgrade again, and for what else is different, see [this section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때).
+A session of an agent with GitHub on that was saved on this release does not go on in `v0.8.0`, even one with no repository. If you already resumed a session and it stopped (`v0.8.0` shows it as "Needs recovery"), do not choose **Start over**, and leave it as it is: starting over does not bring back changes in the workspace that were not pushed. For why, for what works after you upgrade again, and for what else is different, see [this section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때).
 
 ### Release that drops the default image for docker sessions [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
 

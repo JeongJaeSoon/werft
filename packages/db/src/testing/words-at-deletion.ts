@@ -92,7 +92,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason -checkpoint_pending_cause checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message -talk_before status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message -talk_before -edited_message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -108,6 +108,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_work_reads: "channel_ids",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+  github_work: "repository_id end_reason",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",
@@ -166,6 +167,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_channels: "channel_id channel_name state reason findings",
   // How far a repository had come: a commit, a digest, or a number and a time.
   look_around_marks: "repository_id mark",
+  person_routine_runs: "state reason",
+  person_routines:
+    "agent_kind +name +instructions asked_on came_of schedule time_zone state paused_reason",
   routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
     "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id told_updates",
@@ -343,8 +347,9 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   web_task_drafts: "-body repository sources -accepted_body",
   // The tools here and on the server are what it answers when asked for its
   // list, names and marks: nothing of a conversation is sent to ask for it.
+  // The default folder is one a manager picked, by the name it has there.
   workspace_mcp_connections:
-    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list seen_tools account",
+    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list seen_tools account default_folder",
   workspace_mcp_server_icons: "bytes version",
   workspace_mcp_servers:
     "name url oauth tools tool_choices tools_off tools_read_only tools_unlistable accepted_auth_kinds connection_layers",

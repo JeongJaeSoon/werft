@@ -7222,8 +7222,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
         ]);
       });
     });
@@ -9633,8 +9633,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
       ]);
       await response.body?.cancel().catch(() => {});
     });

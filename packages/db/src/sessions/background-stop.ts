@@ -4,17 +4,21 @@ import {
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
 } from "@werft-ai/contracts";
-import { and, desc, eq, exists, gt, isNotNull, isNull } from "drizzle-orm";
+import {
+  and,
+  eq,
+  exists,
+  gt,
+  isNotNull,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  attempts,
-  controlIntents,
-  receipts,
-  type sessions,
-  turns,
-} from "../schema.ts";
+import { controlIntents, receipts, sessions, turns } from "../schema.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
+import { type SessionAlias, sessionAlias } from "./session-fragments.ts";
 
 // A turn may end and leave work running behind it. An interrupt of that turn
 // is then a stop of the work: it stays open, though the turn has ended, until
@@ -56,7 +60,7 @@ const askedLately = () => gt(controlIntents.issuedAt, fromDbNow(-TOLD_MS));
 export const stillTold = (db: Database) => and(askedLately(), ofEndedTurn(db));
 
 /** The open stops of what runs behind the ended turns of the attempt. */
-const openStops = (db: Database, attemptId: string) =>
+const openStops = (db: Database, attemptId: string | SQL) =>
   and(
     eq(controlIntents.attemptId, attemptId),
     eq(controlIntents.kind, "interrupt"),
@@ -96,48 +100,53 @@ export async function stopsByPerson<E extends { data: unknown }>(
 }
 
 /**
- * The ended turn whose work still runs behind it, on the worker the session
- * has now, and whether that work was asked to stop. Null when none does, and
- * while a turn is open: a stop of that one ends both.
+ * Over a row of sessions: the ended turn whose work still runs behind it, on
+ * the worker the session has now, as `read` tells of turn `t`. Null when none
+ * does, and while a turn is open: a stop of that one ends both.
  */
+const leftRunning = (s: SessionAlias, read: SQL) => sql`(
+  SELECT CASE WHEN t.ended_at IS NOT NULL THEN ${read} END
+  FROM turns t JOIN attempts a ON a.id = t.attempt_id
+  WHERE ${s}.admission_state = 'active'
+    AND ${s}.checkpoint_pending_reason = 'background_writer'
+    AND t.session_id = ${s}.id
+    AND t.attempt_id = ${s}.checkpoint_pending_attempt_id
+    AND a.execution_id = ${s}.execution_id
+  ORDER BY t.sequence DESC LIMIT 1)`;
+
+export const worksInBackground = (s: SessionAlias) =>
+  sql<boolean>`(${leftRunning(s, sql`t.sequence`)} IS NOT NULL)`;
+
+/** The same for a count over many: only a session whose worker is up can. */
+export const upInBackground = (s: SessionAlias) => sql<boolean>`(${s}.id IN (
+    SELECT up.session_id FROM worker_launches wl
+    JOIN attempts up ON up.id = wl.claimed_attempt_id
+    WHERE wl.slot_released_at IS NULL)
+  AND ${worksInBackground(s)})`;
+
+export type BackgroundWork = { turn_id: string; stopping: boolean };
+
+/** That turn, and whether its work was asked to stop. */
+export const backgroundWork = (db: Database, s: SessionAlias) =>
+  sql<BackgroundWork | null>`${leftRunning(
+    s,
+    sql`jsonb_build_object('turn_id', t.sequence::text, 'stopping', ${exists(
+      db
+        .select({ id: controlIntents.id })
+        .from(controlIntents)
+        .where(and(openStops(db, sql`t.attempt_id`), askedLately())),
+    )})`,
+  )}`;
+
 export async function backgroundWorkOf(
   db: Database,
-  session: Pick<
-    typeof sessions.$inferSelect,
-    | "id"
-    | "executionId"
-    | "admissionState"
-    | "checkpointPendingReason"
-    | "checkpointPendingAttemptId"
-  >,
-): Promise<{ turn_id: string; stopping: boolean } | null> {
-  const { executionId, checkpointPendingAttemptId: attemptId } = session;
-  if (
-    session.admissionState !== "active" ||
-    session.checkpointPendingReason !== "background_writer" ||
-    executionId === null ||
-    attemptId === null
-  ) {
-    return null;
-  }
-  const [last] = await db
-    .select({ sequence: turns.sequence, endedAt: turns.endedAt })
-    .from(turns)
-    .innerJoin(attempts, eq(attempts.id, turns.attemptId))
-    .where(
-      and(
-        eq(turns.sessionId, session.id),
-        eq(turns.attemptId, attemptId),
-        eq(attempts.executionId, executionId),
-      ),
-    )
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  if (last === undefined || last.endedAt === null) return null;
-  return {
-    turn_id: String(last.sequence),
-    stopping: await backgroundStopAsked(db, attemptId),
-  };
+  session: { id: string },
+): Promise<BackgroundWork | null> {
+  const [row] = await db
+    .select({ work: backgroundWork(db, sessionAlias("sessions")) })
+    .from(sessions)
+    .where(eq(sessions.id, session.id));
+  return row?.work ?? null;
 }
 
 /**

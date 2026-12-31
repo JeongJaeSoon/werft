@@ -884,6 +884,14 @@ describe("the question about a listed destination without a token", () => {
     const lost = byAddress([boundAttempt(false)]);
     expect([await lost.markAt(), lost.marks]).toEqual(["stale", []]);
   });
+
+  test("the assistant's session is refused, with a token and without one", async () => {
+    const without = byAddress([{ ...boundAttempt(true), closed: true }]);
+    expect(await without.markAt()).toBe("closed");
+    const withToken = service({ outcome: "unlisted", closed: true });
+    expect(await withToken.mark()).toBe("closed");
+    expect(await service({ outcome: "unlisted" }).mark()).toBe("token");
+  });
 });
 
 describe("the token held to its worker's address", () => {

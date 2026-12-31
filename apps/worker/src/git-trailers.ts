@@ -37,6 +37,7 @@ const BOT_EMAIL =
 export type ClaimCommits = {
   session_id: string;
   git?: ClaimGit | undefined;
+  git_agent?: string | undefined;
   git_author?: ClaimGitAuthor | null | undefined;
   git_strip?: readonly string[] | undefined;
 };
@@ -53,6 +54,8 @@ export function gitTrailerLines(claim: ClaimCommits): string[] {
   if (coAuthor && !UNSAFE.test(coAuthor.name) && !UNSAFE.test(coAuthor.email)) {
     lines.push(`Co-authored-by: ${coAuthor.name} <${coAuthor.email}>`);
   }
+  const agent = claim.git_agent;
+  if (agent !== undefined && !UNSAFE.test(agent)) lines.push(`Agent: ${agent}`);
   if (git !== undefined) {
     const session = git.session_url ?? claim.session_id;
     if (!UNSAFE.test(session)) lines.push(`Agent-Session: ${session}`);

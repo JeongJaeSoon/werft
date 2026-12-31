@@ -45,7 +45,9 @@ const MENU = (["top", ...CONSOLE_GROUPS] as const).map((group) => ({
   }),
 }));
 
-const AGENT_PAGE = /^\/agents\/([^/]+)(?:\/routines\/[^/]+)?\/?$/;
+// Four screens of their own stand beside the agents.
+const AGENT_PAGE =
+  /^\/agents\/(?!(?:new|assistant|ownerless|slack-approvals)\/?$)([^/]+)(?:\/routines\/[^/]+)?\/?$/;
 
 /** The agent an address is of, and its page there; null for any other address. */
 export function agentPageOf(location: {
@@ -53,7 +55,7 @@ export function agentPageOf(location: {
   readonly search: unknown;
 }): { readonly id: string; readonly tab: AgentTab } | null {
   const id = AGENT_PAGE.exec(location.pathname)?.[1];
-  if (id === undefined || id === "new") return null;
+  if (id === undefined) return null;
   return {
     id,
     // One routine's screen is under the routines.

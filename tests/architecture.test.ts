@@ -3508,7 +3508,7 @@ describe("architecture", () => {
   // also picks up prose such as 'from "paused"' in comments; only a name that
   // resolves to an installed package is an import.
   test.each([
-    [runtimeCore, onlyOf("@werft-ai/contracts")],
+    [runtimeCore, onlyOf("@werft-ai/contracts", "@werft-ai/system")],
     [
       claudeAdapter,
       (name: string) =>
@@ -5066,6 +5066,8 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-arm.ts",
       "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
+      // Lends nothing: names a folder only where a call would be served.
+      "packages/platform/src/workers/mcp-egress/document-places.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
     expect(await callers("turnRequesterKindOf")).toEqual([
@@ -5088,9 +5090,9 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-wakes.ts",
     ]);
     expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/conversations/turn-voices.ts",
       // Lends nothing: what a session not opened yet would read.
       "packages/db/src/conversations/web-task-drafts.ts",
-      "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
       "packages/db/src/sessions/memory-turns.ts",

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   AGENT_ROUTINE_DIGEST_DEFAULT,
   type AgentRoutineDigest,
+  type AgentRoutineDigestRequest,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -11,6 +12,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
 } from "../access-control/policy.ts";
+import { withChange } from "../list-change.ts";
 import type { SetAgentRoutineDigestResult } from "./ports/routine-digest-store.ts";
 import { createAgentRoutineDigestService } from "./routine-digest-settings.ts";
 
@@ -68,7 +70,7 @@ const ON = {
 };
 
 function setup(outcome: SetAgentRoutineDigestResult["outcome"] = "saved") {
-  const saved: { agentId: string; digest: AgentRoutineDigest }[] = [];
+  const saved: { agentId: string; change: AgentRoutineDigestRequest }[] = [];
   const service = createAgentRoutineDigestService({
     authorization: createAuthorizationPolicy({
       agents,
@@ -85,9 +87,17 @@ function setup(outcome: SetAgentRoutineDigestResult["outcome"] = "saved") {
     store: {
       read: async (_workspaceId, agentId) =>
         agentId === AGENT ? AGENT_ROUTINE_DIGEST_DEFAULT : null,
-      async set({ agentId, digest }) {
-        saved.push({ agentId, digest });
-        return { outcome };
+      async set({ agentId, change }) {
+        saved.push({ agentId, change });
+        return outcome === "saved"
+          ? {
+              outcome,
+              digest: withChange<AgentRoutineDigest>(
+                AGENT_ROUTINE_DIGEST_DEFAULT,
+                change,
+              ),
+            }
+          : { outcome };
       },
     },
   });
@@ -115,8 +125,17 @@ describe("an agent's overnight digest setting", () => {
       expect(
         await service.putAgentRoutineDigest(caller, AGENT, async () => ON),
       ).toEqual(digest);
-      expect(saved).toEqual([{ agentId: AGENT, digest }]);
+      expect(saved).toEqual([{ agentId: AGENT, change: digest }]);
     }
+  });
+
+  test("what the request leaves out is left out of the save", async () => {
+    const { saved, service } = setup();
+    await service.putAgentRoutineDigest(owner, AGENT, async () => ({
+      ends_at: "08:00",
+    }));
+    expect(saved).toEqual([{ agentId: AGENT, change: { ends_at: "08:00" } }]);
+    expect(Object.keys(saved[0]?.change ?? {})).toEqual(["ends_at"]);
   });
 
   test("[보안] a team member of the agent reads it, someone outside does not", async () => {
@@ -156,6 +175,8 @@ describe("an agent's overnight digest setting", () => {
     ).toBe("BAD_REQUEST bad_time_zone");
     expect(saved).toEqual([]);
     for (const [outcome, code] of [
+      ["no_time_zone", "BAD_REQUEST bad_time_zone"],
+      ["no_hours", "BAD_REQUEST"],
       ["not_found", "NOT_FOUND"],
       ["actor_inactive", "FORBIDDEN"],
       ["outranked", "FORBIDDEN"],

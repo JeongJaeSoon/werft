@@ -11,6 +11,7 @@ import {
   conversationKindSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
@@ -234,6 +235,10 @@ export const auditTargetSchema = z.discriminatedUnion("kind", [
       last_activity_at: timestampSchema,
       hidden_at: hiddenAtSchema,
       status: sessionStatusSchema,
+      state: z.enum(SESSION_STATE_VALUES).optional().meta({
+        description:
+          "As the session's own `state`. Absent from a server older than the field.",
+      }),
       share_scope: sessionShareScopeSchema,
       frozen: z.boolean().meta({
         description: "Frozen when its owner was disabled.",

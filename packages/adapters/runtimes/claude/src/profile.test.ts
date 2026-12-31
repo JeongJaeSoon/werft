@@ -383,7 +383,7 @@ describe("runtime profiles", () => {
     }
   });
 
-  test("forwards the host's egress proxy variables and nothing else", () => {
+  test("forwards the host's egress proxy variables, the image's own, and nothing else", () => {
     // On the worker network the proxy is the only route to the Messages
     // endpoint; the engine only learns it through these.
     const environment = runtimeEnvironment(baseConfig, {
@@ -392,6 +392,7 @@ describe("runtime profiles", () => {
       ANTHROPIC_BASE_URL: "https://host.example.com",
       HTTP_PROXY: "http://egress-proxy:3128",
       HTTPS_PROXY: "http://egress-proxy:3128",
+      MATPLOTLIBRC: "/etc/matplotlibrc",
       NODE_EXTRA_CA_CERTS: "/etc/egress/ca.pem",
       NODE_OPTIONS: "--must-not-pass",
       NODE_TLS_REJECT_UNAUTHORIZED: "0",
@@ -423,7 +424,8 @@ describe("runtime profiles", () => {
       http_proxy: "http://egress-proxy:3128",
       https_proxy: "http://egress-proxy:3128",
       no_proxy: "localhost,127.0.0.1,::1",
-      // node-gyp reads the image's headers instead of downloading them.
+      // What the image tells tools of its own files.
+      MATPLOTLIBRC: "/etc/matplotlibrc",
       npm_package_config_node_gyp_nodedir: "/usr/local",
     });
   });

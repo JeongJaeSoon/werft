@@ -15,7 +15,7 @@ import {
   type TaskCloses,
   type TaskTimeRulesApplied,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -598,6 +598,28 @@ export async function readSessionTask(
     closed_at:
       row.closed_at === null ? null : asDate(row.closed_at).toISOString(),
   };
+}
+
+/** Those of the sessions `ids` their pull request's merge closed. */
+export async function closedByMerge(
+  db: Database,
+  ids: string[],
+): Promise<Set<string>> {
+  const rows = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        inArray(sessions.id, ids),
+        eq(sessions.admissionState, "closed"),
+        eq(sessions.taskClosedReason, "completed"),
+        sql`EXISTS (SELECT 1 FROM ${events} e
+          WHERE e.session_id = ${sessions.id} AND e.type = 'status'
+            AND e.source_sequence IS NULL
+            AND e.payload -> 'actor' ->> 'by' = ${PULL_REQUEST_EVENT})`,
+      ),
+    );
+  return new Set(rows.map(({ id }) => id));
 }
 
 /**

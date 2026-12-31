@@ -1,5 +1,6 @@
 import {
   missingSlackFeatures,
+  SLACK_ASSISTANT_SETTING,
   type SlackFeatureCatalog,
   slackPermissionsOf,
   WORKSPACE_ROLE_VALUES,
@@ -72,7 +73,13 @@ async function agentsLacking(
   );
   return (apps ?? [])
     .filter((app) =>
-      missingSlackFeatures(app, catalog).some((missing) =>
+      // The assistant's app is asked for a list of its own.
+      missingSlackFeatures(
+        app,
+        app.featureSettings.includes(SLACK_ASSISTANT_SETTING)
+          ? undefined
+          : catalog,
+      ).some((missing) =>
         missing.scopes.some((scope) => scopes.includes(scope)),
       ),
     )

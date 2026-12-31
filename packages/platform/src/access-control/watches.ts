@@ -45,6 +45,8 @@ function eventItem({
   const pushFailure = facts.push_failure as string | undefined;
   // Of a push that did not go through, nothing was read on GitHub.
   const seen = pushFailure === undefined ? kind : null;
+  const author = (facts.author as string | null | undefined) ?? null;
+  const isComment = facts.comment_id !== undefined;
   return {
     id,
     kind,
@@ -61,12 +63,10 @@ function eventItem({
           }
         : null,
     review:
-      seen === "pr_review"
-        ? {
-            author: (facts.author as string | null | undefined) ?? null,
-            state: String(facts.review_state),
-          }
+      seen === "pr_review" && !isComment
+        ? { author, state: String(facts.review_state) }
         : null,
+    ...(isComment && { comment: { author } }),
     merged: seen === "pr_merged" ? facts.merged === true : null,
   };
 }
@@ -78,6 +78,7 @@ function waitItem(wait: WaitListed): WaitItem {
     agent_id: wait.agentId,
     session_id: "sessionId" in wait.place ? wait.place.sessionId : null,
     state: wait.state,
+    ...(wait.followsReviews && { follows: true as const }),
     held_reason: wait.heldReason,
     ...(wait.heldCause === null ? {} : { held_cause: wait.heldCause }),
     connection_refused: wait.connectionRefused,

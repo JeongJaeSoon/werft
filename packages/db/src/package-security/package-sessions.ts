@@ -36,6 +36,12 @@ export const sessionRepositories: SQL = sql`
   SELECT a.repository_id FROM ${sessionRepositoryAttachments} a
   WHERE a.session_id = ${sessions.id} AND a.status = 'attached'`;
 
+const NO_SESSIONS: PackageSessions = {
+  sessions: [],
+  sessionCount: 0,
+  hiddenSessionCount: 0,
+};
+
 /**
  * The sessions of `of`, rows of (session_id, at): those the viewer sees, the
  * latest first, and only how many of the workspace's others there are. One
@@ -45,9 +51,26 @@ export async function readPackageSessions(
   db: Database,
   reader: { workspaceId: string; viewer: SessionViewer },
   of: SQL,
-  { servedTitle }: PackageSecurityParts,
+  parts: PackageSecurityParts,
 ): Promise<PackageSessions> {
+  const read = await readSessionsOfPackages(
+    db,
+    reader,
+    sql`SELECT '' AS key, it.* FROM (${of}) it`,
+    parts,
+  );
+  return read("");
+}
+
+/** The same of many packages at once: `of` has the text `key` of each row. */
+export async function readSessionsOfPackages(
+  db: Database,
+  reader: { workspaceId: string; viewer: SessionViewer },
+  of: SQL,
+  { servedTitle }: PackageSecurityParts,
+): Promise<(key: string) => PackageSessions> {
   const rows = rowsOf<{
+    key: string;
     session_id: string | null;
     title: string | null;
     agent_id: string | null;
@@ -57,45 +80,53 @@ export async function readPackageSessions(
   }>(
     await withoutJit(db, (tx) =>
       tx.execute(sql`
-      WITH took AS (
-        SELECT ${sessions.id} AS id, max(t.at) AS at,
-          bool_or(${sessionVisibleTo(db, reader.viewer, "view_session", true)}) AS seen
-        FROM (${of}) t
-        JOIN ${sessions} ON ${sessions.id} = t.session_id
-        WHERE ${sessions.ownerId} = ${reader.workspaceId}
+      WITH given AS (
+        SELECT t.key, t.session_id AS id, max(t.at) AS at
+        FROM (${of}) t GROUP BY t.key, t.session_id
+      ), shown AS MATERIALIZED (
+        SELECT ${sessions.id} AS id,
+          ${sessionVisibleTo(db, reader.viewer, "view_session", true)} AS seen
+        FROM ${sessions}
+        WHERE ${sessions.id} IN (SELECT id FROM given)
+          AND ${sessions.ownerId} = ${reader.workspaceId}
           AND NOT ${sessionCleanedUp(sessions.id)}
-        GROUP BY ${sessions.id}
+      ), took AS (
+        SELECT given.*, shown.seen, row_number() OVER (
+          PARTITION BY given.key, shown.seen ORDER BY given.at DESC, given.id
+        ) AS place
+        FROM given JOIN shown ON shown.id = given.id
       )
-      SELECT listed.*, n.seen, n.hidden
+      SELECT n.*, listed.*
       FROM (
-        SELECT count(*) FILTER (WHERE seen)::int AS seen,
-          count(*) FILTER (WHERE NOT seen)::int AS hidden FROM took
+        SELECT key, count(*) FILTER (WHERE seen)::int AS seen,
+          count(*) FILTER (WHERE NOT seen)::int AS hidden
+        FROM took GROUP BY key
       ) n
       LEFT JOIN LATERAL (
         SELECT ${sessions.id} AS session_id, took.at,
           ${servedTitle("sessions", { db, viewer: reader.viewer })} AS title,
           ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id
         FROM took JOIN ${sessions} ON ${sessions.id} = took.id
-        WHERE took.seen
-        ORDER BY took.at DESC, took.id LIMIT ${LISTED_SESSIONS}
+        WHERE took.key = n.key AND took.seen AND took.place <= ${LISTED_SESSIONS}
       ) listed ON true
       ORDER BY listed.at DESC, listed.session_id`),
     ),
   );
-  return {
-    sessions: rows.flatMap((row) =>
-      row.session_id === null
-        ? []
-        : [
-            {
-              sessionId: row.session_id,
-              title: row.title,
-              agentId: row.agent_id,
-              at: new Date(row.at),
-            },
-          ],
-    ),
-    sessionCount: rows[0]?.seen ?? 0,
-    hiddenSessionCount: rows[0]?.hidden ?? 0,
-  };
+  const read = new Map<string, PackageSessions>();
+  for (const row of rows) {
+    const of = read.get(row.key) ?? {
+      sessions: [],
+      sessionCount: row.seen,
+      hiddenSessionCount: row.hidden,
+    };
+    read.set(row.key, of);
+    if (row.session_id === null) continue;
+    of.sessions.push({
+      sessionId: row.session_id,
+      title: row.title,
+      agentId: row.agent_id,
+      at: new Date(row.at),
+    });
+  }
+  return (key) => read.get(key) ?? NO_SESSIONS;
 }

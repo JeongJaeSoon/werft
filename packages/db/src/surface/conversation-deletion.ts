@@ -7,7 +7,9 @@ import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   advanceHiddenDeletion,
+  deleteInputs,
   deleteTopicContents,
+  deleteTurns,
   dropSummaryLinesOfHidden,
   proposalsOfHidden,
   setHiddenDeletion,
@@ -32,6 +34,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { forgetNotesOf } from "../waits/index.ts";
+import { dropRoutineDraftsOfHidden } from "./assistant-deletions.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
 import { shutDeletedCodeChannels } from "./code-channels.ts";
 import {
@@ -69,12 +72,113 @@ export type ConversationDeletionRun = {
   failed: number;
 };
 
+/** How many rows one statement of a deletion takes. */
+const ROWS_AT_ONCE = 1_000;
+/** How long one run goes on deleting by parts; the next takes up the rest. */
+const RUN_BUDGET_MS = 30_000;
+
+const NO_WORDS = sql`'{"text": ""}'::jsonb`;
+
+type Spot = { teamId: string; channelId: string; threadTs?: string };
+
+/** The thread, and with no `threadTs` all of each code channel. */
+const spotsOf = async (db: Database, place: HidingPlace): Promise<Spot[]> => [
+  ...(place.thread === null ? [] : [place.thread]),
+  ...(await codeChannelsOf(db, place)),
+];
+
+/** Werft's posts there that still have their words, as rows `o`. */
+const postsAt = (
+  workspaceId: string,
+  { teamId, channelId, threadTs }: Spot,
+) => sql`o.installation_id IN (SELECT i.id FROM slack_installations i
+    WHERE i.workspace_id = ${workspaceId}::uuid AND i.team_id = ${teamId})
+  AND o.channel_id = ${channelId}
+  ${threadTs === undefined ? sql`` : sql`AND (o.thread_ts = ${threadTs} OR o.slack_ts = ${threadTs})`}
+  AND o.body <> ${NO_WORDS}`;
+
+async function emptyPosts(tx: Database, posts: SQL): Promise<void> {
+  // Emptied, a row no longer says that its post is a notice.
+  await bookPostRemovals(tx, posts);
+  await tx.execute(sql`
+    UPDATE slack_outbox o SET body = ${NO_WORDS} WHERE ${posts}`);
+}
+
+const inputsOf = (topics: SQL) =>
+  sql`SELECT i.id FROM conversation_inputs i WHERE i.topic_id IN (${topics})`;
+const turnsOf = (topics: SQL) =>
+  sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})`;
+
+/** What points at the messages, which goes before them. */
+async function deleteOfInputs(tx: Database, inputs: SQL): Promise<void> {
+  await tx.execute(sql`
+    DELETE FROM conversation_judgments WHERE input_id IN (${inputs})`);
+  // A web message's copy in Slack is held to its input, and so is an answer
+  // that waited for that copy.
+  await tx.execute(sql`DELETE FROM slack_outbox WHERE input_id IN (${inputs})`);
+  await tx.execute(sql`
+    UPDATE slack_outbox SET held_for_input_id = NULL, body = ${NO_WORDS}
+    WHERE held_for_input_id IN (${inputs})`);
+  // Those a session took go with its purge.
+  await forgetFilesOfInputs(tx, sql`(${inputs})`);
+}
+
+/** What points at the turns and would outlive them. */
+async function deleteOfTurns(tx: Database, turns: SQL): Promise<void> {
+  await tx.execute(sql`
+    DELETE FROM conversation_judgments WHERE turn_id IN (${turns})`);
+  await forgetHandoffsOfTurns(tx, turns);
+}
+
 /**
- * What the installation holds of the conversation beside what the purge of
- * its sessions takes. A judgment that also covers another thread's messages
- * stays, as it has their ids alone.
+ * Of the agent's judgments in the spot's channel after the one at `after`,
+ * the next `ROWS_AT_ONCE`: deletes those that cover messages of the thread
+ * alone, or in a code channel all. One that also covers another thread's
+ * messages stays, as it has their ids alone. Asked while the thread's
+ * messages are all there, as those tell which posts were in it. Null after
+ * the last.
  */
-async function deleteContents(
+async function deleteJudgmentsAt(
+  tx: Database,
+  place: HidingPlace,
+  agentId: string,
+  { teamId, channelId, threadTs }: Spot,
+  after: { at: string; id: string } | null,
+): Promise<{ at: string; id: string } | null> {
+  const covered =
+    threadTs === undefined
+      ? sql`true`
+      : sql`cardinality(page.refs) > 0 AND NOT EXISTS (
+          SELECT 1 FROM unnest(page.refs) AS ref (ts)
+          WHERE ref.ts IS DISTINCT FROM ${threadTs} AND NOT EXISTS (
+            SELECT 1 FROM conversation_inputs i
+            WHERE i.workspace_id = ${place.workspaceId}::uuid
+              AND i.slack_team_id = ${teamId}
+              AND i.slack_channel_id = ${channelId} AND i.slack_ts = ref.ts
+              AND i.topic_id IN (${topicsWithCodeChannelsAt(place)})))`;
+  const [last] = rowsOf<{ at: string; id: string; n: number }>(
+    await tx.execute(sql`
+      WITH page AS MATERIALIZED (
+        SELECT j.id, j.created_at, j.refs FROM conversation_judgments j
+        WHERE j.agent_id = ${agentId}::uuid AND j.slack_team_id = ${teamId}
+          AND j.slack_channel_id = ${channelId}
+          ${after === null ? sql`` : sql`AND (j.created_at, j.id) > (${after.at}::timestamptz, ${after.id}::uuid)`}
+        ORDER BY j.created_at, j.id LIMIT ${ROWS_AT_ONCE}),
+      gone AS (
+        DELETE FROM conversation_judgments j USING page
+        WHERE j.id = page.id AND ${covered})
+      SELECT created_at::text AS at, id::text AS id,
+        (SELECT count(*) FROM page)::int AS n
+      FROM page ORDER BY created_at DESC, id DESC LIMIT 1`),
+  );
+  return last?.n === ROWS_AT_ONCE ? { at: last.at, id: last.id } : null;
+}
+
+/**
+ * What the installation holds about the conversation's messages and turns,
+ * which tell what it is: goes before any of those.
+ */
+async function deleteAround(
   tx: Database,
   place: HidingPlace,
   hiddenId: string,
@@ -83,15 +187,8 @@ async function deleteContents(
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
-  const inputs = sql`(SELECT i.id FROM conversation_inputs i
-    WHERE i.topic_id IN (${topics}))`;
-  // With no thread, all of a code channel.
-  const codeChannels = await codeChannelsOf(tx, place);
-  const spots: { teamId: string; channelId: string; threadTs?: string }[] = [
-    ...(thread === null ? [] : [thread]),
-    ...codeChannels,
-  ];
-  for (const { teamId, channelId, threadTs } of spots) {
+  for (const spot of await spotsOf(tx, place)) {
+    const { teamId, channelId, threadTs } = spot;
     await dropSummaryLinesOfHidden(
       tx,
       { workspaceId, teamId, channelId },
@@ -111,14 +208,7 @@ async function deleteContents(
         sql`AND ci.topic_id IN (${topics})`,
       );
     }
-    const posts = sql`o.installation_id IN (SELECT i.id FROM slack_installations i
-          WHERE i.workspace_id = ${workspaceId}::uuid AND i.team_id = ${teamId})
-        AND o.channel_id = ${channelId}
-        ${threadTs === undefined ? sql`` : sql`AND (o.thread_ts = ${threadTs} OR o.slack_ts = ${threadTs})`}`;
-    // Emptied, a row no longer says that its post is a notice.
-    await bookPostRemovals(tx, posts);
-    await tx.execute(sql`
-      UPDATE slack_outbox o SET body = '{"text": ""}'::jsonb WHERE ${posts}`);
+    await emptyPosts(tx, postsAt(workspaceId, spot));
     // One that failed keeps what Slack sent for some days.
     await tx.execute(sql`
       UPDATE slack_inbound_events SET payload = NULL
@@ -131,40 +221,28 @@ async function deleteContents(
             : sql`conversation_key
                 = slack_app_id::text || ${`:${channelId}:${threadTs}`}`
         }`);
-    if (threadTs === undefined) {
-      await tx.execute(sql`
-        DELETE FROM conversation_judgments
-        WHERE workspace_id = ${workspaceId}::uuid
-          AND slack_team_id = ${teamId} AND slack_channel_id = ${channelId}`);
-    }
   }
   if (thread !== null) {
     await deleteLookAroundProposals(tx, proposalsOfHidden(hiddenId));
   }
-  await tx.execute(sql`
-    DELETE FROM conversation_judgments j
-    WHERE j.workspace_id = ${workspaceId}::uuid AND (
-      j.input_id IN ${inputs}
-      OR j.turn_id IN (SELECT ct.id FROM conversation_turns ct
-        WHERE ct.topic_id IN (${topics}))
-      OR (j.slack_team_id = ${thread?.teamId ?? null}
-        AND j.slack_channel_id = ${thread?.channelId ?? null}
-        AND cardinality(j.refs) > 0
-        AND j.refs <@ ARRAY(SELECT ${thread?.threadTs ?? null}::text
-          UNION SELECT i.slack_ts FROM conversation_inputs i
-          WHERE i.topic_id IN (${topics}) AND i.slack_ts IS NOT NULL)))`);
-  // A web message's copy in Slack is held to its input, and so is an answer
-  // that waited for that copy.
-  await tx.execute(sql`DELETE FROM slack_outbox WHERE input_id IN ${inputs}`);
-  await tx.execute(sql`
-    UPDATE slack_outbox SET held_for_input_id = NULL, body = '{"text": ""}'::jsonb
-    WHERE held_for_input_id IN ${inputs}`);
-  await forgetHandoffsOfTurns(
+  await dropRoutineDraftsOfHidden(
     tx,
-    sql`SELECT ct.id FROM conversation_turns ct WHERE ct.topic_id IN (${topics})`,
+    workspaceId,
+    hiddenId,
+    topics,
+    sessionIds,
   );
-  // Those a session took go with its purge.
-  await forgetFilesOfInputs(tx, inputs);
+}
+
+/** What `deleteAround` and the parts left, beside what the purge takes. */
+async function deleteRest(
+  tx: Database,
+  place: HidingPlace,
+  sessionIds: readonly string[],
+): Promise<void> {
+  const topics = topicsWithCodeChannelsAt(place);
+  await deleteOfInputs(tx, inputsOf(topics));
+  await deleteOfTurns(tx, turnsOf(topics));
   await deleteTopicContents(tx, topics, sessionIds);
   await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);
@@ -180,6 +258,7 @@ async function deleteContents(
 export function createPostgresConversationDeletion(
   db: Database,
   records: DeletionRecords,
+  options: { budgetMs?: number } = {},
 ) {
   /** Whether the deletion is under way; false for one called off. */
   const begin = (workspaceId: string, hiddenId: string) =>
@@ -293,6 +372,7 @@ export function createPostgresConversationDeletion(
           session,
           await dbNow(tx),
           "superseded by the deletion of its conversation",
+          "person_deleted",
         );
       }
     });
@@ -306,6 +386,105 @@ export function createPostgresConversationDeletion(
         WHERE hs.hidden_id = ${hiddenId}::uuid`),
     );
 
+  /**
+   * Deletes the conversation's words by parts, each in a transaction of its
+   * own, in the order that leaves what the next part is told by. False once
+   * `till` is past with some left.
+   */
+  const deleteByParts = async (
+    workspaceId: string,
+    hiddenId: string,
+    till: number,
+  ): Promise<boolean> => {
+    /** Null for one no longer being deleted. */
+    const part = <T>(work: (tx: Database, place: HidingPlace) => Promise<T>) =>
+      db.transaction(async (tx) => {
+        const row = await lockedHidden(tx, workspaceId, hiddenId);
+        return row?.state === "deleting"
+          ? work(tx, placeOfHidden(workspaceId, row))
+          : null;
+      });
+    const idsIn = async (tx: Database, query: SQL) =>
+      rowsOf<{ id: string }>(await tx.execute(query)).map(({ id }) => id);
+    const these = (ids: readonly string[]) =>
+      sql`SELECT unnest(${`{${ids.join(",")}}`}::uuid[])`;
+
+    const found = await part(async (tx, place) => {
+      const spots = await spotsOf(tx, place);
+      const posts: string[] = [];
+      for (const spot of spots) {
+        const at = postsAt(workspaceId, spot);
+        posts.push(
+          ...(await idsIn(
+            tx,
+            sql`SELECT o.id::text AS id FROM slack_outbox o WHERE ${at}`,
+          )),
+        );
+      }
+      const agents = await idsIn(
+        tx,
+        sql`SELECT id::text AS id FROM agents WHERE workspace_id = ${workspaceId}::uuid`,
+      );
+      return { spots, posts, agents };
+    });
+    if (found === null) return true;
+    for (let at = 0; at < found.posts.length; at += ROWS_AT_ONCE) {
+      const ids = these(found.posts.slice(at, at + ROWS_AT_ONCE));
+      await part((tx) => emptyPosts(tx, sql`o.id IN (${ids})`));
+      if (Date.now() > till) return false;
+    }
+    await part(async (tx, place) => {
+      const sessionIds = (await sessionsOf(tx, hiddenId)).map(({ id }) => id);
+      await deleteAround(tx, place, hiddenId, sessionIds, await dbNow(tx));
+    });
+    // To their end, however long: only then may a message go.
+    for (const spot of found.spots) {
+      for (const agentId of found.agents) {
+        let after: Awaited<ReturnType<typeof deleteJudgmentsAt>> = null;
+        do {
+          after = await part((tx, place) =>
+            deleteJudgmentsAt(tx, place, agentId, spot, after),
+          );
+        } while (after !== null);
+      }
+    }
+    const steps: [
+      of: (topics: SQL) => SQL,
+      goes: (tx: Database, ids: SQL) => Promise<void>,
+    ][] = [
+      [
+        inputsOf,
+        async (tx, ids) => {
+          await deleteOfInputs(tx, ids);
+          await deleteInputs(tx, ids);
+        },
+      ],
+      [
+        turnsOf,
+        async (tx, ids) => {
+          await deleteOfTurns(tx, ids);
+          await deleteTurns(tx, ids);
+        },
+      ],
+    ];
+    for (const [of, goes] of steps) {
+      let taken: number | null;
+      do {
+        taken = await part(async (tx, place) => {
+          const ids = await idsIn(
+            tx,
+            sql`${of(topicsWithCodeChannelsAt(place))} LIMIT ${ROWS_AT_ONCE}`,
+          );
+          if (ids.length > 0) await goes(tx, these(ids));
+          return ids.length;
+        });
+        // With none of these left, a run out of time still begins on the next.
+        if (taken === ROWS_AT_ONCE && Date.now() > till) return false;
+      } while (taken === ROWS_AT_ONCE);
+    }
+    return true;
+  };
+
   const finish = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
@@ -314,7 +493,8 @@ export function createPostgresConversationDeletion(
       const sessions = await sessionsOf(tx, hiddenId);
       const sessionIds = sessions.map((session) => session.id);
       const place = placeOfHidden(workspaceId, row);
-      await deleteContents(tx, place, hiddenId, sessionIds, now);
+      await deleteAround(tx, place, hiddenId, sessionIds, now);
+      await deleteRest(tx, place, sessionIds);
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;
       }
@@ -360,6 +540,7 @@ export function createPostgresConversationDeletion(
           ORDER BY random() LIMIT ${DELETIONS_PER_RUN}`),
       );
       const run = { finished: 0, waiting: 0, failed: 0 };
+      const till = Date.now() + (options.budgetMs ?? RUN_BUDGET_MS);
       for (const { id, workspace_id: workspaceId } of due) {
         try {
           if (!(await begin(workspaceId, id))) continue;
@@ -370,7 +551,9 @@ export function createPostgresConversationDeletion(
               await handOver(session.id);
             }
           }
-          const outcome = await finish(workspaceId, id);
+          const outcome = (await deleteByParts(workspaceId, id, till))
+            ? await finish(workspaceId, id)
+            : "waiting";
           if (outcome) run[outcome] += 1;
         } catch (error) {
           run.failed += 1;

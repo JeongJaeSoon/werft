@@ -28,6 +28,7 @@ import { agentSlackKo } from "./agent-slack.ts";
 import { agentSpokeFirstKo } from "./agent-spoke-first.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
+import { assistantKo } from "./assistant.ts";
 import { auditExportKo } from "./audit-export.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
@@ -69,7 +70,6 @@ import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
 import { sessionCarryKo } from "./session-carry.ts";
-import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -85,6 +85,7 @@ import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
+import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
 import { watchedWaitsKo } from "./watched-waits.ts";
@@ -533,6 +534,7 @@ export const ko = {
   ...loginSessionsKo,
   ...dmKo,
   ...dmTalkKo,
+  ...assistantKo,
   ...rosterKo,
   ...loginMethodsKo,
   ...loginDirectoryKo,
@@ -548,7 +550,7 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
-  ...sessionCleanupsKo,
+  ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,

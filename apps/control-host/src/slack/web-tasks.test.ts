@@ -12,7 +12,9 @@ import {
   webSessionIdSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { teamPerson } from "@werft-ai/db/testing/people";
+import { TEST_MODEL, testSpecSource } from "@werft-ai/db/testing/spec-pins";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import {
   clockOfConversationTurn,
@@ -27,6 +29,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { createWebInputConversationTurns } from "../api/conversation-runtime.ts";
 import { hidingBy } from "../testing/handoffs.ts";
+import { releaseOnConnection } from "../testing/releases.ts";
 import {
   type HeldTurn,
   REPLY,
@@ -108,7 +111,7 @@ function writes() {
       catalog: w.catalog,
       runtimeKinds: installedRuntimeKinds,
     }),
-    drafts: schema.createPostgresWebTaskDrafts(db),
+    drafts: schema.createPostgresWebTaskDrafts(db, w.secretKey),
     moves: {
       move: async () => {
         throw new Error("nothing is moved here");
@@ -647,7 +650,8 @@ test("a task its person's own words do not say waits as a draft, and the text th
   expect(await sessions()).toBe(before + 1);
 });
 
-test("[보안] work is its person's own in the sign-in they asked in, asked for outright or started from a draft", async () => {
+/** Asked for outright and started from a draft, each by someone new. */
+async function worksOfTheirSignIn() {
   const outright = async () => {
     await someone();
     await post("이 파일을 정리해 줘");
@@ -670,6 +674,37 @@ test("[보안] work is its person's own in the sign-in they asked in, asked for 
         from_person_message: true,
       },
     ]);
+  }
+}
+test(
+  "[보안] work is its person's own in the sign-in they asked in, asked for outright or started from a draft",
+  worksOfTheirSignIn,
+);
+test("[보안] so is the work of the assistant", async () => {
+  const agent = w;
+  const { workspaceId } = w.world;
+  const agentId = await fixtureAgent(w.db, {
+    id: randomUUID(),
+    workspaceId,
+    kind: "assistant",
+    managingTeamId: null,
+    slug: "assistant",
+    name: "Werft Assistant",
+    status: "active",
+    conversationRollout: "on",
+  });
+  await releaseOnConnection(w.db, {
+    workspaceId,
+    agentId,
+    connection: testSpecSource().connection,
+    model: TEST_MODEL,
+    card: { capabilities: { tools: ["Read"], mcp: null, forbidden: [] } },
+  });
+  w = { ...w, world: { ...w.world, agentId } };
+  try {
+    await worksOfTheirSignIn();
+  } finally {
+    w = agent;
   }
 });
 

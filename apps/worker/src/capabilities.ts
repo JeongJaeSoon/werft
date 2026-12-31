@@ -34,6 +34,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts tells the engine once an attempt
   // (workspace-mcp-left-out.ts).
   workspace_mcp_sign_in_again: true,
+  // The Claude adapter marks the tools an entry's `asks` names, so the engine
+  // asks a person before each call of them (remote-mcp.ts).
+  workspace_mcp_asks: true,
   workspace_mcp_agent_account_off: true,
   // The claim schema this image parses takes a repository skill's
   // `<source>:<name>`; extension names only label bundles here.

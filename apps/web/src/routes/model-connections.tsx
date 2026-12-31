@@ -53,6 +53,7 @@ import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { KeyServiceNotice } from "../components/installation-notices.tsx";
+import { useListDraft } from "../components/list-draft.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
@@ -750,32 +751,33 @@ function ModelsDialog({
   const { client } = useWerft();
   const role = useRole();
   const [error, setError] = useState<string | null>(null);
-  // Null until an owner toggles one, so the saved list shows through.
-  const [checked, setChecked] = useState<ReadonlySet<string> | null>(null);
   const discovery = useQuery(
     connectionModelsQuery(client, id ?? "", id !== null),
   );
   const saved = item?.models ?? [];
-  const picked = checked ?? new Set(saved);
+  const draft = useListDraft(saved);
+  const picked = new Set(draft.on);
   const listed = discovery.isSuccess ? discovery.data.models : [];
   const listedIds = new Set(listed.map((model) => model.id));
   // A pick the provider stopped listing after a refresh stays, like a saved one.
   const unlisted = [
     ...new Set([...saved, ...(discovery.data?.missing ?? []), ...picked]),
   ].filter((model) => !listedIds.has(model));
-  const toggle = (model: string, on: boolean) => {
-    const next = new Set(picked);
-    if (on) next.add(model);
-    else next.delete(model);
-    setChecked(next);
-  };
   const save = useSettingsWrite(
     "connection",
-    (client, variables: { readonly id: string; readonly models: string[] }) =>
+    (
+      client,
+      variables: {
+        readonly id: string;
+        readonly add: string[];
+        readonly remove: string[];
+        readonly count: number;
+      },
+    ) =>
       unwrap(
         client.POST("/v1/installation/settings/connections/{id}/models", {
           params: { path: { id: variables.id } },
-          body: { models: variables.models },
+          body: { add_models: variables.add, remove_models: variables.remove },
         }),
       ),
     {
@@ -785,7 +787,7 @@ function ModelsDialog({
           kind: "notice",
           text: t("settings.done.models", {
             id: variables.id,
-            count: variables.models.length,
+            count: variables.count,
           }),
         });
       },
@@ -822,12 +824,11 @@ function ModelsDialog({
           );
           return;
         }
-        // Saved ones keep their order; new picks follow in the provider's.
-        const kept = saved.filter((model) => picked.has(model));
-        const added = [...listed.map((model) => model.id), ...unlisted].filter(
-          (model) => picked.has(model) && !saved.includes(model),
+        // New picks go in the provider's order, not the one they were made in.
+        const add = [...listed.map((model) => model.id), ...unlisted].filter(
+          (model) => draft.add.includes(model),
         );
-        save.mutate({ id, models: [...kept, ...added] });
+        save.mutate({ id, add, remove: draft.remove, count: pickedCount });
       }}
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1">
@@ -900,7 +901,7 @@ function ModelsDialog({
                   id={model.id}
                   name={model.display_name}
                   checked={picked.has(model.id)}
-                  onChange={(on) => toggle(model.id, on)}
+                  onChange={(on) => draft.set(model.id, on)}
                 />
               ))
             : null}
@@ -910,7 +911,7 @@ function ModelsDialog({
               id={model}
               name={null}
               checked={picked.has(model)}
-              onChange={(on) => toggle(model, on)}
+              onChange={(on) => draft.set(model, on)}
               notListed={discovery.isSuccess && !discovery.isFetching}
             />
           ))}

@@ -35,6 +35,7 @@ import { sessionCleanupHid } from "./cleanup-hidden.ts";
 import { conversationAudiences, sessionAudiences } from "./memory-audience.ts";
 import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { goesOnFromUpdate } from "./update-work.ts";
+import { wordsFrom } from "./words-from.ts";
 
 /** The folders of the agent's memory a turn is handed. */
 export type TurnMemory = {
@@ -97,13 +98,18 @@ async function heldMemoryOf(
   };
 }
 
+/** Up to what checkpoint `s` holds the words of `w.source_id`; null for all. */
+const heldThrough = sql`CASE WHEN s.forked_from_session_id = w.source_id
+  THEN s.forked_from_revision END`;
+
 /**
  * Whose the memory and the direct messages are that the session's transcript
  * holds before `turn`: the folders its turns were handed, and of a session it
- * was forked from those its turns wrote, up to the checkpoint that was copied
- * (every turn, of a checkpoint that names none). `unknown` when a turn was
- * handed the agent's one folder of before, or was never judged, or a source's
- * turn was read by people no one folder stands for.
+ * was forked from or carries on (`wordsFrom`) those its turns wrote, up to the
+ * checkpoint a fork copied (every turn, of a checkpoint that names none).
+ * `unknown` when a turn was handed the agent's one folder of before, or was
+ * never judged, or a source's turn was read by people no one folder stands
+ * for.
  */
 async function takenIn(
   db: Database,
@@ -118,14 +124,16 @@ async function takenIn(
   }>(
     await db.execute(sql`
       WITH RECURSIVE source(id, revision) AS (
-        SELECT forked_from_session_id, forked_from_revision FROM sessions
-        WHERE id = ${turn.sessionId}
+        SELECT w.source_id, ${heldThrough} FROM ${wordsFrom} w
+        JOIN sessions s ON s.id = w.session_id
+        WHERE w.session_id = ${turn.sessionId}
         UNION
-        SELECT s.forked_from_session_id, s.forked_from_revision
-        FROM source JOIN sessions s ON s.id = source.id
+        SELECT w.source_id, ${heldThrough}
+        FROM source JOIN ${wordsFrom} w ON w.session_id = source.id
+        JOIN sessions s ON s.id = w.session_id
       ), took AS (
         SELECT e.memory_access AS access, e.memory_folder_ids AS folder_ids,
-          e.memory_write_folder_id AS written, false AS forked
+          e.memory_write_folder_id AS written, false AS before
         FROM turns e
         WHERE e.session_id = ${turn.sessionId} AND e.id <> ${turn.id}
           AND e.started_at IS NOT NULL
@@ -141,7 +149,7 @@ async function takenIn(
       )
       SELECT bool_or(took.access IS NULL
           OR (took.access <> 'off' AND took.folder_ids IS NULL)
-          OR (took.forked AND took.written IS NULL)) AS unknown,
+          OR (took.before AND took.written IS NULL)) AS unknown,
         (SELECT json_agg(DISTINCT held.id) FROM took t
           CROSS JOIN LATERAL unnest(t.folder_ids) AS held(id)) AS folder_ids,
         EXISTS (SELECT 1 FROM turns o
@@ -420,7 +428,7 @@ export async function memorySince(
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
   return handed === undefined
     ? { ...NO_MEMORY, saving: null }
-    : memoryNow(db, { ...handed, prepended: null, quoted: null }, readers);
+    : memoryNow(db, { ...handed, prepended: [], quoted: null }, readers);
 }
 
 /**
@@ -433,8 +441,8 @@ export async function memoryNow(
   input: {
     session: typeof sessions.$inferSelect;
     turn: typeof turns.$inferSelect;
-    /** The cut-off turn whose input it is about to be delivered with. */
-    prepended: number | null;
+    /** The turns before it whose input it is about to be delivered with. */
+    prepended: readonly number[];
     /** The work whose requests it is about to be told of. */
     quoted: QuotedWork | null;
   },

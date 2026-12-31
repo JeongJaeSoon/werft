@@ -182,9 +182,19 @@ esac
 echo " 1 pass"
 echo " 0 fail"
 `;
+    // The API answers at the first look, or with STUB_SILENT_API never, which
+    // is waited out without the seconds between two looks.
+    const curl = `#!/usr/bin/env bash
+[ -z "\${STUB_SILENT_API:-}" ] || exit 7
+`;
+    const sleep = `#!/usr/bin/env bash
+[ -n "\${STUB_SILENT_API:-}" ] || exec /bin/sleep "$@"
+`;
     for (const [name, text] of [
       ["docker", docker],
       ["bun", bun],
+      ["curl", curl],
+      ["sleep", sleep],
     ] as const) {
       await Bun.write(join(stubs, name), text);
       chmodSync(join(stubs, name), 0o755);
@@ -251,6 +261,19 @@ echo " 0 fail"
     const unknown = run("bad-arg", { [KEY_VARIABLE]: PROBE }, ["--real"]);
     expect(unknown.status).toBe(2);
     expect(await unknown.argv).toBe("");
+  });
+
+  test("an API that never answers fails the run before the setup link and any suite", async () => {
+    const result = run("silent-api", {
+      [KEY_VARIABLE]: PROBE,
+      STUB_SILENT_API: "1",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("e2e: the API does not listen");
+    const argv = await result.argv;
+    expect(argv).toContain(" logs --no-color --tail 50 api");
+    expect(argv).not.toContain(" exec -T api ");
+    expect(argv).not.toContain("bun test");
   });
 
   test("runs the real-model suite on the overlay without the key in any argument or record", async () => {

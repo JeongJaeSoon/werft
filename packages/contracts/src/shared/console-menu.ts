@@ -56,11 +56,6 @@ export const CONSOLE_NAMES = {
     en: "Slack app approvals",
     ja: "Slack アプリの承認",
   },
-  sessionCleanups: {
-    ko: "삭제 예정·삭제됨",
-    en: "Expiring & deleted",
-    ja: "削除予定・削除済み",
-  },
   hiddenConversations: {
     ko: "숨긴 대화",
     en: "Hidden conversations",
@@ -382,15 +377,9 @@ export const UNDER_MENU = [
     under: "agents",
   },
   {
-    id: "sessionCleanups",
-    to: "/sessions/cleanups",
-    see: ["session.workspace_list"],
-    under: "sessions",
-  },
-  {
     id: "hiddenConversations",
     to: "/sessions/hidden",
-    see: ["conversation.hide"],
+    see: ["conversation.hide", "session.workspace_list"],
     under: "sessions",
   },
   // Every member reads the rules; only owners change them.

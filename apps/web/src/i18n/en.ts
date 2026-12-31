@@ -28,6 +28,7 @@ import { agentSlackEn } from "./agent-slack.ts";
 import { agentSpokeFirstEn } from "./agent-spoke-first.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { assistantEn } from "./assistant.ts";
 import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
@@ -70,7 +71,6 @@ import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
 import { sessionCarryEn } from "./session-carry.ts";
-import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -86,6 +86,7 @@ import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
+import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -539,6 +540,7 @@ export const en: Record<MessageKey, string> = {
   ...loginSessionsEn,
   ...dmEn,
   ...dmTalkEn,
+  ...assistantEn,
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,
@@ -551,7 +553,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionEmergencyStopEn,
-  ...sessionCleanupsEn,
+  ...unusedSessionsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,

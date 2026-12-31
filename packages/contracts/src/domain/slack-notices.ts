@@ -9,6 +9,7 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SESSION_STATE_WORDS, type SessionState } from "./session-state.ts";
 import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
 import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
@@ -389,16 +390,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
   cleanupNoticeTask:
-    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   cleanupNoticeSession:
-    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   // Once per deletion in the thread of a session the cleanup hides, for the
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   // Once in a thread an owner hid, to whoever writes there next: why is not
   // said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
@@ -429,6 +430,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+  routineDraftsDeleted:
+    "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
   routineServerDown:
     "서버가 쉬는 동안 '{name}' 루틴의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
   // A follow-up the agent set in the thread, whose time the server let pass.
@@ -788,13 +791,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
-      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "この作業セッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
-      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "このセッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupHiddenTask:
-      "この作業セッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "この作業セッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     cleanupHiddenSession:
-      "このセッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "このセッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
@@ -821,6 +824,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ルーティン「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
+    routineDraftsDeleted:
+      "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
     routineServerDown:
       "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
@@ -1155,13 +1160,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
-      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This task session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupNoticeSession:
-      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupHiddenTask:
-      "This task session was deleted after going unused. An owner can restore it until {time}.",
+      "This task session was hidden after going unused. An owner can restore it until {time}.",
     cleanupHiddenSession:
-      "This session was deleted after going unused. An owner can restore it until {time}.",
+      "This session was hidden after going unused. An owner can restore it until {time}.",
     writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
@@ -1188,6 +1193,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This run of the routine '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
+    routineDraftsDeleted:
+      "A message was deleted, so the routine drafts made from it were deleted too.",
     routineServerDown:
       "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
@@ -1338,6 +1345,8 @@ const NOTICE_FOR: Record<
 /** A notice before its reader is known: the words come in their language. */
 export type SlackNotice = {
   message: SlackNoticeMessage;
+  /** What the session is at, said before the message in the console's word. */
+  state?: SessionState;
   /** What a message's `{count}` stands for. */
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
@@ -1387,7 +1396,9 @@ export function slackNoticeText(
     }
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
-  return text;
+  return notice.state === undefined
+    ? text
+    : `*${SESSION_STATE_WORDS[locale][notice.state]}* · ${text}`;
 }
 
 /**

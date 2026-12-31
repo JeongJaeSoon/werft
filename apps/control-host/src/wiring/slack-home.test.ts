@@ -11,6 +11,7 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createInterruptService,
@@ -365,6 +366,7 @@ describe("the work the Home tab shows a person", () => {
         sessionId: running.id,
         title: "Mine, running",
         place: { kind: "channel", channelId: CHANNEL },
+        state: "running",
         since: running.startedAt,
         permalink: null,
         webUrl: `${CONSOLE}/sessions/${running.id}`,
@@ -401,8 +403,8 @@ describe("the work the Home tab shows a person", () => {
       .where(eq(schema.sessions.id, queued.id));
     const shown = await workOf(me);
     expect(
-      shown.running.find(({ sessionId }) => sessionId === queued.id)?.since,
-    ).toBeNull();
+      shown.running.find(({ sessionId }) => sessionId === queued.id),
+    ).toMatchObject({ state: "queued", since: null });
   }, 30_000);
 
   test("what was asked to stop is gone before it has ended, unless more waits", async () => {
@@ -730,7 +732,10 @@ function pressesOver(services: Services) {
       store: schema.createPostgresTurnInterrupts(db, { logger }),
     }),
   });
-  const inbox = wireInbox(db, authorization).pendingRequests;
+  const inbox = wireInbox(
+    { db, secretKey: testBox },
+    authorization,
+  ).pendingRequests;
   const service = wireSlackInteractions({
     db,
     secrets: () => ({ get: async () => "for tests" }),

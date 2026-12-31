@@ -143,12 +143,22 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     method: z.literal("wait"),
     wait_id: waitIdSchema,
     root: pushRootSchema,
+    /** No person asked for what it waited for: the turn merges nothing. */
+    unasked: z.literal(true).optional(),
     ...carried,
   }),
   // As a wait's, of what a conversation turn that a follow-up woke started.
   z.object({
     method: z.literal("follow_up"),
     follow_up_id: z.uuid(),
+    root: pushRootSchema,
+    ...carried,
+  }),
+  // As a wait's, of a run of a person's own routine: `root` is that person,
+  // with the credential they last set the routine's words on.
+  z.object({
+    method: z.literal("person_routine"),
+    routine_id: z.uuid(),
     root: pushRootSchema,
     ...carried,
   }),
@@ -163,6 +173,7 @@ export type RequesterAuth = z.infer<typeof requesterAuthSchema>;
 export const WOKEN_REQUESTER_METHODS = [
   "wait",
   "follow_up",
+  "person_routine",
 ] as const satisfies readonly RequesterAuth["method"][];
 
 /**

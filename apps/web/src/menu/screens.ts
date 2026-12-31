@@ -34,7 +34,7 @@ import {
 import type { ComponentType } from "react";
 import { GitHubTileMark, SlackMark } from "../components/brand-marks.tsx";
 import type { MessageKey } from "../i18n/i18n.tsx";
-import { KeyIcon, ListIcon, SettingsIcon, TrashIcon } from "./icons.tsx";
+import { KeyIcon, ListIcon, SettingsIcon } from "./icons.tsx";
 
 export type ScreenIcon = ComponentType<{
   readonly className?: string;
@@ -82,12 +82,11 @@ export const SCREENS: Readonly<Record<ConsoleScreen, Screen>> = {
     former: "관리자 지정 필요 / Needs a manager / 管理者未設定",
   },
   slackApprovals: { icon: MessageSquare },
-  sessionCleanups: {
-    icon: TrashIcon,
+  hiddenConversations: {
+    icon: EyeOff,
     former:
-      "오래된 세션 정리 / Inactive session cleanup / 古いセッションの整理",
+      "삭제 예정·삭제됨 / 오래된 세션 정리 / Expiring & deleted / Inactive session cleanup / 削除予定・削除済み / 古いセッションの整理",
   },
-  hiddenConversations: { icon: EyeOff },
   achievementRules: { icon: Trophy },
 
   general: { icon: IdCard, agentNote: "agent.menu.note.general" },

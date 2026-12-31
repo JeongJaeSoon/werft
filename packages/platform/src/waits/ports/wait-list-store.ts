@@ -26,6 +26,8 @@ export type WaitListed = {
   /** Where it was armed, and goes on. */
   place: { sessionId: SessionId } | { conversationId: ConversationId };
   state: WaitState;
+  /** Armed by the server on a pull request that is the session's work. */
+  followsReviews: boolean;
   heldReason: WaitHeldReason | null;
   /** Of a `same_failure` hold whose turns were refused the model. */
   heldCause: WaitHeldCause | null;
@@ -70,6 +72,8 @@ export type SurfaceCardWait = WaitNoticeSubject & {
   endReason: WaitEndReason | null;
   /** An emergency stop holds it. */
   stopped: boolean;
+  /** Its work is stopped, and it goes with a person's next words. */
+  heldForWords: boolean;
 };
 
 export type WaitListScope = {

@@ -60,6 +60,7 @@ import {
   checkpointRequestResponseSchema,
   checkpointRequestSchema,
 } from "./checkpoint-request.ts";
+import { trailerValueSchema } from "./claim-git-identity.ts";
 import {
   claimPrincipalSchema,
   claimSessionShape,
@@ -112,6 +113,7 @@ export * from "./checkpoint-block-reason.ts";
 export * from "./checkpoint-request.ts";
 export * from "./claim-git-identity.ts";
 export * from "./claim-session.ts";
+export * from "./egress-reasons.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./memory-files.ts";
@@ -254,6 +256,10 @@ export function repositoryInstructionsOn(
 // are in no `tools` list: the server decides what it serves, and the worker
 // leaves the entry out of the checkpoint fingerprint, so neither the server
 // nor a tool it gains stops a checkpoint from restoring.
+//
+// `asks` names the tools a person is asked about before every call, in every
+// mode. Set for the assistant alone, in no fingerprint, and left out for a worker
+// without `workspace_mcp_asks`: the server then lets none of those calls out.
 export const runtimeMcpServerSchema = z
   .object({
     name: mcpServerIdSchema,
@@ -262,6 +268,7 @@ export const runtimeMcpServerSchema = z
     access: egressTokenAuthSchema,
     platform: z.literal(true).optional(),
     trusted: z.array(z.string().min(1)).min(1).optional(),
+    asks: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict();
 
@@ -483,13 +490,6 @@ export const MAX_RESTORE_CONFIGS = 16;
 // reads this limit is up before a worker sends past the old one.
 export const MAX_RESTORE_ALTERNATES = 4 * (MAX_RESTORE_CONFIGS + 1);
 
-// No CR, LF or NUL: each value becomes one trailer line.
-const trailerValueSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .regex(/^[^\r\n\0]+$/);
-
 export const claimGitSchema = z
   .object({
     co_author: z
@@ -608,6 +608,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // older worker's strict `git` would refuse the whole claim over a new key,
   // where an unknown top-level key is dropped.
   git_author: claimGitAuthorSchema.nullable().optional(),
+  // The agent's name, for each commit's `Agent` trailer. Top-level for the
+  // reason `git_author` is.
+  git_agent: trailerValueSchema.optional(),
   // The emails whose Co-authored-by lines the hook removes from the
   // session's commits (ENGINE_COAUTHOR_EMAILS). Sent with `git`; top-level for
   // the reason `git_author` is.
@@ -1328,12 +1331,6 @@ export const turnPhasesReportSchema = z.object({
   approval_wait: reportedCountSchema,
   wrap_up: reportedCountSchema,
 });
-
-/**
- * `details.reason_code` of the egress authorizer's refusal of a public
- * package registry: the session's agent has them switched off.
- */
-export const EGRESS_PACKAGES_OFF_REASON = "packages_off";
 
 export const finalizeRequestSchema = workerScopeSchema
   .extend({

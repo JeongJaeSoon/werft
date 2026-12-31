@@ -93,6 +93,8 @@ export const agentHandoffs = pgTable(
     // Set each time the pass takes it up, so that one it can do nothing for
     // yet lets the others by; null once it moves on, to be looked at at once.
     lookAgainAt: timestamp("look_again_at", { withTimezone: true }),
+    // How often the answer the work came to could not be checked for secrets.
+    answerTries: integer("answer_tries").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

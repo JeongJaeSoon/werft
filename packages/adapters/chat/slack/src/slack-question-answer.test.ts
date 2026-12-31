@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { CONVERSATION_TURN_TEXT_MAX } from "@werft-ai/contracts";
+import { randomUUID } from "node:crypto";
+import {
+  CONVERSATION_TURN_TEXT_MAX,
+  type ConversationTurnId,
+} from "@werft-ai/contracts";
 import {
   type AskedTurn,
   askedWordsOf,
@@ -25,6 +29,7 @@ const says = (
   over: Partial<SlackThreadMessage> = {},
 ): SlackThreadMessage => ({ ts, user, text, ...over });
 const turn = (askedTs: string, answeredTs: string | null): AskedTurn => ({
+  turnId: randomUUID() as ConversationTurnId,
   askedTs,
   answeredTs,
   installationId: "inst",

@@ -45,8 +45,13 @@ import {
   sampleAppCatalog,
 } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
-import { stoppedUnsavedLine } from "./cut-off-input.ts";
+import {
+  NEW_REQUEST_LINE,
+  STOPPED_REQUEST_LINE,
+  stoppedUnsavedLine,
+} from "./cut-off-input.ts";
 import { stopSessionsWork } from "./emergency-stop.ts";
+import { unstartedInputLines } from "./unstarted-request.ts";
 
 /*
  * An emergency stop waits for no save. What a session had not saved is given
@@ -365,7 +370,7 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
       expect(input?.turn_id).toBe(String(first));
       expect(input?.message).toContain(stoppedUnsavedLine(saved));
       expect(input?.message).toContain("go on now");
-      // What the stop cut off is not handed over as a request again.
+      // What the stop cut off is told of, and is not to be taken up unasked.
       const cut = cutOff.at(-1);
       if (cut?.reason === "emergency_stopped") {
         const asked = [
@@ -373,7 +378,12 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
           "the second request",
           "the third request",
         ];
-        expect(input?.message).not.toContain(asked[cut.sequence - 1] ?? "?");
+        const [told = "", ...rest] = (input?.message ?? "").split(
+          "The new request:",
+        );
+        expect(told).toContain(STOPPED_REQUEST_LINE);
+        expect(told).toContain(asked[cut.sequence - 1] ?? "?");
+        expect(rest).toEqual(["\n\ngo on now"]);
       }
       await finalizeTurn(gateway, next.worker, String(first), saved ? 1 : 0);
 
@@ -455,7 +465,37 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
     expect(await db.select().from(unassignedSessions)).toEqual([]);
   });
 
-  test("a key that may write takes a session never saved on, with what it sends after the stop alone", async () => {
+  test("a request that waited, which the stop took back, is told to the next beside the one it cut off", async () => {
+    const { worker, place } = await working((at) =>
+      says(at, "and the summary", writer),
+    );
+    await place.stop(reach);
+    await confirmExecutionGone(db, worker.executionId);
+    await place.turnOn(reach);
+    expect(await turnsOf(worker)).toMatchObject([
+      { status: "failed", reason: "emergency_stopped" },
+      { status: "cancelled", reason: "terminated" },
+    ]);
+    // As the console sends it.
+    await db.update(turns).set({ sentByPerson: true });
+    expect(await says(worker, "go on now", writer)).toBe("accepted");
+    const next = await claimLaunch(db, gateway, worker.sessionId);
+    const { input } = await gateway.nextInput(
+      next.worker.principal,
+      next.worker.scope,
+    );
+    expect(input?.message).toContain(
+      `${STOPPED_REQUEST_LINE}\n\nfirst input\n\n`,
+    );
+    const [toldOfOne] = unstartedInputLines(
+      "this whole session was stopped, by an emergency stop or by someone who runs it",
+    );
+    expect(input?.message).toEndWith(
+      `${toldOfOne}\n\nand the summary\n\n${NEW_REQUEST_LINE}\n\ngo on now`,
+    );
+  });
+
+  test("a key that may write takes a session never saved on, with what was sent before the stop and nothing of what was refused", async () => {
     const { worker, place } = await working(async () => {});
     const key = await keyOf(writer);
     const stranger = await keyOf(await newWorkspaceAdmin(db));
@@ -470,8 +510,11 @@ describe.each([...STOP_REACHES])("an emergency stop of the %s", (reach) => {
       next.worker.principal,
       next.worker.scope,
     );
-    expect(input?.message).toContain("go on now");
-    for (const gone of ["first input", "while it holds", "not theirs"]) {
+    expect(input?.message).toContain(
+      `${STOPPED_REQUEST_LINE}\n\nfirst input\n\n`,
+    );
+    expect(input?.message).toEndWith("The new request:\n\ngo on now");
+    for (const gone of ["while it holds", "not theirs"]) {
       expect(input?.message).not.toContain(gone);
     }
   });

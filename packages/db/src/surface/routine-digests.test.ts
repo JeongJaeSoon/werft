@@ -14,7 +14,7 @@ import {
 } from "../routines/routine-digest-writes.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
-import { hideSessions } from "../sessions/index.ts";
+import { putAway } from "../sessions/index.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
@@ -1020,7 +1020,11 @@ describe("what the overnight digest reads", () => {
       saw: true,
       at: new Date(),
     });
-    await hideSessions(db, hiddenId, [{ sessionId, relation: "own" }]);
+    await putAway(db, {
+      cause: "person_hid",
+      hiddenId,
+      sessions: [{ sessionId, relation: "own" }],
+    });
     const without = await digest(new Date(NOW + 24 * 3_600_000), "C1", [
       other.runId,
     ]);

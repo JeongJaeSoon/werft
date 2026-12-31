@@ -333,6 +333,8 @@ describe("이미 로그인한 사람", () => {
     ).toBeDefined();
     expect(screen.getByText(/owner@example.com 계정으로 Acme에/)).toBeDefined();
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
+    // What was typed by whoever leaves does not wait for who comes next.
+    sessionStorage.setItem("werft.draft/of-who-leaves", "쓰던 글");
     const user = await setupUser();
     await user.click(
       screen.getByRole("button", { name: "로그아웃하고 다른 계정으로 수락" }),
@@ -340,6 +342,7 @@ describe("이미 로그인한 사람", () => {
     expect(
       await screen.findByRole("button", { name: "네, 계정이 있습니다" }),
     ).toBeDefined();
+    expect(sessionStorage.getItem("werft.draft/of-who-leaves")).toBeNull();
     expect(api.calls.some((c) => c.path === "/v1/invites/accept")).toBe(false);
   });
 

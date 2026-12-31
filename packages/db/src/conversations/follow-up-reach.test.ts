@@ -15,7 +15,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { cleanupKeepOf } from "../sessions/cleanup-keep.ts";
-import { hideSessions } from "../sessions/index.ts";
+import { putAway } from "../sessions/index.ts";
 import {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
@@ -280,7 +280,11 @@ describe("what a due follow-up may still reach", () => {
     [
       "hidden by an owner",
       (sessionId: string) =>
-        hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]),
+        putAway(db, {
+          cause: "person_hid",
+          hiddenId: randomUUID(),
+          sessions: [{ sessionId, relation: "own" }],
+        }),
     ],
   ])("the thread's session %s closes it", async (_what, change) => {
     const sessionId = await followUpSession(db, world, THREAD_TS, 5 * MINUTE);
@@ -319,7 +323,11 @@ describe("what a due follow-up may still reach", () => {
       saw: true,
       at: new Date(Date.now() - agoMs),
     });
-    await hideSessions(db, id, [{ sessionId, relation: "own" }]);
+    await putAway(db, {
+      cause: "person_hid",
+      hiddenId: id,
+      sessions: [{ sessionId, relation: "own" }],
+    });
   };
   const cleanedUpAgo = (sessionId: string, state = "deleted") =>
     client.query(

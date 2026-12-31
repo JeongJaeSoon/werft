@@ -71,6 +71,8 @@ function show(
         json(200, { ...detail, ...session }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, { items: [], next_cursor: null }),
       [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
         new Promise<Response>((_, reject) =>
           request.signal.addEventListener("abort", () =>
@@ -82,91 +84,114 @@ function show(
   );
 }
 
-describe("a task's closing rules and closed reason", () => {
-  test("an open task shows when its workspace is set aside, from what, and its own rules", async () => {
-    show({
-      task: {
-        ...open,
-        closing: {
-          event_rules: true,
-          idle_days: 10,
-          quiet_after_limit_days: 3,
-        },
+const regionText = async (name: string) =>
+  (await screen.findByRole("region", { name })).textContent;
+
+describe("where the workspace is", () => {
+  const restoreFailed = {
+    code: "RESTORE_FAILED",
+    reason: "worker_failed",
+    failures: 3,
+    retry_at: null,
+  } as const;
+  test.each([
+    ["on a worker", { workspace: "on" }, "켜져 있습니다."],
+    [
+      "at rest",
+      { workspace: "saved", admission_state: "active" },
+      "저장되어 있습니다. 다시 말하면 이어집니다.",
+    ],
+    [
+      "stopped by a person",
+      {
+        workspace: "saved",
+        admission_state: "paused",
+        available_actions: ["resume"],
       },
-    });
-    const box = await screen.findByRole("region", { name: "종료 조건" });
-    expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 15:00쯤 작업 공간을 내려 둡니다.",
-    );
-    // The task's own days, not today's defaults.
-    expect(box.textContent).toContain(
-      "활동 없이 10일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    // Set aside, it stays open; a resume with no input sets it aside again.
-    expect(box.textContent).toContain(
-      "내려 둔 작업도 닫히지 않고, 다음 입력 때 몇 초 안에 작업 공간을 되살립니다. 다시 시작한 뒤 입력이 없으면 작업 공간은 다시 내려 둡니다.",
-    );
-    expect(box.textContent).not.toContain("쯤 닫힙니다");
-    expect(box.textContent).toContain("상한 40턴·2시간 · 지금 12턴·35분");
-    expect(box.textContent).toContain(
-      "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
-    );
-    // Short of its limits, the quiet rule does not apply yet.
-    expect(box.textContent).not.toContain("상한에 닿아서");
+      "저장되어 있습니다. 다시 시작하면 이어집니다.",
+    ],
+    [
+      "held where words alone do not go on",
+      {
+        workspace: "saved",
+        admission_state: "recovery_required",
+        available_actions: ["abandon"],
+      },
+      "저장되어 있습니다.",
+    ],
+    [
+      "saved and not opened",
+      {
+        workspace: "saved",
+        admission_state: "recovery_required",
+        attention: restoreFailed,
+      },
+      "저장되어 있지만 열지 못했습니다.",
+    ],
+    [
+      "removed with its end",
+      { workspace: "gone", admission_state: "closed", status: "stopped" },
+      "삭제했습니다. 대화와 결과물은 남아 있습니다.",
+    ],
+  ] as const)("%s: one line in the details", async (_, session, line) => {
+    show(session as Partial<SessionDetail>);
+    expect(await regionText("작업 공간")).toBe(`작업 공간${line}`);
   });
 
-  test("past its limits the quiet rule shows; with event rules off, no pull request line", async () => {
-    show({
-      task: {
+  test.each([
+    ["before the first worker", { workspace: null }],
+    ["from a server before the field", {}],
+  ])("%s: no line", async (_, session) => {
+    show({ ...session, task: open });
+    await regionText("종료 조건");
+    expect(screen.queryByRole("region", { name: "작업 공간" })).toBeNull();
+  });
+});
+
+describe("a task's closing rules and closed reason", () => {
+  test.each(["ko", "en", "ja"] as const)(
+    "%s: an open task says what ends it, with no date or days, and nothing when no pull request does",
+    async (locale) => {
+      const name = sessionTask[locale]["session.task.title"];
+      show({ workspace: "saved", task: open }, undefined, locale);
+      const words = await regionText(name);
+      expect(words).toBe(
+        name + sessionTask[locale]["session.task.rule.events"],
+      );
+      expect(words).not.toMatch(/\d/);
+      cleanup();
+      const quiet = {
         ...open,
         closing: { ...open.closing, event_rules: false },
-        turns: 40,
-        limits_reached: true,
-        estimated_close_rule: "quiet_after_limit",
-      },
-    });
-    const box = await screen.findByRole("region", { name: "종료 조건" });
-    expect(box.textContent).toContain(
-      "상한에 닿아서, 활동 없이 7일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    expect(box.textContent).not.toContain("PR이");
-  });
+      };
+      show({ workspace: "saved", task: quiet }, undefined, locale);
+      await regionText(sessionTask[locale]["session.workspace"]);
+      expect(screen.queryByRole("region", { name })).toBeNull();
+    },
+  );
 
-  test("waiting on a recovery decision, it closes on its date, with no set-aside lines; past its limits the quiet rule is left out", async () => {
-    show({
-      admission_state: "recovery_required",
-      task: { ...open, turns: 40, limits_reached: true },
-    });
-    const box = await screen.findByRole("region", { name: "종료 조건" });
-    expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 15:00쯤 닫힙니다.",
-    );
-    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
-    expect(box.textContent).not.toContain("내려 둡니다");
-    expect(box.textContent).not.toContain("내려 둔 작업");
-    expect(box.textContent).not.toContain("상한에 닿아서");
-  });
-
-  test.each([9, 3])(
-    "past its limits with %d quiet days against 3 idle days, the quiet rule is left out",
-    async (quiet) => {
-      show({
-        task: {
-          ...open,
-          closing: {
-            ...open.closing,
-            idle_days: 3,
-            quiet_after_limit_days: quiet,
-          },
-          turns: 40,
-          limits_reached: true,
+  test.each([
+    ["its date", open, "12월 13일 15:00까지 정하지 않으면 종료됩니다."],
+    [
+      "nothing with no date",
+      { ...open, estimated_close_at: null, estimated_close_rule: null },
+      null,
+    ],
+  ] as const)(
+    "waiting on a recovery decision, it says %s in the box where it is decided",
+    async (_, task, line) => {
+      show(
+        {
+          admission_state: "recovery_required",
+          available_actions: ["start_fresh"],
+          task,
         },
-      });
-      const box = await screen.findByRole("region", { name: "종료 조건" });
-      expect(box.textContent).toContain(
-        "활동 없이 3일이 지나면 작업 공간을 내려 둡니다.",
+        "",
       );
-      expect(box.textContent).not.toContain("상한에 닿아서");
+      await screen.findByRole("button", { name: "새로 시작" });
+      const box = document.querySelector("[data-slot=recovery-decisions]");
+      expect(box?.textContent?.includes("정하지 않으면")).toBe(line !== null);
+      if (line) expect(box?.textContent).toContain(line);
     },
   );
 
@@ -179,60 +204,30 @@ describe("a task's closing rules and closed reason", () => {
       name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
     });
     expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
-  });
-
-  test("with no estimate the rules show without a date", async () => {
-    show({
-      admission_state: "recovery_required",
-      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
-    });
-    const box = await screen.findByRole("region", { name: "종료 조건" });
-    expect(box.textContent).not.toContain("쯤");
-    expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
-  });
-
-  test("a task set aside, its estimate null, shows its rules and how it comes back, with no date", async () => {
-    show({
-      admission_state: "active",
-      task: { ...open, estimated_close_at: null, estimated_close_rule: null },
-    });
-    const box = await screen.findByRole("region", { name: "종료 조건" });
-    expect(box.textContent).not.toContain("쯤");
-    expect(box.textContent).toContain(
-      "활동 없이 14일이 지나면 작업 공간을 내려 둡니다.",
-    );
-    expect(box.textContent).toContain(
-      "다음 입력 때 몇 초 안에 작업 공간을 되살립니다.",
-    );
+    expect(screen.queryByRole("region", { name: "종료된 이유" })).toBeNull();
   });
 
   test.each([
     [
       "completed",
       "pull_request_event",
-      // "세션을 닫음" above it says as much.
+      // "세션 종료" above it says as much.
       null,
-      "PR이 병합되어 닫혔습니다.",
+      "PR이 병합되어 종료됐습니다.",
     ],
     [
       "cancelled",
       "pull_request_event",
       "작업을 취소했습니다.",
-      "PR이 병합되지 않고 닫혀서 닫혔습니다.",
+      "PR이 병합되지 않고 닫혀 종료됐습니다.",
     ],
     [
       "abandoned",
       "idle_rule",
-      "오랫동안 활동이 없어 작업을 닫았습니다.",
-      "닫는 조건에 따라 저절로 닫혔습니다.",
+      "오랫동안 아무도 정하지 않아 종료됐습니다.",
+      "저절로 종료됐습니다.",
     ],
-    [
-      "cancelled",
-      "requester",
-      "작업을 취소했습니다.",
-      "사람이 직접 닫았습니다.",
-    ],
+    ["cancelled", "requester", "작업을 취소했습니다.", "사람이 종료했습니다."],
     ["completed", null, null, null],
   ] as const)(
     "a task closed %s by %s says why under the line that it finished, with no box above the chat",
@@ -253,11 +248,11 @@ describe("a task's closing rules and closed reason", () => {
         expect(found === null).toBe(false);
         return found as HTMLElement;
       });
-      expect(finished.textContent).toContain("세션을 닫음");
+      expect(finished.textContent).toContain("세션 종료");
       expect(finished.nextElementSibling?.textContent ?? null).toBe(
         [line, byLine].filter((part) => part !== null).join(" ") || null,
       );
-      expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "종료된 이유" })).toBeNull();
       expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
     },
   );
@@ -274,56 +269,45 @@ describe("a task's closing rules and closed reason", () => {
         closed_by: "operator",
       },
     });
-    const box = await screen.findByRole("region", { name: "닫힌 이유" });
-    expect(box.textContent).toBe(
-      "작업이 실패로 닫혔습니다.운영자가 닫았습니다.",
+    expect(await regionText("종료된 이유")).toBe(
+      "작업을 끝내지 못하고 종료됐습니다.운영자가 종료했습니다.",
     );
   });
 
-  test("above the chat an open task says only what changes soon: its workspace within a day, or its conversation's deletion", async () => {
-    const soon = () => screen.queryByRole("region", { name: "곧 바뀌는 것" });
-    const at = (hours: number) =>
-      new Date(Date.now() + hours * 3_600_000).toISOString();
-    const shown = async (session: Partial<SessionDetail>) => {
-      show(session, "");
-      await screen.findByRole("tab", { name: "상세" });
-      const words = soon()?.textContent ?? null;
-      cleanup();
-      return words;
-    };
-    expect(
-      await shown({ task: { ...open, estimated_close_at: at(48) } }),
-    ).toBeNull();
-    expect(
-      await shown({ task: { ...open, estimated_close_at: at(23) } }),
-    ).toContain("쯤 작업 공간을 내려 둡니다.");
-    expect(await shown({ deleted_after: null })).toBeNull();
+  test("above the chat an open task says nothing of its workspace, however near its date", async () => {
+    const at = new Date(Date.now() + 23 * 3_600_000).toISOString();
+    show(
+      { deleted_after: null, task: { ...open, estimated_close_at: at } },
+      "",
+    );
+    await screen.findByRole("tab", { name: "상세" });
+    expect(screen.queryByRole("region", { name: "곧 바뀌는 것" })).toBeNull();
   });
 
   test.each([
     [
       "ko",
-      "이 세션을 오래 쓰지 않아, 12월 31일 12:00 이후에 세션과 대화 기록이 지워집니다.",
-      "그 전에 이 세션에 메시지를 보내면 지워지지 않고",
-      "그 전에 이 세션의 Slack 스레드에 글을 쓰면 지워지지 않고",
-      "닫힌 세션에는 메시지를 보낼 수 없으니",
+      "이 세션을 오래 쓰지 않아 12월 31일 12:00 이후에 숨깁니다. 그 뒤 7일 안에 오너가 되살리지 않으면",
+      "그 전에 이 세션에 메시지를 보내면 숨기지 않고",
+      "그 전에 이 세션의 Slack 스레드에 글을 쓰면 숨기지 않고",
+      "종료된 세션에는 메시지를 보낼 수 없으니",
     ],
     [
       "en",
-      "It and its conversation are deleted after Dec 31, 12:00.",
+      "so it is hidden after Dec 31, 12:00.",
       "Send it a message before then to keep it.",
       "Write in its Slack thread before then to keep it.",
-      "A closed session takes no messages",
+      "A session that has ended takes no messages",
     ],
     [
       "ja",
-      "12月31日 12:00 を過ぎるとセッションと会話の記録が削除されます。",
-      "それまでにこのセッションにメッセージを送ると削除されず",
-      "それまでにこのセッションの Slack スレッドに書き込むと削除されず",
-      "閉じたセッションにはメッセージを送れないため",
+      "12月31日 12:00 を過ぎると非表示になります。",
+      "それまでにこのセッションにメッセージを送ると非表示にならず",
+      "それまでにこのセッションの Slack スレッドに書き込むと非表示にならず",
+      "終了したセッションにはメッセージを送れないため",
     ],
   ] as const)(
-    "%s: a session to be deleted says the date and what keeps it, alone where its workspace goes too",
+    "%s: a session to be hidden says the date and what keeps it",
     async (locale, date, message, thread, none) => {
       const name = sessionTask[locale]["session.task.soon"];
       const told = async (session: Partial<SessionDetail>) => {
@@ -339,12 +323,7 @@ describe("a task's closing rules and closed reason", () => {
         expect(words[0]).toContain(date);
         return words[0];
       };
-      const soon = new Date(Date.now() + 3_600_000).toISOString();
-      const open_ = await told({ task: { ...open, estimated_close_at: soon } });
-      expect(open_).toContain(message);
-      expect(open_).not.toContain(
-        sessionTask[locale]["session.task.soon.workspace"].split("{at}")[1],
-      );
+      expect(await told({ task: open })).toContain(message);
       const closed = {
         admission_state: "closed",
         status: "stopped",
@@ -372,16 +351,16 @@ describe("a task's closing rules and closed reason", () => {
       "failed, on its pull request's merge",
       "completed",
       "pull_request_event",
-      "작업이 닫혔습니다.PR이 병합되어 닫혔습니다.",
+      "PR이 병합되어 종료됐습니다.",
     ],
     [
       "waiting on a recovery decision, on its time rules",
       "abandoned",
       "idle_rule",
-      "오랫동안 활동이 없어 작업을 닫았습니다.닫는 조건에 따라 저절로 닫혔습니다.",
+      "오랫동안 아무도 정하지 않아 종료됐습니다.저절로 종료됐습니다.",
     ],
   ] as const)(
-    "a task closed %s reads as failed in the head, and only as closed below it",
+    "a task closed %s reads as ended and unfinished in the head, and only as closed below it",
     async (_was, reason, by, line) => {
       show({
         admission_state: "closed",
@@ -395,17 +374,15 @@ describe("a task's closing rules and closed reason", () => {
           closed_by: by,
         },
       });
-      const box = await screen.findByRole("region", { name: "닫힌 이유" });
+      const box = await screen.findByRole("region", { name: "종료된 이유" });
       expect(box.textContent).toBe(line);
       const head = (await screen.findByRole("heading", { level: 1 })).closest(
         "header",
       );
-      expect(head?.textContent).toContain("실패");
-      expect(head?.textContent).not.toContain("마침");
-      expect(head?.textContent).not.toContain("보관됨");
+      expect(head?.textContent).toContain("종료됨끝내지 못함");
       expect(
         document.querySelector("[data-slot=session-finished]")?.textContent,
-      ).toMatch(/^세션을 닫음 · /);
+      ).toMatch(/^세션 종료 · /);
     },
   );
 
@@ -416,7 +393,7 @@ describe("a task's closing rules and closed reason", () => {
         name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
       });
       expect(screen.queryByRole("region", { name: "종료 조건" })).toBeNull();
-      expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "종료된 이유" })).toBeNull();
     }
   });
 });

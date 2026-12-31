@@ -15,6 +15,7 @@
     "./queue-keys": "./src/access-control/queue-keys.ts",
     "./admission-sets": "./src/api/admission-sets.ts",
     "./console-menu": "./src/shared/console-menu.ts",
+    "./session-state": "./src/domain/session-state.ts",
     "./docker-not-yet": "./src/agents/docker-not-yet.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
     "./egress-presets": "./src/api/egress-presets.ts",
@@ -33,6 +34,7 @@
     "./agent-error": "./src/shared/agent-error.ts"
   },
   "dependencies": {
+    "@werft-ai/system": "workspace:*",
     "zod": "4.6.7"
   },
   "scripts": {

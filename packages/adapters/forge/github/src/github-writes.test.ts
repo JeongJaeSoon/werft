@@ -60,6 +60,8 @@ const METHODS: Record<
   listPullRequestFiles: "read",
   listPullRequestReviews: "read",
   reviewHasComments: "read",
+  listPullRequestComments: "read",
+  unchangedReads: "read",
   getRepositoryPermission: "read",
   getWorkflowRun: "read",
   listWorkflowRunJobs: "read",

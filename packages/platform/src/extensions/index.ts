@@ -5,6 +5,7 @@
 export {
   addressAskPart,
   addressReaderOf,
+  type DocumentPlaceReader,
   type EveryTurnToolName,
   errorResult,
   FIND_WORK_TOOL,
@@ -14,6 +15,7 @@ export {
   LISTED_AT_ONCE,
   listedFrom,
   nextField,
+  pageUnread,
   type StatusToolDeps,
   statusTool,
   THREAD_POST_REQUEST_TOOL,
@@ -53,6 +55,11 @@ export {
   MCP_TOOL_METHODS,
   type McpCallRule,
 } from "./mcp/call-decision.ts";
+export {
+  type DefaultFolderNow,
+  type DocumentAccount,
+  documentPlaceOf,
+} from "./mcp/document-place.ts";
 export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   mcpAddressInFile,
@@ -70,7 +77,7 @@ export {
   type InstallationHostsCause,
   installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
-export type { AddressReader } from "./ports/status-store.ts";
+export type { AddressReader, StatusAsk } from "./ports/status-store.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,

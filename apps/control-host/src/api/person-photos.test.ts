@@ -55,6 +55,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
     "allowlist.owner",
+    "comment.author",
     "external_tenant_name",
     "external_user_name",
     "login",
@@ -64,6 +65,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a Slack app or bot": [
     "getSlackAppBots.name",
+    "getSlackSystemApp.app_name",
     "putSlackAppBots.name",
     "requester.name",
   ],
@@ -76,6 +78,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "agents.name",
     "agents_left_without_manager.name",
     "agents_without_manager.name",
+    "assistant.name",
     "by_agent.name",
     "giver.name",
     "listAssignedAgents.name",
@@ -223,6 +226,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listAchievementCategories.name",
     "listAchievementTypes.name",
     "listAgentRoutines.name",
+    "readDmTalk.name",
     "routine.name",
     "routine_source.name",
     "routines.name",
@@ -230,8 +234,10 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "type.name",
     "type_name",
   ],
-  "a file": [
+  "a file or a folder": [
     "files.name",
+    "folder.name",
+    "folders.name",
     "getMemoryFile.name",
     "getMemoryUnplacedFile.name",
     "unread_files.name",

@@ -27,6 +27,7 @@ const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/components/change-managing-team.tsx": { count: 1, why: READ },
   "apps/web/src/components/load-failure.tsx": { count: 2, why: READ },
   "apps/web/src/components/paged-list-footer.tsx": { count: 1, why: READ },
+  "apps/web/src/components/settings-conflict.tsx": { count: 1, why: IN_PLACE },
   "apps/web/src/components/toast.tsx": {
     count: 2,
     why: "where a note goes once its button is gone",
@@ -126,8 +127,8 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/login-sessions.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
-  "apps/web/src/routes/session-cleanups.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
+  "apps/web/src/routes/unused-sessions.tsx": { count: 1, why: MOVED },
 };
 
 /**

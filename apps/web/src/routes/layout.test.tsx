@@ -1534,13 +1534,13 @@ describe("focus after a page change", () => {
     const { history } = renderAt("/sessions", signedIn);
     await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     const user = await setupUser();
-    const failed = screen.getByRole("tab", { name: "실패" });
-    await user.click(failed);
+    const look = screen.getByRole("tab", { name: "확인 필요" });
+    await user.click(look);
     await waitFor(() =>
-      expect(failed.getAttribute("aria-selected")).toBe("true"),
+      expect(look.getAttribute("aria-selected")).toBe("true"),
     );
-    expect(history.location.search).toBe("?status=failed");
-    expect(document.activeElement === failed).toBe(true);
+    expect(history.location.search).toBe("?status=needs_look");
+    expect(document.activeElement === look).toBe(true);
   });
 
   test("focus taken while a redirect is decided stays there", async () => {

@@ -367,6 +367,13 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
   PINNED_APP_REMOVED: inWorkspaceGitHub(
     "Werft did not ask GitHub: the GitHub App chosen for this repository was removed.",
   ),
+  PULL_REQUEST_BUSY: told("conflict", {
+    message:
+      "Nothing was done: another task is at work on this pull request now. It can be taken over once that work is over.",
+    next: ["retry_later", "ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
   PULL_REQUEST_DIFFERS: told("conflict", {
     message:
       "Nothing was done: on GitHub, the pull request of that number has another title or was opened by someone else than the call says. GitHub's own are in outside_text.",
@@ -478,6 +485,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first"],
     actor: "werft",
   }),
+  ASSISTANT_REACHES_NEITHER: final(
+    "Werft did not send this request: the assistant's sessions reach no repository and no package registry.",
+  ),
   CONNECTION_KEY_NOT_USED: told("forbidden", {
     message: "Werft did not send this request to {host}: {why}.",
     next: ["ask_person", "fix_call", "stop"],
@@ -578,6 +588,13 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["ask_person"],
     who: "agent_manager",
     where: "agent_mcp",
+    actor: "werft",
+  }),
+  MCP_WRITE_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Werft did not send this call: this tool writes, and the person has not allowed this very call. An allow is for one call, with exactly the input they were shown. The server was not asked.",
+    next: ["ask_person"],
+    who: "requester",
     actor: "werft",
   }),
   MCP_UNANSWERED: told("outside", {

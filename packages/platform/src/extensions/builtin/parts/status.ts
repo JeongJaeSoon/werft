@@ -8,6 +8,7 @@ import {
   agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
+import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import { z } from "zod";
 import type { AuthorizationPolicy } from "../../../access-control/index.ts";
 import { agentMcpToolsShown } from "../../ports/agent-workspace-mcp-store.ts";
@@ -61,6 +62,8 @@ function setupOf(agentId: string) {
     menu: agentMenuOf(where),
     path: AGENT_WHERE[where].path.replace("{agent}", agentId),
   });
+  const own = agentMenuOf("own_accounts");
+  const { mcp } = CONSOLE_NAMES;
   return {
     githubApp: {
       ...screen("workspace_github"),
@@ -77,6 +80,15 @@ function setupOf(agentId: string) {
       docs: docsOf("agents/mcp-servers"),
       who: `This menu is where ${agentWhoOf("agent_manager")} connects the agent's own account. A person connects their own account of a server at \`own_account\`, and no manager does it for them.`,
       own_account: screen("own_accounts"),
+    },
+    ownMcp: {
+      menu: {
+        en: `${own.en} > ${mcp.en}`,
+        ko: `${own.ko} > ${mcp.ko}`,
+        ja: `${own.ja} > ${mcp.ja}`,
+      },
+      path: "/account#linked-accounts",
+      docs: docsOf("agents/assistant"),
     },
     skills: {
       first: screen("workspace_skills"),
@@ -152,6 +164,8 @@ const NOT_TOLD = notTold(
   "this agent's managers, the team it is assigned to and workspace owners",
 );
 const MANAGERS_ALONE = notTold("this agent's managers and workspace owners");
+/** The assistant has no team and no managers of its own. */
+const OWNERS_ALONE = notTold("workspace owners");
 /** What one of the session's parts says where not all may open the session. */
 const ONLY_HOW_IT_IS = {
   reason:
@@ -191,6 +205,9 @@ const switchView = (
   if (state === "on") return { state: "on" };
   if (state === "never_here") {
     return { state: "off", reason: agentError("MERGES_NOT_HERE").message };
+  }
+  if (state === "not_asked") {
+    return { state: "off", reason: agentError("MERGE_NOT_ASKED").message };
   }
   const { message, who, where } = agentError(code, {
     place,
@@ -261,12 +278,17 @@ function connectionsTold(
   /** By name to those who may read the agent, and to others how many. */
   const named = (name: string, items: readonly unknown[]) =>
     seen.names ? listed(name, items) : { [name]: items.length };
+  const ofAssistant = ask.assistantOf !== undefined;
+  const mcpNames = seen.names || ofAssistant;
+  const mcpSetup = ofAssistant ? setup.ownMcp : setup.mcp;
   const servers = facts.mcpServers.map(({ toolsOff: off, ...server }) => ({
     ...server,
-    off: agentMcpToolsShown(off, seen.manages).map(({ name }) => name),
+    off: agentMcpToolsShown(off, seen.manages),
   }));
   const signIns = servers.filter(({ state }) => state === "sign_in_needed");
-  const toolsOff = servers.flatMap(({ off }) => off).length;
+  const off = servers.flatMap((server) => server.off);
+  const toolsOff = off.length;
+  const theirs = off.filter(({ personTurnsOn }) => personTurnsOn).length;
   const ofServers = [
     ...(signIns.length === 0
       ? []
@@ -316,36 +338,57 @@ function connectionsTold(
         setup: setup.slack,
       },
       mcp_servers: {
-        ...named(
-          "servers",
-          servers.map(({ off, ...server }) => ({
-            ...server,
-            ...(off.length === 0
-              ? {}
-              : { tools_off: { count: off.length, ...listed("names", off) } }),
-          })),
-        ),
-        ...(toolsOff === 0
+        ...(mcpNames
+          ? listed(
+              "servers",
+              servers.map(({ off, ...server }) => ({
+                ...server,
+                ...(off.length === 0
+                  ? {}
+                  : {
+                      tools_off: {
+                        count: off.length,
+                        ...listed(
+                          "names",
+                          off.map(({ name }) => name),
+                        ),
+                      },
+                    }),
+              })),
+            )
+          : { servers: servers.length }),
+        ...(toolsOff === theirs
           ? {}
           : {
               tools_off: {
-                count: toolsOff,
+                count: toolsOff - theirs,
                 reason:
                   "The servers added or changed these tools, and each stays off until a person turns it on. You cannot turn them on.",
                 who: agentWhoOf("workspace_owner"),
                 where: agentWhereOf("workspace_mcp", place),
               },
             }),
-        setup: setup.mcp,
+        ...(theirs === 0
+          ? {}
+          : {
+              own_tools_off: {
+                count: theirs,
+                reason:
+                  "The servers added or changed these tools of the person's own account, and each stays off until they turn it on. You cannot turn them on.",
+                who: agentWhoOf("requester"),
+                setup: setup.ownMcp,
+              },
+            }),
+        setup: mcpSetup,
       },
       skills: { ...named("skills", facts.skills), setup: setup.skills },
       tools: { ...named("tools", facts.tools), setup: setup.tools },
     },
-    attention: seen.names
+    attention: mcpNames
       ? signIns.map(({ name, state }) => ({
           mcp_server: name,
           state,
-          setup: setup.mcp,
+          setup: mcpSetup,
         }))
       : signIns.length === 0
         ? []
@@ -494,7 +537,9 @@ export function statusTool<Call extends { requestId: string }>(
             : ONLY_HOW_IT_IS),
           allowed:
             addresses === null
-              ? NOT_TOLD
+              ? ask.assistantOf === undefined
+                ? NOT_TOLD
+                : OWNERS_ALONE
               : {
                   state: "told",
                   public_web_read: addresses.publicWebRead,
@@ -531,7 +576,11 @@ export function statusTool<Call extends { requestId: string }>(
 
     async secrets(ask, judge) {
       if (!(await judge.holds("agent.manage"))) {
-        return { line: "Not told here.", section: MANAGERS_ALONE };
+        return {
+          line: "Not told here.",
+          section:
+            ask.assistantOf === undefined ? MANAGERS_ALONE : OWNERS_ALONE,
+        };
       }
       const secrets = await store.secrets(ask);
       return {
@@ -550,6 +599,9 @@ export function statusTool<Call extends { requestId: string }>(
         judge.holds("agent.budget_read"),
         store.budget(ask),
       ]);
+      if (!told && ask.assistantOf !== undefined) {
+        return { line: "Not told here.", section: OWNERS_ALONE };
+      }
       const { limit, usage } = read ?? { limit: { costUsd: 0 }, usage: null };
       const spent = usage?.costUsd.spent ?? 0;
       const state =

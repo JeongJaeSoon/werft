@@ -8,6 +8,7 @@ import {
   HIDDEN_CONVERSATION_STATE_VALUES,
 } from "../domain/hidden-conversations.ts";
 import { HIDDEN_SESSION_RELATION_VALUES } from "../domain/hidden-sessions.ts";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
@@ -51,6 +52,8 @@ export const hidingConversationSchema = z
           relation: z.enum(HIDDEN_SESSION_RELATION_VALUES),
           title: z.string().nullable(),
           status: sessionStatusSchema,
+          /** As the session's own `state`; absent from an older server. */
+          state: z.enum(SESSION_STATE_VALUES).optional(),
           agent_id: agentIdSchema.nullable(),
           requested_by_user_id: userIdSchema.nullable(),
           /** Approvals and questions it waits on. */

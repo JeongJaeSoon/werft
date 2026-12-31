@@ -9,7 +9,11 @@ import {
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { presentTeamSince } from "../access-control/index.ts";
-import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
+import {
+  agentIdOfRelease,
+  releaseOfAssistant,
+  unarchivedAgents,
+} from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
   decodeEgressDenialSummaryCursor,
@@ -520,6 +524,7 @@ export function refusalRows(of: {
     FROM ${egressDenials} d
     JOIN ${sessions} ON ${sessions.id} = d.session_id
     WHERE ${sessions.workspaceId} = ${of.workspaceId}::uuid
+      AND NOT ${releaseOfAssistant(sessions.agentReleaseId)}
       AND coalesce(d.last_at, d.created_at) >= ${since}
       ${of.agentId === undefined ? sql`` : sql`AND ${agentId} = ${of.agentId}::uuid`}
       ${of.address === undefined ? sql`` : sql`AND d.host = ${of.address.host} AND d.port = ${of.address.port}`}`;

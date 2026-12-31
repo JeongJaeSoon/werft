@@ -18,6 +18,7 @@ import {
   dayOf,
   onPullRequest,
   onTime,
+  RecentEvents,
   type Watch,
   waitWhen,
   wentOnFrom,
@@ -157,7 +158,8 @@ export function useSessionWatching(id: string): SessionWatching {
     [all, named, t, locale],
   );
   const card = useWatchCard(id, open ?? NONE, ended ?? NONE, names);
-  return { ...lines, card };
+  const waits = (open ?? NONE).some(({ type }) => type === "wait");
+  return { ...lines, waits, card };
 }
 
 /** What the session still watches, or gave up as it closed, at the end of its chat. */
@@ -240,6 +242,9 @@ function useWatchCard(
                 </>
               ) : null}
             </Text>
+            {watch.type === "wait" && watch.wait.follows ? (
+              <RecentEvents wait={watch.wait} />
+            ) : null}
             {button || mine ? (
               <div className="mt-3 flex flex-wrap items-center gap-4">
                 {button}

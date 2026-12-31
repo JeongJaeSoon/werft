@@ -1,8 +1,8 @@
 ### Release that lets a session whose resume failed go on [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
 
-There is something to do only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed. Up to `v0.9.0`, such a session does not offer **Retry the restore**, and from this release on it does. Before you upgrade, do not choose **Start over**, and leave the session as it is. After you upgrade, fix the cause and choose **Retry the restore**. You can roll back to `vPREVIOUS`. For details, see [that section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스).
+There is something to do only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed. Up to `v0.9.0`, such a session does not offer **Open again**, and from this release on it does. Before you upgrade, do not choose **Start over**, and leave the session as it is. After you upgrade, fix the cause and choose **Open again**. You can roll back to `vPREVIOUS`. For details, see [that section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스).
 
-If you rolled back and upgraded again, finish step `2` (the worker replacement) and confirm that the server and the worker are both on the new release before you choose **Retry the restore**.
+If you rolled back and upgraded again, finish step `2` (the worker replacement) and confirm that the server and the worker are both on the new release before you choose **Open again**.
 
 ```bash
 for d in api egress-proxy reconciler scheduler; do

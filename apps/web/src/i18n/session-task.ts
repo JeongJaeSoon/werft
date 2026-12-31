@@ -1,127 +1,108 @@
-/** The task's closing rules and closed reason on the session detail. */
+/** Where a session's workspace is, and what ends or hides it, on its detail. */
 export const sessionTaskKo = {
+  "session.workspace": "작업 공간",
+  "session.workspace.on": "켜져 있습니다.",
+  "session.workspace.saved": "저장되어 있습니다. 다시 말하면 이어집니다.",
+  "session.workspace.savedStopped":
+    "저장되어 있습니다. 다시 시작하면 이어집니다.",
+  "session.workspace.kept": "저장되어 있습니다.",
+  "session.workspace.unopened": "저장되어 있지만 열지 못했습니다.",
+  "session.workspace.gone": "삭제했습니다. 대화와 결과물은 남아 있습니다.",
   "session.task.title": "종료 조건",
-  "session.task.closedTitle": "닫힌 이유",
+  "session.task.closedTitle": "종료된 이유",
   "session.task.soon": "곧 바뀌는 것",
-  "session.task.soon.workspace":
-    "{at}쯤 작업 공간을 내려 둡니다. 다음 입력 때 되살립니다.",
   "session.task.soon.deleted":
-    "이 세션을 오래 쓰지 않아, {at} 이후에 세션과 대화 기록이 지워집니다.",
+    "이 세션을 오래 쓰지 않아 {at} 이후에 숨깁니다. 그 뒤 7일 안에 오너가 되살리지 않으면 대화 기록까지 삭제됩니다.",
   "session.task.soon.keep.message":
-    "그 전에 이 세션에 메시지를 보내면 지워지지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
+    "그 전에 이 세션에 메시지를 보내면 숨기지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
   "session.task.soon.keep.thread":
-    "그 전에 이 세션의 Slack 스레드에 글을 쓰면 지워지지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
+    "그 전에 이 세션의 Slack 스레드에 글을 쓰면 숨기지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
   "session.task.soon.keep.none":
-    "닫힌 세션에는 메시지를 보낼 수 없으니, 필요한 내용은 그 전에 따로 남겨 두세요.",
-  "session.task.estimate":
-    "마지막 활동 기준으로 {at}쯤 작업 공간을 내려 둡니다.",
-  "session.task.rule.idle":
-    "활동 없이 {days}일이 지나면 작업 공간을 내려 둡니다.",
-  "session.task.rule.quiet":
-    "상한에 닿아서, 활동 없이 {days}일이 지나면 작업 공간을 내려 둡니다.",
-  "session.task.rule.revive":
-    "내려 둔 작업도 닫히지 않고, 다음 입력 때 몇 초 안에 작업 공간을 되살립니다. 다시 시작한 뒤 입력이 없으면 작업 공간은 다시 내려 둡니다.",
-  "session.task.estimate.recovery": "마지막 활동 기준으로 {at}쯤 닫힙니다.",
-  "session.task.rule.idle.recovery": "활동 없이 {days}일이 지나면 닫힙니다.",
-  "session.task.limits": "상한 {turns}턴·{hours}시간 · 지금 {used}턴·{worked}",
+    "종료된 세션에는 메시지를 보낼 수 없으니, 필요한 내용은 그 전에 따로 남겨 두세요.",
   "session.task.rule.events":
-    "작업이 된 뒤에 PR이 병합되면, 또는 병합되지 않고 닫혀 열린 PR이 없으면 함께 닫힙니다.",
+    "이 세션의 PR을 병합하면 종료됩니다. 병합하지 않고 모두 닫아도 종료됩니다.",
   "session.task.closed.completed": "작업을 마쳤습니다.",
   "session.task.closed.cancelled": "작업을 취소했습니다.",
-  "session.task.closed.failed": "작업이 실패로 닫혔습니다.",
-  "session.task.closed.abandoned": "오랫동안 활동이 없어 작업을 닫았습니다.",
-  "session.task.closed.unknown": "작업이 닫혔습니다.",
-  "session.task.closedBy.requester": "사람이 직접 닫았습니다.",
-  "session.task.closedBy.pullRequestMerged": "PR이 병합되어 닫혔습니다.",
+  "session.task.closed.failed": "작업을 끝내지 못하고 종료됐습니다.",
+  "session.task.closed.abandoned": "오랫동안 아무도 정하지 않아 종료됐습니다.",
+  "session.task.closed.unknown": "종료됐습니다.",
+  "session.task.closedBy.requester": "사람이 종료했습니다.",
+  "session.task.closedBy.pullRequestMerged": "PR이 병합되어 종료됐습니다.",
   "session.task.closedBy.pullRequestClosed":
-    "PR이 병합되지 않고 닫혀서 닫혔습니다.",
-  "session.task.closedBy.idle_rule": "닫는 조건에 따라 저절로 닫혔습니다.",
-  "session.task.closedBy.operator": "운영자가 닫았습니다.",
+    "PR이 병합되지 않고 닫혀 종료됐습니다.",
+  "session.task.closedBy.idle_rule": "저절로 종료됐습니다.",
+  "session.task.closedBy.operator": "운영자가 종료했습니다.",
 };
 
 export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
+  "session.workspace": "作業スペース",
+  "session.workspace.on": "起動しています。",
+  "session.workspace.saved":
+    "保存済みです。もう一度話しかけると続きから始まります。",
+  "session.workspace.savedStopped":
+    "保存済みです。再開すると続きから始まります。",
+  "session.workspace.kept": "保存済みです。",
+  "session.workspace.unopened": "保存済みですが、開けませんでした。",
+  "session.workspace.gone": "削除しました。会話と成果物は残っています。",
   "session.task.title": "終了条件",
-  "session.task.closedTitle": "閉じた理由",
+  "session.task.closedTitle": "終了した理由",
   "session.task.soon": "まもなく変わること",
-  "session.task.soon.workspace":
-    "{at} 頃に作業スペースを寝かせておきます。次の入力のときに戻します。",
   "session.task.soon.deleted":
-    "このセッションは長く使われていないため、{at} を過ぎるとセッションと会話の記録が削除されます。",
+    "このセッションは長く使われていないため、{at} を過ぎると非表示になります。その後 7 日以内にオーナーが復元しないと、会話の記録まで削除されます。",
   "session.task.soon.keep.message":
-    "それまでにこのセッションにメッセージを送ると削除されず、使われていない期間を最初から数え直します。",
+    "それまでにこのセッションにメッセージを送ると非表示にならず、使われていない期間を最初から数え直します。",
   "session.task.soon.keep.thread":
-    "それまでにこのセッションの Slack スレッドに書き込むと削除されず、使われていない期間を最初から数え直します。",
+    "それまでにこのセッションの Slack スレッドに書き込むと非表示にならず、使われていない期間を最初から数え直します。",
   "session.task.soon.keep.none":
-    "閉じたセッションにはメッセージを送れないため、必要な内容はそれまでに別に残してください。",
-  "session.task.estimate":
-    "最後の活動から数えて {at} 頃に作業スペースを寝かせておきます。",
-  "session.task.rule.idle":
-    "動きがないまま {days} 日たつと作業スペースを寝かせておきます。",
-  "session.task.rule.quiet":
-    "上限に達したため、動きがないまま {days} 日たつと作業スペースを寝かせておきます。",
-  "session.task.rule.revive":
-    "寝かせておいた作業も閉じず、次の入力のときに数秒で作業スペースを戻します。再開したあと入力がなければ、作業スペースはまた寝かせておきます。",
-  "session.task.estimate.recovery": "最後の活動から数えて {at} 頃に閉じます。",
-  "session.task.rule.idle.recovery": "動きがないまま {days} 日たつと閉じます。",
-  "session.task.limits":
-    "上限 {turns} ターン・{hours} 時間 ・ 現在 {used} ターン・{worked}",
+    "終了したセッションにはメッセージを送れないため、必要な内容はそれまでに別に残してください。",
   "session.task.rule.events":
-    "作業になったあとに PR がマージされるか、マージされずに閉じられて開いている PR がなくなると、あわせて閉じます。",
+    "このセッションの PR をマージすると終了します。マージせずにすべて閉じても終了します。",
   "session.task.closed.completed": "作業を終えました。",
   "session.task.closed.cancelled": "作業を取り消しました。",
-  "session.task.closed.failed": "作業は失敗として閉じました。",
-  "session.task.closed.abandoned": "長い間動きがないため作業を閉じました。",
-  "session.task.closed.unknown": "作業は閉じています。",
-  "session.task.closedBy.requester": "人が閉じました。",
+  "session.task.closed.failed": "作業を終えられないまま終了しました。",
+  "session.task.closed.abandoned": "長い間だれも決めなかったため終了しました。",
+  "session.task.closed.unknown": "終了しました。",
+  "session.task.closedBy.requester": "人が終了しました。",
   "session.task.closedBy.pullRequestMerged":
-    "PR がマージされたため閉じました。",
+    "PR がマージされたため終了しました。",
   "session.task.closedBy.pullRequestClosed":
-    "PR がマージされずに閉じられたため閉じました。",
-  "session.task.closedBy.idle_rule": "終了条件により自動で閉じました。",
-  "session.task.closedBy.operator": "運用者が閉じました。",
+    "PR がマージされずに閉じられたため終了しました。",
+  "session.task.closedBy.idle_rule": "自動で終了しました。",
+  "session.task.closedBy.operator": "運用者が終了しました。",
 };
 
 export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
-  "session.task.title": "End conditions",
-  "session.task.closedTitle": "Why it closed",
+  "session.workspace": "Workspace files",
+  "session.workspace.on": "On.",
+  "session.workspace.saved": "Saved. Write again to go on.",
+  "session.workspace.savedStopped": "Saved. Resume to go on.",
+  "session.workspace.kept": "Saved.",
+  "session.workspace.unopened": "Saved, but could not be opened.",
+  "session.workspace.gone": "Deleted. The conversation and its outputs stay.",
+  "session.task.title": "Ends when",
+  "session.task.closedTitle": "Why it ended",
   "session.task.soon": "Changing soon",
-  "session.task.soon.workspace":
-    "Its workspace is set aside around {at}. Its next input brings it back.",
   "session.task.soon.deleted":
-    "This session has gone unused for a long time. It and its conversation are deleted after {at}.",
+    "This session has gone unused for a long time, so it is hidden after {at}. Unless an owner restores it within 7 days of that, it and its conversation are deleted.",
   "session.task.soon.keep.message":
     "Send it a message before then to keep it. Its unused time is then counted from the start.",
   "session.task.soon.keep.thread":
     "Write in its Slack thread before then to keep it. Its unused time is then counted from the start.",
   "session.task.soon.keep.none":
-    "A closed session takes no messages, so save what you need from it before then.",
-  "session.task.estimate":
-    "Its workspace is set aside around {at}, counted from its last activity.",
-  "session.task.rule.idle":
-    "Its workspace is set aside after {days} days without activity.",
-  "session.task.rule.quiet":
-    "It reached its limits, so its workspace is set aside after {days} days without activity.",
-  "session.task.rule.revive":
-    "A task set aside stays open, and its next input brings its workspace back within seconds. Resumed with no input, its workspace is set aside again.",
-  "session.task.estimate.recovery":
-    "Closes around {at}, counted from its last activity.",
-  "session.task.rule.idle.recovery":
-    "Closes after {days} days without activity.",
-  "session.task.limits":
-    "Limits: {turns} turns · {hours} h — used so far: {used} · {worked}",
+    "A session that has ended takes no messages, so save what you need from it before then.",
   "session.task.rule.events":
-    "Closes when a pull request merges after this became a task, or closes unmerged after that with none left open.",
-  "session.task.closed.completed": "This task is done.",
-  "session.task.closed.cancelled": "This task was cancelled.",
-  "session.task.closed.failed": "This task closed as failed.",
+    "This session ends when its PR is merged, or when all its PRs are closed unmerged.",
+  "session.task.closed.completed": "The work is done.",
+  "session.task.closed.cancelled": "The work was cancelled.",
+  "session.task.closed.failed": "It ended with its work unfinished.",
   "session.task.closed.abandoned":
-    "This task was closed after a long time without activity.",
-  "session.task.closed.unknown": "This task is closed.",
-  "session.task.closedBy.requester": "Closed by a person.",
+    "It ended because nobody decided for a long time.",
+  "session.task.closed.unknown": "It has ended.",
+  "session.task.closedBy.requester": "Ended by a person.",
   "session.task.closedBy.pullRequestMerged":
-    "Closed when its pull request merged.",
+    "Ended when its pull request merged.",
   "session.task.closedBy.pullRequestClosed":
-    "Closed when its pull request closed unmerged.",
-  "session.task.closedBy.idle_rule": "Closed on its own by its closing rules.",
-  "session.task.closedBy.operator": "Closed by an operator.",
+    "Ended when its pull request closed unmerged.",
+  "session.task.closedBy.idle_rule": "Ended on its own.",
+  "session.task.closedBy.operator": "Ended by an operator.",
 };

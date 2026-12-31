@@ -505,6 +505,13 @@ export const sessions = pgTable(
     index("sessions_collection_unsettled_idx")
       .on(table.id)
       .where(sql`${table.checkpointCollectionSettledAt} IS NULL`),
+    // The reconciler's sweep for statuses the turns do not say
+    // (settleStaleStatuses): a session at rest is `idle`, so few are here.
+    index("sessions_status_unsettled_idx")
+      .on(table.id)
+      .where(
+        sql`${table.admissionState} = 'active' AND ${table.status} IN ('stopped', 'queued')`,
+      ),
     // Lets a later table reference (session_id, owner_id, workspace_id) as
     // one FK. That only pins the row to its session's workspace when the
     // referencing side declares workspace_id NOT NULL (or MATCH FULL): with
@@ -995,7 +1002,9 @@ export const toolDescriptions = pgTable(
       "tool_descriptions_description_check",
       sql`char_length(${table.description}) BETWEEN 1 AND 200`,
     ),
-    index("tool_descriptions_name_idx").on(table.name, table.eventId.desc()),
+    // Without event_id, which every newer init moves: an update then leaves
+    // the index alone.
+    index("tool_descriptions_by_name_idx").on(table.name),
   ],
 );
 
@@ -1158,6 +1167,12 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
+    // A session's receipts and a turn's own, open or ended: both are named in
+    // target_ref alone.
+    index("receipts_target_turn_idx").on(
+      sql`(${table.targetRef} ->> 'session_id')`,
+      sql`(${table.targetRef} ->> 'turn_id')`,
+    ),
     ...receiptOperationIndexes(table),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
@@ -1218,8 +1233,6 @@ export const toolCallAudits = pgTable(
     uniqueIndex("tool_call_audits_approval_once_idx")
       .on(table.pendingRequestId)
       .where(sql`${table.phase} = 'decided' AND ${table.basis} = 'approval'`),
-    index("tool_call_audits_session_at_idx").on(table.sessionId, table.at),
-    index("tool_call_audits_workspace_at_idx").on(table.workspaceId, table.at),
     index("tool_call_audits_at_idx").on(table.at),
     check(
       "tool_call_audits_phase_check",
@@ -1452,20 +1465,24 @@ export const approvalCheckpointVoids = pgTable(
 // An answer to a parked permission request, to be spent once by the turn
 // that resumes it. The tool, input hash and who answered stay on the
 // request row; copying them here would let the two disagree.
-export const permissionGrants = pgTable("permission_grants", {
-  requestId: text("request_id")
-    .primaryKey()
-    .references(() => pendingRequests.requestId, { onDelete: "cascade" }),
-  sessionId: uuid("session_id")
-    .notNull()
-    .references(() => sessions.id, { onDelete: "cascade" }),
-  turnId: bigint("turn_id", { mode: "number" })
-    .notNull()
-    .references(() => turns.id),
-  // The attempt whose claim last carried it; null until one has.
-  attemptId: text("attempt_id").references(() => attempts.id),
-  consumedAt: timestamp("consumed_at", { withTimezone: true }),
-});
+export const permissionGrants = pgTable(
+  "permission_grants",
+  {
+    requestId: text("request_id")
+      .primaryKey()
+      .references(() => pendingRequests.requestId, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    turnId: bigint("turn_id", { mode: "number" })
+      .notNull()
+      .references(() => turns.id),
+    // The attempt whose claim last carried it; null until one has.
+    attemptId: text("attempt_id").references(() => attempts.id),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [index("permission_grants_session_idx").on(table.sessionId)],
+);
 
 // The turn that carries a parked one on with its answers, delivered ahead of
 // the session's other queued turns. Its own table, so turns rows stay as

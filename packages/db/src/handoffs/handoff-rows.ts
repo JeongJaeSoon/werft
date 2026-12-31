@@ -70,6 +70,21 @@ export const endReasonOf = ({
 }: Pick<HandoffRow, "endReason" | "endDetail">): HandoffEndReason | null =>
   endReason === "no_budget" ? (endDetail ?? endReason) : endReason;
 
+/** How often an answer is checked before the work ends without it. */
+export const ANSWER_TRIES_MAX = 5;
+
+/** The session whose answer could not be checked, where the work ended so. */
+export const uncheckedAnswerOf = ({
+  endReason,
+  answerTries,
+  receiverSessionId,
+}: Pick<HandoffRow, "endReason" | "answerTries" | "receiverSessionId">) =>
+  endReason === "failed" &&
+  answerTries >= ANSWER_TRIES_MAX &&
+  receiverSessionId !== null
+    ? { sessionId: receiverSessionId }
+    : undefined;
+
 /**
  * Moves a held handoff; a move the rules do not allow is a mistake. A giver
  * that was stopped is told of no end, so `end_told_at` waits there for the
@@ -107,7 +122,7 @@ export async function moveHandoff(
                 ? DB_NOW
                 : null,
           }
-        : {}),
+        : { answerTries: 0 }),
       ...(to.state === "working" && to.receiverSessionId !== undefined
         ? { receiverSessionId: to.receiverSessionId, openedAt: DB_NOW }
         : {}),

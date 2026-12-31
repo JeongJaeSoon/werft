@@ -109,12 +109,19 @@ const TOOL_WAYS: Record<string, string> = {
   move_to_code_channel: "a session answering in a channel alone has it",
   send_files:
     "to the console, seen by who sees the session; to a thread with a link to it alone",
+  draft_routine: "the person's own routines, which nobody else reads",
+  reschedule_routine: "the person's own routines, which nobody else reads",
+  pause_routine: "the person's own routines, which nobody else reads",
   // Only what the call answers the session itself.
+  list_routines: "reads",
   search_docs: "reads",
   get_status: "reads",
   find_work: "reads",
+  document_place: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
+  read_web_page: "reads",
+  read_web_page_confirmed: "reads",
   thread_files: "reads",
   open_thread_file: "reads",
 };

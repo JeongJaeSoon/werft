@@ -31,6 +31,8 @@ export interface SessionWatching {
   readonly reminders: readonly SessionReminder[];
   /** What a turn no person asked for went on from, by the turn's id. */
   readonly continued: ReadonlyMap<string, string>;
+  /** Whether the work itself waits: for a pull request, a reply or a time. */
+  readonly waits?: boolean;
   /** What is still open, at the chat's end. */
   readonly card?: ReactNode;
 }

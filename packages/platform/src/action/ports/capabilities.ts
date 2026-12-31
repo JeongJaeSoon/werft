@@ -58,7 +58,11 @@ export type WorkflowRunnable = Pick<
 /** The reviews a pull request has, and what their authors may do in its repository. */
 export type ReviewReadable = Pick<
   GitHubApi,
-  "listPullRequestReviews" | "reviewHasComments" | "getRepositoryPermission"
+  | "listPullRequestReviews"
+  | "reviewHasComments"
+  | "listPullRequestComments"
+  | "getRepositoryPermission"
+  | "unchangedReads"
 >;
 
 /** What changed in a repository since someone last looked. */

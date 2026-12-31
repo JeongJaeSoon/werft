@@ -836,7 +836,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
           .map((ref) => document.getElementById(ref)?.textContent),
       ).toContain(under);
       expect(document.body.textContent).not.toContain(
-        "끝나지 않은 세션만 메시지를 받습니다.",
+        "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
       );
       // Only a cancelled request is left, so nobody is told who may answer.
       expect(document.body.textContent).not.toContain("만 답할 수 있습니다");

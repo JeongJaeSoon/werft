@@ -27,6 +27,7 @@ import {
 const NOW = Date.parse(DEMO_FIXTURES.recorded_at);
 const AGENT = "/agents/00000000-0000-4000-8000-000200000001";
 const OTHER_AGENT = "/agents/00000000-0000-4000-8000-000200000002";
+const ASSISTANT = "/agents/assistant";
 const TEAM = "/teams/00000000-0000-4000-8000-000300000001";
 
 const rows = (menu: Readonly<Record<string, readonly ConsoleRow[]>>) =>
@@ -267,6 +268,28 @@ describe("one frame on every screen of the menus", () => {
       expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
+  );
+
+  // Its parts are saved one by one, so a save stands in each and none above.
+  test.each([1440, 820, 390])(
+    "the assistant's settings, with a save by each part, at %d px",
+    async (width) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}${ASSISTANT}`);
+      await settle(page);
+      const found = await page.evaluate(broken, width);
+      expect(found.filter((what) => !what.includes("blue button"))).toEqual([]);
+      expect(
+        await page.locator('[data-slot="page-header"] button').count(),
+      ).toBe(0);
+      expect(
+        await page
+          .locator("form", { hasText: "월 예산 (USD)" })
+          .getByRole("button", { name: "저장", exact: true })
+          .count(),
+      ).toBe(1);
+      await page.context().close();
+    },
   );
 
   test.each([

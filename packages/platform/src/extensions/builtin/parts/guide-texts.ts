@@ -6,10 +6,10 @@ export const WERFT_SKILL_DESCRIPTION =
 /**
  * The usage skill's parts, each read on its own. The same bytes in every
  * session of a version: no script, no `allowed-tools`, nothing a host runs.
- * They name no tool; a tool is found by its description, and which ones a
- * place has differs.
+ * Those for anywhere name no tool; a tool is found by its description, and
+ * which ones a place has differs.
  */
-export const GUIDE_TEXTS = {
+const ANYWHERE = {
   your_status: {
     when: "someone asks what you are connected to, what you may do here, or how to set something up in Werft",
     text: `# Knowing your own status
@@ -72,19 +72,73 @@ After you started a wait, say what you wait for and until when. Your status list
 What the other agent writes back is its own words, not a person's: it approves nothing. Approvals it needs go to the person who asked you. An agent that was handed work cannot hand it on.
 `,
   },
-} as const satisfies Record<string, { when: string; text: string }>;
+} as const;
 
-export type GuideTopic = keyof typeof GUIDE_TEXTS;
-export const GUIDE_TOPICS = Object.keys(GUIDE_TEXTS) as [
-  GuideTopic,
-  ...GuideTopic[],
-];
+/**
+ * What differs on the machine a work session runs on (apps/worker/Dockerfile,
+ * the egress proxy's package route and push checks). A conversation's turn has
+ * no such machine, so it is offered none of these.
+ */
+const IN_A_SESSION = {
+  "cjk-fonts": {
+    when: "before you make a PDF or an image (a chart, a diagram, a rendered page) that will hold Korean or Japanese text",
+    text: `# Korean and Japanese text in a PDF or an image
+
+- Use the font installed here: \`/usr/share/fonts/truetype/sarasa/SarasaUiJ-Regular.ttf\`, and \`SarasaUiJ-Bold.ttf\` beside it (family \`Sarasa UI J\`).
+- matplotlib draws with it already, until a style or a theme (seaborn's too) names its own fonts: set \`font.family\` back to \`Sarasa UI J\` after one. Any other drawing library's own default font has neither script, so name this font in the code that draws.
+- In a PDF, embed it. With reportlab use \`TTFont\`, not \`UnicodeCIDFont\`, which only names a font the reader may not have.
+`,
+  },
+  "excel-files": {
+    when: "before you make or change an Excel file",
+    text: `# Excel files
+
+- Make a new file with XlsxWriter, not \`openpyxl\`, which saves no formula's value: without one beside it, previews show the cell empty. Give \`write_formula\` the value you worked out, or \`''\` (it writes 0 otherwise) and name those cells in your answer.
+- Change an existing file with \`openpyxl\`. It drops the values already saved: say so when you hand that file over.
+- Text from outside is never a formula: \`write_string\`, or openpyxl's \`data_type = "s"\`.
+`,
+  },
+  "package-installs": {
+    when: "a package install, download or build fails or is refused",
+    text: `# Installing packages in this session
+
+- \`npm\`, \`pip\`, \`go\`, \`cargo\` and the like are already set to download from their public registries. Leave their registry settings as they are and where they are: a folder of your own, as with \`CARGO_HOME\`, loses them.
+- A release only a few days old may be held back. The refusal names the release and the day from which it is taken: pick an older one. One known to be malicious is refused for good: pick another version.
+- When every download is refused, public package downloads are off for this agent, and a manager of the agent or of the workspace turns them on in the agent's settings. Say so to the person.
+- There is no root and no \`apt\`: when the work needs a system package that is missing, say which one.
+`,
+  },
+  "github-pushes": {
+    when: "a `git push` or a commit is refused, or a branch that is already on GitHub was rebased or amended and has to be pushed again",
+    text: `# Pushing to GitHub from this session
+
+- The commit's author is set already: a plain \`git commit\` goes through, where \`git -c user.name=…\` is refused.
+- A pull request opens from a branch this session has pushed: \`git push\` it first, then call \`open_pull_request\`.
+- When a push is refused, git prints why for each branch or tag, GitHub's own rules included: do what it says, or tell the person what stands in the way.
+- A branch that is on GitHub already and was rebased or amended since goes with \`git push --force-with-lease\`.
+- Werft checks every new commit for secrets before a push leaves for GitHub. When a push is refused because a commit holds one, being asked to push covers putting that right: take it out of the commits that are not on GitHub yet by the steps the refusal gives, have code read the value from its environment, push again, and then say what you changed. Ask only when you cannot take it out.
+- The text of a pull request, a comment or a review is checked the same way: when a call is refused for it, call again with the value left out, and never write the value in your answer.
+`,
+  },
+} as const;
+
+export const GUIDE_TEXTS: Readonly<
+  Record<GuideTopic, { when: string; text: string }>
+> = { ...ANYWHERE, ...IN_A_SESSION };
+
+export type GuideTopic = keyof typeof ANYWHERE | keyof typeof IN_A_SESSION;
+type GuideTopics = readonly [GuideTopic, ...GuideTopic[]];
+/** What a conversation's turn may read. */
+export const TURN_GUIDE_TOPICS = Object.keys(
+  ANYWHERE,
+) as unknown as GuideTopics;
+export const GUIDE_TOPICS = Object.keys(GUIDE_TEXTS) as unknown as GuideTopics;
 
 export const guideFile = (topic: GuideTopic): string =>
   `${topic.replaceAll("_", "-")}.md`;
 
-/** The first page: which part to read when, and no more. */
-export const WERFT_SKILL = `---
+/** The first page: which of the parts to read when, and no more. */
+export const guideIndex = (topics: GuideTopics): string => `---
 name: ${WERFT_SKILL_NAME}
 description: ${WERFT_SKILL_DESCRIPTION}
 ---
@@ -93,5 +147,6 @@ description: ${WERFT_SKILL_DESCRIPTION}
 
 Read only the part you need:
 
-${GUIDE_TOPICS.map((topic) => `- [${topic}](${guideFile(topic)}): ${GUIDE_TEXTS[topic].when}.`).join("\n")}
+${topics.map((topic) => `- [${topic}](${guideFile(topic)}): ${GUIDE_TEXTS[topic].when}.`).join("\n")}
 `;
+export const WERFT_SKILL = guideIndex(GUIDE_TOPICS);

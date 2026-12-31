@@ -21,8 +21,9 @@ export type WerftMcpToolResult = {
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
  * progress notes, a move to a code channel, files of the session's Slack
- * thread, waits, handoffs, what a turn says it needs of its person's accounts
- * and posts to a personal session's thread write to Werft.
+ * thread, waits, handoffs, what a turn says it needs of its person's accounts,
+ * the routines of the assistant's person and posts to a personal session's
+ * thread write to Werft.
  * Every tool answers with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
@@ -35,6 +36,12 @@ export type WerftMcpTool<Call = WerftMcpCall> = {
   inputSchema: Record<string, unknown>;
   /** Writes in Werft: listed without the read-only hint. */
   writes?: true;
+  /**
+   * An engine that leaves a server's tools to a search sends this one whole
+   * from the first request all the same. For the few a model must see before
+   * it knows to look for them.
+   */
+  loadedAtStart?: true;
   /**
    * Whether the call's session sees the tool, asked on every list and every
    * call: a session it is not available to finds no such tool. Every

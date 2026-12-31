@@ -229,6 +229,48 @@ describe("the workspace's web search switch and domain list", () => {
     ]);
   });
 
+  test("[보안] a domain list put in the place of another than its sender read is refused with the whole change; the switch alone says nothing of the list", async () => {
+    const store = createPostgresWebSearchSetting(db);
+    type List = { kind: "allow" | "block"; domains: string[] } | null;
+    const list = (...domains: string[]) => ({
+      kind: "allow" as const,
+      domains,
+    });
+    const save = (
+      change: { web_search?: boolean; web_search_domains?: List },
+      read?: List,
+    ) =>
+      store.setWebSearch({
+        workspaceId: ws,
+        actorUserId: adminId,
+        principal: principal(),
+        change,
+        seen: { web_search_domains: { read } },
+      });
+    const [first, second] = [list("a.example.com"), list("b.example.com")];
+    await save({ web_search_domains: first }, null);
+    const before = await settingsOf(ws);
+    for (const refused of [
+      () => save({ web_search: false, web_search_domains: second }, null),
+      () => save({ web_search_domains: second }),
+      () => save({ web_search_domains: null }, second),
+    ])
+      await expect(refused()).rejects.toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "settings_changed" },
+      });
+    expect(await settingsOf(ws)).toEqual(before);
+    expect(await receiptsOf("set_web_search")).toHaveLength(1);
+
+    await save({ web_search_domains: first });
+    await save({ web_search: false });
+    await save({ web_search_domains: second }, first);
+    expect(await settingsOf(ws)).toMatchObject({
+      web_search: false,
+      web_search_domains: second,
+    });
+  });
+
   test("[보안] an owner who left the managers saves nothing", async () => {
     const store = createPostgresWebSearchSetting(db);
     await demote();

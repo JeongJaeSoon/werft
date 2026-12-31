@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { forgetDrafts } from "./draft-store.ts";
 import {
   defaultMessages,
   LOCALES,
@@ -114,7 +115,8 @@ export function WerftProvider({
  * Gives the tree below a client whose queries are cached under `scope`, the
  * signed-in principal and its workspace. When the scope changes, the tree
  * mounts afresh, so no observer's kept data or component state carries the
- * previous scope over, and what the previous one cached is dropped.
+ * previous scope over, and what the previous one cached is dropped. Drafts any
+ * other scope left in the tab are forgotten.
  */
 export function QueryScopeProvider({
   scope,
@@ -140,6 +142,7 @@ export function QueryScopeProvider({
       queryClient.removeQueries(queryScopeFilter(before));
     }
     previous.current = { actor, workspace };
+    forgetDrafts({ actor, workspace });
   }, [queryClient, actor, workspace]);
   return (
     <WerftContext value={value}>

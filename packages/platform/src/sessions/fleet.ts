@@ -139,6 +139,7 @@ export type AgentFleetSummary = Pick<
   | "awaiting_me_count"
   | "awaiting_me_more"
   | "session_count"
+  | "background_count"
 >;
 
 /** What a fleet card adds to each of `agentIds`, keyed by agent id. */
@@ -171,6 +172,7 @@ export async function fleetSummaries(
           ...(cost === null ? {} : { cost_usd: cost }),
           current_task: read?.currentTask ?? null,
           session_count: read?.sessionCount ?? 0,
+          background_count: read?.backgroundCount ?? 0,
           awaiting_me_count: awaiting.get(id) ?? 0,
           awaiting_me_more: more,
         },

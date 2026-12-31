@@ -33,6 +33,8 @@ A capability works only when it is on in two places. An owner turns it on or off
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
 
+In a [turn that goes on by itself](/autonomy/waiting-and-handoffs#opened-reviews), it merges nothing even with **Merge PRs** on, and cannot push the commits of an open pull request into the branch that pull request merges into. To have it merged, a person asks in a message in that conversation. An answer picked with a button under the agent's question does not ask for a merge.
+
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
 ### Dependabot alerts [#dependabot-alerts]
@@ -154,7 +156,21 @@ Configure a push webhook to detect updates in App-installed skill repositories w
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
 3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an owner register the same secret. The screen for this is not ready yet. Until then, as an exception, an owner calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner sign-in session.
 
-`POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 64 KiB, `429` over per-App rate limit).
+`POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 1 MiB). Events with a valid signature are never refused, however many arrive. A burst of requests from Apps Werft does not know gets `429`.
+
+#### Hear of an agent's PRs right away [#follow-events]
+
+When a review comes in or CI fails on a PR an agent opened, [its session goes on to fix it](/autonomy/waiting-and-handoffs#opened-reviews). Without these events, Werft reads GitHub about once a minute and goes on from there. With them, it goes on within seconds.
+
+An App made with **Create a GitHub App** in the console has them from the start. An App made before does not get them by itself. When something is missing, the App's row under **Workspace settings > Connections > GitHub** names it, with an **Add on GitHub** link. The App's owner adds it on GitHub.
+
+1. On GitHub, under **Settings → Developer settings → GitHub Apps**, press **Edit** on the App and open **Permissions & events**. For an organization's App, start from the organization's **Settings**.
+2. Under **Repository permissions**, set **Issues** and **Checks** to **Read and write**.
+3. Under **Subscribe to events**, turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues** and **Check suite**. Leave **Push** on.
+4. Press **Save changes**.
+5. An owner of each organization, or the owner of each account, where the App is installed accepts the permission request GitHub sends. Until then, what worked before keeps working.
+
+Werft reads only CI that reports through Checks, such as GitHub Actions. A failure in an external CI that uses only the older commit statuses starts nothing.
 
 #### Check that events arrive [#webhook-deliveries]
 
@@ -168,7 +184,7 @@ Below **Address that receives GitHub events**, the console shows whether events 
 
 For requests with a wrong signature, you see only the count for the last 24 hours and the time of the last one. If the count keeps growing, check that the App's webhook secret matches the one saved in Werft.
 
-Werft keeps the time, event name, repository and result of each event for 7 days. It keeps up to 1,000 recent events per workspace and removes successful ones first. It never stores the body, the signature or the sender's IP address. Requests above 64 KiB or without a signature header are not recorded.
+Werft keeps the time, event name, repository and result of each event for 7 days. It keeps up to 1,000 recent events per workspace and removes successful ones first. It never stores the body, the signature or the sender's IP address. Requests above 1 MiB or without a signature header are not recorded.
 
 ## Next steps
 

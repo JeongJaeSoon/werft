@@ -172,10 +172,21 @@ integration("teams as agent managers over HTTP on PostgreSQL", () => {
     return listMyTeamsResponseSchema.parse(await response.json()).items;
   }
 
-  const editCard = (instructions: string) =>
-    send("PATCH", `/v1/agents/${agentId}`, member, {
+  const editCard = async (instructions: string) => {
+    const seen = (await (
+      await send("GET", `/v1/agents/${agentId}`, owner)
+    ).json()) as {
+      behavior_revision: number;
+      agent: { activation_revision: number };
+    };
+    return send("PATCH", `/v1/agents/${agentId}`, member, {
       card: { ...card, instructions },
+      expected_revisions: {
+        behavior_revision: seen.behavior_revision,
+        activation_revision: seen.agent.activation_revision,
+      },
     });
+  };
 
   test("setup: the primary owner with an agent, another owner and a member", async () => {
     const boot = await app.request("/v1/auth/bootstrap", {

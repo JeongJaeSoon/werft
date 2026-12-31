@@ -429,7 +429,7 @@ describe("the work side's rows", () => {
       }
       expect(
         document.querySelector("main header [data-axis=session]")?.textContent,
-      ).toBe(`작업 상태: ${words}`);
+      ).toBe(`상태: ${words}`);
       expect(within(group("세션")).getByText(`, ${words}`).isConnected).toBe(
         true,
       );

@@ -51,6 +51,10 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
   ],
   // What the routine it makes is made of is read from its proposing turn.
   [`${DB}/routines/routine-proposal-starts.ts`]: [1, "asks"],
+  [`${PLATFORM}/routines/person-routine-pass.ts`]: [
+    1,
+    "the words its person read and started, in a session of theirs alone",
+  ],
   [`${PLATFORM}/sessions/session-forks.ts`]: [
     1,
     "holds what the session it forks does, which is asked through the fork",

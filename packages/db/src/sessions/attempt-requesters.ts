@@ -53,7 +53,8 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   if (
     parsed.data.method === "push_decision" ||
     parsed.data.method === "wait" ||
-    parsed.data.method === "follow_up"
+    parsed.data.method === "follow_up" ||
+    parsed.data.method === "person_routine"
   ) {
     return rootSlackKindOf(parsed.data.root);
   }
@@ -1084,6 +1085,37 @@ export async function attemptAskedOnlyBy(
   return linked?.theirs === true;
 }
 
+/**
+ * The attempt's running turn, if it is this person's own message, in the
+ * console or in Slack: not a turn that came later of something they asked,
+ * such as a routine's run or a wait's end.
+ */
+export async function runningTurnAskedInPersonBy(
+  db: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+  userId: string,
+): Promise<number | null> {
+  const [turn] = await db
+    .select({
+      sequence: turns.sequence,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.attemptId, attemptId),
+        eq(turns.status, "running"),
+      ),
+    );
+  return turn?.requesterKind === "user" &&
+    askedInPersonBy(turn, userId.toLowerCase())
+    ? turn.sequence
+    : null;
+}
+
 /** That a turn, or its `root`, is what this person asked for themselves. */
 function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
@@ -1095,7 +1127,11 @@ function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   ) {
     return false;
   }
-  if (data.method === "push_decision" || data.method === "wait") {
+  if (
+    data.method === "push_decision" ||
+    data.method === "wait" ||
+    data.method === "person_routine"
+  ) {
     const { root } = data;
     return (
       root !== undefined &&
@@ -1205,7 +1241,7 @@ async function askedTurns(
 
 /**
  * The turns whose requesters a turn answers to: its own and those it counts
- * with. `prepended` is the cut-off turn whose input it is about to be
+ * with. `prepended` are the turns before it whose input it is about to be
  * delivered with, and `quoted` the work whose requests it is about to be told,
  * neither written on it yet.
  */
@@ -1214,14 +1250,14 @@ export const turnRequestersOf = (
   turn: {
     sessionId: string;
     sequence: number;
-    prepended: number | null;
+    prepended: readonly number[];
     quoted?: QuotedWork | null;
   },
 ) =>
   countedTurns(
     db,
     turn.sessionId,
-    sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
+    sql`own.sequence = ANY(${sql.param([turn.sequence, ...turn.prepended])}::int[])`,
     turn.quoted,
   );
 

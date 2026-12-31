@@ -173,7 +173,7 @@ export function TeamDirectoryScreen() {
                     <Skeleton lines={3} label={t("status.loading.title")} />
                   )}
                   <CursorListFailure list={teams} />
-                  <ListPagination list={listed} above={above} />
+                  <ListPagination list={listed} lead={above} />
                 </ListFrame>
               )}
             </div>

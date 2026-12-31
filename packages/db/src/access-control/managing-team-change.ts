@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   AgentOwnConnections,
   ManagingTeamKeep,
@@ -87,10 +88,11 @@ export type ManagingTeamParts = {
       db: Database,
       agent: AgentRef,
     ): Promise<AgentOwnConnections["addresses"]>;
+    /** Takes these away and no other. */
     cut(
       tx: Database,
       agent: AgentRef,
-      keep: Kept,
+      ids: readonly string[],
     ): Promise<AgentOwnConnections["addresses"]>;
   };
   repositories: {
@@ -141,6 +143,7 @@ export type ManagingTeamParts = {
   };
 };
 
+type SetInput = Parameters<ManagingTeamStore["set"]>[0];
 type Move = { actor: TeamActor; agentId: string; teamId: string };
 
 /**
@@ -187,10 +190,12 @@ async function judgeMove(
   if (may === "no") return { outcome: "actor_inactive" as const };
   if (may === "no_agent") return { outcome: "not_found" as const };
   const [before] = await tx
-    .select({ teamId: agents.managingTeamId })
+    .select({ teamId: agents.managingTeamId, kind: agents.kind })
     .from(agents)
     .where(eq(agents.id, agentId));
   if (!before) throw new Error(`agent ${agentId} vanished under its lock`);
+  // The assistant is given no team.
+  if (before.kind === "assistant") return { outcome: "not_found" as const };
   const teamId = wanted.toLowerCase();
   // The destination is locked as the rule's trigger locks it, before
   // managingTeamAllowed share-locks it: taking the stronger lock second
@@ -293,6 +298,80 @@ async function teamsNamed(db: Database, teamIds: readonly string[]) {
   };
 }
 
+/** What a change to `teamId` cuts unless it is told to keep it, as it is now. */
+async function atStake(
+  tx: Database,
+  parts: ManagingTeamParts,
+  agent: AgentRef,
+  teamId: string,
+) {
+  const named = await namedAdmins(tx, agent, teamId);
+  return {
+    connections: await ownOf(tx, parts, agent),
+    managers: named.users.flatMap(({ through, ...user }) =>
+      through ? [] : [user],
+    ),
+    additional_teams: named.teams.filter(({ team_id }) => team_id !== teamId),
+    api_keys: await tx
+      .select({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        created_by_name: userDisplayName(sql`${apiKeys.createdByUserId}`),
+        lastUsedAt: apiKeys.lastUsedAt,
+      })
+      .from(apiKeys)
+      .where(and(unrevokedKeys(agent), unexpired))
+      .orderBy(asc(apiKeys.createdAt), asc(apiKeys.id)),
+  };
+}
+type AtStake = Awaited<ReturnType<typeof atStake>>;
+
+/** The ids at stake, by the list of `ManagingTeamKeep` that keeps them. */
+const idsAtStake = ({ connections, ...rest }: AtStake) =>
+  ({
+    secret_ids: connections.secrets.map(({ id }) => id),
+    address_ids: connections.addresses.map(({ id }) => id),
+    mcp_server_ids: connections.mcp_servers.map(({ server_id }) => server_id),
+    repository_ids: connections.repositories.map(({ id }) => id),
+    manager_user_ids: rest.managers.map(({ user_id }) => user_id),
+    additional_team_ids: rest.additional_teams.map(({ team_id }) => team_id),
+    api_key_ids: rest.api_keys.map(({ id }) => id),
+  }) satisfies Required<ManagingTeamKeep>;
+
+/**
+ * Moves whenever the managing team the agent goes `from` or a list at stake
+ * does, or where one of its secrets goes.
+ */
+function revisionOf(stake: AtStake, from: string): string {
+  const lists = Object.values(idsAtStake(stake)).map((ids) => ids.sort());
+  const hosts = stake.connections.secrets
+    .map(({ id, hosts }) => [id, ...hosts.map(addressOf).sort()])
+    .sort();
+  return createHash("sha256")
+    .update(JSON.stringify([from, lists, hosts]))
+    .digest("hex");
+}
+
+/**
+ * Whether the change was decided on another team or other lists. One that names
+ * what to keep without the revision it read is taken only if it keeps all:
+ * nobody can tell whether what it leaves out was seen. One that names no list
+ * asks for all of it to go, whatever it is.
+ */
+function decidedOnOther(
+  stake: AtStake,
+  from: string,
+  { keep, expectedRevision }: Pick<SetInput, "keep" | "expectedRevision">,
+): boolean {
+  if (expectedRevision !== undefined)
+    return expectedRevision !== revisionOf(stake, from);
+  if (Object.keys(keep).length === 0) return false;
+  return Object.entries(idsAtStake(stake)).some(([kind, ids]) => {
+    const named = kept(keep[kind as keyof ManagingTeamKeep]);
+    return ids.some((id) => !named.has(id.toLowerCase()));
+  });
+}
+
 async function previewMove(
   tx: Database,
   parts: ManagingTeamParts,
@@ -304,17 +383,7 @@ async function previewMove(
   if (move.outcome !== "ok") return move;
   const agent = { workspaceId, agentId: input.agentId };
   const team = await teamsNamed(tx, [move.from, move.to]);
-  const admins = await namedAdmins(tx, agent, move.to);
-  const keys = await tx
-    .select({
-      id: apiKeys.id,
-      name: apiKeys.name,
-      created_by_name: userDisplayName(sql`${apiKeys.createdByUserId}`),
-      lastUsedAt: apiKeys.lastUsedAt,
-    })
-    .from(apiKeys)
-    .where(and(unrevokedKeys(agent), unexpired))
-    .orderBy(asc(apiKeys.createdAt), asc(apiKeys.id));
+  const stake = await atStake(tx, parts, agent, move.to);
   const [usage] = await tx
     .select({
       scope: agentUsage.scope,
@@ -347,9 +416,10 @@ async function previewMove(
   return {
     outcome: "preview",
     preview: {
+      revision: revisionOf(stake, move.from),
       from,
       to: team(move.to),
-      connections: await ownOf(tx, parts, agent),
+      ...stake,
       routines_on: await parts.routines.countOn(
         tx,
         input.agentId,
@@ -358,13 +428,7 @@ async function previewMove(
       waiting_requests:
         (await parts.requests.count(tx, input.agentId)) +
         (await parts.addressRequests.count(tx, input.agentId)),
-      managers: admins.users.flatMap(({ through, ...user }) =>
-        through ? [] : [user],
-      ),
-      additional_teams: admins.teams.filter(
-        ({ team_id }) => team_id !== move.to,
-      ),
-      api_keys: keys.map(({ lastUsedAt, ...key }) => ({
+      api_keys: stake.api_keys.map(({ lastUsedAt, ...key }) => ({
         ...key,
         last_used_at: lastUsedAt?.toISOString() ?? null,
       })),
@@ -481,7 +545,7 @@ function leftOver(
 async function setTeam(
   tx: Database,
   parts: ManagingTeamParts,
-  input: Parameters<ManagingTeamStore["set"]>[0],
+  input: SetInput,
 ): Promise<SetManagingTeamResult> {
   const { actor, agentId, keep } = input;
   const { workspaceId, userId, principal } = actor;
@@ -504,12 +568,17 @@ async function setTeam(
     return { outcome: "unchanged", agent: await agentRow(tx, agentId) };
   }
   if (move.outcome !== "ok") return move;
+  // The agent's row is held, under which each of these is added and removed but
+  // the addresses: of those only the ones read here are cut below.
+  const stake = await atStake(tx, parts, agent, move.to);
+  if (decidedOnOther(stake, move.from, input))
+    return { outcome: "preview_changed" };
 
   const [earlier] = await tx
     .select()
     .from(agentTeamChanges)
     .where(eq(agentTeamChanges.agentId, agentId));
-  const left = leftOver(earlier, await ownOf(tx, parts, agent));
+  const left = leftOver(earlier, stake.connections);
   // The table's trigger writes the period and the change's row.
   await writeManagingTeam(tx, agentId, move.to);
 
@@ -517,10 +586,11 @@ async function setTeam(
     secretIds: kept(keep.secret_ids),
     serverIds: kept(keep.mcp_server_ids),
   });
+  const keptAddresses = kept(keep.address_ids);
   const addresses = await parts.addresses.cut(
     tx,
     agent,
-    kept(keep.address_ids),
+    idsAtStake(stake).address_ids.filter((id) => !keptAddresses.has(id)),
   );
   const repositories = await parts.repositories.cut(
     tx,

@@ -115,6 +115,7 @@ function wait(overrides: Partial<WaitListed> = {}): WaitListed {
     agentId: AGENT,
     place: { sessionId: OPEN_SESSION },
     state: "waiting",
+    followsReviews: false,
     heldReason: null,
     heldCause: null,
     connectionRefused: false,
@@ -392,6 +393,24 @@ describe("what a person sees watched", () => {
       pushFailed,
     ]);
   });
+});
+
+test("the wait on a session's own pull request says so, and tells a comment there from a review", async () => {
+  const comment = event({
+    kind: "pr_review",
+    facts: { comment_id: 7, author: "mona" },
+  });
+  const { watches } = service([
+    at("300.5", wait({ followsReviews: true, events: [comment] })),
+    at("100.5", wait()),
+  ]);
+  const { items } = await watches.list(person(ADMIN), QUERY);
+  const waits = items.map((item) => item.type === "wait" && item.wait);
+  expect(waits[0]).toMatchObject({
+    follows: true,
+    events: [{ review: null, comment: { author: "mona" } }],
+  });
+  expect(waits[1]).not.toHaveProperty("follows");
 });
 
 test("a wait says what its turns were refused only where they were", async () => {

@@ -81,14 +81,24 @@ export function UsableByRows({
   agentId,
   read,
   notify,
+  note,
 }: {
   readonly agentId: string;
   readonly read: NonNullable<ReturnType<typeof useAgentUsage>>;
   readonly notify: Notify;
+  /** Who may use it whatever is chosen, where that is not an agent's own rule. */
+  readonly note?: string;
 }) {
   const { t } = useI18n();
   if ("usage" in read)
-    return <UsageRows agentId={agentId} usage={read.usage} notify={notify} />;
+    return (
+      <UsageRows
+        agentId={agentId}
+        usage={read.usage}
+        notify={notify}
+        note={note ?? t("agentUsage.note")}
+      />
+    );
   return (
     <SettingRow
       title={t("agentUsage.title")}
@@ -107,10 +117,12 @@ function UsageRows({
   agentId,
   usage,
   notify,
+  note,
 }: {
   readonly agentId: string;
   readonly usage: AgentUsage;
   readonly notify: Notify;
+  readonly note: string;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -258,7 +270,7 @@ function UsageRows({
     <>
       <SettingRow
         title={t("agentUsage.title")}
-        description={<span id={`${id}-note`}>{t("agentUsage.note")}</span>}
+        description={<span id={`${id}-note`}>{note}</span>}
         stackOnPhone={true}
         actions={
           <span ref={choice} className="contents">

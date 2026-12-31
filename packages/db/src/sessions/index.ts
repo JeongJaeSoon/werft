@@ -10,12 +10,11 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "./address-requests.ts";
-export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";
-export { spendCallApproval } from "./approval-spends.ts";
+export { allowGiverOf, spendCallApproval } from "./approval-spends.ts";
 export {
   type ArchivedObject,
   type ArchivedObjectSource,
@@ -25,6 +24,7 @@ export {
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";
+export { directKeysOf } from "./asked-places.ts";
 export {
   askedSlackScopes,
   lockAskedSlackScopes,
@@ -39,6 +39,8 @@ export {
   workStopped,
 } from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { isAssistantSession } from "./assistant-session.ts";
+export { spendAssistantWrite } from "./assistant-writes.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,
@@ -50,12 +52,18 @@ export {
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  runningTurnAskedInPersonBy,
   type TurnRef,
   turnAskersOf,
   turnRequesterKindOf,
   turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
+export {
+  backgroundWork,
+  upInBackground,
+  worksInBackground,
+} from "./background-stop.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {
@@ -99,6 +107,7 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
+export { keepEditedMessage } from "./edited-message.ts";
 export type {
   CancelledAddressRequest,
   DecidedAddressRequests,
@@ -242,6 +251,7 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { storedProgressNote } from "./progress-notes.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
   closeToPurge,
@@ -251,6 +261,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
+export { bringBack, putAway } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,
@@ -359,7 +370,6 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
-export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -452,6 +462,12 @@ export {
   waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
+export {
+  LAST_TURN_CUT_OFF,
+  sessionStateIs,
+  sessionStatesOf,
+  sessionStateWord,
+} from "./session-state-sql.ts";
 export { resultTextOf } from "./session-titles.ts";
 export { silentSince, toldSilent } from "./silent-worker.ts";
 export {
@@ -464,6 +480,7 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export {
+  type DeletedSource,
   endSourceDeletedSession,
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
@@ -632,6 +649,8 @@ export {
 } from "./update-work.ts";
 export {
   lastTurnStatus,
+  personRoutineBudgetRefused,
+  personRoutineTurnStatuses,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
@@ -645,6 +664,20 @@ export {
   type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
+export {
+  keepingWebAddressKey,
+  keepWebAddressKey,
+  type WebAddressBox,
+} from "./web-address-key.ts";
+export {
+  assistantsPerson,
+  createPostgresAssistantWebAddresses,
+  dropDeletedWebAddresses,
+  dropWebAddressesOfTopics,
+  dropWebReadsOfSession,
+  keepPersonsAddresses,
+} from "./web-addresses.ts";
+export { createPostgresWebReadStore, keepWebReadRefusal } from "./web-read.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";
 export {

@@ -9,7 +9,7 @@ import {
   useBlocker,
   useRouter,
 } from "@tanstack/react-router";
-import { type ApiClient, unwrap } from "@werft-ai/client";
+import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentCharacter,
   AgentDetail,
@@ -70,6 +70,7 @@ import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { BUDGET_USD_MAX, budgetUsdOf } from "../routes/agent-detail/budget.tsx";
 import { saveFailureText } from "../routes/agent-detail/held-settings.tsx";
+import { settingsConnection } from "../routes/agent-detail/settings-history.tsx";
 import {
   AGENT_FORM,
   AgentCardFields,
@@ -77,6 +78,7 @@ import {
   type CardDraft,
   type CardErrors,
   cardDraftOf,
+  draftFromCard,
   EMPTY_DRAFT,
   toApiCard,
 } from "./agent-card-form.tsx";
@@ -94,6 +96,11 @@ import {
   usePublishAgent,
 } from "./agent-preview.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
+import {
+  AgentSettingsConflict,
+  revisionsOf,
+  settingsChanged,
+} from "./agent-settings-conflict.tsx";
 import { published as isPublished } from "./agent-state.tsx";
 import { Notice } from "./auth-page.tsx";
 import { BudgetZeroBanner } from "./budget-zero.tsx";
@@ -231,7 +238,20 @@ interface SavedDraft {
   readonly budgetUsd: number;
   /** Set once the publish went through; channels open only after it. */
   readonly published: boolean;
+  /** The agent's revisions as this flow last saw it; null in an older draft. */
+  readonly seen: ReturnType<typeof revisionsOf> | null;
 }
+
+const seenIn = (value: unknown): SavedDraft["seen"] => {
+  const kept = value as Partial<ReturnType<typeof revisionsOf>> | null;
+  return typeof kept?.behavior_revision === "number" &&
+    typeof kept.activation_revision === "number"
+    ? {
+        behavior_revision: kept.behavior_revision,
+        activation_revision: kept.activation_revision,
+      }
+    : null;
+};
 
 /** The start of every flow id of who is signed in, in their workspace. */
 const flowOwner = (client: ApiClient) => {
@@ -267,6 +287,7 @@ function readDraft(flow: string): SavedDraft | null {
         typeof draft.settingsId === "string" ? draft.settingsId : null,
       budgetUsd: typeof draft.budgetUsd === "number" ? draft.budgetUsd : 0,
       published: draft.published === true,
+      seen: seenIn(draft.seen),
     };
   } catch {
     return null;
@@ -378,6 +399,7 @@ export function NewAgentFlow({
   );
   const [warnings, setWarnings] = useState<readonly string[]>([]);
   const [saveFailure, setSaveFailure] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const cardInput = useWatch({ control: card.control }) as CardDraft;
   const identityInput = useWatch({ control: identity.control });
   const router = useRouter();
@@ -505,6 +527,7 @@ export function NewAgentFlow({
                 : {}),
               card: toApiCard(sent),
               ...unpublished,
+              ...(saved.seen ? { expected_revisions: saved.seen } : {}),
             },
           })
         : client.POST("/v1/agents", {
@@ -552,6 +575,7 @@ export function NewAgentFlow({
       settingsId: settingsId ?? saved?.settingsId ?? null,
       budgetUsd,
       published: isPublished(detail.agent),
+      seen: revisionsOf(detail),
     };
     setSaved(draft);
     setTeam(draft.managingTeamId ?? "");
@@ -581,6 +605,35 @@ export function NewAgentFlow({
                 reason: saveFailureText(t, outcome.reason),
               }),
     };
+  };
+
+  /**
+   * Goes on from the agent as it is now: what was not changed here takes its
+   * value, and what was stays as typed.
+   */
+  const goOnFrom = (latest: AgentDetail) => {
+    const now = latestCard(latest);
+    if (!saved || !now) return;
+    const fields = draftFromCard(now);
+    for (const key of CARD_FIELDS)
+      if (card.getValues(key) === saved.card[key])
+        card.setValue(key, fields[key]);
+    const text = now.agents_md ?? "";
+    if (instructions === saved.instructions) setInstructions(text);
+    const connection =
+      latest.draft?.connection_id ?? settingsConnection(latest) ?? null;
+    if (connectionId === saved.connectionId && connection)
+      setConnectionId(connection);
+    const next = {
+      ...saved,
+      card: fields,
+      instructions: text,
+      connectionId: connection,
+      seen: revisionsOf(latest),
+    };
+    setSaved(next);
+    writeDraft(flow, next);
+    setConflict(false);
   };
 
   const markPublished = () => {
@@ -645,16 +698,30 @@ export function NewAgentFlow({
               budget={budget}
               onBudgetChange={setBudget}
               failure={saveFailure}
+              conflict={
+                conflict && saved ? (
+                  <AgentSettingsConflict
+                    agentId={saved.agentId}
+                    onReloaded={goOnFrom}
+                  />
+                ) : null
+              }
               onBack={back}
               onSave={async (values, connection, budgetUsd) => {
                 clearTimeout(keepTimer.current);
                 setSaveFailure(null);
+                setConflict(false);
                 const result = await saveAgent(
                   values,
                   context,
                   connection,
                   budgetUsd,
-                );
+                ).catch((error: ApiError) => {
+                  if (!settingsChanged(error)) throw error;
+                  setConflict(true);
+                  return null;
+                });
+                if (result === null) return;
                 if (result.settingsId !== null) {
                   await history.push("preview", {
                     agentId: result.agentId,
@@ -1001,6 +1068,7 @@ function JobStep({
   budget,
   onBudgetChange,
   failure,
+  conflict,
   onBack,
   onSave,
   refuse,
@@ -1016,6 +1084,7 @@ function JobStep({
   readonly budget: string;
   readonly onBudgetChange: (text: string) => void;
   readonly failure: string | null;
+  readonly conflict: ReactNode;
   readonly onBack: () => void;
   readonly onSave: (
     card: z.output<typeof NEW_CARD_STEP>,
@@ -1099,6 +1168,7 @@ function JobStep({
         <Alerts lines={[t("agents.flow.noConnection")]} />
       ) : null}
       {failure ? <Alerts lines={[failure]} /> : null}
+      {conflict}
       <StepFooter
         next="job"
         back={

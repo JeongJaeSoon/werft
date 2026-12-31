@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { ReceiptOperation } from "@werft-ai/contracts";
 import {
   type Principal,
@@ -7,6 +8,20 @@ import {
 } from "@werft-ai/platform";
 import type { Database } from "./queries.ts";
 import { insertPrincipalReceipt, principalReceipt } from "./sessions/index.ts";
+
+/** What a setting's receipt keeps of a save: the values it changed, no others. */
+export const changedValues = (
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.keys(after)
+      .filter((name) => !isDeepStrictEqual(before[name], after[name]))
+      .flatMap((name) => [
+        [`${name}_before`, before[name]],
+        [`${name}_after`, after[name]],
+      ]),
+  );
 
 /**
  * A receipt for an act a rule refused after it was allowed: nothing else was

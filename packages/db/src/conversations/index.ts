@@ -103,7 +103,7 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
-export { endFloorsOf } from "./floor-topics.ts";
+export { endFloorsOf, floorTopicOf } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { followUpWorkStopped } from "./follow-up-rest.ts";
@@ -245,7 +245,12 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
-export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
+export {
+  deleteInputs,
+  deleteTopicContents,
+  deleteTurns,
+  proposalsOfHidden,
+} from "./topic-contents.ts";
 export {
   createPostgresTalkFoldStore,
   dropTopicSummariesOfSource,

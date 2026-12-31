@@ -90,6 +90,10 @@ function werftServer() {
         armTime: async () => ({ outcome: "refused", reason: "no_time_zone" }),
         takeBackTime: async () => null,
         followReviews: async () => {},
+        followAgain: async () => ({
+          outcome: "refused",
+          reason: "not_its_work",
+        }),
         takeBack: async () => 0,
       },
       reader: {

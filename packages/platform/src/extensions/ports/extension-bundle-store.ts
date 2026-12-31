@@ -1,5 +1,6 @@
 import type { SkillAvailability, UsingAgent } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { Seen } from "../../list-change.ts";
 import type { BundleManifest } from "../bundles/bundle-validator.ts";
 import type { ExtensionMode } from "../bundles/resolve.ts";
 import type {
@@ -334,6 +335,12 @@ export interface ExtensionBundleStore {
     mode?: ExtensionMode;
     kind: "attach" | "detach";
     principal: Principal;
+    /**
+     * Of an attach: the row it replaces, as its sender read it. An attach on
+     * another is refused (`requireSeen`), but one that does not say may fill
+     * an empty place. Left out, nothing is compared.
+     */
+    seen?: Seen<AttachedVersion | null>;
   }): Promise<AttachmentReceiptResult>;
   /**
    * Marks a version archived and writes the `archive_extension` receipt. A
@@ -371,6 +378,13 @@ export interface ExtensionBundleStore {
     userId: string,
   ): Promise<ReadonlyMap<string, UsingAgent[]>>;
 }
+
+/** What one row attaches; `bundleId` null for one that follows. */
+export type AttachedVersion = {
+  bundleId: string | null;
+  follows: boolean;
+  mode: ExtensionMode;
+};
 
 export type ExtensionAttachment = {
   scope: "workspace" | "agent";

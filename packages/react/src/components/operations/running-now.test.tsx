@@ -183,13 +183,13 @@ describe("SeatSessionsCard", () => {
       // The two letters that stand in for a photo, then the name.
       "ALAlice",
       "1시간 32분",
-      "작업: 진행 중",
+      "세션: 진행 중",
     ]);
     expect(text[1]?.slice(1)).toEqual([
       "에이전트 없음",
       "에이전트 스스로",
       "0.0초",
-      "작업: 답변 대기",
+      "세션: 답변 대기",
     ]);
     // A dot and its word, as in the session list, not a pill.
     expect(view.container.querySelector(".werft-status")).toBeNull();

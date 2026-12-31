@@ -80,7 +80,7 @@ The worker image includes the engine and the tools below. The console shows thei
 - Python: Python 3, `pip`, `venv`, and document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`)
 - Go, `make`, `gcc`, `g++`, and the Node.js and Python headers that npm and Python packages with native parts need to build from source
 - `git`, `gh`, `curl`, `jq`, and `pdftotext`/`pdftoppm` (`poppler-utils`)
-- Fonts: [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular and Bold for Korean and Japanese (`/usr/share/fonts/truetype/sarasa`), and `fc-list` to find them. The license is the [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE), which allows shipping the font in an image and embedding it in a PDF. Its text is in the image at `/usr/local/share/doc/sarasa/LICENSE`.
+- Fonts: [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular and Bold for Korean and Japanese (`/usr/share/fonts/truetype/sarasa`), and `fc-list` to find them. matplotlib draws a chart that names no font with it (`MATPLOTLIBRC=/etc/matplotlibrc`). The license is the [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE), which allows shipping the font in an image and embedding it in a PDF. Its text is in the image at `/usr/local/share/doc/sarasa/LICENSE`.
 
 A vulnerability scanner run on the worker image reports advisories for the `tar` inside npm (`/usr/local/lib/node_modules/npm/node_modules/tar`). Werft ships npm as released, and no npm release carries a fixed `tar` yet. This `tar` runs only inside a worker, when a session uses `npm`; Werft's servers do not use it. Werft's own image scan excepts only the advisories already known, only in this place, and only until 2027-01-31. A new advisory, or a `tar` anywhere else, still fails it.
 
@@ -113,10 +113,7 @@ If a repository pins the registry, override it on the command line in the sessio
 
 The caches of the package tools, and what `pip install` puts in the user's own place (`~/.npm`, `~/.yarn`, `~/.cache`, `~/.local`, `~/go`, and the folders of `~/.cargo`, `~/.m2` and `~/.gradle` other than their settings), sit on the workspace volume, not in the worker's memory. No checkpoint includes them, so a session that another worker takes over fetches them again. A `node_modules` or `.venv` inside a repository's folder follows that repository's `.gitignore`.
 
-The `local-docker` backend mounts `/tmp` so that no program can be run from it (`noexec`). Kubernetes workers have no such limit.
-
-- `go test` and `go run` work without any setup. The worker sets `GOTMPDIR` to `~/go/tmp`.
-- `pip` builds from source in `/tmp`. A package that runs a tool it fetched during the build (one that uses Cython, CMake, or Ninja) fails with `Permission denied` or `failed to map segment`. Choose a version that has a wheel, or put `TMPDIR=$HOME/.cache` before that one command.
+The `local-docker` backend mounts `/tmp` so that no program can be run from it (`noexec`). Kubernetes workers have no such limit. The worker sets a session's `TMPDIR` to `~/.cache/tmp`, so what runs a program it built in the temporary folder works on either backend without any setup: `go test`, `go run`, and a `pip` build from source, one that uses Cython, CMake, or Ninja included. A command that names `/tmp` itself still meets the limit.
 
 <a id="사설-패키지-registry-허용" />
 #### Allow private package registries

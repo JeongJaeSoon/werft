@@ -435,10 +435,12 @@ export const attempts = pgTable(
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
-    // The lease-expiry sweep only ever looks at attempts still open, in
-    // expiry order; ended ones accumulate and stay out of the index.
-    index("attempts_open_lease_idx")
-      .on(table.leaseExpiresAt, table.id)
+    // The lease-expiry sweep only ever looks at attempts still open; ended
+    // ones accumulate and stay out of the index. Every heartbeat moves
+    // lease_expires_at, so it is no part of any index here: with the table's
+    // fillfactor of 80 a beat then writes the row's page alone.
+    index("attempts_open_idx")
+      .on(table.id)
       .where(sql`${table.state} NOT IN (${sqlLiterals(ENDED_ATTEMPT_STATES)})`),
   ],
 );
@@ -815,10 +817,7 @@ export const workerCredentials = pgTable(
   },
   (table) => [
     // Every heartbeat extends the attempt's live credential, and revoked
-    // rows are kept as history, so that lookup needs its own index.
-    index("worker_credentials_live_idx")
-      .on(table.attemptId)
-      .where(sql`${table.revokedAt} IS NULL`),
+    // rows are kept as history: this one finds it by the attempt alone too.
     uniqueIndex("worker_credentials_live_purpose_idx")
       .on(table.attemptId, table.purpose)
       .where(sql`${table.revokedAt} IS NULL`),

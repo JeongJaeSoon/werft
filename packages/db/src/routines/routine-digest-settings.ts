@@ -2,7 +2,7 @@ import {
   AGENT_ROUTINE_DIGEST_DEFAULT,
   type AgentRoutineDigest,
 } from "@werft-ai/contracts";
-import type { AgentRoutineDigestStore } from "@werft-ai/platform";
+import { type AgentRoutineDigestStore, withChange } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
@@ -52,11 +52,16 @@ export function createPostgresAgentRoutineDigestStore(
           .from(agentRoutineDigests)
           .where(eq(agentRoutineDigests.agentId, agentId));
         const before: AgentRoutineDigest = row ?? AGENT_ROUTINE_DIGEST_DEFAULT;
-        const after = input.digest;
-        const keys = Object.keys(columns) as (keyof typeof columns)[];
-        if (keys.every((key) => before[key] === after[key])) {
-          return { outcome: "saved" as const };
-        }
+        const after = withChange(before, input.change);
+        if (after.time_zone === null) return { outcome: "no_time_zone" };
+        // Each was checked against the other when both were sent.
+        if (after.starts_at === after.ends_at) return { outcome: "no_hours" };
+        const changed = (
+          Object.keys(columns) as (keyof typeof columns)[]
+        ).filter((key) => before[key] !== after[key]);
+        if (changed.length === 0) return { outcome: "saved", digest: after };
+        const only = (digest: AgentRoutineDigest) =>
+          Object.fromEntries(changed.map((key) => [key, digest[key]]));
         const values = {
           enabled: after.enabled,
           startsAt: after.starts_at,
@@ -75,9 +80,9 @@ export function createPostgresAgentRoutineDigestStore(
           operation: "set_agent_routine_digest",
           resource: { kind: "agent", id: agentId },
           workspaceId: input.workspaceId,
-          result: { digest_before: before, digest_after: after },
+          result: { digest_before: only(before), digest_after: only(after) },
         });
-        return { outcome: "saved" as const };
+        return { outcome: "saved", digest: after };
       });
     },
   };

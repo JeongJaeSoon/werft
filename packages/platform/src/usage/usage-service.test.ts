@@ -872,6 +872,7 @@ describe("usage service", () => {
       agent: { id: AGENT, name: "Reviewer" },
       createdBy: { userId: USER, displayName: "Person" },
       status: "needs_input" as const,
+      state: "needs_approval" as const,
       heldSince: readAt,
     };
     const bare = {
@@ -881,6 +882,7 @@ describe("usage service", () => {
       agent: null,
       createdBy: null,
       status: "running" as const,
+      state: "running" as const,
     };
     heldSeats = [session, bare];
     const body = await service(record, 0, behindDoors).getExecutionQueueFlow(
@@ -894,6 +896,7 @@ describe("usage service", () => {
         agent: { id: AGENT, name: "Reviewer" },
         created_by: { user_id: USER, display_name: "Person" },
         status: "needs_input",
+        state: "needs_approval",
         held_since: readAt.toISOString(),
       },
       {
@@ -902,6 +905,7 @@ describe("usage service", () => {
         agent: null,
         created_by: null,
         status: "running",
+        state: "running",
         held_since: readAt.toISOString(),
       },
     ]);

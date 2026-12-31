@@ -13,6 +13,7 @@ import {
 import {
   ForgeCredentialError,
   type GitCredential,
+  isGitHubCom,
   type RepoRef,
   repoKeyOf,
   repoRefOf,
@@ -820,11 +821,14 @@ export function createGitHubGate(deps: {
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
         ...(work.purpose === "push" &&
-        (context.neverMerges || mergeOffIn(context) !== null)
+        (context.neverMerges || context.unasked || mergeOffIn(context) !== null)
           ? { mergeOff: true as const }
           : {}),
         ...(work.purpose === "push" && context.neverMerges
           ? { neverMerges: true as const }
+          : {}),
+        ...(work.purpose === "push" && context.unasked
+          ? { unasked: true as const }
           : {}),
         context: {
           ownerId: context.ownerId,
@@ -1246,14 +1250,6 @@ function mergeOffIn(
   if (agentOn && ceilingOn) return null;
   return agentOn ? "ceiling" : ceilingOn ? "agent" : "both";
 }
-
-const isGitHubCom = (url: string): boolean => {
-  try {
-    return new URL(url).hostname.toLowerCase() === "github.com";
-  } catch {
-    return false;
-  }
-};
 
 /**
  * The catalog repository on github.com a read names by `owner/name`

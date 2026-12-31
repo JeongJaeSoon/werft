@@ -248,6 +248,16 @@ const ROWS: Row[] = [
 
   ...ruleRows("createRule", "created"),
   ...ruleRows("createRuleVersion", "created"),
+  [
+    "createRuleVersion",
+    { outcome: "rule_changed" },
+    error(
+      "REVISION_CONFLICT",
+      "The rule was edited since it was read; read it again before editing it",
+      409,
+      { reason_code: "rule_changed" },
+    ),
+  ],
   ...ruleRows("setRuleDisabled", "changed"),
   [
     "setRuleDisabled",

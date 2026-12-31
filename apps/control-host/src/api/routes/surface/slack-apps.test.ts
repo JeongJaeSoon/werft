@@ -796,7 +796,7 @@ describe("the agent's Slack bot allow list API", () => {
     );
     const saved = await call("PUT", path, {
       cookie: owner,
-      body: { allowed_user_ids: ["U0REVIEW"] },
+      body: { add_user_ids: ["U0REVIEW"] },
     });
     expect(saved.status).toBe(200);
     const read = await call("GET", path, { cookie: owner });
@@ -818,7 +818,7 @@ describe("the agent's Slack bot allow list API", () => {
     ]) {
       const refused = await call("PUT", path, {
         cookie: owner,
-        body: { allowed_user_ids: [id] },
+        body: { add_user_ids: [id] },
       });
       expect(refused.status).toBe(400);
       expect(code(refused.json).details).toMatchObject({
@@ -838,10 +838,24 @@ describe("the agent's Slack bot allow list API", () => {
       (
         await call("PUT", path, {
           cookie: owner,
-          body: { allowed_user_ids: ["U0REVIEW", "U0REVIEW"] },
+          body: { add_user_ids: ["U0REVIEW", "U0REVIEW"] },
         })
       ).status,
     ).toBe(400);
+    for (const body of [
+      {},
+      { allowed_user_ids: ["U0REVIEW"], add_user_ids: ["U0REVIEW"] },
+    ]) {
+      expect((await call("PUT", path, { cookie: owner, body })).status).toBe(
+        400,
+      );
+    }
+    const other = await call("PUT", path, {
+      cookie: owner,
+      body: { allowed_user_ids: [] },
+    });
+    expect(other.status).toBe(409);
+    expect(code(other.json).details).toEqual({ reason_code: "list_changed" });
     expect(
       (
         await call("PUT", path, {
@@ -879,7 +893,7 @@ describe("the agent's Slack bot allow list API", () => {
       const ids = many.map((b) => b.id);
       const saved = await call("PUT", path, {
         cookie: owner,
-        body: { allowed_user_ids: ids },
+        body: { add_user_ids: ids, remove_user_ids: ["U0REVIEW"] },
       });
       expect(saved.status).toBe(200);
       const read = await call("GET", path, { cookie: owner });
@@ -909,7 +923,7 @@ describe("the agent's Slack bot allow list API", () => {
       workspaceBots.splice(before);
       await call("PUT", path, {
         cookie: owner,
-        body: { allowed_user_ids: [] },
+        body: { remove_user_ids: many.map((b) => b.id) },
       });
     }
   });

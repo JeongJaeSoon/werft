@@ -7,7 +7,7 @@ import { proposalOfHidden, threadHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import {
-  hideSessions,
+  putAway,
   sessionHiddenByAdmin,
   stopJoiningSession,
 } from "../sessions/index.ts";
@@ -26,7 +26,11 @@ export async function hideJoiningSession(
   sessionId: string,
   hiddenId: string,
 ): Promise<void> {
-  await hideSessions(tx, hiddenId, [{ sessionId, relation: "own" }]);
+  await putAway(tx, {
+    cause: "person_hid",
+    hiddenId,
+    sessions: [{ sessionId, relation: "own" }],
+  });
   await stopJoiningSession(
     tx,
     sessionId,

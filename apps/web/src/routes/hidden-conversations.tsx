@@ -12,7 +12,6 @@ import {
   Alert,
   AlertActions,
   AlertDescription,
-  Avatar,
   Badge,
   Button,
   Code,
@@ -33,7 +32,6 @@ import {
   formatTableDateTime,
   Input,
   Page,
-  personInitials,
   RefusalNote,
   SearchInput,
   Section,
@@ -61,6 +59,7 @@ import {
   hiddenRefusalKey,
   hideRequestsQuery,
   placeText,
+  Requester,
   RestoreDialog,
   reasonText,
   SlackThreadButton,
@@ -76,21 +75,36 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { SessionTabs, useSessionTabCounts } from "./sessions.tsx";
+import {
+  RestoreUnusedDialog,
+  SoonHidden,
+  UnusedRow,
+  type UnusedSession,
+  unusedSessionsQuery,
+  unusedWords,
+} from "./unused-sessions.tsx";
 
 type HideRequest = ListConversationHideRequestsResponse["items"][number];
 
 const hideButtonId = (id: string) => `hide-request-${id}`;
 const BY_LINK_ID = "hide-by-link";
 
-/** The sessions page's last tab: what is hidden, and what people asked to have hidden. */
+/**
+ * The sessions page's last tab: what is hidden, whoever or whatever hid it,
+ * what is next, and what people asked to have hidden. Each part is for those
+ * who may read it.
+ */
 export function HiddenConversationsScreen() {
   const { t } = useI18n();
-  if (!useHasPermission("conversation.hide")) {
-    return <StatusScreen kind="not-found" />;
-  }
+  const hides = useHasPermission("conversation.hide");
+  const cleanups = useHasPermission("session.workspace_list");
+  if (!hides && !cleanups) return <StatusScreen kind="not-found" />;
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <Page title={t("menu.sessions")}>
+      <Page
+        title={t("menu.sessions")}
+        description={t("sessionList.adminIntro")}
+      >
         <HiddenConversations />
       </Page>
     </ToastProvider>
@@ -103,13 +117,30 @@ function HiddenConversations() {
   const navigate = useNavigate();
   const notify = useNotify();
   const sessions = useSessionTabCounts();
-  const listed = useQuery(hiddenConversationsQuery(client));
-  const requests = useQuery(hideRequestsQuery(client));
+  const hides = useHasPermission("conversation.hide");
+  const cleanups = useHasPermission("session.workspace_list");
+  const listed = useQuery({
+    ...hiddenConversationsQuery(client),
+    enabled: hides,
+  });
+  const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
+  const unused = useQuery({
+    ...unusedSessionsQuery(client, "deleted"),
+    enabled: cleanups,
+  });
+  const soon = useQuery({
+    ...unusedSessionsQuery(client, "notified"),
+    enabled: cleanups,
+  });
   const names = useConversationNames(
     (listed.data ?? []).map((row) => row.conversation),
     [
       ...(listed.data ?? []).map((row) => row.hidden_by_user_id),
-      ...(requests.data ?? []).map((request) => request.requested_by_user_id),
+      ...[
+        ...(requests.data ?? []),
+        ...(unused.data ?? []),
+        ...(soon.data ?? []),
+      ].map((one) => one.requested_by_user_id),
     ],
   );
   const restored = useLocation({
@@ -135,8 +166,9 @@ function HiddenConversations() {
         }
       />
       <JustHidden rows={listed.data ?? []} />
-      <Requests names={names} />
+      {hides ? <Requests names={names} /> : null}
       <Hidden names={names} />
+      <SoonHidden names={names} />
     </div>
   );
 }
@@ -589,11 +621,32 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
   const [restoring, setRestoring] = useState<HiddenConversationView | null>(
     null,
   );
-  const listed = useQuery(hiddenConversationsQuery(client));
+  const [bringing, setBringing] = useState<UnusedSession | null>(null);
+  const hides = useHasPermission("conversation.hide");
+  const cleanups = useHasPermission("session.workspace_list");
+  const byPerson = useQuery({
+    ...hiddenConversationsQuery(client),
+    enabled: hides,
+  });
+  const byCleanup = useQuery({
+    ...unusedSessionsQuery(client, "deleted"),
+    enabled: cleanups,
+  });
+  const asked = [
+    ...(hides ? [byPerson] : []),
+    ...(cleanups ? [byCleanup] : []),
+  ];
+  const failed = asked.find(({ error }) => error);
+  const all = [...(byPerson.data ?? []), ...(byCleanup.data ?? [])];
   const words = query.trim().toLocaleLowerCase(locale);
-  const rows = (listed.data ?? []).filter((row) => {
+  const named = (texts: readonly string[]) =>
+    texts.some((text) => text.toLocaleLowerCase(locale).includes(words));
+  const unused = (byCleanup.data ?? []).filter((one) =>
+    named(unusedWords(t, one, names)),
+  );
+  const rows = (byPerson.data ?? []).filter((row) => {
     const { conversation } = row;
-    return [
+    return named([
       row.name_id,
       ...(conversation
         ? [
@@ -604,28 +657,28 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
             reasonText(t, row.reason),
           ]
         : []),
-    ].some((text) => text.toLocaleLowerCase(locale).includes(words));
+    ]);
   });
   return (
     <Section
       title={
         <>
           {t("menu.hiddenConversations")}
-          <Count of={listed.data} />
+          <Count of={all} />
         </>
       }
       description={t(
         primary ? "hiddenConversations.descOwner" : "hiddenConversations.desc",
       )}
     >
-      {listed.isPending ? (
-        <StatusScreen kind="loading" />
-      ) : listed.error ? (
+      {failed?.error ? (
         <LoadFailure
-          error={listed.error}
-          onRetry={() => void listed.refetch()}
+          error={failed.error}
+          onRetry={() => void failed.refetch()}
         />
-      ) : listed.data.length === 0 ? (
+      ) : asked.some(({ isPending }) => isPending) ? (
+        <StatusScreen kind="loading" />
+      ) : all.length === 0 ? (
         <EmptyState title={t("hiddenConversations.none")} />
       ) : (
         <div className="flex flex-col gap-4">
@@ -639,7 +692,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </FilterBar>
-          {rows.length === 0 ? (
+          {rows.length + unused.length === 0 ? (
             <Text role="status" variant="meta">
               {t("hiddenConversations.noMatch")}
             </Text>
@@ -661,14 +714,12 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
                       {t("hiddenConversations.column.requester")}
                     </TableHead>
                     <TableHead ratio={1}>
-                      {t("hiddenConversations.column.set")}
-                    </TableHead>
-                    <TableHead ratio={1}>
                       {t("hiddenConversations.reason")}
                     </TableHead>
                     <TableHead ratio={0}>
                       {t("hiddenConversations.column.byAt")}
                     </TableHead>
+                    <TableHead ratio={0}>{t("unusedSessions.until")}</TableHead>
                     <TableHead variant="actions">
                       <span className="sr-only">
                         {t("hiddenConversations.restore")}
@@ -685,6 +736,14 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
                       onRestore={() => setRestoring(row)}
                     />
                   ))}
+                  {unused.map((one) => (
+                    <UnusedRow
+                      key={one.session_id}
+                      one={one}
+                      names={names}
+                      onRestore={() => setBringing(one)}
+                    />
+                  ))}
                 </TableBody>
               </Table>
             </TableContainer>
@@ -696,29 +755,12 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
         names={names}
         onClose={() => setRestoring(null)}
       />
-    </Section>
-  );
-}
-
-/** Whose conversation it is, with their photo; "—" for one nobody knows. */
-function Requester({
-  id,
-  names,
-}: {
-  readonly id: string | null;
-  readonly names: ConversationNames;
-}) {
-  const name = names.person(id);
-  if (name === "—") return name;
-  return (
-    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
-      <Avatar
-        initials={personInitials(name)}
-        photo={names.photo(id)}
-        className="size-5"
+      <RestoreUnusedDialog
+        one={bringing}
+        names={names}
+        onClose={() => setBringing(null)}
       />
-      <span className="truncate">{name}</span>
-    </span>
+    </Section>
   );
 }
 
@@ -747,6 +789,11 @@ function HiddenRow({
   const hiddenAt = formatTableDateTime(row.hidden_at, locale, {
     now: Date.now(),
   });
+  // One session is what a row is anyway.
+  const amount =
+    conversation && conversation.sessions.length > 1
+      ? amountText(t, conversation)
+      : null;
   return (
     <TableRow>
       <TableCell
@@ -757,13 +804,18 @@ function HiddenRow({
                 <Code className="text-subtle-foreground">{id}</Code>
                 {` · ${agent} · `}
                 {requester}
-                {` · ${amountText(t, conversation)}`}
+                {amount ? ` · ${amount}` : null}
               </span>
               <span className="block truncate">
                 {`${reasonText(t, row.reason)} · ${t(
                   "hiddenConversations.column.by",
                 )} ${hiddenByText(t, row, names)} ${hiddenAt}`}
               </span>
+              {row.state === "hidden" ? (
+                <span className="block truncate">
+                  {t("unusedSessions.anytimeLine")}
+                </span>
+              ) : null}
             </>
           ) : (
             <>
@@ -779,6 +831,11 @@ function HiddenRow({
               {place}
             </Link>
           </TextLink>
+          {amount ? (
+            <span className="text-description text-subtle-foreground max-md:hidden">
+              {amount}
+            </span>
+          ) : null}
           {row.state === "delete_scheduled" && row.delete_after ? (
             <Badge variant="red">
               {t("hiddenConversations.deleteTag", {
@@ -803,7 +860,6 @@ function HiddenRow({
       </TableCell>
       <TableCell>{agent}</TableCell>
       <TableCell>{requester}</TableCell>
-      <TableCell>{conversation ? amountText(t, conversation) : "—"}</TableCell>
       <TableCell>{conversation ? reasonText(t, row.reason) : "—"}</TableCell>
       <TableCell>
         {conversation ? `${hiddenByText(t, row, names)} ` : null}
@@ -812,6 +868,9 @@ function HiddenRow({
           locale={locale}
           className="text-muted-foreground"
         />
+      </TableCell>
+      <TableCell>
+        {row.state === "hidden" ? t("unusedSessions.anytime") : "—"}
       </TableCell>
       <TableCell variant="actions" keepOnPhone>
         {row.restorable ? (

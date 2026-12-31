@@ -322,7 +322,6 @@ export const baseline: Baseline = {
     "packages/db/src/memory/harvest.ts -> packages/db/src/sessions/memory-turns.ts",
     "packages/db/src/memory/harvest.ts -> packages/platform/src/conversations/source-sets.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/conversations/schema.ts",
-    "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/attempt-requesters.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/memory-turns.ts",
     "packages/db/src/memory/refusal-list.ts -> packages/contracts/src/api/memory-refusals.ts",
@@ -533,7 +532,7 @@ export const baseline: Baseline = {
     "packages/platform/src/workers/private-upstream.ts": 3,
     "packages/platform/src/workers/provider-exchanges.ts": 2,
     "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
-    "packages/platform/src/workers/worker-gateway.ts": 57,
+    "packages/platform/src/workers/worker-gateway.ts": 54,
   },
   surfaceActionImports: [],
   directFetch: {},
@@ -542,13 +541,7 @@ export const baseline: Baseline = {
     "access-control/policy.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
-  testRelativeImports: [
-    // The package entry that exports this (`@werft-ai/react/components`)
-    // loads Radix, which decides at import time whether a DOM exists. This
-    // test registers none, so going through it leaves every later DOM test in
-    // the same process without its portals.
-    "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-  ],
+  testRelativeImports: [],
   undeclaredImports: [
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
@@ -648,6 +641,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/waits/watches-api.ts",
   "packages/contracts/src/domain/conversation-waits.ts",
   "packages/contracts/src/domain/follow-ups.ts",
+  "packages/contracts/src/domain/session-state.ts",
   "packages/contracts/src/extensions/mcp/google-drive-mcp.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/package-security/index.ts",
@@ -665,9 +659,11 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/sessions/component-addresses.ts",
   "packages/db/src/sessions/scheduler-wake.ts",
   "packages/db/src/slack-wake.ts",
+  "packages/db/src/surface/github-work.ts",
   "packages/db/src/surface/turn-clock.ts",
   "packages/db/src/testing/archive-bucket.ts",
   "packages/db/src/testing/asking-session.ts",
+  "packages/db/src/testing/assistant-calls.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/conversation-records.ts",
   "packages/db/src/testing/conversation-words.ts",
@@ -699,6 +695,8 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/testing/topic-turn-rows.ts",
   "packages/db/src/testing/turn-permit.ts",
   "packages/db/src/testing/waits.ts",
+  "packages/db/src/testing/web-address-key.ts",
+  "packages/platform/src/testing/agent-saves.ts",
   "packages/platform/src/testing/agent-welcomable-contract.ts",
   "packages/platform/src/testing/approvable-contract.ts",
   "packages/platform/src/testing/catalog-fakes.ts",

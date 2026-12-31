@@ -239,6 +239,10 @@ export const workspaceMcpKo = {
     "로그인은 되었지만 서버가 이 계정의 호출을 거절해 연결하지 않았습니다. 필요한 API를 모두 켰는지, 이 계정이 서비스를 쓸 수 있는지 확인하세요.",
   "workspaceMcp.error.folders_unsupported":
     "이 서버의 폴더는 확인할 수 없습니다.",
+  "workspaceMcp.error.folder_unread":
+    "Google이 이 폴더에 대해 답하지 않아 저장하지 않았습니다. 잠시 뒤 다시 시도하세요.",
+  "workspaceMcp.error.folder_unusable":
+    "이 계정으로는 이 폴더에 파일을 만들 수 없습니다. 다른 폴더를 고르세요.",
   "workspaceMcp.error.console_origin_unset":
     "콘솔 주소(CONSOLE_ORIGIN)가 설정되지 않아 OAuth로 연결할 수 없습니다. 운영자에게 설정을 요청하세요.",
   "workspaceMcp.error.web_session_required":
@@ -650,6 +654,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The sign-in worked, but the server refused a call from this account, so it was not connected. Check that every API it needs is on and that the account may use the service.",
   "workspaceMcp.error.folders_unsupported":
     "This server's folders cannot be checked.",
+  "workspaceMcp.error.folder_unread":
+    "Google said nothing about this folder, so it was not saved. Try again shortly.",
+  "workspaceMcp.error.folder_unusable":
+    "This account cannot make files in this folder. Pick another folder.",
   "workspaceMcp.error.console_origin_unset":
     "The console address (CONSOLE_ORIGIN) is not set, so OAuth cannot be used. Ask the operator to set it.",
   "workspaceMcp.error.web_session_required":
@@ -1068,6 +1076,10 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "ログインはできましたが、サーバーがこのアカウントの呼び出しを拒否したため接続しませんでした。必要なAPIがすべてオンか、このアカウントがサービスを使えるかを確認してください。",
   "workspaceMcp.error.folders_unsupported":
     "このサーバーのフォルダは確認できません。",
+  "workspaceMcp.error.folder_unread":
+    "Googleがこのフォルダについて答えなかったため、保存しませんでした。しばらくしてからもう一度お試しください。",
+  "workspaceMcp.error.folder_unusable":
+    "このアカウントではこのフォルダにファイルを作れません。別のフォルダを選んでください。",
   "workspaceMcp.error.console_origin_unset":
     "コンソールのアドレス（CONSOLE_ORIGIN）が未設定のため OAuth で接続できません。運用者に設定を依頼してください。",
   "workspaceMcp.error.web_session_required":

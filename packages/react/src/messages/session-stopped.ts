@@ -47,11 +47,24 @@ export const sessionStoppedKo = {
     "저장하지 못한 작업이 있습니다. 새로 시작하면 마지막으로 저장한 뒤에 한 일은 사라질 수 있습니다.",
   "session.event.continuedFromSave": "{savedAt}에 저장한 때부터 이어 감",
   "session.event.pullRequestFound": "PR을 열었습니다: #{number}",
-  "session.composer.closed": "닫은 세션에는 더 쓸 수 없습니다.",
+  "session.composer.closed": "종료된 세션에는 더 쓸 수 없습니다.",
+  "session.composer.unopened":
+    "위에서 하나를 고르면 메시지를 보낼 수 있습니다.",
+  "session.unopened.title": "저장한 작업 공간을 열지 못했습니다",
+  "session.unopened.repository":
+    "저장소에 접근할 수 없습니다. 바꾼 파일은 저장본에 그대로 있습니다.",
+  "session.unopened.attached":
+    "이 세션에 붙인 저장소 {repository}에 접근할 수 없습니다. 바꾼 파일은 저장본에 그대로 있습니다.",
+  "session.unopened.image":
+    "지금 설치된 작업 이미지가 이 저장본을 열 수 없습니다. 저장본은 그대로 있습니다.",
+  "session.unopened.other":
+    "{count}번 열어 봤지만 되지 않았습니다. 자세한 까닭은 서버 기록에 있습니다.",
+  "session.unopened.reader": "대화할 수 있는 사람이 이어 갈 방법을 고릅니다.",
+  "session.decideBy": "{at}까지 정하지 않으면 종료됩니다.",
   "session.unconfirmed":
-    "닫을 때 하던 일이 끝났는지 확인하지 못했습니다: {work}. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
+    "종료할 때 하던 일이 끝났는지 확인하지 못했습니다: {work}. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
   "session.unconfirmed.unnamed":
-    "닫을 때 하던 일이 끝났는지 확인하지 못했습니다. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
+    "종료할 때 하던 일이 끝났는지 확인하지 못했습니다. 이미 반영됐을 수 있고, 에이전트가 다시 하지는 않습니다.",
   "session.unconfirmed.push": "GitHub {repo}에 브랜치 {branch} 올리기",
   "session.unconfirmed.tool": "MCP 서버 {server}의 {tool}",
   "session.pending.closedConversationHidden": "오너가 대화를 숨겨 취소됨",
@@ -105,11 +118,24 @@ export const sessionStoppedEn: Record<keyof typeof sessionStoppedKo, string> = {
     "Some work is not saved. If you start over, what was done after the last save may be lost.",
   "session.event.continuedFromSave": "Went on from the save at {savedAt}",
   "session.event.pullRequestFound": "Opened a pull request: #{number}",
-  "session.composer.closed": "You cannot write in a closed session.",
+  "session.composer.closed": "You cannot write in a session that has ended.",
+  "session.composer.unopened": "Choose one above to send messages again.",
+  "session.unopened.title": "The saved workspace could not be opened",
+  "session.unopened.repository":
+    "Its repository cannot be reached. The changed files are still in the save.",
+  "session.unopened.attached":
+    "{repository}, a repository attached to it, cannot be reached. The changed files are still in the save.",
+  "session.unopened.image":
+    "The worker images installed now cannot open this save. The save is still there.",
+  "session.unopened.other":
+    "Opening it failed after {count} tries. The server log says why.",
+  "session.unopened.reader":
+    "Someone who can write in this session chooses how it goes on.",
+  "session.decideBy": "It ends unless someone decides by {at}.",
   "session.unconfirmed":
-    "We could not confirm whether this finished before the session closed: {work}. It may already have taken effect, and the agent will not do it again.",
+    "We could not confirm whether this finished before the session ended: {work}. It may already have taken effect, and the agent will not do it again.",
   "session.unconfirmed.unnamed":
-    "We could not confirm whether the work in progress finished before the session closed. It may already have taken effect, and the agent will not do it again.",
+    "We could not confirm whether the work in progress finished before the session ended. It may already have taken effect, and the agent will not do it again.",
   "session.unconfirmed.push": "pushing branch {branch} to {repo} on GitHub",
   "session.unconfirmed.tool": "{tool} on the MCP server {server}",
   "session.pending.closedConversationHidden":
@@ -164,11 +190,24 @@ export const sessionStoppedJa: Record<keyof typeof sessionStoppedKo, string> = {
     "保存できていない作業があります。最初からやり直すと、最後に保存した後の作業は失われる可能性があります。",
   "session.event.continuedFromSave": "{savedAt} に保存した時点から続行",
   "session.event.pullRequestFound": "PR を開きました: #{number}",
-  "session.composer.closed": "閉じたセッションには書き込めません。",
+  "session.composer.closed": "終了したセッションには書き込めません。",
+  "session.composer.unopened": "上のいずれかを選ぶとメッセージを送れます。",
+  "session.unopened.title": "保存した作業スペースを開けませんでした",
+  "session.unopened.repository":
+    "リポジトリにアクセスできません。変更したファイルは保存したものに残っています。",
+  "session.unopened.attached":
+    "このセッションに追加したリポジトリ {repository} にアクセスできません。変更したファイルは保存したものに残っています。",
+  "session.unopened.image":
+    "今インストールされている作業イメージでは、この保存を開けません。保存したものは残っています。",
+  "session.unopened.other":
+    "{count} 回試しましたが開けませんでした。詳しい理由はサーバーの記録にあります。",
+  "session.unopened.reader":
+    "このセッションで会話できる人が、続け方を選びます。",
+  "session.decideBy": "{at} までに決めないと終了します。",
   "session.unconfirmed":
-    "閉じたときに進行中だった作業が終わったか確認できませんでした: {work}。すでに反映されている可能性があり、エージェントがやり直すことはありません。",
+    "終了したときに進行中だった作業が終わったか確認できませんでした: {work}。すでに反映されている可能性があり、エージェントがやり直すことはありません。",
   "session.unconfirmed.unnamed":
-    "閉じたときに進行中だった作業が終わったか確認できませんでした。すでに反映されている可能性があり、エージェントがやり直すことはありません。",
+    "終了したときに進行中だった作業が終わったか確認できませんでした。すでに反映されている可能性があり、エージェントがやり直すことはありません。",
   "session.unconfirmed.push":
     "ブランチ {branch} を GitHub の {repo} にプッシュする作業",
   "session.unconfirmed.tool": "MCP サーバー {server} の {tool}",

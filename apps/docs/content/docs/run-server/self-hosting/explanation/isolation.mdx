@@ -242,7 +242,7 @@ worker는 claim 시 `HOME` tmpfs에 `0600` 권한의 user 수준 설정만 쓰�
 | --- | --- | --- |
 | npm(pnpm·Bun도 읽음) | `.npmrc` | `registry=<relay>/packages/npm/` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/`를 `<relay>/packages/rubygems`로 지정 |
-| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`(`direct` 없음), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly -modcacherw`, `GOTMPDIR=~/go/tmp` |
+| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`(`direct` 없음), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly -modcacherw` |
 | pip | `.config/pip/pip.conf` | `[global]`의 `index-url = <relay>/packages/pypi/simple/`, `break-system-packages = true` |
 | uv(`0.13.13` 이상) | `.config/uv/uv.toml` | `proxy-index`로 `https://pypi.org/simple`을 `<relay>/packages/pypi/simple/`에서, 파일을 `<relay>/packages/pypi-files/packages/`에서 받음. `uv.lock`에는 원래 주소가 남음 |
 | yarn 2 이상 | `.yarnrc.yml` | `npmRegistryServer: "<relay>/packages/npm"`, `unsafeHttpWhitelist`에 `127.0.0.1` |

@@ -40,7 +40,8 @@ export const TURN_WORKER_GONE_REASON = "worker_gone";
  * The terminal reason of a turn an emergency stop of its Slack channel cut
  * off (POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop): the
  * session is paused and goes on from its last checkpoint only when a person
- * continues the turn. The next turn is never given its input on its own.
+ * continues the turn. The next turn is told of its input, never to run it by
+ * itself.
  */
 export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 

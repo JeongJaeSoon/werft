@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
-import type { EgressDestination } from "@werft-ai/contracts";
+import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
 import {
   Button,
   Code,
@@ -22,10 +24,15 @@ import {
 import { Plus } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
-import { refusalText, useHasPermission } from "../auth/guard.tsx";
+import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
+import {
+  SavedNow,
+  SettingsConflict,
+} from "../components/settings-conflict.tsx";
 import {
   type Locale,
   type MessageKey,
@@ -37,6 +44,7 @@ import {
   Choice,
   ENTRY_METHODS,
   narrowedRow,
+  READ_ONLY,
 } from "./network-access-rules.tsx";
 import {
   covers,
@@ -52,6 +60,7 @@ import {
   secretName,
   type WorkspaceSecret,
   withoutValue,
+  workspaceSecretsQuery,
 } from "./secrets-data.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -93,6 +102,8 @@ function useSecretWrite<V>(
   owner: SecretOwner,
   write: (client: ApiClient, variables: V) => Promise<unknown>,
   onDone: () => void,
+  /** The rules it was made on are not the saved ones; nothing was saved. */
+  onChanged?: () => void,
 ) {
   const [error, setError] = useState<string | null>(null);
   const sent = useScreenWrite(
@@ -107,7 +118,11 @@ function useSecretWrite<V>(
       after: "settled",
       gcTime: 0,
     },
-    { onDone, onRefused: setError },
+    {
+      onDone,
+      onRefused: (text, refused) =>
+        onChanged && settingsChanged(refused) ? onChanged() : setError(text),
+    },
   );
   return {
     error,
@@ -125,9 +140,38 @@ const ATTACHED_HINTS = {
   all: "secrets.requestsFor.allHint",
 } as const satisfies Record<Attached, MessageKey>;
 
-/** The choice a saved secret stands for; null for limits of its own. */
-const attachedOf = (secret: Secret): Attached | null =>
-  secret.follows_allowed ? "read_only" : narrowedRow(secret) ? null : "all";
+/** Which requests a workspace's secret is attached to, as the list says it. */
+type Rules = {
+  readonly methods: EgressEntryMethod[] | null;
+  readonly path_patterns: string[];
+  readonly follows_allowed: boolean;
+};
+/** How each choice is saved. */
+const RULES: Record<Attached, Rules> = {
+  read_only: {
+    methods: [...READ_ONLY],
+    path_patterns: [],
+    follows_allowed: true,
+  },
+  all: { methods: null, path_patterns: [], follows_allowed: false },
+};
+const rulesOf = (secret: Secret): Rules => ({
+  methods: secret.methods ?? null,
+  path_patterns: secret.path_patterns ?? [],
+  follows_allowed: secret.follows_allowed ?? false,
+});
+const rulesText = (t: Translate, { methods, path_patterns }: Rules) => [
+  ...(methods
+    ? [t("secrets.requestsFor.methods", { methods: methods.join(", ") })]
+    : []),
+  ...(path_patterns.length > 0
+    ? [t("secrets.requestsFor.paths", { paths: path_patterns.join(", ") })]
+    : []),
+];
+
+/** The choice saved rules stand for; null for limits of their own. */
+const attachedOf = (rules: Rules): Attached | null =>
+  rules.follows_allowed ? "read_only" : narrowedRow(rules) ? null : "all";
 
 /** With no methods named, a secret also goes as its address is allowed. */
 const methodsOf = (choice: Attached) =>
@@ -474,8 +518,15 @@ function ChangeSecret({
   );
   // An older API tells no methods and takes no change of them.
   const attachable = owner === null && secret.methods !== undefined;
-  const saved = attachable ? attachedOf(secret) : null;
+  // What the choice was begun on; the list may be read again meanwhile.
+  const [seen, setSeen] = useState(rulesOf(secret));
+  const saved = attachable ? attachedOf(seen) : null;
   const [attached, setAttached] = useState(saved);
+  const [conflict, setConflict] = useState(false);
+  const [readAgain, setReadAgain] = useState(false);
+  const role = useRole();
+  const cache = useQueryClient();
+  const { client } = useWerft();
   const mayKeep = attachable && !withoutValue(secret);
   const typedIn = (form: FormData) =>
     numbered.map(({ field_no }) => ({
@@ -487,13 +538,21 @@ function ChangeSecret({
   const { error, pending, send } = useSecretWrite(
     owner,
     async (client, form: FormData) => {
-      if (attached !== null && attached !== saved)
+      if (attached !== null && attached !== saved) {
         await unwrap(
           client.PATCH("/v1/workspace/api-connections/{id}", {
             params: { path: { id: secret.id } },
-            body: { methods: methodsOf(attached) },
+            body: {
+              methods: methodsOf(attached),
+              // Either choice has no limit of its own.
+              ...(seen.path_patterns.length ? { path_patterns: [] } : {}),
+              expected_rules: seen,
+            },
           }),
         );
+        // The value below may be refused: this is saved all the same.
+        setSeen(RULES[attached]);
+      }
       if (keeps(form)) return;
       const body = { fields: typedIn(form) };
       return owner === null
@@ -513,6 +572,7 @@ function ChangeSecret({
     () => {
       onDone(t("secrets.form.saved", { name }));
     },
+    () => setConflict(true),
   );
   return (
     <FormDialog
@@ -537,7 +597,11 @@ function ChangeSecret({
         attachable ? "secrets.form.save" : "secrets.replace.submit",
       )}
       pendingLabel={t("secrets.form.saving")}
-      blocked={numbered.length < secret.fields.length}
+      blocked={
+        conflict
+          ? t("agent.conflict.title")
+          : numbered.length < secret.fields.length
+      }
       lead={
         <Button
           type="button"
@@ -608,28 +672,36 @@ function ChangeSecret({
           <AttachedTo choice={attached} onChange={setAttached}>
             {saved === null ? (
               <Text variant="meta" className="wrap-anywhere">
-                {[
-                  secret.methods &&
-                    t("secrets.requestsFor.methods", {
-                      methods: secret.methods.join(", "),
-                    }),
-                  secret.path_patterns?.length &&
-                    t("secrets.requestsFor.paths", {
-                      paths: secret.path_patterns.join(", "),
-                    }),
-                  t("secrets.requestsFor.keeps"),
-                ]
-                  .filter(Boolean)
-                  .map((line) => (
+                {[...rulesText(t, seen), t("secrets.requestsFor.keeps")].map(
+                  (line) => (
                     <span key={line} className="block">
                       {line}
                     </span>
-                  ))}
+                  ),
+                )}
               </Text>
             ) : null}
           </AttachedTo>
         ) : null}
       </div>
+      {conflict ? (
+        <SettingsConflict
+          read={() =>
+            cache.fetchQuery({ ...workspaceSecretsQuery(client), staleTime: 0 })
+          }
+          refusal={(refused) => refusalOf(t, refused, owner, role)}
+          onReloaded={({ connections }) => {
+            const latest = connections.find(({ id }) => id === secret.id);
+            // Deleted meanwhile, it is told so by the next save.
+            if (latest) setSeen(rulesOf(latest));
+            setReadAgain(true);
+            setConflict(false);
+          }}
+        />
+      ) : readAgain && saved !== null ? (
+        // Limits of their own are told above the choice.
+        <SavedNow value={t(`networkAccess.rules.${saved}`)} />
+      ) : null}
       <Text variant="meta">{t("secrets.replace.fixed")}</Text>
     </FormDialog>
   );

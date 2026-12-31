@@ -20,6 +20,7 @@ export { withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {
   appBotAuthor,
+  claimGitFieldsOf,
   claimGitOf,
   coAuthorOf,
   coAuthorOfLink,
@@ -52,6 +53,7 @@ export {
 } from "./session-signals.ts";
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
+export { assistantThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";
 export {
   NOT_DONE_LINE_STARTS,

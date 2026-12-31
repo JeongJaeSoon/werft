@@ -163,6 +163,8 @@ export const monitoringConnectionSchema = z.strictObject({
   /** The words of conversations and code go too. Never the server's own. */
   include_content: z.boolean(),
   updated_at: timestampSchema,
+  /** What a change of it sends back. Absent from a release before it. */
+  revision: z.number().int().positive().optional(),
 });
 export type MonitoringConnection = z.infer<typeof monitoringConnectionSchema>;
 

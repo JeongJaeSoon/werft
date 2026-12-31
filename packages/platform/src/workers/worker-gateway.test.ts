@@ -1803,6 +1803,13 @@ describe("WorkerGateway", () => {
               trigger: starter === null ? "agent_key" : "web",
               agentId: null,
               agentReleaseId: null,
+              agent:
+                starter === null
+                  ? null
+                  : {
+                      name: "Dev\nhelper",
+                      character: { kind: "gull", color: "red" },
+                    },
               starter,
               authorApp,
               authorPinned: true,
@@ -1860,6 +1867,7 @@ describe("WorkerGateway", () => {
       session_url: sessionUrl,
     });
     expect(linked.git_strip).toEqual(["noreply@anthropic.com"]);
+    expect(linked.git_agent).toBe("Dev helper");
     // The claim's author is also issued with each earlier turn's co-author.
     const claimAuthor = (recordedBundles[0] as { author: unknown }).author;
     expect(recordedBundles).toContainEqual({
@@ -1935,6 +1943,7 @@ describe("WorkerGateway", () => {
               trigger: "personal_key",
               agentId: null,
               agentReleaseId: null,
+              agent: null,
               starter,
               authorApp,
               authorPinned: true,
@@ -2054,6 +2063,7 @@ describe("WorkerGateway", () => {
               trigger: "web",
               agentId: null,
               agentReleaseId: null,
+              agent: null,
               starter: null,
               authorApp: pinned
                 ? { slug: "pinned-app", apiBase: "https://api.github.com" }

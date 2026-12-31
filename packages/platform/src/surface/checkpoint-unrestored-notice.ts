@@ -262,7 +262,7 @@ const REFUSED_COPY: Record<
     own: "The session cannot go on because its repository cannot be reached.",
     attached: (id) =>
       `The session cannot go on because \`${id}\`, a repository attached to it, cannot be reached.`,
-    next: `The changed files are still in the checkpoint. Give the access back, then choose ${RECOVERY_LABELS.en.retryRestore}.`,
+    next: `The changed files are still in the checkpoint. Give the access back, then choose "${RECOVERY_LABELS.en.retryRestore}".`,
   },
 };
 

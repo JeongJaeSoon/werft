@@ -129,7 +129,7 @@ function AgentDetailPage({ id }: { readonly id: string }) {
       isApiError(detail.error, "NOT_FOUND") ||
       isApiError(detail.error, "FORBIDDEN")
     )
-      return <AgentNotFound />;
+      return <AgentNotFound id={id} />;
     // A rollback whose outcome could not be read leaves its notice here too.
     return (
       <>

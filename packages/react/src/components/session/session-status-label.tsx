@@ -3,40 +3,22 @@ import type {
   SessionSummary,
   SessionWaitReason,
 } from "@werft-ai/contracts";
+import type {
+  SessionState,
+  SessionStateReason,
+} from "@werft-ai/contracts/session-state";
 import { type JSX, useEffect, useState } from "react";
 
-import type { sessionsKo } from "../../messages/sessions.ts";
 import { StatusLabel } from "../status/status-label.tsx";
-import type { SessionStateName } from "../status/vocabulary.ts";
+import {
+  type SessionStateFields,
+  sessionStateReason,
+} from "../status/vocabulary.ts";
 
 /** How long a session waits before the screen says why. */
 export const WAIT_SHOWN_MS = 30_000;
 
 export type SessionWait = Pick<SessionSummary, "wait_reason" | "waiting_since">;
-
-/** The words for each wait reason; one a screen has none for reads as its status. */
-export type SessionWaitLabel = (
-  reason: SessionWaitReason,
-) => string | undefined;
-
-const WAIT_MESSAGES = {
-  waiting_for_capacity: "sessions.capacityWait",
-  waiting_for_slot: "sessions.slotWait",
-  waiting_after_slot_return: "sessions.slotReturnWait",
-  waiting_for_isolation: "sessions.isolationWait",
-} as const satisfies Record<SessionWaitReason, keyof typeof sessionsKo>;
-
-/**
- * The message a wait reason reads as; undefined for one a newer server sends
- * that this build does not know.
- */
-export function sessionWaitMessage(
-  reason: SessionWaitReason,
-): (typeof WAIT_MESSAGES)[SessionWaitReason] | undefined {
-  return Object.hasOwn(WAIT_MESSAGES, reason)
-    ? WAIT_MESSAGES[reason]
-    : undefined;
-}
 
 /**
  * A wait's words with the session's place in line after them; past the
@@ -78,36 +60,47 @@ export function useShownWait(
   return shownAt <= Date.now() ? reason : null;
 }
 
+/** `sessionStateReason`, a wait for a slot only once it has lasted. */
+export function useSessionStateReason(
+  session: SessionStateFields & SessionWait,
+): SessionStateReason | null {
+  const waited = useShownWait(session) !== null;
+  const reason = sessionStateReason(session);
+  return reason === "waiting_for_slot" && !waited ? null : reason;
+}
+
 export interface SessionStatusLabelProps {
-  readonly status: SessionStateName;
-  /** The screen's word for the status, in its own locale. */
+  readonly state: SessionState;
+  /** The screen's word for the state, in its own locale. */
   readonly label: string;
-  /** Read in place of `label` once the session has waited long. */
-  readonly wait?: SessionWait | undefined;
-  readonly waitLabel?: SessionWaitLabel | undefined;
+  /** Why it is at that, small after the word. */
+  readonly reason?: string | undefined;
   readonly axisLabel?: string | undefined;
   readonly appearance?: "pill" | "dot" | undefined;
   readonly className?: string | undefined;
 }
 
 export function SessionStatusLabel({
-  status,
+  state,
   label,
-  wait,
-  waitLabel,
+  reason,
   axisLabel,
   appearance,
   className,
 }: SessionStatusLabelProps): JSX.Element {
-  const shown = useShownWait(wait);
   return (
-    <StatusLabel
-      axis="session"
-      state={status}
-      label={(shown && waitLabel?.(shown)) || label}
-      axisLabel={axisLabel}
-      appearance={appearance}
-      className={className}
-    />
+    <>
+      <StatusLabel
+        axis="session"
+        state={state}
+        label={label}
+        axisLabel={axisLabel}
+        appearance={appearance}
+        className={className}
+      />
+      {reason ? (
+        <span className="text-caption text-muted-foreground">{reason}</span>
+      ) : null}
+    </>
   );
 }

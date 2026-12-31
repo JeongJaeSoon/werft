@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { OPTIONAL_MCP_PARTS } from "@werft-ai/contracts";
 import {
   createFakeGoogleMcp,
   type FakeGoogleService,
@@ -15,8 +17,15 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** The proxy's three routes of one registered server, `down` not answering. */
-async function googleDrive(tools: string[], down?: FakeGoogleService) {
+/**
+ * The proxy's routes of one registered server, `down` refused. `slides` is
+ * what its route does; without it the server has no such part.
+ */
+async function googleDrive(
+  tools: string[],
+  down?: FakeGoogleService,
+  slides?: () => Promise<Response | null>,
+) {
   const bearer = randomUUID();
   const google = createFakeGoogleMcp({ accepts: (sent) => sent === bearer });
   const services: Record<string, FakeGoogleService> = {
@@ -24,8 +33,14 @@ async function googleDrive(tools: string[], down?: FakeGoogleService) {
     "/mcp/google-drive/docs": "docs",
     "/mcp/google-drive/sheets": "sheets",
   };
-  const proxy = serveFakeMcp((request) => {
-    const service = services[new URL(request.url).pathname];
+  let slidesAsked = 0;
+  const proxy = serveFakeMcp(async (request) => {
+    const { pathname } = new URL(request.url);
+    if (slides !== undefined && pathname === "/mcp/google-drive/slides") {
+      slidesAsked += 1;
+      return (await slides()) ?? google.handle("slides", request);
+    }
+    const service = services[pathname];
     return service === undefined || service === down
       ? new Response("no such credential route\n", { status: 404 })
       : google.handle(service, request);
@@ -35,7 +50,18 @@ async function googleDrive(tools: string[], down?: FakeGoogleService) {
   const relay = remoteMcpRelay({
     name: "google-drive",
     url,
-    parts: [`${url}/docs`, `${url}/sheets`],
+    parts: [
+      { url: `${url}/docs` },
+      { url: `${url}/sheets` },
+      ...(slides === undefined
+        ? []
+        : [
+            {
+              url: `${url}/slides`,
+              optionalTools: OPTIONAL_MCP_PARTS.slides ?? [],
+            },
+          ]),
+    ],
     token: bearer,
     tools: tools.map((tool) => `mcp__google-drive__${tool}`),
   });
@@ -53,7 +79,7 @@ async function googleDrive(tools: string[], down?: FakeGoogleService) {
   await relay.instance.connect(relaySide);
   const engine = new Client({ name: "engine", version: "1" });
   await engine.connect(engineSide);
-  return { engine, google, asked };
+  return { engine, google, asked, slidesAsked: () => slidesAsked };
 }
 
 const TOOLS = ["list_recent_files", "read_doc", "get_values", "update_values"];
@@ -105,5 +131,54 @@ describe("a registered server that stands for more than one", () => {
       "list_recent_files",
       "read_doc",
     ]);
+  });
+
+  const never = () => new Promise<null>(() => {});
+  const names = async (engine: Client) =>
+    (await engine.listTools({}, { timeout: 5_000 })).tools.map(
+      ({ name }) => name,
+    );
+
+  test("slides is not asked for a run that exposes none of its tools", async () => {
+    const { engine, slidesAsked } = await googleDrive(TOOLS, undefined, never);
+    expect(await names(engine)).toEqual(TOOLS);
+    expect(slidesAsked()).toBe(0);
+  });
+
+  test.each([
+    ["refuses", async () => new Response("", { status: 403 })],
+    ["never answers", never],
+  ])("slides that %s takes away its own tools alone", async (_, slides) => {
+    const { engine } = await googleDrive(
+      [...TOOLS, "read_presentation"],
+      undefined,
+      slides,
+    );
+    expect(await names(engine)).toEqual(TOOLS);
+  });
+
+  test("slides that answers late is listed once it has, and called where it was listed", async () => {
+    const opened = Promise.withResolvers<null>();
+    const { engine, google, slidesAsked } = await googleDrive(
+      [...TOOLS, "read_presentation"],
+      undefined,
+      () => opened.promise,
+    );
+    expect(engine.getServerCapabilities()?.tools?.listChanged).toBe(true);
+    const changed = Promise.withResolvers<void>();
+    engine.setNotificationHandler(ToolListChangedNotificationSchema, () =>
+      changed.resolve(),
+    );
+    expect(await names(engine)).toEqual(TOOLS);
+    opened.resolve(null);
+    await changed.promise;
+    const before = slidesAsked();
+    expect(await names(engine)).toEqual([...TOOLS, "read_presentation"]);
+    expect(slidesAsked()).toBe(before);
+    await engine.callTool({
+      name: "read_presentation",
+      arguments: { presentationId: "p" },
+    });
+    expect(google.calls().map(({ service }) => service)).toEqual(["slides"]);
   });
 });

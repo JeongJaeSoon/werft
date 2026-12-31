@@ -200,6 +200,9 @@ export function createPostgresPushLooks(
           head: row.ref.slice(BRANCH_REF.length),
           base: found.base,
           created: true,
+          // Whether the call asked not to is not kept: it is what one does.
+          follow: true,
+          turnSequence: row.turnSequence,
         });
         if (!saved.created) return;
         await tell(tx, { sessionId, number: found.number, url: found.url });

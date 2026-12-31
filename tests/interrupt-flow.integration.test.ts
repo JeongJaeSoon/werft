@@ -28,6 +28,7 @@ import {
   WorkerHost,
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
+import { LAST_TURN_STOPPED_LINE } from "../packages/db/src/sessions/cut-off-input.ts";
 import { flowHarness } from "./flow-harness.ts";
 import { until } from "./until.ts";
 
@@ -259,7 +260,7 @@ integration("POST /v1/sessions/{id}/interrupt end to end", () => {
       streamed.indexOf('"phase":"engine_stopped"'),
     );
 
-    // AC5: the input behind it is untouched and runs on the same engine.
+    // AC5: the input behind it runs on the same engine, told of the stop.
     const summary = await loop;
     expect(summary.turns).toEqual([
       { turnId: "1", status: "interrupted", reason: "error_during_execution" },
@@ -267,7 +268,7 @@ integration("POST /v1/sessions/{id}/interrupt end to end", () => {
     ]);
     expect(runtime.inputs.map((input) => input.message)).toEqual([
       "long task",
-      "follow-up",
+      `${LAST_TURN_STOPPED_LINE}\n\nfollow-up`,
     ]);
 
     // AC3: an interrupt for a turn already over is a no-op, settled at once.

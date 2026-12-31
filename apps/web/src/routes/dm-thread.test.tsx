@@ -10,6 +10,7 @@ import { refusalNote } from "@werft-ai/ui/test-support/dom";
 import { dmTalkKo } from "../i18n/dm-talk.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import { apiError, json, memberMe, USER_ID } from "../test-support/fake-api.ts";
+import { wait, watchServer } from "../test-support/fake-watches.ts";
 import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
@@ -129,11 +130,14 @@ function workOf(
     frames = [],
     asks = [],
     over = {},
+    ended = "completed",
   }: {
     turns?: string[];
     frames?: { turn: string; event: string; data: object }[];
     asks?: object[];
     over?: object;
+    /** How its last turn came out. */
+    ended?: string;
   } = {},
 ): Routes {
   const id = sessionOf(one);
@@ -150,7 +154,10 @@ function workOf(
     [`GET /v1/sessions/${id}/turns`]: () =>
       json(200, {
         items: turns
-          .map((text, index) => turnOf(id, String(index + 1), text))
+          .map((text, index) => ({
+            ...turnOf(id, String(index + 1), text),
+            ...(index === turns.length - 1 && { status: ended }),
+          }))
           .reverse(),
         next_cursor: null,
       }),
@@ -238,26 +245,142 @@ const talkFoot = () =>
     return foot;
   });
 
-const TODO = {
-  turn: "1",
-  event: "tool_use",
-  data: {
-    type: "assistant",
-    tool_call: {
-      id: "call-1",
-      name: "TodoWrite",
-      input: {
-        todos: [
-          { content: "로그 읽기", status: "completed" },
-          { content: "시험 고치기", status: "in_progress" },
-          { content: "PR 열기", status: "pending" },
-        ],
+/** The agent's progress note, and that it was taken. */
+const noted = (...states: ["done", "done" | "now", "done" | "left"]) => [
+  {
+    turn: "1",
+    event: "tool_use",
+    data: {
+      type: "assistant",
+      tool_call: {
+        id: "call-1",
+        name: "mcp__werft__update_progress",
+        input: {
+          steps: [
+            { title: "로그 읽기", state: states[0] },
+            { title: "시험 고치기", state: states[1] },
+            { title: "PR 열기", state: states[2] },
+          ],
+        },
       },
     },
   },
-};
+  {
+    turn: "1",
+    event: "tool_result",
+    data: {
+      type: "user",
+      tool_result: { tool_call_id: "call-1", is_error: false, text: "" },
+    },
+  },
+];
+
+const NOTED = noted("done", "now", "left");
 
 describe("열린 스레드", () => {
+  const ALL = noted("done", "done", "done");
+  const STEPS = ["로그 읽기", "시험 고치기", "PR 열기"];
+  test.each([
+    ["모두 끝내고 마치면", "completed", ALL, "3단계를 모두 끝냄", STEPS],
+    [
+      "끝냈다고 적지 않은 단계가 있이 마치면",
+      "completed",
+      NOTED,
+      "끝난 단계",
+      STEPS.slice(0, 1),
+    ],
+    [
+      "사람이 멈추면",
+      "interrupted",
+      NOTED,
+      "3단계 중 1개 끝냄",
+      STEPS.slice(0, 1),
+    ],
+    ["실패하면", "failed", NOTED, "3단계 중 1개 끝냄", STEPS.slice(0, 1)],
+  ])(
+    "일을 %s 끝난 단계만 남는다",
+    async (_name, ended, frames, title, done) => {
+      const work = thread("결제 테스트 고치기");
+      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+        ...server([work]),
+        ...workOf(work, { turns: ["고쳐 주세요"], frames, ended }),
+      });
+      const side = await besideTalk();
+      const line = await within(side).findByRole("button", { name: title });
+      fireEvent.click(line);
+      const list = within(side).getByRole("list", { name: "끝난 단계" });
+      expect(
+        within(list)
+          .getAllByRole("listitem")
+          .map((step) => step.textContent),
+      ).toEqual(done);
+      expect(
+        within(side).queryByRole("list", { name: "남은 단계" }),
+      ).toBeNull();
+    },
+  );
+
+  test.each([
+    ["승인", { status: "needs_input", awaiting: ["permission"] }, {}],
+    ["이어 갈지 정하기", { admission_state: "recovery_required" }, {}],
+    ["PR 검사", {}, { "GET /v1/watches": watchServer([wait()]) }],
+  ])("%s를 기다리는 일은 끝난 것이 아니다", async (_name, over, watches) => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, { turns: ["고쳐 주세요"], frames: NOTED, over }),
+      ...watches,
+    });
+    const side = await besideTalk();
+    await within(side).findByRole("list", { name: "남은 단계" });
+    within(side).getByRole("button", { name: "끝난 단계 1개" });
+  });
+
+  test("턴이 끝나도 배경 작업이 돌면 하고 있는 단계가 그대로 보인다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        frames: NOTED,
+        over: { background_work: { turn_id: "1", stopping: false } },
+      }),
+    });
+    const side = await besideTalk();
+    const left = await within(side).findByRole("list", { name: "남은 단계" });
+    const now = within(left).getByText("시험 고치기").closest("li");
+    expect(now?.getAttribute("aria-current")).toBe("step");
+    expect(
+      now?.querySelector("[data-slot=status-dot]")?.getAttribute("data-status"),
+    ).toBe("run");
+    within(side).getByRole("button", { name: "끝난 단계 1개" });
+  });
+
+  test.each([
+    ["모두 끝낸", "completed", ALL, "3단계를 모두 끝냄"],
+    ["끝냈다고 적지 않은 단계가 있는", "completed", NOTED, "끝난 단계"],
+    ["멈춘", "interrupted", NOTED, "3단계 중 1개 끝냄"],
+  ])(
+    "%s 일의 세션이 종료되어도 끝난 단계의 말은 같다",
+    async (_name, ended, frames, title) => {
+      const work = thread("결제 테스트 고치기");
+      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+        ...server([work]),
+        ...workOf(work, {
+          turns: ["고쳐 주세요"],
+          frames,
+          ended,
+          over: { status: "stopped", admission_state: "closed" },
+        }),
+      });
+      const side = await besideTalk();
+      await within(side).findByRole("button", { name: title });
+      expect(
+        within(side).queryByRole("list", { name: "남은 단계" }),
+      ).toBeNull();
+    },
+  );
+
   test("하고 있는 단계, 대화에서 전달된 말, 옮겨진 말, 되돌리라고 전한 줄을 보인다", async () => {
     const [passed, moved] = [
       from(2),
@@ -278,7 +401,8 @@ describe("열린 스레드", () => {
           "<undo the message>",
           "스레드에서 쓴 말",
         ],
-        frames: [TODO],
+        frames: NOTED,
+        over: { status: "running" },
       }),
     });
     const side = await besideTalk();

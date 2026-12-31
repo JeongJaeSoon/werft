@@ -17,6 +17,7 @@ import {
   judgmentCallOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -158,14 +159,16 @@ integration("an agent's judgment model on PostgreSQL", () => {
   }
 
   const service = (): AgentService =>
-    createAgentService({
-      authorization: createAuthorizationPolicy({
-        identity: createDatabaseIdentityReader(db),
+    savesWhatItSees(
+      createAgentService({
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+        }),
+        store: createPostgresAgentStore(db),
+        catalog: catalogOf(ALL),
+        runtimes: TEST_RUNTIMES,
       }),
-      store: createPostgresAgentStore(db),
-      catalog: catalogOf(ALL),
-      runtimes: TEST_RUNTIMES,
-    });
+    );
 
   async function conversationOf(agentId: string) {
     const conversationId = conversationIdSchema.parse(randomUUID());

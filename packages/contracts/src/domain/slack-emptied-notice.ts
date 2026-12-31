@@ -277,6 +277,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineRunInterrupted: "routineRunStopped",
     routineRunTokenMax: "routineRunStopped",
     routineServerDown: "routineRunSkipped",
+    routineDraftsDeleted: "own",
     routineBudgetShort: "routineRunSkipped",
     routineBudgetShortOnce: "routineRunSkipped",
     "routine.digest": "gone",
@@ -289,6 +290,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
 
     "wait.held": "stopped",
     "wait.refused": "stopped",
+    "wait.fixes_stopped": "stopped",
     "wait.resumed": "gone",
     "wait.expired": "waitOver",
     "wait.ended": "waitOver",

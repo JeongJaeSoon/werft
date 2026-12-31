@@ -315,7 +315,7 @@ export function createWorkReadStoreWith(
       const { askers, outside } = await turnAskersOf(db, {
         sessionId,
         sequence: turn.sequence,
-        prepended: null,
+        prepended: [],
       });
       return {
         workspaceId,

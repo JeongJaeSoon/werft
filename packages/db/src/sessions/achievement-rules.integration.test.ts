@@ -217,6 +217,7 @@ integration("achievement rules on PostgreSQL", () => {
       actor: owner,
       receiptId: editReceipt,
       familyId: created.rule.family_id,
+      expectedVersion: 1,
       rule: ruleOf(delivery.id, report.id, { title: "Merged PR (main)" }),
     });
     if (edited.outcome !== "created") throw new Error(edited.outcome);
@@ -284,6 +285,7 @@ integration("achievement rules on PostgreSQL", () => {
         await store().createRuleVersion({
           ...write(owner),
           familyId: second.family_id,
+          expectedVersion: 1,
           rule: ruleOf(delivery.id, report.id),
         })
       ).outcome,
@@ -300,6 +302,7 @@ integration("achievement rules on PostgreSQL", () => {
     const moved = await store().createRuleVersion({
       ...write(owner),
       familyId: second.family_id,
+      expectedVersion: 1,
       rule: ruleOf(delivery.id, report.id),
     });
     expect(moved.outcome).toBe("created");
@@ -385,6 +388,7 @@ integration("achievement rules on PostgreSQL", () => {
     const edited = await store().createRuleVersion({
       ...write(owner),
       familyId: first.family_id,
+      expectedVersion: 1,
       rule: ruleOf(delivery.id, report.id, { judge: "always" }),
     });
     if (edited.outcome !== "created") throw new Error(edited.outcome);
@@ -569,7 +573,7 @@ integration("achievement rules on PostgreSQL", () => {
     });
     const receiptId = randomUUID();
     expect(
-      await store().setJudge({ actor: owner, receiptId, settings }),
+      await store().setJudge({ actor: owner, receiptId, change: settings }),
     ).toEqual({ outcome: "set", settings });
     expect(await store().getJudge(workspaceId)).toEqual(settings);
     const [row] = await db
@@ -581,7 +585,12 @@ integration("achievement rules on PostgreSQL", () => {
       {
         id: receiptId,
         operation: "set_achievement_judge",
-        result: { achievement_judge: settings },
+        result: {
+          every_n_turns_before: null,
+          every_n_turns_after: 10,
+          transcript_before: "recent",
+          transcript_after: "none",
+        },
       },
     ]);
     expect(await store().getJudge(randomUUID())).toBeNull();
@@ -600,7 +609,11 @@ integration("achievement rules on PostgreSQL", () => {
       achievementJudgeSettingsSchema.parse({ threshold: 0.5 }),
     );
     const settings = achievementJudgeSettingsSchema.parse({ threshold: 0.7 });
-    await store().setJudge({ actor: owner, receiptId: randomUUID(), settings });
+    await store().setJudge({
+      actor: owner,
+      receiptId: randomUUID(),
+      change: settings,
+    });
     const [row] = await db
       .select({ settings: workspaces.settings })
       .from(workspaces)

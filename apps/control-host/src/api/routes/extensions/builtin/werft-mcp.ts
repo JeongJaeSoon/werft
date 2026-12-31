@@ -3,14 +3,18 @@ import {
   type AuthorizationPolicy,
   type CodeChannelAsker,
   codeChannelPart,
+  type DocumentPlaceReader,
   docsPart,
+  documentPlacePart,
   type FileSender,
   guidePart,
   type LookAroundChangeReader,
   type LookAroundProposalStore,
   type LookAroundTargetReader,
   lookAroundPart,
+  type OwnRoutines,
   ownAccountPart,
+  ownRoutinesPart,
   type ProgressNoteStore,
   progressPart,
   type RepositoryCommandStore,
@@ -29,9 +33,11 @@ import {
   type WaitEndText,
   type WaitGitHubReader,
   type WaitTimeText,
+  type WebPageReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
   waitPart,
+  webReadPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
 
@@ -44,6 +50,7 @@ export type WerftMcpPartDeps = {
   /** Absent where the install keeps no copies of a session's files. */
   fileSender?: FileSender;
   threadFiles?: ThreadFileLister;
+  documentPlaces: DocumentPlaceReader;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -59,6 +66,8 @@ export type WerftMcpPartDeps = {
   waits?: typeof WAITS;
   accountNeeds: AccountNeedStore;
   threadPosts: ThreadPostStore;
+  webPages: WebPageReader;
+  ownRoutines: OwnRoutines;
   /** What Slack says of a channel before a post goes there. */
   channels: ThreadPostChannels;
   /** Where the screens an error names are; null when no console is known. */
@@ -95,6 +104,8 @@ export function werftMcpParts(
       ? []
       : [threadFilesPart(deps.threadFiles)]),
     ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
+    // Whether a new spreadsheet or slides are such a file or Google's.
+    documentPlacePart(deps.documentPlaces),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({
@@ -124,5 +135,9 @@ export function werftMcpParts(
 
     // Posts of a personal session to the thread it is attached to.
     threadPostPart({ posts: deps.threadPosts, channels: deps.channels }),
+
+    // The web and its person's routines, for the assistant alone.
+    webReadPart(deps.webPages),
+    ownRoutinesPart(deps.ownRoutines),
   ];
 }

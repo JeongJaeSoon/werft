@@ -90,6 +90,8 @@ export type WorkspaceMcpCallableTools = {
   toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** Of the same, the ones the server does not list to this connection now. */
   unlisted?: readonly string[] | undefined;
+  /** Of `tools`, the ones the server marked read-only. */
+  reads?: readonly string[] | undefined;
 };
 
 /**
@@ -101,6 +103,8 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   workspaceId: string;
   agentId: string;
   releaseId: string;
+  /** The session is a person's with the assistant. */
+  ofAssistant?: boolean;
   /** The snapshot's server by the route's name. */
   serverId: string;
   /**
@@ -221,6 +225,16 @@ export type WorkspaceMcpServerRefusalRecord = RoutineRefusalRecord<{
   reason: "mcp_server_unauthorized" | "mcp_server_forbidden";
 }>;
 
+/** A call that goes only on its person's allow for this very call. */
+export type AllowedWrite = {
+  /** The tool as a request about it names it. */
+  tool: string;
+  /** `approvalInputHash` of the tool and what goes out; null when untold. */
+  inputHash: string | null;
+  /** The egress proxy's exchange that asks; absent for a call made here. */
+  exchangeId?: string | undefined;
+};
+
 /**
  * A tool call forwarded to a workspace server, under the connection whose
  * credential it carries. Whether the server ran it is not seen.
@@ -231,6 +245,8 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
+  /** Set on the assistant's call of a tool not marked read-only. */
+  write?: AllowedWrite;
   result: {
     attempt_id: string;
     agent_id: string;
@@ -252,6 +268,11 @@ export type WorkspaceMcpCallRecord = {
 };
 
 /** The reads behind a workspace server's grant, and its receipts. */
+/** The workspace servers a session started with, by name and address. */
+export interface SessionMcpServersReader {
+  sessionServers(sessionId: string): Promise<{ name: string; url: string }[]>;
+}
+
 export interface WorkspaceMcpEgressStore {
   /**
    * Null when the session's snapshot names no workspace server called
@@ -287,7 +308,8 @@ export interface WorkspaceMcpEgressStore {
    * session and attempt row locks a fence takes, and while the connection is
    * still active at the generation named. Nothing is written otherwise:
    * `fenced` when the attempt was fenced out, `reconnected` when the
-   * connection moved.
+   * connection moved, and `not_allowed` when the call's `write` has no allow
+   * of its person's left, which a recorded one uses up.
    */
   recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
 }
@@ -307,4 +329,8 @@ export interface McpConfirmStore {
   spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
 }
 
-export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";
+export type WorkspaceMcpCallOutcome =
+  | "recorded"
+  | "fenced"
+  | "reconnected"
+  | "not_allowed";

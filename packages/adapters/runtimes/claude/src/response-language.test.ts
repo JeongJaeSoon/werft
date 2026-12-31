@@ -84,14 +84,14 @@ describe("the answer language", () => {
     expect(engineSettings()).not.toHaveProperty("language");
   });
 
-  const PIECE = "write that piece in the language they asked for";
+  const PIECE = "is written in the language they asked for";
   test.each([
     [{ responseLanguage: "ko" }, ["set to Korean", "even when your instr"]],
     [{ responseLanguage: "en" }, ["set to English", "even when your instr"]],
     [{ responseLanguage: "ja" }, ["set to Japanese", "even when your instr"]],
     [
       { followUserLanguage: true },
-      ["When your instructions as this agent say", "the person's own last"],
+      ["When your instructions as this agent name", "the person's own last"],
     ],
   ] as const)(
     "%o is said in the system prompt, in the order that decides it",

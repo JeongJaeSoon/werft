@@ -18,6 +18,7 @@ import {
 } from "./direct-messages.ts";
 import { FILES_WITHHELD_VALUES } from "./output.ts";
 import {
+  sessionDetailSchema,
   sessionSummarySchema,
   TERMINAL_TURN_STATUS_VALUES,
 } from "./session.ts";
@@ -63,6 +64,18 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       files_withheld: z.enum(FILES_WITHHELD_VALUES).optional(),
       /** Not posted to Slack, as a day had passed since it was given. */
       slack_late: z.literal(true).optional(),
+    })
+    .strict(),
+  /** A run of the person's own routine with the assistant began this thread. */
+  z
+    .object({
+      kind: z.literal("routine"),
+      id: z.guid(),
+      topic_id: conversationTopicIdSchema,
+      session_id: sessionIdSchema,
+      sent_at: timestampSchema,
+      /** Null once the routine is deleted. */
+      name: z.string().nullable(),
     })
     .strict(),
   /** What a thread's work asked the person for, answering such a message. */
@@ -140,7 +153,12 @@ export const dmThreadSchema = dmTopicItemSchema
         closed_unfinished: true,
       })
       .required()
-      .extend({ awaiting: sessionSummarySchema.shape.awaiting.unwrap() })
+      .extend({
+        awaiting: sessionSummarySchema.shape.awaiting.unwrap(),
+        state: sessionSummarySchema.shape.state,
+        /** As the session's detail has it. */
+        background_work: sessionDetailSchema.shape.background_work,
+      })
       .strict()
       .nullable(),
     /**

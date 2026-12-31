@@ -32,7 +32,6 @@ import {
   asc,
   desc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
@@ -41,12 +40,12 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import {
   actorStillMember,
   agentUsable,
   callerHoldsRight,
   holdsRight,
+  insertAgentUsage,
   insideAgent,
   lockAgentKeyIssue,
   lockedRole,
@@ -86,7 +85,6 @@ import {
   agentGitHubSettings,
   agentReleases,
   agents,
-  agentUsage,
   agentVersions,
   apiKeys,
   extensionAttachments,
@@ -105,6 +103,9 @@ import {
   draftOf,
   emergencyStopperName,
   managingTeamName,
+  notAssistant,
+  storedAgentOf,
+  visibleTo,
 } from "./agent-row.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import {
@@ -118,44 +119,10 @@ import {
   type ReleaseRow,
 } from "./live-columns.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
-import { findRelease } from "./release-reads.ts";
+import { findRelease, releaseSuperseded } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
 type VersionRow = typeof agentVersions.$inferSelect;
-
-const newer = alias(agentReleases, "newer");
-
-/** A release of the agent made after this one has been activated. */
-export async function releaseSuperseded(
-  db: Database,
-  agentId: string,
-  releaseId: string,
-  workspaceId?: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: newer.id })
-    .from(newer)
-    .innerJoin(agents, eq(agents.id, newer.agentId))
-    .innerJoin(
-      agentReleases,
-      and(
-        eq(agentReleases.agentId, newer.agentId),
-        eq(agentReleases.id, releaseId),
-      ),
-    )
-    .where(
-      and(
-        eq(newer.agentId, agentId),
-        workspaceId === undefined
-          ? undefined
-          : eq(agents.workspaceId, workspaceId),
-        isNotNull(newer.approvedAt),
-        gt(newer.createdAt, agentReleases.createdAt),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
 
 function versionOf(row: VersionRow): AgentVersion {
   return {
@@ -314,7 +281,7 @@ async function detailOf(
   const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
   const releases = read.filter(readable);
   return {
-    agent: agentOf(
+    agent: storedAgentOf(
       agent,
       row.teamName,
       row.ownerless,
@@ -482,16 +449,6 @@ export async function lockAgentToChange(
   return { agent };
 }
 
-// Only the agents the reader is inside are in their list or counts, and of
-// those not a private one they may not use: the same predicate the start
-// decision and /v1/usable-agents read.
-function visibleTo(db: Database, workspaceId: string, userId: string) {
-  return and(
-    insideAgent(db, workspaceId, userId, agents.id),
-    agentUsable(db, workspaceId, { userId, keyAgentId: null }, agents.id),
-  );
-}
-
 /** `later` is left out only where no agent is deleted. */
 export function createPostgresAgentStore(
   db: Database,
@@ -602,6 +559,7 @@ export function createPostgresAgentStore(
         .where(
           and(
             eq(agents.workspaceId, workspaceId),
+            notAssistant,
             eq(agents.status, "active"),
             isNotNull(agents.activeReleaseId),
             keyAgentId === null ? undefined : eq(agents.id, keyAgentId),
@@ -798,7 +756,7 @@ export function createPostgresAgentStore(
           createdBy: input.createdBy,
         });
         // Every agent starts usable by the whole workspace.
-        await tx.insert(agentUsage).values({
+        await insertAgentUsage(tx, {
           agentId,
           workspaceId: input.workspaceId,
           updatedBy: input.createdBy,
@@ -838,9 +796,9 @@ export function createPostgresAgentStore(
         const locked = await lockAgentToChange(tx, input, input.agentId);
         if ("outcome" in locked) return locked;
         const { agent } = locked;
-        // Before any write: a request that left values out was built from an
-        // agent that has since moved.
-        const basedOn = input.behavior?.basedOn;
+        // Before any write: the request was built from an agent that has since
+        // moved.
+        const { basedOn } = input;
         if (
           basedOn !== undefined &&
           (agent.behaviorRevision !== basedOn.behaviorRevision ||
@@ -1029,6 +987,14 @@ export function createPostgresAgentStore(
               versionId: stored.id,
               behaviorRevision: taken.revision,
             };
+          } else {
+            // With no connection to run on nothing is released, but the save
+            // takes a revision all the same: one based on what was read
+            // before it is stale.
+            await tx
+              .update(agents)
+              .set({ behaviorRevision: sql`${agents.behaviorRevision} + 1` })
+              .where(eq(agents.id, agent.id));
           }
         }
         if (changed) {

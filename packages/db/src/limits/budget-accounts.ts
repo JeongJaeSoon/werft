@@ -219,6 +219,9 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
+/** An agent's limit as a store that turns one on saves it. */
+export const savedBudget = { stored: toStoredCost, save: saveBudgetLimit };
+
 function ownerColumns(owner: BudgetOwner): {
   ownerKind: BudgetAccountKind;
   ownerId: string;
@@ -322,7 +325,7 @@ async function replayOf(
     : { outcome: "conflict" };
 }
 
-/** What an account's reservations of unknown end hold (budget_reservations_unknown_idx). */
+/** What an account's reservations of unknown end hold (budget_reservations_unknown_at_idx). */
 async function unknownHeldIn(
   tx: Database,
   accountId: BudgetAccountId | null,

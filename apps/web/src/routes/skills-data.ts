@@ -1,8 +1,12 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  type components,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   AgentSkillList,
-  PutSkillAttachmentRequest,
   Skill,
   SkillCheckRule,
   SkillList,
@@ -131,6 +135,8 @@ export const MODE_LABEL = {
   forbidden: "skills.mode.forbidden",
 } as const satisfies Record<string, MessageKey>;
 
+export type PutSkillAttachmentRequest =
+  components["schemas"]["PutSkillAttachmentRequest"];
 export type AttachMode = PutSkillAttachmentRequest["mode"];
 export const MODES = ["required", "forbidden"] as const satisfies AttachMode[];
 
@@ -218,6 +224,7 @@ const REFUSALS = {
   not_approved: "skills.refused.not_approved",
   version_not_approved: "skills.refused.version_not_approved",
   outranked: "skills.refused.outranked",
+  settings_changed: "skills.refused.settings_changed",
   baseline_changed: "skills.repos.approval.refusal.baseline_changed",
   not_latest: "skills.repos.approval.refusal.not_latest",
   repository_changed: "skills.repos.approval.refusal.repository_changed",

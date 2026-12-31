@@ -275,6 +275,7 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   toolList: null,
   toolsUnread: null,
   account: null,
+  defaultFolder: null,
 };
 
 /**
@@ -574,6 +575,21 @@ export function memoryWorkspaceMcpStore(
         account: { email: input.key.email, service: true },
       };
       return { outcome: "saved", record: copy(stored), revocation };
+    },
+    async setDefaultFolder(input) {
+      workspaceOnly(input.subject);
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const { connection } = stored.record;
+      if (connection.generation !== input.generation) {
+        return { outcome: "reconnected" };
+      }
+      if ((connection.defaultFolder?.id ?? null) !== input.expectedId) {
+        return { outcome: "stale" };
+      }
+      connection.defaultFolder = input.folder;
+      return { outcome: "saved", receiptId: crypto.randomUUID() };
     },
     async saveIcon(workspaceId, serverId, icon) {
       const stored = held(workspaceId, serverId);

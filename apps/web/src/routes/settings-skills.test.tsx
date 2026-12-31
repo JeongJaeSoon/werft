@@ -368,8 +368,101 @@ describe("스킬 상세", () => {
     expect(within(section).queryByRole("button", { name: "빼기" })).toBe(null);
     const writes = api.calls.filter((call) => call.method !== "GET");
     expect(writes.map((call) => [call.method, call.body])).toEqual([
-      ["PUT", { version_id: versionId(1), mode: "required" }],
+      [
+        "PUT",
+        {
+          version_id: versionId(1),
+          mode: "required",
+          expected_attachment: {
+            version_id: versionId(1),
+            follows: false,
+            mode: "required",
+          },
+        },
+      ],
       ["DELETE", null],
+    ]);
+  });
+
+  test("[보안] 화면을 연 뒤 다른 곳에서 바꾼 지정 위에는 저장하지 않고 알리고, 불러온 뒤에 고른 것을 저장한다", async () => {
+    const at = (n: number) => ({
+      version_id: versionId(n),
+      follows: false,
+      mode: "required" as const,
+    });
+    let attachment = at(1);
+    const { api, services } = renderAt(
+      "/settings/workspace/skills/release-notes",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        [SKILLS]: () =>
+          json(200, {
+            items: [
+              skill({
+                versions: [version(1), version(2)],
+                workspace_attachment: attachment,
+              }),
+            ],
+          }),
+        "PUT /v1/workspace/skills/release-notes/attachment": async (
+          request: Request,
+        ) => {
+          const { expected_attachment: read } = (await request.json()) as {
+            expected_attachment: { version_id: string };
+          };
+          return read.version_id === attachment.version_id
+            ? json(200, {
+                name: "release-notes",
+                scope: "workspace",
+                agent_id: null,
+                attachment: { ...attachment, mode: "forbidden" },
+                receipt_id: RECEIPT_ID,
+              })
+            : apiError(409, "REVISION_CONFLICT", "changed", false, {
+                reason_code: "settings_changed",
+              });
+        },
+      },
+    );
+    const user = await setupUser();
+    const section = (
+      await screen.findByRole("heading", { name: "워크스페이스 지정" })
+    ).closest("section") as HTMLElement;
+    const mode = within(section).getByLabelText("모드", { selector: "select" });
+    await user.selectOptions(mode, "forbidden");
+    attachment = at(2);
+    await act(() => services.queryClient.refetchQueries());
+    const save = () => within(section).getByRole("button", { name: "지정" });
+    await user.click(save());
+    await within(section).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await user.click(
+      within(section).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(section).queryAllByText(
+          "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+        ),
+      ).toHaveLength(0),
+    );
+    expect(mode).toHaveProperty("value", "forbidden");
+    await user.click(save());
+    await screen.findByText("release-notes 스킬을 지정했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PUT")
+        .map((call) => call.body),
+    ).toEqual([
+      {
+        version_id: versionId(1),
+        mode: "forbidden",
+        expected_attachment: at(1),
+      },
+      {
+        version_id: versionId(1),
+        mode: "forbidden",
+        expected_attachment: at(2),
+      },
     ]);
   });
 
@@ -415,6 +508,11 @@ describe("스킬 상세", () => {
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       follow: true,
       mode: "required",
+      expected_attachment: {
+        version_id: versionId(1),
+        follows: true,
+        mode: "required",
+      },
     });
   });
 
@@ -970,6 +1068,7 @@ describe("에이전트의 스킬 쪽의 스킬 추가", () => {
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
       mode: "required",
+      expected_attachment: null,
     });
   });
 
@@ -1117,6 +1216,7 @@ describe("에이전트의 스킬 쪽의 스킬 추가", () => {
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
       mode: "required",
+      expected_attachment: null,
     });
     await waitFor(() =>
       expect(within(table).getAllByRole("row")).toHaveLength(3),

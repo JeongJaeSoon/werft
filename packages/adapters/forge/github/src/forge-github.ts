@@ -42,6 +42,7 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
@@ -59,6 +60,7 @@ import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
+import { REQUEST_TIMEOUT_MS, sendOnce, sendTimed } from "./timed-send.ts";
 
 export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 
@@ -66,7 +68,6 @@ export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 const GITHUB_MAX_BODY_LENGTH = 65_536;
 export const RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_MAX_WAIT_SECONDS = 60;
-const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_COMMENT_PAGES = 10;
 const COMMENTS_PER_PAGE = 100;
 
@@ -112,15 +113,6 @@ function clientsByBase(
     return client;
   };
 }
-
-/** One request, given `REQUEST_TIMEOUT_MS` from when it is sent. */
-const sendTimed =
-  (send: typeof fetch | undefined) => (url: string, init: RequestInit) =>
-    (send ?? fetch)(url, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
 
 function clientOf(
   apiBase: string,
@@ -217,15 +209,9 @@ export function createGitHubConnection(
     baseUrl: apiBase,
     userAgent: "Werft",
     log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: {
-      fetch: (url: string, init: RequestInit) =>
-        (options.fetch ?? fetch)(url, {
-          ...init,
-          redirect: init.redirect ?? "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-    },
+    request: { fetch: sendOnce(options.fetch) },
   });
+  const keptReads = keptReadsOf(client, once, options.fetch);
   const { issue, findInstallation, granted } = issuer(
     client,
     credentials,
@@ -307,6 +293,7 @@ export function createGitHubConnection(
     const failed = (what: string, error: unknown) =>
       onceFailure(logger, what, error);
     const reads = { once, failed, apiBase, target, headers };
+    const { again, unchangedReads } = keptReads();
     async function findPullRequestForBranch(
       branch: string,
     ): Promise<ForgePullRequest | null> {
@@ -453,9 +440,10 @@ export function createGitHubConnection(
           throw answeredFailure(logger, "pull request create", error, true);
         }
       },
+      unchangedReads,
       async getPullRequest(number) {
         try {
-          const { data, headers: answered } = await once.request(
+          const { data, headers: answered } = await again.once.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
             { ...target, pull_number: number, headers },
           );
@@ -699,6 +687,7 @@ export function createGitHubConnection(
       ...ciReadsOf({
         ...reads,
         client,
+        again,
         quiet,
         send: options.fetch ?? fetch,
         timeoutMs: REQUEST_TIMEOUT_MS,
@@ -1055,6 +1044,7 @@ export function createGitHubAppDirectory(
           name: data.name,
           htmlUrl: data.html_url,
           permissions: permissionsOf(data.permissions),
+          events: Array.isArray(data.events) ? data.events : null,
           owner: ownerOf(data.owner),
           clientId:
             typeof data.client_id === "string" && data.client_id !== ""

@@ -360,7 +360,6 @@ describe("who each settings screen opens for", () => {
     missing("/audit-log"),
     missing("/package-security"),
     missing("/agents/ownerless"),
-    missing("/sessions/cleanups"),
     missing("/sessions/hidden"),
     everyone("/achievements/rules"),
     everyone("/account"),
@@ -412,7 +411,8 @@ const MOVED = [
   [`${SETTINGS}/achievement-rules`, "/achievements/rules", ""],
   [`${SETTINGS}/audit-log`, "/audit-log", ""],
   [`${SETTINGS}/ownerless-agents`, "/agents/ownerless", ""],
-  [`${SETTINGS}/session-cleanups`, "/sessions/cleanups", ""],
+  [`${SETTINGS}/session-cleanups`, "/sessions/hidden", ""],
+  ["/sessions/cleanups", "/sessions/hidden", ""],
 ] as const;
 
 describe("the addresses screens had before", () => {

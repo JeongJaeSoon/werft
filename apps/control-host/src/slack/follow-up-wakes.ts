@@ -218,6 +218,7 @@ export function createThreadWakes(
               followUp.askedBy.kind === "user",
             ),
           ],
+          ...(issued.place === "channel" ? { reply_calls_asker: true } : {}),
           ...tools,
         },
         {

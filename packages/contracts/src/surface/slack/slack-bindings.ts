@@ -28,8 +28,9 @@ export const SLACK_BINDING_MODE_VALUES = ["off", "on"] as const;
 export const slackBindingModeSchema = z.enum(SLACK_BINDING_MODE_VALUES);
 
 /**
- * Replaces the binding for one channel, or the install's DM binding, whole:
- * a missing `ceiling` is the default one. A missing `listen`,
+ * Makes the binding of one channel, or replaces the one of
+ * `expected_revision`, or the install's DM binding, whole: a missing
+ * `ceiling` is the default one. A missing `listen`,
  * `m1_judgments_per_hour` or `report_mode` keeps the channel's, or is
  * `free`, 12 or none picked for a new one; a null `report_mode` picks none
  * (`defaultReportMode`). `home: true` moves the agent's
@@ -40,6 +41,11 @@ export const putSlackBindingRequestSchema = z
   .object({
     channel_id: slackChannelIdSchema.nullable(),
     channel_kind: surfaceChannelKindSchema.optional(),
+    /**
+     * The `revision` of the binding this was decided on. Left out, no binding
+     * was seen, and a save that would change one is refused.
+     */
+    expected_revision: z.number().int().positive().optional(),
     mode: slackBindingModeSchema,
     listen: bindingListenSchema.optional(),
     m1_judgments_per_hour: m1JudgmentsPerHourSchema.optional(),

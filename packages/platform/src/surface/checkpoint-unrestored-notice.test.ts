@@ -48,9 +48,9 @@ test("says what a merge onto a replaced base left, only the counts there are, in
 });
 
 test("says the repository refused and how to go on, in each language", () => {
-  expect(remoteBaseRefusedNoticeText("ko")).toContain("'되살리기 다시 시도'");
-  expect(remoteBaseRefusedNoticeText("ja")).toContain("「復元を再試行」");
-  expect(remoteBaseRefusedNoticeText(null)).toContain("Retry the restore");
+  expect(remoteBaseRefusedNoticeText("ko")).toContain("'다시 열기'");
+  expect(remoteBaseRefusedNoticeText("ja")).toContain("「もう一度開く」");
+  expect(remoteBaseRefusedNoticeText(null)).toContain('"Open again"');
   for (const locale of ["ko", "ja", "en"] as const) {
     expect(remoteBaseRefusedNoticeText(locale, "docs")).toContain("`docs`");
   }

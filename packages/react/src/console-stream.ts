@@ -14,6 +14,7 @@ import {
   meQuery,
   pendingRequestsQuery,
   scopedKey,
+  sessionListStatesOf,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -31,7 +32,12 @@ export const CONSOLE_ALIGN_MS = 15_000;
 /** While the stream is open, what it may have missed is read this often. */
 export const CONSOLE_COVER_MS = 60_000;
 
-type Listed = { id: string; status: string };
+type Listed = {
+  id: string;
+  status: string;
+  state?: string | undefined;
+  state_reason?: string | null | undefined;
+};
 type Page = { items: Listed[] };
 type Pages = { pages: Page[] };
 type Request = { request_id: string };
@@ -106,6 +112,19 @@ export function dropEndedFrame(
   queryClient.removeQueries(consoleFrameFilter(client, sessionId));
 }
 
+/** `session` as the frame says it stands; itself where that is no change. */
+function standsAt(session: Listed, change: ConsoleSessionChange): Listed {
+  const state = change.state ?? session.state;
+  if (session.status === change.status && session.state === state)
+    return session;
+  return {
+    ...session,
+    status: change.status,
+    // Why it is at a new state is the next read's to say.
+    ...(session.state === state ? {} : { state, state_reason: null }),
+  };
+}
+
 /**
  * Draws `changes` into what the cache holds before any read: each session
  * listed or opened takes its new status, a list filtered on a status drops
@@ -121,16 +140,22 @@ export function applyConsoleChanges(
   const byId = new Map(changes.map((change) => [change.session_id, change]));
   // The same object comes back when nothing changed, so a frame about other
   // sessions leaves a cache entry, and its dataUpdatedAt, alone.
-  const page = (data: Page, filter: string | undefined): Page => {
+  const page = (
+    data: Page,
+    filter: string | undefined,
+    states: readonly string[] | undefined,
+  ): Page => {
     let changed = false;
     const items = data.items.flatMap((item) => {
       const change = byId.get(item.id);
-      if (change === undefined || change.status === item.status) return [item];
+      const next = change && standsAt(item, change);
+      if (change === undefined || next === item) return [item];
       changed = true;
+      if (states && change.state && !states.includes(change.state)) return [];
       // Only a row its own status put in the list leaves on a new one: a
       // tab such as cut_off filters on more than the status it shows.
-      if (item.status === filter) return [];
-      return [{ ...item, status: change.status }];
+      if (item.status === filter && change.status !== filter) return [];
+      return [next ?? item];
     });
     return changed ? { ...data, items } : data;
   };
@@ -147,9 +172,10 @@ export function applyConsoleChanges(
   };
   draw(sessionListsFilter(client), (data, query) => {
     const filter = sessionListStatusOf(query);
-    if (isPage(data)) return page(data, filter);
+    const states = sessionListStatesOf(query);
+    if (isPage(data)) return page(data, filter, states);
     if (!isPages(data)) return data;
-    const pages = data.pages.map((each) => page(each, filter));
+    const pages = data.pages.map((each) => page(each, filter, states));
     return pages.some((each, at) => each !== data.pages[at])
       ? { ...data, pages }
       : data;
@@ -170,14 +196,8 @@ export function applyConsoleChanges(
     );
     dropEndedFrame(queryClient, client, change.session_id);
     const open = new Set(change.open_request_ids);
-    draw(
-      { ...sessionQuery(client, change.session_id), exact: true },
-      (data) => {
-        const session = data as Listed;
-        return session.status === change.status
-          ? session
-          : { ...session, status: change.status };
-      },
+    draw({ ...sessionQuery(client, change.session_id), exact: true }, (data) =>
+      standsAt(data as Listed, change),
     );
     draw(pendingRequestsQuery(client, change.session_id), (data) => {
       const requests = data as { items: Request[] };

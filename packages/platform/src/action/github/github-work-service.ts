@@ -31,6 +31,11 @@ import {
   githubRefusalCode,
   leftUnanswered,
 } from "../../github/ports/github-gate.ts";
+import {
+  type AgentLineOf,
+  withAgentLine,
+  withoutAgentLine,
+} from "../change-request/agent-line.ts";
 import { readMergeStanding } from "../change-request/merge-standing.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
@@ -117,8 +122,10 @@ export function createGitHubWorkService(deps: {
   /** Redacts one line of a review body, as for a pull request body. */
   redact: (line: string) => string;
   checkText: WrittenTextCheck;
+  /** The first line of a review. */
+  lineOf: AgentLineOf;
 }) {
-  const { authorization, gate, store, redact, checkText } = deps;
+  const { authorization, gate, store, redact, checkText, lineOf } = deps;
 
   async function granted(
     actor: PushActor,
@@ -584,13 +591,20 @@ export function createGitHubWorkService(deps: {
             },
           );
         }
+        const line = await lineOf(grant.context);
+        const text = withAgentLine(
+          line,
+          cleanBody(
+            withoutAgentLine(body.body ?? ""),
+            grant.api.maxBodyLength - withAgentLine(line, " ").length,
+            redact,
+          ),
+        );
         review = await grant.api.submitReview({
           number,
           commitId: body.commit_id,
           event: body.event,
-          ...(body.body === undefined
-            ? {}
-            : { body: cleanBody(body.body, grant.api.maxBodyLength, redact) }),
+          ...(text === "" ? {} : { body: text }),
         });
       } catch (error) {
         if (error instanceof GitHubGateError) throw refusedByGate(error);

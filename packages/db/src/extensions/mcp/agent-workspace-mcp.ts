@@ -9,6 +9,7 @@ import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   blockedWorkspaceMcpTools,
+  changedList,
   chooseMcpAccount,
   type McpAccountPlace,
   mcpToolsOffFor,
@@ -177,6 +178,12 @@ export type SessionMcpTurn = {
   ): Promise<readonly string[]>;
 };
 
+type ServerOn = Awaited<ReturnType<typeof serversOnFor>>[number];
+
+/** The assistant never uses the company's account, only its person's own. */
+const ownOnly = (row: Pick<ServerOn, "agentKind" | "authKind">) =>
+  row.agentKind === "assistant" && row.authKind !== "none";
+
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
  * them (`chooseMcpAccount`), without those no account is there for. Of these,
@@ -186,7 +193,7 @@ export type SessionMcpTurn = {
 async function listedToAccounts(
   db: Database,
   agent: OfAgent,
-  rows: readonly RideRow[],
+  rows: readonly ServerOn[],
   turn: SessionMcpTurn,
 ): Promise<{
   listed: RideRow[];
@@ -250,7 +257,7 @@ async function listedToAccounts(
       connections: {
         user: persons === undefined ? null : holderId,
         agent: agents === undefined ? null : (agent.agentId as AgentId),
-        workspace: connectionOf(SUBJECT) !== undefined,
+        workspace: connectionOf(SUBJECT) !== undefined && !ownOnly(row),
       },
     });
     if (choice.outcome === "refused") {
@@ -285,6 +292,7 @@ async function serversOnFor(
     .select({
       ...rideColumns,
       agentId: agents.id,
+      agentKind: agents.kind,
       workspaceId: agents.workspaceId,
       acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
       authKind: workspaceMcpServers.authKind,
@@ -370,7 +378,8 @@ export async function accountsUsedIn(
       [
         ...(own.includes(row.id) ? (["own"] as const) : []),
         ...shared.filter(
-          (account) => row.connectionLayers?.includes(account) ?? true,
+          (account) =>
+            !ownOnly(row) && (row.connectionLayers?.includes(account) ?? true),
         ),
       ],
     ]),
@@ -452,7 +461,11 @@ export async function captureWorkspaceMcpStart(
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
   const { listed, signInAgain, agentAccountOff } =
     nextTurn === undefined
-      ? { listed: kept, signInAgain: [], agentAccountOff: [] }
+      ? {
+          listed: kept.filter((row) => !ownOnly(row)),
+          signInAgain: [],
+          agentAccountOff: [],
+        }
       : await listedToAccounts(tx, agent, kept, nextTurn);
   if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
     return null;
@@ -597,37 +610,27 @@ export function createPostgresAgentWorkspaceMcpStore(
         // Agent row first, then the servers: the order a session start takes.
         const locked = await lockAgentToChange(tx, input, agentId);
         if ("outcome" in locked) return locked;
+        const { change } = input;
+        const namedOn = "whole" in change ? change.whole : change.add;
         const named =
-          input.serverIds.length === 0
+          namedOn.length === 0
             ? []
             : await tx
-                .select({
-                  id: workspaceMcpServers.id,
-                  name: workspaceMcpServers.name,
-                })
+                .select({ id: workspaceMcpServers.id })
                 .from(workspaceMcpServers)
                 .where(
                   and(
                     eq(workspaceMcpServers.workspaceId, ws),
-                    inArray(workspaceMcpServers.id, [...input.serverIds]),
+                    inArray(workspaceMcpServers.id, [...namedOn]),
                     notDeleted(workspaceMcpServers),
                   ),
                 )
                 .for("share");
-        const nameOf = new Map(named.map((row) => [row.id, row.name]));
-        const unknown = input.serverIds.findIndex((id) => !nameOf.has(id));
+        const known = new Set(named.map((row) => row.id));
+        const unknown = namedOn.findIndex((id) => !known.has(id));
         if (unknown >= 0) {
           return { outcome: "server_unknown" as const, at: unknown };
         }
-        // Every server of the workspace the client saw gets the agent's word:
-        // the ones not named are off. A server it never saw keeps the state it
-        // has, so one added since the client's last read is not turned off
-        // by a save that never mentioned it. Without a seen list every server
-        // not named is off, and a server added later is on by default.
-        const seen =
-          input.seenServerIds === undefined
-            ? null
-            : new Set(input.seenServerIds);
         const servers = await tx
           .select({
             id: workspaceMcpServers.id,
@@ -652,13 +655,22 @@ export function createPostgresAgentWorkspaceMcpStore(
         const before = servers
           .filter((row) => row.off === null)
           .map(({ id, name }) => ({ id, name }));
-        const kept = servers.filter(
-          (row) =>
-            nameOf.has(row.id) ||
-            (seen !== null && !seen.has(row.id) && row.off === null),
+        // A whole list says nothing of a server its client had not read.
+        const unread = (id: string) =>
+          "whole" in change &&
+          input.seenServerIds !== undefined &&
+          !input.seenServerIds.includes(id) &&
+          !known.has(id);
+        const on = before.map((row) => row.id);
+        const changed = changedList(
+          on.filter((id) => !unread(id)),
+          change,
         );
-        const keptIds = new Set(kept.map((row) => row.id));
-        const after = kept.map(({ id, name }) => ({ id, name }));
+        if (changed === null) return { outcome: "list_changed" as const };
+        const keptIds = new Set([...changed, ...on.filter(unread)]);
+        const after = servers
+          .filter((row) => keptIds.has(row.id))
+          .map(({ id, name }) => ({ id, name }));
         // A row an earlier control-host reads as on must not name a server
         // left off: a pair left in both tables reads as on there.
         const rows = await tx

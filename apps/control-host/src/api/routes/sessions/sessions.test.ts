@@ -841,7 +841,7 @@ describe("GET /v1/sessions validation", () => {
         queries.push(query);
         return "2.500000";
       },
-      outOfViewCounts: async () => ({ ...none, idle: 4 }),
+      outOfViewCounts: async () => ({ out_of_view: { ...none, idle: 4 } }),
       agentFleet: async () => new Map(),
     };
     const reader = app(

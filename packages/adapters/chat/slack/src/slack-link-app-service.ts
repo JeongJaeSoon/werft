@@ -108,7 +108,10 @@ export function createSlackLinkAppService(deps: {
         SurfaceAppLifecycle,
         "beginLinkApp" | "finishCreate" | "failCreate" | "bookUnkeptApp"
       > &
-        Pick<SurfaceAppLookup, "find" | "lastTokenUser" | "linkAppClient"> &
+        Pick<
+          SurfaceAppLookup,
+          "find" | "lastTokenUser" | "linkAppClient" | "linkAppNaming"
+        > &
         SurfaceAppCleanupStore)
     | null;
   tokens: SlackConfigTokens | null;
@@ -184,6 +187,8 @@ export function createSlackLinkAppService(deps: {
             warnings: [],
           };
       }
+      const naming = await apps.linkAppNaming(workspaceId);
+      if (naming === null) throw NOT_FOUND();
       const previousTokenUser = await apps.lastTokenUser(workspaceId);
       let called = false;
       let made: { app: CreatedSurfaceApp; tokenUserId: string };
@@ -194,8 +199,7 @@ export function createSlackLinkAppService(deps: {
             app: await api.createApp(
               token,
               buildLinkAppManifest({
-                workspaceName: begun.workspaceName,
-                workspaceSlug: begun.workspaceSlug,
+                ...naming,
                 redirectUrl: begun.app.redirectUrl,
               }),
             ),

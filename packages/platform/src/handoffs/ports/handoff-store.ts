@@ -104,6 +104,9 @@ export type HandoffAnswer = {
 /** A call refused in another agent's session: its tool, never what it was for. */
 export type DeniedCall = { tool: string; by: string | null };
 
+/** An answer kept back unread, and the session a person can read it in. */
+export type UncheckedAnswer = { sessionId: SessionId };
+
 /** What came back of one handoff, as the giver is told of it once. */
 export type HandoffReturnRef = {
   id: HandoffId;
@@ -126,9 +129,21 @@ export type HandoffBack = HandoffReturnRef & {
   cutOff: readonly EndingWork[] | null;
   /** The call a person refused, which ended its work; unset: none did. */
   denied?: DeniedCall | undefined;
+  /** The session whose answer could not be checked for secrets; unset: none. */
+  unchecked?: UncheckedAnswer | undefined;
   /** Null without a message, and for an emptied one. */
   text: string | null;
   sources: unknown;
+};
+
+/**
+ * One made beside those that come back: still going, or over. The giver was
+ * told of one over, but for one `to_tell`, whose result waits for the rest.
+ */
+export type HandoffBeside = {
+  id: HandoffId;
+  title: string | null;
+  is: "going_on" | "to_tell" | "done" | "not_done";
 };
 
 /** What wakes the turn's giver now, of all the handoffs that turn made. */
@@ -141,8 +156,8 @@ export type HandoffReturns = {
   asker: HandoffAsker;
   /** At least one. */
   back: HandoffBack[];
-  /** How many of that turn's handoffs still go on, those in `back` aside. */
-  goingOn: number;
+  /** That turn's other handoffs. */
+  others: HandoffBeside[];
   /** They have waited so long that no more tries are made. */
   late: boolean;
 };

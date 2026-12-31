@@ -89,11 +89,15 @@ const countedTeamSchema = namedTeamSchema.extend({
 });
 
 /**
- * What changing the managing team to `to` would do now. Nothing is held: what
- * is added after this is read is cut too.
+ * What changing the managing team to `to` would do now. Nothing is held: the
+ * change sends `revision` back, and is refused once these lists are others.
  */
 export const managingTeamChangePreviewSchema = z
   .object({
+    revision: z.string().optional().meta({
+      description:
+        "Send as `expected_revision` to `PUT /v1/agents/{id}/managing-team`. It changes with what the change would cut. Absent from a server older than the field.",
+    }),
     from: namedTeamSchema,
     to: countedTeamSchema,
     connections: agentOwnConnectionsSchema,

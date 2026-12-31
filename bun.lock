@@ -243,6 +243,7 @@
       "name": "@werft-ai/contracts",
       "version": "0.0.0",
       "dependencies": {
+        "@werft-ai/system": "workspace:*",
         "zod": "4.6.7",
       },
     },
@@ -324,6 +325,7 @@
         "lucide-react": "1.53.0",
         "mdast-util-from-markdown": "2.0.3",
         "mdast-util-gfm": "3.1.0",
+        "micromark-core-commonmark": "2.0.4",
         "micromark-extension-gfm": "3.0.0",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
@@ -336,6 +338,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@werft-ai/contracts": "workspace:*",
+        "@werft-ai/system": "workspace:*",
       },
     },
     "packages/storage": {

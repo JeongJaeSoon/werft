@@ -34,6 +34,7 @@ import { LoadFailure } from "./load-failure.tsx";
 import { TurnOffWatchDialog } from "./turn-off-watch.tsx";
 import {
   dayOf,
+  followedPull,
   labelOf,
   type Watch,
   waitState,
@@ -351,18 +352,23 @@ function TurnOffButton({
   readonly onClick: () => void;
 }) {
   const { t, locale } = useI18n();
+  const pr = followedPull(watch);
   return (
     <Button
       variant="outline"
       size="sm"
-      aria-label={t("agent.followUps.cancelOf", {
-        name: watchTitle(t, watch),
-        time: new Date(lineOf(watch).created_at).toLocaleString(locale),
-      })}
+      aria-label={
+        pr
+          ? t("waits.off.repliesOf", { pr })
+          : t("agent.followUps.cancelOf", {
+              name: watchTitle(t, watch),
+              time: new Date(lineOf(watch).created_at).toLocaleString(locale),
+            })
+      }
       once={true}
       onClick={onClick}
     >
-      {t("waits.off")}
+      {t(pr ? "waits.off.replies" : "waits.off")}
     </Button>
   );
 }

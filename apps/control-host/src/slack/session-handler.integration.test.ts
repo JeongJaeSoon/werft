@@ -56,6 +56,7 @@ import {
   GITHUB_CEILING_NONE,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
+  SESSION_STATE_WORDS,
   SLACK_ASK_MENU_CALLBACKS,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
@@ -4590,13 +4591,20 @@ describe.each(ENGINES)(
       expect(await heldTs(fixture)).toEqual(["100.000100"]);
       slack.channels.set(CHANNEL, { isExtShared: true });
       const service = bindingService();
-      const put = (listen: "free" | "mention" | "off") =>
-        service.putSlackBinding(fixture.owner, fixture.agentId, {
+      const put = async (listen: "free" | "mention" | "off") => {
+        const { items } = await service.listSlackBindings(
+          fixture.owner,
+          fixture.agentId,
+        );
+        const read = items.find((one) => one.external_surface_id === CHANNEL);
+        return service.putSlackBinding(fixture.owner, fixture.agentId, {
           channel_id: CHANNEL,
           mode: "on",
           listen,
           home: false,
+          ...(read && { expected_revision: read.revision }),
         });
+      };
       const refused = await put("free").catch((error: unknown) => error);
       expect(refused).toMatchObject({
         code: "BAD_REQUEST",
@@ -20388,6 +20396,12 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     terminalReason: reason,
   });
 
+  const sessionAt = (id: string, running: boolean) =>
+    db
+      .update(sessions)
+      .set({ status: running ? "running" : "idle" })
+      .where(eq(sessions.id, id));
+
   /** Work in ROOT's thread, its first turn as `first` sets it. */
   async function work(first?: Partial<typeof turns.$inferInsert>) {
     const fixture = await agentInSlack();
@@ -20402,6 +20416,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
         .update(turns)
         .set(first)
         .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+      await sessionAt(session.id, first.status === "running");
     }
     return { fixture, view, sessionId: session.id, linkId: link.id };
   }
@@ -20570,7 +20585,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       {
         slackUserId: PERSON,
         reason: "command_status",
-        notice: { message: "statusRunning", count: 12 },
+        notice: { message: "statusRunning", count: 12, state: "running" },
         more: [{ message: "statusQueued", count: 2 }],
       },
     ]);
@@ -20605,11 +20620,12 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
             : cut("worker_gone")),
         });
       }
+      await sessionAt(at.sessionId, true);
       expect(await asked(at, at.sessionId)).toEqual([
         {
           slackUserId: PERSON,
           reason: "command_status",
-          notice: { message: "statusRunning", count: 1 },
+          notice: { message: "statusRunning", count: 1, state: "running" },
           more: [{ message: "statusRetrying", count: run }],
         },
       ]);
@@ -20628,6 +20644,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
         reason: "command_status",
         notice: {
           message: "statusStarting",
+          state: "queued",
           link_url: `https://console.example/sessions/${at.sessionId}`,
         },
       },
@@ -20640,7 +20657,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       {
         slackUserId: PERSON,
         reason: "command_status",
-        notice: { message: "statusCutOff" },
+        notice: { message: "statusCutOff", state: "cut_off" },
       },
     ]);
   });
@@ -20653,7 +20670,10 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       endedAt,
     });
     const [said] = await asked(at, at.sessionId);
-    expect(said?.notice.message).toBe("statusIdle");
+    expect(said?.notice).toMatchObject({
+      message: "statusIdle",
+      state: "idle",
+    });
     expect(said?.notice.time?.toISOString()).toBe(endedAt.toISOString());
     expect(said?.more).toBeUndefined();
   });
@@ -20668,7 +20688,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       {
         slackUserId: PERSON,
         reason: "command_status",
-        notice: { message: "statusCutOff" },
+        notice: { message: "statusCutOff", state: "cut_off" },
         more: [{ message: "statusMuted" }],
       },
     ]);
@@ -20684,7 +20704,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       {
         slackUserId: PERSON,
         reason: "command_status",
-        notice: { message: "workPaused" },
+        notice: { message: "workPaused", state: "stopped" },
       },
     ]);
     const [session] = await sessionsOf(at.fixture);
@@ -20692,13 +20712,13 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
   });
 
   test.each([
-    ["paused", {}, "workPaused"],
-    ["stopped", {}, "workStopped"],
-    ["recovery_required", {}, "needsPersonRecovery"],
-    ["active", cut("worker_gone"), "statusCutOff"],
+    ["paused", {}, "workPaused", "stopped"],
+    ["stopped", {}, "workStopped", "stopped"],
+    ["recovery_required", {}, "needsPersonRecovery", "needs_look"],
+    ["active", cut("worker_gone"), "statusCutOff", "cut_off"],
   ] as const)(
     "%s work tells a requester how it goes on, and one who may not see a memory folder it read to ask in a new thread",
-    async (admissionState, first, message) => {
+    async (admissionState, first, message, state) => {
       const at = await work({ ...cut("completed"), ...first });
       await db
         .update(sessions)
@@ -20707,7 +20727,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       const status = (said: typeof message | "workViewOnly") => ({
         slackUserId: PERSON,
         reason: "command_status",
-        notice: { message: said },
+        notice: { message: said, state },
       });
       expect(await asked(at, at.sessionId)).toEqual([status(message)]);
       await handFolderOfAnother(at.fixture, at.sessionId);
@@ -20784,6 +20804,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       .update(turns)
       .set(cut("worker_gone"))
       .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    await sessionAt(session.id, false);
     await db.update(schema.sessionLinks).set({ muted: true });
     await deliver(
       fixture,
@@ -20800,7 +20821,9 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       locale: keyof typeof SLACK_NOTICE_MESSAGES;
     };
     const copy = SLACK_NOTICE_MESSAGES[body.locale];
-    expect(body.text).toBe(`${copy.statusCutOff} ${copy.statusMuted}`);
+    expect(body.text).toBe(
+      `*${SESSION_STATE_WORDS[body.locale].cut_off}* · ${copy.statusCutOff} ${copy.statusMuted}`,
+    );
   });
 
   test("a thread with no work and no conversation turn says nothing is running", async () => {

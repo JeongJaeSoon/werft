@@ -17,6 +17,7 @@ import {
   type McpRefusalCap,
   type McpRefusedResult,
   mcpToolKind,
+  type SessionMcpServersReader,
   type SessionPlaceOf,
   type SessionToolsPlace,
   type SessionWorkspaceMcp,
@@ -33,7 +34,11 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { releaseMcpOf } from "../agents/index.ts";
+import {
+  isAssistantRelease,
+  releaseMcpOf,
+  releaseOfAssistant,
+} from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
   checkedServer,
@@ -47,6 +52,7 @@ import {
   attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
+  sessionGitHubMcpOf,
 } from "../github/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -56,6 +62,7 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { spendAssistantWrite } from "./assistant-writes.ts";
 import {
   attemptAskedInside,
   attemptRequestersOf,
@@ -79,9 +86,7 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
 }
 
 /** The servers the session goes without, for its claim to tell, and why. */
-export const sessionMcpGoneWithoutOf = (session: {
-  workspaceMcpStart: unknown;
-}) => ({
+const sessionMcpGoneWithoutOf = (session: { workspaceMcpStart: unknown }) => ({
   workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
   signInAgain: sessionSignInAgainOf(session),
   agentAccountOff: sessionAgentAccountOffOf(session),
@@ -245,6 +250,83 @@ export async function sessionWorkspaceMcpOf(
         ];
   });
 }
+
+/**
+ * As `sessionWorkspaceMcpOf`, for the claim: the assistant's also name the
+ * tools its person is asked about before every call, which is each one not
+ * marked read-only on the connection a call would use. The route judges the
+ * call itself on what is marked then.
+ */
+async function claimedWorkspaceMcpOf(
+  db: Database,
+  session: Parameters<typeof sessionWorkspaceMcpOf>[1] & {
+    createdByUserId: string | null;
+  },
+): Promise<SessionWorkspaceMcp[]> {
+  const servers = await sessionWorkspaceMcpOf(db, session);
+  const { agentReleaseId, createdByUserId } = session;
+  if (
+    servers.length === 0 ||
+    agentReleaseId === null ||
+    !(await isAssistantRelease(db, agentReleaseId))
+  ) {
+    return servers;
+  }
+  const rows = await db
+    .select({
+      id: workspaceMcpServers.id,
+      tools: workspaceMcpServers.tools,
+      toolDefault: workspaceMcpServers.toolDefault,
+      toolChoices: workspaceMcpServers.toolChoices,
+      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
+      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
+      toolsReadAt: workspaceMcpServers.toolsReadAt,
+      toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+      toolsOff: workspaceMcpServers.toolsOff,
+    })
+    .from(workspaceMcpServers)
+    .where(
+      inArray(
+        workspaceMcpServers.id,
+        servers.map(({ serverId }) => serverId),
+      ),
+    );
+  return Promise.all(
+    servers.map(async (server) => {
+      const row = rows.find(({ id }) => id === server.serverId);
+      const own =
+        createdByUserId === null
+          ? null
+          : await ownConnectionOf(
+              db,
+              server.serverId,
+              userSubjectOf(createdByUserId),
+            );
+      const rules =
+        row === undefined
+          ? { readOnly: [] }
+          : toolRulesOf(own?.state === "active" ? listedTo(row, own) : row);
+      const prefix = `mcp__${server.name}__`;
+      return {
+        ...server,
+        asks: server.tools.filter(
+          (tool) => mcpToolKind(rules, tool.slice(prefix.length)) === "write",
+        ),
+      };
+    }),
+  );
+}
+
+/** What a claim is told of the session's MCP servers. */
+export const claimedMcpFieldsOf = async (
+  db: Database,
+  session: Parameters<typeof claimedWorkspaceMcpOf>[1] &
+    Parameters<typeof sessionGitHubMcpOf>[1],
+) => ({
+  workspaceMcp: await claimedWorkspaceMcpOf(db, session),
+  ...sessionMcpGoneWithoutOf(session),
+  githubMcp: await sessionGitHubMcpOf(db, session),
+});
 
 type SessionPlaceInput = {
   sessionId: string;
@@ -441,6 +523,9 @@ function callableTools(
     ]),
     toolBlocks: Object.fromEntries(blocked),
     unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
+    reads: kept.filter(
+      (tool) => rules !== null && mcpToolKind(rules, bare(tool)) === "read",
+    ),
   };
 }
 
@@ -455,8 +540,21 @@ export function createPostgresWorkspaceMcpEgressStore(
     db: Database,
     refused: { sessionId: string; turn: number; result: McpRefusedResult },
   ) => Promise<McpRefusal | null>,
-): WorkspaceMcpEgressStore {
+): WorkspaceMcpEgressStore & SessionMcpServersReader {
   return {
+    async sessionServers(sessionId) {
+      const [session] = await db
+        .select({
+          agentReleaseId: sessions.agentReleaseId,
+          workspaceId: sessions.workspaceId,
+          workspaceMcpStart: sessions.workspaceMcpStart,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+        .limit(1);
+      return session === undefined ? [] : sessionWorkspaceMcpOf(db, session);
+    },
+
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
       const [session] = await db
         .select({
@@ -467,6 +565,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           createdByApiKeyId: sessions.createdByApiKeyId,
           workspaceMcpStart: sessions.workspaceMcpStart,
           parentConversationId: sessions.parentConversationId,
+          ofAssistant: releaseOfAssistant(sessions.agentReleaseId),
         })
         .from(sessions)
         .where(eq(sessions.id, input.sessionId))
@@ -631,6 +730,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         workspaceId: session.workspaceId,
         agentId: release.agentId,
         releaseId: session.agentReleaseId,
+        ofAssistant: session.ofAssistant,
         serverId: started.id,
         available:
           row !== undefined &&
@@ -645,7 +745,12 @@ export function createPostgresWorkspaceMcpEgressStore(
           row === undefined
             ? null
             : {
-                state: row.state ?? "none",
+                // The assistant calls with its person's own account or none:
+                // only a server that takes no account is there without one.
+                state:
+                  session.ofAssistant && row.authKind !== "none"
+                    ? "none"
+                    : (row.state ?? "none"),
                 generation: row.generation ?? 0,
               },
         authKind: row?.authKind ?? "none",
@@ -756,6 +861,16 @@ export function createPostgresWorkspaceMcpEgressStore(
           )
           .for("share");
         if (connection === undefined) return "reconnected";
+        if (
+          record.write !== undefined &&
+          !(await spendAssistantWrite(tx, {
+            ...record.write,
+            sessionId: record.sessionId,
+            attemptId: record.result.attempt_id,
+          }))
+        ) {
+          return "not_allowed";
+        }
         await insertReceipt(
           tx,
           unlinkedReceipt({

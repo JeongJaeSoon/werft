@@ -4,6 +4,7 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 import {
   type WaitNotice,
   type WaitNoticeSubject,
+  waitHeldForWordsText,
   waitNoticeText,
 } from "./slack-wait-notice.ts";
 
@@ -129,6 +130,21 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
     `모델 연결에 문제가 있어 PR #412 일을 이어서 하지 못했고, ${UNTIL} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 오너에게 알린 뒤 말해 주세요.`,
   ],
   [
+    "pr_review",
+    { is: "ci_stopped" },
+    "고쳐 올려도 PR #412의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요.",
+  ],
+  [
+    "pr_review",
+    { is: "ci_stopped", asked: true },
+    "고쳐 올려도 PR #412의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
+  ],
+  [
+    "pr_checks",
+    { is: "checks_over" },
+    "PR #412의 같은 커밋에서 CI가 거듭 실패했어요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
+  ],
+  [
     "pr_checks",
     { is: "asker_gone" },
     "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 PR #412 일을 이어서 하지 않아요.",
@@ -239,10 +255,28 @@ test("a time to look again is told by that time, naming no pull request and no e
       waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
       waitNoticeText(locale, subject, { is: "needs_person", seen: "time" }),
       waitNoticeText(locale, subject, { is: "asker_gone" }),
+      waitHeldForWordsText(locale, subject.dueAt),
     ]) {
       expect(said).not.toMatch(/PR|pull request|\{(pr|until|due)\}|2026-10-10/);
     }
   }
+});
+
+test("one for a time whose work is stopped says so, when it was for and what it goes with", () => {
+  const dueAt = new Date("2026-12-30T19:16:00Z");
+  const at = `<!date^${dueAt.getTime() / 1000}^{date_short} {time}|2026-12-30 19:16 UTC>`;
+  expect(
+    USER_LOCALE_VALUES.map((locale) => waitHeldForWordsText(locale, dueAt)),
+  ).toEqual(
+    USER_LOCALE_VALUES.map(
+      (locale) =>
+        ({
+          ko: `${at} 리마인드는 멈춰 있어요. 다시 말하면 그 말과 함께 전해요.`,
+          ja: `${at} のリマインドは停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます。`,
+          en: `The reminder for ${at} is paused. Write again, and it goes to the agent with your message.`,
+        })[locale],
+    ),
+  );
 });
 
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {

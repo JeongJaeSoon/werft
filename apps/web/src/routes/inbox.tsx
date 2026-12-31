@@ -63,6 +63,7 @@ import {
   useState,
 } from "react";
 import { HiddenAgentTile } from "../components/agent-avatar.tsx";
+import { useMyAssistant } from "../components/assistant.tsx";
 import { useHeldRequests } from "../components/held-requests.ts";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import {
@@ -953,24 +954,28 @@ const Facts = ({ children }: { readonly children: ReactNode }) => (
   </span>
 );
 
-const RowAgentTile = ({
+function RowAgentTile({
   row,
   size,
 }: {
   readonly row: Row;
   readonly size?: "lg";
-}) =>
-  row.agentHidden ? (
-    <HiddenAgentTile size={size} />
-  ) : (
+}) {
+  // No list of agents has the assistant, so its face is not found there.
+  const assistant = useMyAssistant();
+  if (row.agentHidden) return <HiddenAgentTile size={size} />;
+  const id = row.setup?.agent.id ?? row.docker?.agentId;
+  return (
     <AgentFace
       size={size}
-      agent={{
-        id: row.setup?.agent.id ?? row.docker?.agentId,
-        name: row.agent,
-      }}
+      agent={
+        id === undefined && assistant?.name === row.agent
+          ? assistant
+          : { id, name: row.agent }
+      }
     />
   );
+}
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

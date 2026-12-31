@@ -137,11 +137,12 @@ function billedOf(
 
 /**
  * Whether the grant is one for the route. A grant for one route on another
- * is an authorizer fault, and so is any other on the judgment route.
+ * is an authorizer fault, and so is any other on the judgment route or the
+ * web read's, whose grants name them.
  */
 export function grantedFor(grant: EgressGrant, purpose: string): boolean {
   return grant.purpose === null
-    ? purpose !== "judgment"
+    ? purpose !== "judgment" && purpose !== "web_read"
     : grant.purpose === purpose;
 }
 
@@ -240,6 +241,8 @@ export type EgressGrant = Billed & {
    * while it is off, held to the workspace's domain list otherwise.
    */
   webSearch?: WebSearchHold;
+  /** The web addresses in the answer are told of (web-addresses.ts). */
+  notesAddresses?: true;
   /** Counts one exchange of the grant; absent, it is counted nowhere. */
   count?: OpenCount;
 };
@@ -272,9 +275,11 @@ export type ExchangeSince = {
  * caller waits itself (LINE_CALLER_WAITS); and that a grant's
  * `redirect_hosts` is the list its redirects are followed to
  * (`registered-redirects`); and that it reads who a grant charges from its
- * `billing_ref` and marks, and hands the ref back as given (`billing-ref`).
+ * `billing_ref` and marks, and hands the ref back as given (`billing-ref`);
+ * and that it says by digest which call of a tool it asks for
+ * (`tool-input`).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref,tool-input`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -302,6 +307,7 @@ export function parseGrant(
     provider_line,
     redirect_hosts,
     web_search,
+    notes_addresses,
   } = body as Record<string, unknown>;
   // A hold it cannot read is a grant it cannot keep to.
   const webSearch = webSearchHoldOf(web_search);
@@ -388,6 +394,7 @@ export function parseGrant(
       : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     ...(webSearch === undefined ? {} : { webSearch }),
+    ...(notes_addresses === true ? { notesAddresses: true as const } : {}),
     ...(min_release_age_days === undefined
       ? {}
       : { minReleaseAgeDays: min_release_age_days as number }),

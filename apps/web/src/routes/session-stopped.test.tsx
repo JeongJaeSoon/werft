@@ -381,7 +381,7 @@ describe("a session cut off after its last save", () => {
     show(
       cut(
         { saved_at: AT, waits: true, unconfirmed_work: [] },
-        { status: "failed" },
+        { status: "failed", state: "idle" },
       ),
       lost,
     );
@@ -557,7 +557,7 @@ describe("a session a person ended", () => {
     document.querySelector<HTMLElement>("[data-slot=session-finished]");
 
   test("while its worker is not yet gone it is ending, with no time of its end; then it is closed", async () => {
-    let shown = closed({ ending: true });
+    let shown = closed({ ending: true, state: "ending" });
     const { services } = show(() => shown);
     const head = (await screen.findByRole("heading", { level: 1 })).closest(
       "header",
@@ -567,10 +567,10 @@ describe("a session a person ended", () => {
     shown = closed({ ending: false });
     await services.queryClient.invalidateQueries();
     await waitFor(() =>
-      expect(finished()?.textContent).toMatch(/^세션을 닫음 · /),
+      expect(finished()?.textContent).toMatch(/^세션 종료 · /),
     );
     expect(document.body.textContent).toContain(
-      "닫은 세션에는 더 쓸 수 없습니다.",
+      "종료된 세션에는 더 쓸 수 없습니다.",
     );
     // Said in the field's place, not under one nobody can write in.
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);

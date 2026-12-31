@@ -63,6 +63,10 @@ integration("a routine draft's [Start] and its expiry on PostgreSQL", () => {
       [userId],
     );
     await pool.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [workspaceId, userId],
+    );
+    await pool.query(
       "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ROUTINE', $3)",
       [installationId, workspaceId, TEAM],
     );

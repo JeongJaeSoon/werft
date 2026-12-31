@@ -286,8 +286,11 @@ function BudgetToRaise({ agentId }: { readonly agentId: string }) {
  */
 export function AgentBudget({
   agent,
+  about,
 }: {
   readonly agent: Pick<Agent, "id" | "name">;
+  /** What the budget pays for and stops, where that is not one agent's own work. */
+  readonly about?: string;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -377,7 +380,7 @@ export function AgentBudget({
     if (budgetWithheld(read))
       return <EmptyState framed size="sm" title={t("agent.onlyManagers")} />;
     return framed(
-      <SettingsSection title={title}>
+      <SettingsSection title={title} description={about}>
         {read.error ? (
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         ) : (
@@ -422,8 +425,20 @@ export function AgentBudget({
     else store(next);
   };
 
+  const saveButton = (
+    // aria-disabled, not disabled: Enter on it keeps the focus there.
+    <Button
+      type="submit"
+      form={formId}
+      aria-disabled={save.isPending || !changed || undefined}
+      busy={save.isPending && t("settings.saving")}
+    >
+      {t("settings.save")}
+    </Button>
+  );
+
   return framed(
-    <SettingsSection title={title}>
+    <SettingsSection title={title} description={about}>
       <OutcomeLine outcome={outcome} live />
       {/* Not the section's `rows`: the notes go under them, as in the design. */}
       <RowList variant="joined" aria-label={title}>
@@ -485,17 +500,12 @@ export function AgentBudget({
               />
             }
             actions={
-              <PageHeadPart at="actions">
-                {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-                <Button
-                  type="submit"
-                  form={formId}
-                  aria-disabled={save.isPending || !changed || undefined}
-                  busy={save.isPending && t("settings.saving")}
-                >
-                  {t("settings.save")}
-                </Button>
-              </PageHeadPart>
+              // On a page of other settings too, it stays by what it saves.
+              about === undefined ? (
+                <PageHeadPart at="actions">{saveButton}</PageHeadPart>
+              ) : (
+                saveButton
+              )
             }
           />
         ) : (
@@ -528,9 +538,11 @@ export function AgentBudget({
           />
         ) : null}
       </RowList>
-      <Text as="p" variant="meta">
-        {t("agentBudget.note", { percent: usage.agent_stop_percent })}
-      </Text>
+      {about === undefined ? (
+        <Text as="p" variant="meta">
+          {t("agentBudget.note", { percent: usage.agent_stop_percent })}
+        </Text>
+      ) : null}
       {splitsSpend(usage) ? (
         <Text as="p" variant="meta">
           {t("budgetSpend.convertedNote")}

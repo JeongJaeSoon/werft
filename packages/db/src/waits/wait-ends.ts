@@ -15,7 +15,12 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnDone } from "./stop-holds.ts";
-import { dropOpenEvent, moveWait, reviewDealtWith } from "./wait-store.ts";
+import {
+  dropOpenEvent,
+  moveWait,
+  noteAfterTurn,
+  reviewDealtWith,
+} from "./wait-store.ts";
 
 // The waits that end with what they rest on: their session's start-over, a
 // deleted post, a closed Slack app.
@@ -91,7 +96,7 @@ export async function endWaitsOfRestart(
   const which = waitOfSession(sessionId);
   // One armed again goes on after the last review dealt with, as a stop's does.
   await tx.execute(sql`
-    UPDATE agent_waits SET note = NULL, baseline = ${reviewDealtWith}
+    UPDATE agent_waits SET note = ${noteAfterTurn}, baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
       WHERE ${which} AND w.follows_reviews AND ${wokenTurnDone()})`);
   await endOpenWaits(tx, which, "restarted", now);

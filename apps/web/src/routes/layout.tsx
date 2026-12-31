@@ -46,6 +46,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
@@ -361,7 +362,7 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
 const ONE_PAGE_ITEMS =
-  /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
+  /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/hidden|achievements\/rules)(?:\/|$)/;
 
 /**
  * What a title has before it: an agent's face, or the logo of the service a
@@ -461,6 +462,8 @@ function usePhoneHead(
     enabled: false,
   });
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
+  const assistant = useQuery({ ...assistantQuery(client), enabled: false }).data
+    ?.assistant;
   const managedId = AGENT_PATH.exec(pathname)?.[1];
   const managed = useQuery({
     ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
@@ -485,6 +488,8 @@ function usePhoneHead(
   }
   if (managedId === "new")
     return { title: t("agents.newTitle"), own: true, back: "/agents" };
+  if (managedId === "assistant")
+    return { title: t("assistant.name"), own: true, back: "/agents" };
   const routineName = routine.data?.pages[0]?.routine.name;
   if (routinesOf && routineName && !routine.isError)
     return { title: routineName, own: true, back: { routinesOf } };
@@ -540,7 +545,10 @@ function usePhoneHead(
   if (DM_AGENT_PATH.test(pathname)) {
     // Read from the cache the screen fills, as a session's title is.
     const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
-    const name = agents.data?.items.find((item) => item.id === agentId)?.name;
+    const name =
+      assistant?.id === agentId
+        ? t("assistant.mine")
+        : agents.data?.items.find((item) => item.id === agentId)?.name;
     return { title: name ?? t("dm.title"), own: true, back: "/dm" };
   }
   if (HIDDEN_CONVERSATION_PATH.test(pathname)) {
@@ -763,7 +771,7 @@ function useAgentTab() {
 /**
  * Whether the address is a screen under a sidebar item, not the item's own
  * list, that has its title: a session or an agent the screen has read, or the
- * new-agent form. Read from the cache the screen fills, so the trail asks for
+ * new-agent form or the assistant's settings. Read from the cache the screen fills, so the trail asks for
  * nothing.
  */
 function useLeafShown(pathname: string): boolean {
@@ -778,7 +786,7 @@ function useLeafShown(pathname: string): boolean {
     ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
     enabled: false,
   });
-  if (agentId === "new") return true;
+  if (agentId === "new" || agentId === "assistant") return true;
   // A refetch that failed keeps the old data; the screen has dropped it (a
   // share taken back, a deletion) and shows its own way back, so the trail
   // goes too.

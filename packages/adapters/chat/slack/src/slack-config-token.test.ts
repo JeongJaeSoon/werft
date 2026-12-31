@@ -78,6 +78,26 @@ describe("Slack config token rotation", () => {
     expect(slack.state.refreshTokens.has(pair?.refresh_token ?? "")).toBe(true);
   });
 
+  test("two people putting in the first token at once: the later is told to try again shortly, and the first's is kept", async () => {
+    const { tokens, memory, slack, rotations } = setup();
+    const put = () => tokens.register(WORKSPACE, slack.issueRefresh(), audit());
+    const [first, second] = await Promise.allSettled([put(), put()]);
+    expect(first).toMatchObject({
+      status: "fulfilled",
+      value: { outcome: "stored" },
+    });
+    expect(second).toMatchObject({
+      status: "rejected",
+      reason: { code: "BACKEND_UNAVAILABLE", retry: { afterSeconds: 5 } },
+    });
+    expect(rotations()).toBe(1);
+    const kept = memory.pair(WORKSPACE);
+    expect(kept).not.toBeNull();
+    // Tried again, it replaces the one now in place.
+    expect(await put()).toMatchObject({ outcome: "stored" });
+    expect(memory.pair(WORKSPACE)).not.toEqual(kept);
+  });
+
   test("the access token is reused until five minutes before it expires", async () => {
     const { tokens, slack, rotations, advance } = setup();
     await tokens.register(WORKSPACE, slack.issueRefresh(), audit());

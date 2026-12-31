@@ -149,9 +149,16 @@ function routineAgentReader(
 }
 
 async function withRoutine<T extends TurnRecord>(
-  { startingRoutine, ...turn }: T,
+  { startingRoutine, personRoutine, ...turn }: T,
   canReadAgent: (id: string) => Promise<boolean>,
 ) {
+  if (personRoutine !== undefined) {
+    const { routineId: id, name, deleted } = personRoutine;
+    return {
+      ...turn,
+      routine: deleted ? { deleted: true as const } : { id, name },
+    };
+  }
   const shown = await routineShown(startingRoutine, canReadAgent);
   return {
     ...turn,
@@ -511,7 +518,7 @@ export function sessionReads(
           : undefined;
       return {
         ...(await reader.countSessions(actor.ownerId, query, viewer)),
-        ...(outOfView && { out_of_view: outOfView }),
+        ...outOfView,
         ...(deps.fleet &&
           (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
       };

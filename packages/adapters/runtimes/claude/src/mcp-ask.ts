@@ -42,6 +42,11 @@ export type McpAskAnswer = { choice: string } | { refused: AgentError };
 
 export type McpAskHost = {
   ask(ask: McpAsk): Promise<McpAskAnswer>;
+  /**
+   * Whether a person allowed this very call before it goes out, as a tool of
+   * `asks` needs. Yes once: in a run nobody answers in, never.
+   */
+  takeAllowed?: ((toolUseId: string) => boolean) | undefined;
   /** What the server writes its question in. */
   language?: string;
 };
@@ -198,10 +203,22 @@ function confirmOf(
 const AFTER_NO =
   "Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
 
-const told = (refused: AgentError) =>
-  [agentErrorJson(refused), ...(refused.next === "stop" ? [AFTER_NO] : [])].map(
-    (text) => ({ type: "text" as const, text }),
-  );
+const NOBODY_THERE = agentError("ROUTINE_ASKS_NO_ONE", {
+  fill: { rule: "" },
+}).code;
+
+/**
+ * `fileInstead`: the server's own words say to hand over a file where nobody
+ * was there to answer, which is no way around a person's no.
+ */
+const told = (refused: AgentError, fileInstead: boolean) =>
+  [
+    agentErrorJson(refused),
+    ...(refused.next === "stop" &&
+    !(fileInstead && refused.code === NOBODY_THERE)
+      ? [AFTER_NO]
+      : []),
+  ].map((text) => ({ type: "text" as const, text }));
 
 /**
  * A tool call to a server that asks: what it asks is put to a person, and the
@@ -209,7 +226,12 @@ const told = (refused: AgentError) =>
  * choose is declined, never left open or picked for them.
  */
 export async function callThatAsks(
-  server: { name: string; url: string; token: string },
+  server: {
+    name: string;
+    url: string;
+    token: string;
+    fileInstead?: boolean | undefined;
+  },
   call: {
     toolUseId: string | undefined;
     engineTool: string;
@@ -286,7 +308,9 @@ export async function callThatAsks(
         settled.isError === true || settled.resultType === "input_required",
       content: [
         ...(Array.isArray(content) ? content : []),
-        ...("refused" in answer ? told(answer.refused) : []),
+        ...("refused" in answer
+          ? told(answer.refused, server.fileInstead === true)
+          : []),
       ],
     };
   }

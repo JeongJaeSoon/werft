@@ -153,7 +153,7 @@ test("[보안] rejects a malformed key request without echoing its input", async
   expect(called).toBe(false);
 });
 
-test("a change of the requests a key goes with reaches the service as sent, and one that names no methods is refused", async () => {
+test("a change of the requests a key goes with reaches the service as sent, and one that names nothing to change is refused", async () => {
   const asked: unknown[] = [];
   const target = app({
     update: async (_caller, id, request) => {
@@ -162,13 +162,19 @@ test("a change of the requests a key goes with reaches the service as sent, and 
     },
   });
   const one = `${base}/${connectionId}`;
-  const change = { methods: ["GET", "POST"], path_patterns: ["^/v1/"] };
+  const change = {
+    methods: ["GET", "POST"],
+    path_patterns: ["^/v1/"],
+    expected_rules: { methods: null, path_patterns: [], follows_allowed: true },
+  };
   const changed = await send(target, "PATCH", one, change);
   expect(changed.status).toBe(200);
   expect(await changed.json()).toEqual({ id: connectionId });
   for (const body of [
-    { path_patterns: ["^/v1/"] },
+    {},
     { methods: ["TRACE"] },
+    // What was read alone changes nothing.
+    { expected_rules: change.expected_rules },
     { ...change, value: standIn },
   ]) {
     const refused = await send(target, "PATCH", one, body);
@@ -242,5 +248,7 @@ test("returns documented errors for refused callers, oversized requests, existin
     );
   }
   const one = `${base}/${connectionId}`;
+  const moved = failing("REVISION_CONFLICT");
+  expect((await send(moved, "PATCH", one, { methods: null })).status).toBe(409);
   expect((await send(app(), "PATCH", one, oversized)).status).toBe(413);
 });

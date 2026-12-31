@@ -16,7 +16,7 @@ import type {
 } from "./approval-card.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { readWhole } from "./input-text.ts";
+import { opensWhole } from "./input-text.ts";
 import { FolderLine, InputView } from "./input-view.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
@@ -65,7 +65,7 @@ export function ApprovalRow({
 }: ApprovalRowProps): JSX.Element {
   const titleId = useId();
   const inputId = useId();
-  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
+  const [inputOpen, setInputOpen] = useState(opensWhole(request));
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);

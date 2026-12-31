@@ -116,8 +116,14 @@ export function AgentStateText({
   );
 }
 
-/** What an agent is at, for the people who use it: the answer waits on a person, it works, it rests, it has no budget, or a stop holds it. */
-export type RosterState = "wait" | "run" | "idle" | "budget" | "stop";
+/** What an agent is at, for the people who use it: the answer waits on a person, it works, work of it runs in the background, it rests, it has no budget, or a stop holds it. */
+export type RosterState =
+  | "wait"
+  | "run"
+  | "background"
+  | "idle"
+  | "budget"
+  | "stop";
 
 /** An emergency stop, then a budget of 0, holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
 export function rosterState(agent: AgentListItem): RosterState {
@@ -125,12 +131,18 @@ export function rosterState(agent: AgentListItem): RosterState {
   if (listed === "emergencyStopped") return "stop";
   if (listed === "awaitingBudget") return "budget";
   if ((agent.summary?.needs_input_count ?? 0) > 0) return "wait";
-  return (agent.summary?.running_count ?? 0) > 0 ? "run" : "idle";
+  if ((agent.summary?.running_count ?? 0) > 0) return "run";
+  return (agent.summary?.background_count ?? 0) > 0 ? "background" : "idle";
 }
+
+/** The agent's sessions at work, those with work in the background among them. */
+export const workingSessions = ({ summary }: AgentListItem): number =>
+  (summary?.running_count ?? 0) + (summary?.background_count ?? 0);
 
 export const ROSTER_TEXT = {
   wait: "sessions.status.needs_input",
   run: "roster.status.run",
+  background: "sessions.status.background",
   idle: "sessions.status.idle",
   budget: "budgetZero.state",
   stop: "agent.estop.status",
@@ -139,6 +151,7 @@ export const ROSTER_TEXT = {
 const ROSTER_DOT = {
   wait: "wait",
   run: "run",
+  background: "run",
   idle: "idle",
   budget: "wait",
   stop: "failed",

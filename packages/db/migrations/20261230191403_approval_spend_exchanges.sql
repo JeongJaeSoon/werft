@@ -1,0 +1,1 @@
+ALTER TABLE "approval_spends" ADD COLUMN "exchange_id" uuid;

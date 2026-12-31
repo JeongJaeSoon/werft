@@ -236,13 +236,18 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
-  test("the control-host image carries the picture its API sends to Slack", () => {
+  test("the control-host image carries the pictures its API sends to Slack", () => {
     expect(basePins["control-host"].source).toContain(
-      "COPY assets/branding/werft-face-512.png ./assets/branding/",
+      "COPY assets/branding/werft-face-512.png assets/branding/assistant-512.png ./assets/branding/",
     );
-    expect(read("apps/control-host/src/wiring/slack-system-app.ts")).toContain(
-      '"../../../../assets/branding/werft-face-512.png"',
-    );
+    for (const [wiring, picture] of [
+      ["slack-system-app", "werft-face-512"],
+      ["slack-api", "assistant-512"],
+    ]) {
+      expect(read(`apps/control-host/src/wiring/${wiring}.ts`)).toContain(
+        `"../../../../assets/branding/${picture}.png"`,
+      );
+    }
   });
 
   test("the egress proxy image copies its own code, the system files it imports and the one package they do", () => {
@@ -616,7 +621,7 @@ describe("app Dockerfiles", () => {
     );
     expect(shipped).toContain(" /usr/local/share/doc/sarasa/LICENSE\n");
     expect(
-      read("packages/adapters/runtimes/claude/src/repository-instructions.ts"),
+      read("packages/platform/src/extensions/builtin/parts/guide-texts.ts"),
     ).toContain(`${folder}SarasaUiJ-Regular.ttf`);
   });
 

@@ -81,6 +81,7 @@ import {
   switchesWrite,
   webListenChange,
   writeReceipt,
+  writesOverUnseen,
 } from "./surface-binding-record.ts";
 
 // Lock order: the actor's membership, the agent, its identity, then the
@@ -174,6 +175,7 @@ async function save(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      if (writesOverUnseen(input, current)) return { outcome: "conflict" };
       const settings = settingsOver(input, current);
       if (!settings) return NEVER_BOUND;
       const { mode, home, ceiling } = settings;

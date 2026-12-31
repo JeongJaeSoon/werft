@@ -42,6 +42,7 @@ import {
   createPostgresWorkerUnitOfWork,
   turnRowPlace,
 } from "@werft-ai/db";
+import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
 import { answerAs } from "@werft-ai/db/testing/asking-session";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -207,6 +208,7 @@ beforeEach(async () => {
     { version: WERFT_VERSION },
     {
       ...wireWerftMcpStores(db),
+      documentPlaces: { serverOf: async () => null, placeOf: async () => null },
       authorization,
       lookAroundProposals: createPostgresLookAroundProposals(db, {
         openForMs: async () => 86_400_000,
@@ -226,6 +228,17 @@ beforeEach(async () => {
       logger: { warn() {} },
       channels: {
         sharing: { sharingOf: async () => null },
+      },
+      webPages: {
+        readsFor: async () => false,
+        read: async () => ({ outcome: "unavailable" }),
+      },
+      ownRoutines: {
+        availableTo: async () => false,
+        list: async () => [],
+        draft: async () => ({ outcome: "not_asked" }),
+        reschedule: async () => ({ outcome: "not_asked" }),
+        pause: async () => ({ outcome: "not_asked" }),
       },
     },
   ).concat(
@@ -1516,7 +1529,13 @@ describe("the built-in werft MCP server on stored rows", () => {
           // from; and it lacks no connection.
           name !== "needs_own_account" &&
           name !== "needs_connection" &&
-          name !== WERFT_CODE_CHANNEL_TOOL,
+          // Nor has it Google Drive.
+          name !== "document_place" &&
+          name !== WERFT_CODE_CHANNEL_TOOL &&
+          // The assistant's alone.
+          !name.startsWith("read_web_page") &&
+          !name.endsWith("_routine") &&
+          name !== "list_routines",
       ),
     );
     const called = await relay(
@@ -2824,6 +2843,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
         catalog: held,
         gate,
         branches: store,
+        work: createPostgresWorkTakeOver(db),
         redact: sanitizeText,
         checkText: async () => null,
         attribution: createPostgresSessionAttributionStore(db),

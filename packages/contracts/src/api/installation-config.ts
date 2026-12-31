@@ -5,6 +5,7 @@ import {
   workerIsolationCheckSchema,
 } from "../domain/isolation-check.ts";
 import { timestampSchema } from "../shared/index.ts";
+import { EXPECTED } from "../shared/setting-change.ts";
 import { INSTALLATION_CONFIG } from "./settings.ts";
 
 export * from "./settings.ts";
@@ -197,6 +198,13 @@ export const updateInstallationConfigRequestSchema = z
       >;
     },
   )
+  .extend({
+    expected_packages_redirect_hosts: rule("packages_redirect_hosts")
+      .optional()
+      .meta({
+        description: `Sent with \`packages_redirect_hosts\`. ${EXPECTED}`,
+      }),
+  })
   .strict();
 
 export const updateInstallationConfigResponseSchema = installationConfigSchema

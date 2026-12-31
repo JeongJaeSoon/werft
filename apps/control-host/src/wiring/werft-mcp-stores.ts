@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  type createWerftMcpServer,
+  createWerftMcpServer,
   type GitHubConversationReadGate,
   lookAroundChangeReader,
   lookAroundTargetReader,
@@ -14,7 +14,10 @@ import {
   waitReadError,
   waitTimeText,
 } from "@werft-ai/platform";
-import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mcp.ts";
+import {
+  type WerftMcpPartDeps,
+  werftMcpParts,
+} from "../api/routes/extensions/builtin/werft-mcp.ts";
 import type { createInstallationConfigSource } from "./installation-config.ts";
 import type { wireSlackFiles } from "./session-files.ts";
 import {
@@ -23,6 +26,7 @@ import {
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
+import { wireDocumentPlaces } from "./workspace-mcp.ts";
 
 /** How long one read of a look-around target may take before it is unknown. */
 const LOOK_AROUND_TARGET_READ_MS = 5_000;
@@ -45,7 +49,10 @@ export function werftMcpStores(
   reads: SlackTimeZoneDeps & {
     logger: StructuredLogger;
     consoleOrigin: string | null;
-    access: Pick<WerftMcpPartDeps, "authorization">;
+    access: Pick<WerftMcpPartDeps, "authorization"> &
+      Parameters<typeof wireDocumentPlaces>[1];
+    workspaceMcp: Parameters<typeof wireDocumentPlaces>[2];
+    webPages: WerftMcpPartDeps["webPages"];
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
   github: Pick<GitHubConversationReadGate, "conversationRead"> &
@@ -61,7 +68,8 @@ export function werftMcpStores(
     consoleOrigin,
     authorization: access.authorization,
     channels: { sharing },
-    ...wireWerftMcpStores(db),
+    ...wireWerftMcpStores(db, consoleOrigin),
+    documentPlaces: wireDocumentPlaces(db, access, reads.workspaceMcp, tools),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitTimeZoneOf),
     waitTimeZoneOf,
@@ -78,12 +86,32 @@ export function werftMcpStores(
       apps: (workspaceId) => workspaceGitHubApps(db, workspaceId),
       timeoutMs: LOOK_AROUND_TARGET_READ_MS,
     }),
+    webPages: reads.webPages,
     logger,
   };
 }
 
+/**
+ * The built-in `werft` MCP server every session has: what it serves is its
+ * parts', and a claim trusts exactly the tools they name.
+ */
+export function wireWerftMcpServer(
+  version: string,
+  more: ReturnType<typeof werftMcpParts>,
+  ...stores: Parameters<typeof werftMcpStores>
+) {
+  const parts = werftMcpParts({ version }, werftMcpStores(...stores)).concat(
+    more,
+  );
+  const onInternalError = werftMcpFaultLog(stores[0].logger);
+  return {
+    parts,
+    handle: createWerftMcpServer({ parts, version, onInternalError }),
+  };
+}
+
 /** Logs a failed call, without its message: that can carry what a part read. */
-export const werftMcpFaultLog =
+const werftMcpFaultLog =
   (
     logger: Pick<StructuredLogger, "error">,
   ): NonNullable<

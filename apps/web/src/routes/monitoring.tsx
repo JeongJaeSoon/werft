@@ -42,6 +42,8 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, ResultLine } from "../components/outcome.tsx";
+import { reasonCode } from "../components/refusal.ts";
+import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
@@ -53,6 +55,7 @@ import {
   accountOf,
   type ConnectBody,
   chosenSignals,
+  connectionIn,
   DESTINATION_NAMES,
   DESTINATIONS,
   type Draft,
@@ -65,6 +68,7 @@ import {
   monitoringCalls,
   monitoringQuery,
   problemsOf,
+  rebased,
   requestOf,
   type Source,
   withConnection,
@@ -486,7 +490,7 @@ function ConnectionCard({
 
 function ConnectionForm({
   source,
-  connection,
+  connection: opened,
   onClose,
 }: {
   readonly source: Source;
@@ -499,7 +503,10 @@ function ConnectionForm({
   const role = useRole();
   const notify = useNotify();
   const { keep, reread } = useKeepConnection(source);
+  const queryClient = useQueryClient();
   const signalName = useSourceSignal(source);
+  // The one being changed, which a read in the background does not move.
+  const [connection, setConnection] = useState(opened);
   const [draft, setDraft] = useState<Draft>(() => draftOf(connection));
   const [errors, setErrors] = useState<ReadonlyMap<ErrorAt, string>>(new Map());
   const [results, setResults] = useState<readonly MonitoringTestResult[]>([]);
@@ -536,10 +543,14 @@ function ConnectionForm({
           );
         }
       },
-      onError: reread,
+      onError: (error) => {
+        setConflict(reasonCode(error) === "monitoring_connection_changed");
+        reread();
+      },
     },
   );
   const busy = connect.isPending;
+  const [conflict, setConflict] = useState(false);
 
   /** What was said of the last try is not about what is typed now. */
   const change = (next: Partial<Draft>, at?: ErrorAt) => {
@@ -553,7 +564,7 @@ function ConnectionForm({
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || conflict) return;
     setResults([]);
     setRefused(false);
     const found = problemsOf(draft, connection);
@@ -562,7 +573,7 @@ function ConnectionForm({
         new Map([...found].map(([name, key]) => [name, t(key, words)])),
       );
     setErrors(new Map());
-    connect.mutate(requestOf(draft));
+    connect.mutate(requestOf(draft, connection));
   };
 
   const text = (name: FieldName) => draft.fields[destination][name] ?? "";
@@ -836,7 +847,21 @@ function ConnectionForm({
           )}
         </RefusalNote>
       ) : null}
-      {connect.error ? (
+      {conflict ? (
+        <SettingsConflict
+          read={() =>
+            queryClient.fetchQuery({ ...monitoringQuery(client), staleTime: 0 })
+          }
+          refusal={(error) => refusalText(t, error, PERMISSION, role)}
+          onReloaded={(latest) => {
+            const now = connectionIn(latest, source);
+            setDraft(rebased(draft, connection, now));
+            setConnection(now);
+            setConflict(false);
+            connect.reset();
+          }}
+        />
+      ) : connect.error ? (
         <RefusalNote>
           {refusalText(t, connect.error, PERMISSION, role)}
         </RefusalNote>
@@ -852,7 +877,7 @@ function ConnectionForm({
         </Button>
         <Button
           type="submit"
-          aria-disabled={busy || undefined}
+          aria-disabled={busy || conflict || undefined}
           busy={busy && t("monitoring.testing")}
         >
           {t(

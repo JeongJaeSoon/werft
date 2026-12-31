@@ -26,6 +26,7 @@ export {
   lockBudgetCall,
   reserveBudgetIn,
   saveBudgetLimit,
+  savedBudget,
   toStoredCost,
 } from "./budget-accounts.ts";
 export {

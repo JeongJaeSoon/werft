@@ -31,6 +31,7 @@ import { reasonCode } from "../../components/refusal.ts";
 import { isMessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { useLeave } from "../../services.tsx";
 import { DriveConnect, type DriveStep } from "../google-drive-connect.tsx";
+import { DriveFolder, DriveSlidesOff } from "../google-drive-folder.tsx";
 import { markMcpSignIn } from "../mcp-sign-in-mark.ts";
 import { FormDialog } from "../settings-entries.tsx";
 import { MCP_STATE_BADGE, TokenInput } from "../workspace-mcp-servers.tsx";
@@ -293,60 +294,73 @@ export function AgentConnection({
     <div className="flex flex-col gap-1">
       <div className="my-2 flex flex-col gap-3 empty:hidden">{changed}</div>
       {drive ? (
-        <DriveAccount
-          server={server}
-          connection={connection}
-          manages={manages}
-          actions={
-            manages && connection.allowed ? (
-              <>
-                <RowAction
-                  {...(state === "active"
-                    ? {}
-                    : { variant: "default" as const })}
-                  disabled={busy}
-                  onClick={(event) => {
-                    onOutcome(null);
-                    setOpener(event.currentTarget);
-                    setStep("how");
-                  }}
-                >
-                  {t(
-                    start.isPending || held
-                      ? "workspaceMcp.connecting"
-                      : fresh
-                        ? "drive.connect.agent"
-                        : state === "active"
-                          ? "drive.details.again"
-                          : "workspaceMcp.reconnect",
-                  )}
-                </RowAction>
-                {connection.account?.service_account && state === "active" ? (
+        <>
+          <DriveAccount
+            server={server}
+            connection={connection}
+            manages={manages}
+            actions={
+              manages && connection.allowed ? (
+                <>
                   <RowAction
+                    {...(state === "active"
+                      ? {}
+                      : { variant: "default" as const })}
                     disabled={busy}
                     onClick={(event) => {
                       onOutcome(null);
                       setOpener(event.currentTarget);
-                      setStep("share");
+                      setStep("how");
                     }}
                   >
-                    {t("drive.details.folders")}
+                    {t(
+                      start.isPending || held
+                        ? "workspaceMcp.connecting"
+                        : fresh
+                          ? "drive.connect.agent"
+                          : state === "active"
+                            ? "drive.details.again"
+                            : "workspaceMcp.reconnect",
+                    )}
                   </RowAction>
-                ) : null}
-                {readAgain}
-                {fresh ? null : (
-                  <RowAction
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => setDialog("disconnect")}
-                  >
-                    {t("personalMcp.disconnect")}
-                  </RowAction>
-                )}
-              </>
-            ) : null
-          }
-        />
+                  {connection.account?.service_account && state === "active" ? (
+                    <RowAction
+                      disabled={busy}
+                      onClick={(event) => {
+                        onOutcome(null);
+                        setOpener(event.currentTarget);
+                        setStep("share");
+                      }}
+                    >
+                      {t("drive.details.folders")}
+                    </RowAction>
+                  ) : null}
+                  {readAgain}
+                  {fresh ? null : (
+                    <RowAction
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => setDialog("disconnect")}
+                    >
+                      {t("personalMcp.disconnect")}
+                    </RowAction>
+                  )}
+                </>
+              ) : null
+            }
+          />
+          {manages && state === "active" ? (
+            <>
+              <DriveFolder
+                serverId={server.server_id}
+                subject={{ kind: "agent", agentId }}
+                connectedAt={connection.connected_at}
+                onOutcome={onOutcome}
+              />
+              <DriveSlidesOff kind="agent" tools={server.tools} />
+            </>
+          ) : null}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">

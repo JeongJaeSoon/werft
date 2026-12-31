@@ -208,7 +208,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     });
   });
 
-  test("오너가 멈춘 줄은 상태 칸에 '오너 종료'를 적고 단추를 다시 두지 않는다", async () => {
+  test("오너가 멈춘 줄은 상태 칸에 '멈춤'만 적고 단추를 다시 두지 않는다", async () => {
     const stopped = summary({
       title: "멈춘 세션",
       admission_state: "stopped",
@@ -221,7 +221,8 @@ describe("세션 목록: 오너 종료 단추", () => {
     });
     const row = link.closest("tr") as HTMLElement;
     // The status cell and the phone's line under the title.
-    expect(within(row).getAllByText("오너 종료")).toHaveLength(2);
+    expect(within(row).getAllByText("멈춤")).toHaveLength(2);
+    expect(within(row).queryByText("오너 종료") === null).toBe(true);
     expect(within(row).queryByRole("button")).toBeNull();
   });
 });

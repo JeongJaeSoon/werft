@@ -17,7 +17,6 @@ import {
   ERROR_GUIDANCE_BY_LOCALE,
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
-import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import { accessLogEn, accessLogJa, accessLogKo } from "./access-log.ts";
 import {
@@ -108,6 +107,7 @@ import {
 } from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
@@ -225,11 +225,6 @@ import {
   sessionCarryKo,
 } from "./session-carry.ts";
 import {
-  sessionCleanupsEn,
-  sessionCleanupsJa,
-  sessionCleanupsKo,
-} from "./session-cleanups.ts";
-import {
   sessionEmergencyStopEn,
   sessionEmergencyStopJa,
   sessionEmergencyStopKo,
@@ -280,6 +275,11 @@ import {
   slackApprovalsKo,
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
+import {
+  unusedSessionsEn,
+  unusedSessionsJa,
+  unusedSessionsKo,
+} from "./unused-sessions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -309,25 +309,6 @@ const variables = (text: string): string[] =>
   (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
-  test("session states have the same names on every console surface", () => {
-    const states = [
-      "queued",
-      "running",
-      "needs_input",
-      "idle",
-      "failed",
-      "stopped",
-    ] as const;
-    for (const locale of LOCALES) {
-      for (const state of states) {
-        const label = catalogs[locale][`sessions.status.${state}`];
-        expect(OPERATIONS_MESSAGES[locale].sessionCounts.status(state)).toBe(
-          label,
-        );
-      }
-    }
-  });
-
   // A danger zone button shows the verb and is named after its row, so the
   // verb has to appear unbroken in the row title (label in name).
   test("every danger zone button's word is inside its row title", () => {
@@ -740,6 +721,9 @@ describe("i18n", () => {
   // boundary has a sentence that must pass and a name that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
+    ["ko", "배경 작업 중"],
+    ["en", "Working in the background"],
+    ["ja", "バックグラウンド作業中"],
     ["en", "Working through earlier requests."],
     ["en", "Working tree changed"],
     ["en", "Working on it"],
@@ -979,6 +963,7 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         dmTalkKo,
+        assistantKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -988,7 +973,7 @@ describe("i18n", () => {
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
-        sessionCleanupsKo,
+        unusedSessionsKo,
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
@@ -1078,6 +1063,7 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         dmTalkJa,
+        assistantJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1087,7 +1073,7 @@ describe("i18n", () => {
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
-        sessionCleanupsJa,
+        unusedSessionsJa,
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
@@ -1177,6 +1163,7 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         dmTalkEn,
+        assistantEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,
@@ -1186,7 +1173,7 @@ describe("i18n", () => {
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
-        sessionCleanupsEn,
+        unusedSessionsEn,
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,

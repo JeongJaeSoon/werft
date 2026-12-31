@@ -9,9 +9,7 @@ import { sessionCleanups } from "./schema-cleanups.ts";
 /** The session detail's flags that each read on their own, in this order. */
 export async function sessionDetailFlags(
   tx: Database,
-  session: Parameters<typeof backgroundWorkOf>[1] & {
-    agentReleaseId: string | null;
-  },
+  session: { id: string; agentReleaseId: string | null },
 ) {
   return {
     background_work: await backgroundWorkOf(tx, session),
