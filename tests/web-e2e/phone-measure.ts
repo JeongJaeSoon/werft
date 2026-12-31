@@ -17,7 +17,13 @@ export type PhoneFault = {
 
 /** Words, and lines of them, on a phone. */
 const MIN_FONT = 14;
-const MIN_LEADING = 1.5;
+/** The line under each size of type; between two sizes, the smaller one's share. */
+const LINES = [
+  [32, 40],
+  [24, 32],
+  [16, 24],
+  [0, 20 / 14],
+] as const;
 /** 44px, less the pixel a fractional edge can lose. */
 const MIN_TARGET = 43;
 /** A row's room above and below its words: what two sizes of type differ by. */
@@ -33,14 +39,7 @@ export async function phoneFaults(
   within = "body",
 ): Promise<PhoneFault[]> {
   return page.evaluate(
-    ({
-      within,
-      MIN_FONT,
-      MIN_LEADING,
-      MIN_TARGET,
-      UNEVEN,
-      SMALL_ON_PURPOSE,
-    }) => {
+    ({ within, MIN_FONT, LINES, MIN_TARGET, UNEVEN, SMALL_ON_PURPOSE }) => {
       const found = new Map<string, PhoneFault>();
       const add = (
         rule: PhoneFault["rule"],
@@ -100,8 +99,9 @@ export async function phoneFaults(
         if (size < MIN_FONT && !parent.closest(SMALL_ON_PURPOSE))
           add("size", parent, `${size}px`);
         const lines = new Set(rects.map((r) => Math.round(r.top))).size;
-        const leading = Number.parseFloat(style.lineHeight) / size;
-        if (lines > 1 && leading < MIN_LEADING - 0.01)
+        const [of, line] = LINES.find(([from]) => size >= from) ?? [0, 0];
+        const least = of === 0 ? line * size : line;
+        if (lines > 1 && Number.parseFloat(style.lineHeight) < least - 0.1)
           add("leading", parent, `${style.lineHeight} for ${size}px`);
       }
 
@@ -163,12 +163,19 @@ export async function phoneFaults(
         // For the keyboard alone: a chart's columns, the way past the menu.
         if (getComputedStyle(target).pointerEvents === "none") continue;
         if (target.matches("[data-slot=skip-link]")) continue;
-        // A link among words is read, not aimed at.
+        // A link among words is read, not aimed at. One that stands alone on
+        // its line is pressed like a button, whatever it is drawn as.
         if (
           target.matches("a") &&
           getComputedStyle(target).display === "inline"
-        )
-          continue;
+        ) {
+          let line = target.parentElement;
+          while (line && getComputedStyle(line).display === "inline")
+            line = line.parentElement;
+          const words = (part: Element | null) =>
+            (part?.textContent ?? "").replace(/\s+/g, "").length;
+          if (words(line) > words(target)) continue;
+        }
         const label = target.closest("label");
         // A checkbox is pressed over the whole of its label.
         const pressed = target.matches("input, [role=checkbox], [role=radio]")
@@ -253,7 +260,7 @@ export async function phoneFaults(
       }
       return [...found.values()];
     },
-    { within, MIN_FONT, MIN_LEADING, MIN_TARGET, UNEVEN, SMALL_ON_PURPOSE },
+    { within, MIN_FONT, LINES, MIN_TARGET, UNEVEN, SMALL_ON_PURPOSE },
   );
 }
 

@@ -53,13 +53,9 @@ const SETTINGS = [
 // What stands over the first section here is still to go to the title's lines.
 const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 // The gaps inside these screens' own parts are still to go to the scale.
-const OWN_GAPS = [
-  "/settings/workspace/monitoring",
-  "/settings/workspace/permissions",
-  "/settings/workspace/transfer",
-  TEAM,
-  ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
-];
+const OWN_GAPS = ["/settings/workspace/permissions"];
+const TALK = `/dm/${AGENT.slice("/agents/".length)}`;
+const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -346,7 +342,10 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
   return bad;
 }
 
-/** What of a settings page is not in the sizes of type or the gaps, in words. */
+/**
+ * What of a page is not in the sizes of type, or whose gaps and room at the
+ * sides are no multiple of 4px, in words.
+ */
 function offScale(): string[] {
   const bad = new Set<string>();
   const phone = innerWidth < 768;
@@ -372,10 +371,28 @@ function offScale(): string[] {
       bad.add(`${size}px words: ${said(part)}`);
   }
   for (const part of main.querySelectorAll("*")) {
+    // The groove its choices sit in, a count on a corner, and the bars of a
+    // chart, which share its width by the number of days.
+    if (
+      !shown(part) ||
+      part.closest(
+        "[data-slot=segmented-control], [data-slot=item-count], [data-slot=bar-chart]",
+      )
+    )
+      continue;
     const style = getComputedStyle(part);
-    if (!/flex|grid/.test(style.display) || !shown(part)) continue;
-    // The groove its choices sit in.
-    if (part.matches("[data-slot=segmented-control]")) continue;
+    const room = (side: string) => {
+      const [inner, line] = [`padding-${side}`, `border-${side}-width`].map(
+        (name) => Number.parseFloat(style.getPropertyValue(name)) || 0,
+      ) as [number, number];
+      // A line round it takes its own 1px of the room.
+      return [inner, inner + line].some((px) => px % 4 === 0) ? null : inner;
+    };
+    for (const side of ["left", "right"]) {
+      const px = room(side);
+      if (px !== null) bad.add(`a gap of ${px}px ${side}: ${said(part)}`);
+    }
+    if (!/flex|grid/.test(style.display)) continue;
     if ([...part.children].filter(shown).length < 2) continue;
     for (const gap of [style.rowGap, style.columnGap])
       if ((Number.parseFloat(gap) || 0) % 4 !== 0)
@@ -430,6 +447,25 @@ describe("one frame on every screen of the menus", () => {
           ] as const))
             if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
               found.push(`${path}: ${what}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
+      expect(lists).toBeGreaterThan(5);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  test.each([1440, 390])(
+    "at %d px every word is of one of the sizes of type and every gap is in steps of 4px",
+    async (width) => {
+      const found: string[] = [];
+      await spread(
+        [...new Set([...EVERY, ...SETTINGS, TALK, SESSION])],
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
           for (const what of await page.evaluate(offScale))
             if (!(OWN_GAPS.includes(path) && what.startsWith("a gap")))
               found.push(`${path}: ${what}`);
@@ -437,7 +473,58 @@ describe("one frame on every screen of the menus", () => {
         () => newPage(width),
       );
       expect(found.sort()).toEqual([]);
-      expect(lists).toBeGreaterThan(5);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  // Twelve columns fit a wide window, ten a laptop's. What stands beside
+  // something starts on the same line of them on every page.
+  test.each([
+    [2560, 928, 696],
+    [1440, 812, 580],
+  ])(
+    "at %d px what stands on the right starts at %d, or at %d to read what a list picked",
+    async (width, side, read) => {
+      const found: string[] = [];
+      const stands = [
+        [TALK, "[data-slot=talk-threads]", side],
+        [SESSION, "[data-slot=detail-panel]", side],
+        [
+          `/my-sessions?session=${SESSION.slice("/sessions/".length)}`,
+          "[data-slot=detail-panel]",
+          side,
+        ],
+        [AGENT, '[data-slot=section]:has(a[href*="tab=permissions"])', side],
+        ["/inbox", "[data-slot=detail-panel]", read],
+        [`${AGENT}?tab=memory`, "[data-slot=page-body] nav", 0],
+        [`${AGENT}?tab=memory`, "[data-slot=page-body] nav + *", 232],
+        ["/operations/model-calls", "main aside", 0],
+        ["/operations/model-calls", "main aside + *", 232],
+      ] as const;
+      await spread(
+        stands,
+        4,
+        async (page, [path, part, line]) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          const at = await page
+            .locator(`main :is(${part})`)
+            .first()
+            .evaluate((element) => {
+              const frame = document.querySelector(
+                "main [data-slot=page-frame-body]",
+              ) as Element;
+              return (
+                element.getBoundingClientRect().left -
+                frame.getBoundingClientRect().left
+              );
+            });
+          if (Math.abs(at - line) > 1)
+            found.push(`${path}: ${part} at ${at}, not ${line}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
   );
