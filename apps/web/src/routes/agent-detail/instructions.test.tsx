@@ -11,6 +11,8 @@ const PATCH = `PATCH /v1/agents/${AGENT_ID}`;
 const MAX = 256 * 1024;
 const BODY_MAX = 64 * 1024;
 const utf8 = new TextEncoder();
+/** What the screen read of an agent no save has applied to yet. */
+const UNPUBLISHED = { behavior_revision: 0, activation_revision: -1 };
 
 function routes(
   server: ReturnType<typeof agentServer>,
@@ -92,6 +94,7 @@ describe("에이전트 지침 구역", () => {
     expect(patches[0]).toEqual({
       card: { ...CARD, agents_md: "a".repeat(MAX) },
       activate: false,
+      expected_revisions: UNPUBLISHED,
     });
   });
 
@@ -160,7 +163,11 @@ describe("에이전트 지침 구역", () => {
     const save = within(found).getByRole("button", { name: "저장" });
     const sent = (text: string) =>
       utf8.encode(
-        JSON.stringify({ card: { ...CARD, agents_md: text }, activate: false }),
+        JSON.stringify({
+          card: { ...CARD, agents_md: text },
+          activate: false,
+          expected_revisions: UNPUBLISHED,
+        }),
       ).length;
     // Three-byte syllables, and a line break and quotes that JSON escapes, so
     // the body is neither the text's length nor its UTF-8 size.
@@ -194,7 +201,11 @@ describe("에이전트 지침 구역", () => {
     fireEvent.change(field, { target: { value: "" } });
     await user.click(within(found).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).toEqual({ card: CARD, activate: false });
+    expect(patches[0]).toEqual({
+      card: CARD,
+      activate: false,
+      expected_revisions: UNPUBLISHED,
+    });
   });
 
   test("다른 칸만 바꾼 초안에는 차이를 보이지 않고, 지침을 고쳐 저장해도 초안의 카드와 연결을 그대로 보낸다", async () => {
@@ -230,6 +241,7 @@ describe("에이전트 지침 구역", () => {
       card: { ...draftCard, agents_md: "표로 답한다. 짧게." },
       connection_id: "anthropic-fast",
       activate: true,
+      expected_revisions: { behavior_revision: 2, activation_revision: 0 },
     });
   });
 
@@ -261,6 +273,7 @@ describe("에이전트 지침 구역", () => {
         card: { ...CARD, agents_md: "표로 답한다." },
         connection_id: "anthropic-main",
         activate: true,
+        expected_revisions: { behavior_revision: 1, activation_revision: 0 },
       },
     ]);
   });

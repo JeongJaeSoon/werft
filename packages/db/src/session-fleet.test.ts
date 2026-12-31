@@ -35,6 +35,7 @@ import {
   memberships,
   pendingRequests,
   sessionCleanups,
+  sessionOutcomes,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -756,6 +757,60 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await requested(confirmed, [agentB])).toEqual([ids.other]);
     expect(await requested(confirmed, [])).toEqual([]);
     expect(await fleet().openRequests(ws, {}, confirmed, 1)).toHaveLength(1);
+  });
+
+  test("[보안] a pull request's number or address finds its sessions, and none the reader may not see", async () => {
+    const pull = (repository: string, number: number) =>
+      `https://github.com/Acme/${repository}/pull/${number}`;
+    // Long enough that no session's id begins with it.
+    const number = 491234567;
+    await db.insert(sessionOutcomes).values(
+      (
+        [
+          [ids.open, "app", number],
+          [ids.mine, "app", number],
+          [ids.priv, "app", number],
+          [ids.other, "api", number],
+          [ids.edgeIn, "app", 491234560],
+        ] as const
+      ).map(([sessionId, repository, of]) => ({
+        id: randomUUID(),
+        ownerId: ws,
+        sessionId,
+        type: "github_pull_request" as const,
+        url: pull(repository, of),
+        externalId: String(of),
+        state: "open" as const,
+        stateChangedAt: new Date(),
+      })),
+    );
+    const reader = createPostgresSessionReader(db);
+    const found = async (viewer: SessionViewer, q: string) =>
+      (await reader.listSessions(ws, { limit: 100, q }, viewer)).items
+        .map((item) => item.id)
+        .sort();
+    const confirmed = viewerOf(member, [privConv]);
+    for (const q of [`${number}`, `#${number}`, `PR #${number}`]) {
+      expect(await found(confirmed, q)).toEqual(
+        sorted(ids.open, ids.priv, ids.other),
+      );
+    }
+    for (const page of ["", "/files", "#issuecomment-1"]) {
+      expect(await found(confirmed, pull("app", number) + page)).toEqual(
+        sorted(ids.open, ids.priv),
+      );
+    }
+    // Out of the channel, and with another's private session apart.
+    expect(await found(viewerOf(member), `#${number}`)).toEqual(
+      sorted(ids.open, ids.other),
+    );
+    expect(await found(viewerOf(requester), pull("app", number))).toEqual(
+      sorted(ids.open, ids.mine),
+    );
+    expect(await found(viewerOf(stranger), `#${number}`)).not.toContain(
+      ids.mine,
+    );
+    expect(await found(confirmed, "#49123456")).toEqual([]);
   });
 
   test("a summary carries the conversation that opened it and its cost", async () => {

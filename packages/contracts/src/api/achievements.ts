@@ -174,15 +174,27 @@ export const updateAchievementTypeRequestSchema = z
   .object({ name: trimmedInput(ACHIEVEMENT_TYPE_NAME_MAX) })
   .strict();
 
-/** The whole rule: a new version replaces every field. */
+const achievementRuleFields = {
+  category_id: z.uuid(),
+  title: trimmedInput(ACHIEVEMENT_RULE_TITLE_MAX),
+  type_id: z.uuid(),
+  definition: trimmedInput(ACHIEVEMENT_RULE_DEFINITION_MAX),
+  judge: achievementRuleJudgeSchema,
+  agent_ids: z.null().default(null),
+};
+
 export const achievementRuleRequestSchema = z
+  .object(achievementRuleFields)
+  .strict();
+
+/** The whole rule: a new version replaces every field. */
+export const achievementRuleVersionRequestSchema = z
   .object({
-    category_id: z.uuid(),
-    title: trimmedInput(ACHIEVEMENT_RULE_TITLE_MAX),
-    type_id: z.uuid(),
-    definition: trimmedInput(ACHIEVEMENT_RULE_DEFINITION_MAX),
-    judge: achievementRuleJudgeSchema,
-    agent_ids: z.null().default(null),
+    ...achievementRuleFields,
+    expected_version: z.number().int().positive().optional().meta({
+      description:
+        "The rule's `version` as it was read when the edit began. The edit is 409 when it is not the latest, and when it is left out.",
+    }),
   })
   .strict();
 
@@ -244,6 +256,9 @@ export type UpdateAchievementTypeRequest = z.infer<
 >;
 export type AchievementRuleRequest = z.infer<
   typeof achievementRuleRequestSchema
+>;
+export type AchievementRuleVersionRequest = z.infer<
+  typeof achievementRuleVersionRequestSchema
 >;
 export type AchievementCategoryChangeResponse = z.infer<
   typeof achievementCategoryChangeResponseSchema

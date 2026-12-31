@@ -13,7 +13,11 @@ import type {
   SettingsEntryState,
   SettingsModelBilling,
 } from "@werft-ai/contracts";
-import { connectionKindSchema } from "@werft-ai/contracts";
+import {
+  CONNECTION_MODELS_MAX,
+  connectionKindSchema,
+  type SetConnectionModelsRequest,
+} from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -52,6 +56,7 @@ import {
   storedModelRates,
   WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
+import { LIST_CHANGED, listChangeOf } from "../list-change.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import type {
   SettingsConsoleResult,
@@ -411,6 +416,7 @@ export function createSettingsConsoleService(deps: {
           `No settings row ${id} the console manages`,
         );
       case "conflict":
+        if (result.reason === "list_changed") throw LIST_CHANGED();
         throw new SessionServiceError(
           "REVISION_CONFLICT",
           result.reason === "already_exists"
@@ -427,7 +433,9 @@ export function createSettingsConsoleService(deps: {
                       ? `${id}: a connection of this kind is no longer accepted; it may only be disabled`
                       : result.reason === "model_not_listed"
                         ? `${id} no longer lists the model`
-                        : `${id} is disabled`,
+                        : result.reason === "too_many_models"
+                          ? `${id} would list more than ${CONNECTION_MODELS_MAX} models`
+                          : `${id} is disabled`,
           undefined,
           { reason_code: result.reason },
         );
@@ -817,21 +825,30 @@ export function createSettingsConsoleService(deps: {
     setConnectionModels(
       caller: Caller,
       id: string,
-      request: { models: string[] },
+      request: SetConnectionModelsRequest,
     ) {
-      const models = [...new Set(request.models)];
-      if (models.length !== request.models.length) {
-        return Promise.reject(
-          new SessionServiceError(
-            "BAD_REQUEST",
-            "models: must not repeat a model",
-            undefined,
-            { reason_code: "invalid_entry" },
-          ),
-        );
+      for (const [field, models = []] of Object.entries(request)) {
+        if (new Set(models).size !== models.length) {
+          return Promise.reject(
+            new SessionServiceError(
+              "BAD_REQUEST",
+              `${field}: must not repeat a model`,
+              undefined,
+              { reason_code: "invalid_entry" },
+            ),
+          );
+        }
       }
       return onRow(caller, "connection", id, (actor) =>
-        store.setConnectionModels(id, { models }, actor),
+        store.setConnectionModels(
+          id,
+          listChangeOf(
+            request.models,
+            request.add_models,
+            request.remove_models,
+          ),
+          actor,
+        ),
       );
     },
 
@@ -873,12 +890,19 @@ export function createSettingsConsoleService(deps: {
           request.rates !== undefined,
         );
         if (refused !== null) throw refuse(refused);
+        const seen = request.expected_model_billing;
         return store.setConnectionModelBilling(
           id,
           {
             model: request.model,
             billing: request.billing,
             ...(request.rates === undefined ? {} : { rates: request.rates }),
+            seen: {
+              read: seen && {
+                billing: seen.billing,
+                rates: seen.rates ?? null,
+              },
+            },
           },
           actor,
         );

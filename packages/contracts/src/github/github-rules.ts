@@ -33,6 +33,23 @@ export function githubPermissionsMissing(
     .sort();
 }
 
+/**
+ * What an author App is to hold and to hear beside its features, for a
+ * session to go on with its pull request as soon as something is new there.
+ */
+export const GITHUB_FOLLOW_PERMISSIONS = {
+  checks: "write",
+  issues: "write",
+} as const satisfies GitHubAppPermissions;
+export const GITHUB_FOLLOW_EVENTS = [
+  "check_suite",
+  "issue_comment",
+  "issues",
+  "pull_request",
+  "pull_request_review",
+  "pull_request_review_comment",
+] as const;
+
 /** The branches the platform pushes to; never run by a dispatch. */
 export const GITHUB_AGENT_REF_PREFIX = "agent/";
 

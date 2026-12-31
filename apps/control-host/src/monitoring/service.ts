@@ -57,6 +57,7 @@ export function monitoringView(record: MonitoringRecord): MonitoringConnection {
       record.signals.every(({ signal }) => signal === "traces"),
     include_content: record.includeContent,
     updated_at: record.updatedAt.toISOString(),
+    revision: record.revision,
   };
 }
 
@@ -195,6 +196,7 @@ export function createMonitoringService(deps: {
       if (request.credential && !deps.secretStoreOn) throw SECRET_STORE_OFF();
       const { target, signals } = request;
       const before = await store.open();
+      if (before?.revision !== request.expected_revision) throw gone();
       const credential = credentialFor(request, before);
       if (credential === "ask")
         return refused("credential", "credential_required");

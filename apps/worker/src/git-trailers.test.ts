@@ -139,6 +139,23 @@ describe("the commit-msg hook", () => {
     );
   });
 
+  test("names the agent as it was called when the commit was made", async () => {
+    const named = (git_agent: string) => ({ ...claim(LINKED), git_agent });
+    await writeGitTrailers(home, named("Dev **helper**: 개발"));
+    git(["commit", "-q", "--allow-empty", "-m", "Fix the thing"]);
+    await writeGitTrailers(home, named("Renamed"));
+    git(["commit", "-q", "--amend", "--allow-empty", "--no-edit"]);
+    expect(lastMessage()).toBe(
+      [
+        "Fix the thing",
+        "",
+        `Co-authored-by: ${CO_AUTHOR.name} <${CO_AUTHOR.email}>`,
+        "Agent: Dev **helper**: 개발",
+        `Agent-Session: ${SESSION_URL}`,
+      ].join("\n"),
+    );
+  });
+
   test("keeps the trailers a message already has and does not repeat one", async () => {
     await writeGitTrailers(home, claim(LINKED));
     const message = [

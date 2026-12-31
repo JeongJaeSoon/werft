@@ -641,11 +641,16 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     ]);
 
     // Switched off, the channel takes nothing; the console reads it off.
-    const off = await send("PUT", bindingsOf, admin, {
+    const turnOff = {
       channel_id: "C0OPS",
       channel_kind: "public_channel",
       mode: "off",
       home: true,
+    };
+    expect((await send("PUT", bindingsOf, admin, turnOff)).status).toBe(409);
+    const off = await send("PUT", bindingsOf, admin, {
+      ...turnOff,
+      expected_revision: set.slack_binding.revision,
     });
     expect(
       putSlackBindingResponseSchema.parse(await off.json()).slack_binding,

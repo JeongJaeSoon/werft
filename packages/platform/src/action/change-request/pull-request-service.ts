@@ -36,6 +36,10 @@ import {
   MERGE_RESULT_READ,
 } from "../../github/ports/github-gate.ts";
 import type {
+  GitHubWorkTakeOver,
+  WorkTakenOver,
+} from "../../github/ports/github-work.ts";
+import type {
   Commentable,
   PullRequestMergeable,
   PullRequestReadable,
@@ -54,6 +58,12 @@ import {
   type PullRequestSource,
   type PullRequestStore,
 } from "../ports/pull-requests.ts";
+import {
+  createAgentLineOf,
+  renamedAgentLine,
+  withAgentLine,
+  withoutAgentLine,
+} from "./agent-line.ts";
 import { scanSettingsHold } from "./merge-scan-settings.ts";
 import { readMergeStanding } from "./merge-standing.ts";
 import { createAdminClose } from "./pull-request-admin-close.ts";
@@ -225,11 +235,13 @@ export function createPullRequestService(
     gate: GitHubGate;
     branches: Pick<AgentPushedBranches, "startMerge" | "endMerge">;
     checkText: WrittenTextCheck;
+    work: GitHubWorkTakeOver;
   },
 ) {
   const { authorization, store, catalog, gate, branches, redact, logger } =
     deps;
   const { bodyFor, tailFor } = createPullRequestBodyBuilder(deps);
+  const lineOf = createAgentLineOf(deps);
 
   /** Refuses a call whose text may not go, before GitHub hears of it. */
   async function requireClean(
@@ -517,7 +529,13 @@ export function createPullRequestService(
     async open(
       actor: PushActor,
       rawSessionId: string,
-      input: { readBody: () => Promise<OpenPullRequestRequest> },
+      input: {
+        readBody: () => Promise<OpenPullRequestRequest>;
+        /** The agent's own call: it may take over another session's. */
+        attemptId?: string;
+        /** Whether the session goes on with what comes in for it. */
+        follow?: boolean;
+      },
     ): Promise<OpenPullRequestResponse> {
       const call = await begin(actor, rawSessionId, "open_pull_request");
       const { sessionId, receipt, recheck } = call;
@@ -557,19 +575,54 @@ export function createPullRequestService(
         // Only what this session pushed, and only while the branch still
         // holds it: what a person or another session put there since is not
         // this session's to propose.
-        const push =
-          commit === null
+        if (commit === null) return await refuse("not_pushed");
+        const push = await store.findPush(
+          sessionId,
+          repositoryId,
+          head,
+          commit,
+        );
+        const intoAnother = (held: ForgePullRequest) => {
+          const into = { number: held.number, url: held.url, base: held.base };
+          return refuse("base_differs", into, into);
+        };
+        // The one open pull request that is another session's work, or was:
+        // this session goes on with it, whoever pushed what it holds now.
+        const { attemptId } = input;
+        const before =
+          attemptId === undefined
             ? null
-            : await store.findPush(sessionId, repositoryId, head, commit);
-        if (commit === null || push === null) return await refuse("not_pushed");
-        if (push === "another") {
+            : await forge.findPullRequestForBranch(head);
+        let taken: WorkTakenOver = "unknown";
+        if (attemptId !== undefined && before !== null) {
+          if (body.base !== undefined && before.base !== base) {
+            return await intoAnother(before);
+          }
+          taken = await deps.work.takeOver({
+            sessionId,
+            attemptId,
+            repositoryId,
+            githubRepositoryId: before.githubRepositoryId ?? null,
+            number: before.number,
+            headSha: before.headSha,
+            follow: input.follow === true,
+          });
+          if (taken === "busy") {
+            const held = { number: before.number, url: before.url };
+            return await refuse("pull_request_busy", held, held);
+          }
+        }
+        const its = taken === "taken" || taken === "own";
+        if (push === null && !its) return await refuse("not_pushed");
+        if (push === "another" && !its) {
           return await refuse("head_moved", {}, { actual_sha: commit });
         }
         const source: PullRequestSource = {
           sessionId,
           repositoryId,
           commit,
-          turnSequence: push.turnSequence,
+          turnSequence:
+            push === null || push === "another" ? null : push.turnSequence,
         };
         const tail = await tailFor(source);
         const title = cleanTitle(
@@ -577,13 +630,9 @@ export function createPullRequestService(
           redact,
         );
         const written = await bodyFor(forge, source, body, tail);
-        const intoAnother = (held: ForgePullRequest) => {
-          const into = { number: held.number, url: held.url, base: held.base };
-          return refuse("base_differs", into, into);
-        };
         // An open one found, or GitHub answering a racing one with 422, is a
         // pull request the platform did not make: the outcome is adopted.
-        const found = await forge.findPullRequestForBranch(head);
+        const found = before ?? (await forge.findPullRequestForBranch(head));
         if (
           found === null &&
           body.base !== undefined &&
@@ -630,9 +679,10 @@ export function createPullRequestService(
         // Its tail names this commit from now on. The pull request is open
         // whether or not this lands, so a failure is only logged.
         if (!opened.created) {
+          const line = await lineOf(source);
           await forge
             .updatePullRequest(opened.number, {}, (current) =>
-              withPullRequestTail(current, tail),
+              withPullRequestTail(renamedAgentLine(line, current), tail),
             )
             .catch((error: unknown) => {
               if (error instanceof GitHubGateError) throw error;
@@ -652,6 +702,8 @@ export function createPullRequestService(
           head,
           base: opened.base,
           created: opened.created,
+          githubRepositoryId: opened.githubRepositoryId,
+          follow: input.follow === true,
           template: opened.created ? written.template : null,
         });
         return {
@@ -1134,10 +1186,17 @@ export function createPullRequestService(
       let comment: { id: number; url: string; created: boolean };
       await call.recheck();
       try {
-        const text = cleanBody(
-          stripEngineSignatures(body.body),
-          forge.maxBodyLength - (hidden === null ? 0 : hidden.length + 2),
-          redact,
+        const line = await lineOf(call);
+        const around =
+          withAgentLine(line, " ").length +
+          (hidden === null ? 0 : hidden.length + 2);
+        const text = withAgentLine(
+          line,
+          cleanBody(
+            stripEngineSignatures(withoutAgentLine(body.body)),
+            forge.maxBodyLength - around,
+            redact,
+          ),
         );
         comment =
           body.in_reply_to === undefined

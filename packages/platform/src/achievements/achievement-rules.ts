@@ -3,10 +3,11 @@ import {
   ACHIEVEMENT_TYPE_LIMIT,
   type AchievementCategoryChangeResponse,
   type AchievementJudgeChangeResponse,
+  type AchievementJudgeRequest,
   type AchievementJudgeResponse,
-  type AchievementJudgeSettings,
   type AchievementRuleChangeResponse,
   type AchievementRuleRequest,
+  type AchievementRuleVersionRequest,
   type AchievementTypeChangeResponse,
   type CreateAchievementCategoryRequest,
   type CreateAchievementTypeRequest,
@@ -94,6 +95,11 @@ const REFUSALS = {
   builtin: () => conflict("builtin", "A built-in type cannot be archived"),
   type_in_use: () =>
     conflict("type_in_use", "Another rule in use already counts this type"),
+  rule_changed: () =>
+    conflict(
+      "rule_changed",
+      "The rule was edited since it was read; read it again before editing it",
+    ),
   unknown_category: UNKNOWN.unknown_category,
   unknown_type: UNKNOWN.unknown_type,
 };
@@ -302,15 +308,31 @@ export function createAchievementRuleService(deps: {
       caller: Caller,
       request: AchievementRuleRequest,
     ): Promise<AchievementRuleChangeResponse> {
-      return writeRule(caller, request, null);
+      const actor = await manager(caller);
+      const receiptId = newId();
+      const { rule } = accepted(
+        await store.createRule({ actor, receiptId, rule: request }),
+      );
+      return { rule, receipt_id: receiptId };
     },
 
     async createRuleVersion(
       caller: Caller,
       familyId: string,
-      request: AchievementRuleRequest,
+      { expected_version, ...request }: AchievementRuleVersionRequest,
     ): Promise<AchievementRuleChangeResponse> {
-      return writeRule(caller, request, familyId);
+      const actor = await manager(caller);
+      const receiptId = newId();
+      const { rule } = accepted(
+        await store.createRuleVersion({
+          actor,
+          receiptId,
+          familyId,
+          expectedVersion: expected_version,
+          rule: request,
+        }),
+      );
+      return { rule, receipt_id: receiptId };
     },
 
     async setRuleDisabled(
@@ -346,46 +368,26 @@ export function createAchievementRuleService(deps: {
     async setJudge(
       caller: Caller,
       workspaceId: string,
-      settings: AchievementJudgeSettings,
+      change: AchievementJudgeRequest,
     ): Promise<AchievementJudgeChangeResponse> {
       const own = sameWorkspace(caller, workspaceId);
       const actor = await manager(caller);
       // A connection disabled since it was named stays saveable, so the
       // other fields can still change; only a newly named one must exist.
-      const named = settings.connection_id;
+      const named = change.connection_id;
       if (
-        named !== null &&
+        named != null &&
         !(await judgeConnections.ids()).includes(named) &&
         (await store.getJudge(own))?.connection_id !== named
       ) {
         throw UNKNOWN.unknown_connection();
       }
       const receiptId = newId();
-      const result = await store.setJudge({ actor, receiptId, settings });
+      const result = await store.setJudge({ actor, receiptId, change });
       if (result.outcome === "actor_inactive") throw OUTRANKED();
       return { achievement_judge: result.settings, receipt_id: receiptId };
     },
   };
-
-  async function writeRule(
-    caller: Caller,
-    request: AchievementRuleRequest,
-    familyId: string | null,
-  ): Promise<AchievementRuleChangeResponse> {
-    const actor = await manager(caller);
-    const receiptId = newId();
-    const result = accepted(
-      familyId === null
-        ? await store.createRule({ actor, receiptId, rule: request })
-        : await store.createRuleVersion({
-            actor,
-            receiptId,
-            familyId,
-            rule: request,
-          }),
-    );
-    return { rule: result.rule, receipt_id: receiptId };
-  }
 }
 
 export type AchievementRuleService = ReturnType<

@@ -375,6 +375,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       ? versions[0]
       : await versionOfName(caller, name, request.version_id);
     if (bundle === undefined) throw NOT_FOUND();
+    const seen = request.expected_attachment;
     const result = await store.recordAttachment({
       receiptId: newId(),
       workspaceId: caller.ownerId,
@@ -386,6 +387,13 @@ export function createSkillService(deps: SkillServiceDeps) {
       mode: request.mode,
       kind: "attach",
       principal: caller,
+      seen: {
+        read: seen && {
+          bundleId: seen.follows ? null : seen.version_id,
+          follows: seen.follows,
+          mode: seen.mode,
+        },
+      },
     });
     if (result.outcome !== "recorded") attachmentRefusal(result);
     // Read again: an approval since the read above may have moved it.

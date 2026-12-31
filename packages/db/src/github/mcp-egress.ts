@@ -52,6 +52,7 @@ import {
   causeOfTurn,
   routineOfTurn,
   sessionNeverMerges,
+  sessionUnasked,
   type TurnCause,
 } from "./routine-of-turn.ts";
 
@@ -284,6 +285,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           agentId: session.agentId,
         }),
         neverMerges: await sessionNeverMerges(db, sessionId),
+        unasked: await sessionUnasked(db, sessionId),
         requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
         turnId,
       };

@@ -44,7 +44,7 @@ werft_strip_engine_coauthors() {
   rm -f "$_werft_file.werft-strip"
 }
 
-# Adds the session's Co-authored-by and Agent-Session trailers unless the
+# Adds the session's Co-authored-by, Agent and Agent-Session trailers unless the
 # message already has the same line. Each line goes to git as one argv, never
 # through the shell; a line with a CR or another key is skipped.
 werft_add_trailers() {
@@ -84,7 +84,7 @@ werft_add_trailers() {
           }
           if (!hit || !plain) next
           for (i = 1; i <= n; i++)
-            if (l[i] == ENVIRON["WERFT_SESSION"] || l[i] ~ /^Co-authored-by: /) print l[i]
+            if (l[i] == ENVIRON["WERFT_SESSION"] || l[i] ~ /^(Co-authored-by|Agent): /) print l[i]
           exit
         }
       ' >"$_werft_file.werft-wanted" || exit 1
@@ -96,7 +96,7 @@ werft_add_trailers() {
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in
         *"$cr"*) continue ;;
-        "Co-authored-by: "* | "Agent-Session: "*)
+        "Co-authored-by: "* | "Agent: "* | "Agent-Session: "*)
           printf '%s\n' "$last" | grep -qxF -- "$line" && continue
           # --if-exists addIfDifferent compares with the last block only. A
           # hook that appended a paragraph after ours (husky's `Husky-Ran:`)

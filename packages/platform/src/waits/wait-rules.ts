@@ -377,9 +377,10 @@ export type InboundSeen =
        * same thing seen again while it is open is the same event.
        */
       armNumber: number;
-      seen:
-        | { kind: "pr_checks"; headSha: string }
+      seen: /** `failure` tells a run of them from another, on the same commit. */
+        | { kind: "pr_checks"; headSha: string; failure?: number | null }
         | { kind: "pr_review"; reviewId: string }
+        | { kind: "pr_comment"; commentId: string }
         | { kind: "pr_merged"; pullRequestNumber: number };
     }
   /** The push an earlier version's wait hangs on is sent by no one. */
@@ -409,9 +410,11 @@ export function inboundDedupeKey(event: InboundSeen): string {
   const { seen } = event;
   const what =
     seen.kind === "pr_checks"
-      ? seen.headSha
+      ? `${seen.headSha}${seen.failure ? `/${seen.failure}` : ""}`
       : seen.kind === "pr_review"
         ? seen.reviewId
-        : String(seen.pullRequestNumber);
+        : seen.kind === "pr_comment"
+          ? seen.commentId
+          : String(seen.pullRequestNumber);
   return JSON.stringify(["github_read", event.armNumber, seen.kind, what]);
 }

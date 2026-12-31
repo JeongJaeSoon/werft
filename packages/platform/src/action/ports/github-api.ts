@@ -25,6 +25,8 @@ export type GitHubCiRun = {
   status: string | null;
   conclusion: string | null;
   html_url: string | null;
+  /** Which run it is: another once it was run again. */
+  ranAs?: string;
 };
 
 /** The first page of a commit's check runs and of its workflow runs. */
@@ -68,6 +70,13 @@ export type GitHubPullRequestReview = {
   submittedAt: Date;
   /** Whether it says anything as a whole, apart from its comments on lines. */
   hasBody: boolean;
+};
+
+/** A comment on a pull request as a whole, without what it says. */
+export type GitHubPullRequestComment = {
+  id: number;
+  author: GitHubPullRequestReview["author"];
+  createdAt: Date;
 };
 
 /** What a person may do in a repository, by every way they were given it. */
@@ -315,6 +324,20 @@ export interface GitHubApi {
     number: number,
     page: number,
   ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /**
+   * One page (from 1) of the comments on the pull request as a whole changed
+   * since `since`, and whether GitHub may hold more. One request, as above.
+   */
+  listPullRequestComments(
+    number: number,
+    since: Date,
+    page: number,
+  ): Promise<{ comments: GitHubPullRequestComment[]; more: boolean }>;
+  /**
+   * How many of this grant's reads GitHub answered as unchanged since they
+   * were last asked, which takes nothing of the rate limit.
+   */
+  unchangedReads(): number;
   /** Whether a review comments on any line. One request, as above. */
   reviewHasComments(number: number, reviewId: number): Promise<boolean>;
   /**

@@ -19,6 +19,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import {
   nextLookColumns,
+  noteAfterTurn,
   reviewDealtWith,
   type SessionWait,
   type TopicWait,
@@ -90,7 +91,7 @@ export async function holdWaitsOfStop<T>(
     WHERE ${open} AND NOT ${wokenTurnDone()}`);
   // One that follows reviews is not over with the one it dealt with.
   await tx.execute(sql`
-    UPDATE agent_waits SET ${holdForStop()}, note = NULL,
+    UPDATE agent_waits SET ${holdForStop()}, note = ${noteAfterTurn},
       baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
       WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone()})`);

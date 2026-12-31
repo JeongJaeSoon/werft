@@ -680,7 +680,7 @@ test("one wait that cannot be claimed leaves the others due with it", async () =
   const other = { ...world, sessionId: await waitSession(db, world) };
   const fine = await armedWait(db, other);
   await db.delete(turns).where(eq(turns.sessionId, world.sessionId));
-  const failed: WaitId[] = [];
+  const failed: string[] = [];
   const store = createPostgresWaitReadStore(db, (id) => failed.push(id));
   const due = await store.claimDue({ limit: 10, leaseMs: 120_000 });
   expect(due.map(({ id }) => id)).toEqual([fine]);

@@ -72,7 +72,7 @@ const puts = (api: {
 }) => api.calls.filter((c) => c.method === "PUT" && c.path === SERVERS);
 
 describe("에이전트의 워크스페이스 MCP 서버", () => {
-  test("turning one on sends the whole set and keeps the others", async () => {
+  test("turning one on sends that one", async () => {
     const items = [
       server(1, { on: true }),
       server(2),
@@ -102,9 +102,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     );
     await user.click(within(mcp).getByRole("switch", { name: "srv-2 켜기" }));
     expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
-    expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(2)], seen_server_ids: [id(1), id(2), id(3)] },
-    ]);
+    expect(puts(api).map((c) => c.body)).toEqual([{ add_server_ids: [id(2)] }]);
     expect(
       within(mcp)
         .getByRole("switch", { name: "srv-2 켜기" })
@@ -132,7 +130,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     expect(rowText(mcp, "srv-3")).not.toContain("2 MiB");
   });
 
-  test("every server is on by default; turning one off sends the rest", async () => {
+  test("every server is on by default; turning one off sends that one", async () => {
     const items = [1, 2, 3].map((n) => server(n, { on: true }));
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
@@ -158,7 +156,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     );
     expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(3)], seen_server_ids: [id(1), id(2), id(3)] },
+      { remove_server_ids: [id(2)] },
     ]);
   });
 
@@ -182,8 +180,8 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     expect(
       await screen.findByText(/워크스페이스에 없는 서버입니다/),
     ).toBeDefined();
-    // On opening, before the save and after its refusal.
-    await waitFor(() => expect(reads()).toBe(3));
+    // On opening and after the refusal.
+    await waitFor(() => expect(reads()).toBe(2));
     expect(
       within(mcp)
         .getByRole("switch", { name: "srv-1 켜기" })
@@ -211,7 +209,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await (await setupUser()).click(toggle);
     await waitFor(() =>
       expect(puts(api).map((c) => c.body)).toEqual([
-        { server_ids: [id(3)], seen_server_ids: [id(1), id(2), id(3)] },
+        { remove_server_ids: [id(2)] },
       ]),
     );
   });

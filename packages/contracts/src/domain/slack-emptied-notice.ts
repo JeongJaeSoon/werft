@@ -290,6 +290,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
 
     "wait.held": "stopped",
     "wait.refused": "stopped",
+    "wait.fixes_stopped": "stopped",
     "wait.resumed": "gone",
     "wait.expired": "waitOver",
     "wait.ended": "waitOver",

@@ -302,6 +302,18 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       ),
     ],
     [
+      "setManagingTeam → preview_changed",
+      "set",
+      RUN.team,
+      { outcome: "preview_changed" },
+      error(
+        "REVISION_CONFLICT",
+        "What this change cuts is not what was previewed; preview it again",
+        409,
+        { reason_code: "preview_changed" },
+      ),
+    ],
+    [
       "setManagingTeam → actor_inactive",
       "set",
       RUN.team,

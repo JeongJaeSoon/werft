@@ -3,6 +3,7 @@ import type {
   WorkspaceMcpLeftOutReason,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 
 /** A workspace server as an agent's tab lists it. */
 export type AgentWorkspaceMcpServerRow = {
@@ -56,10 +57,10 @@ export type PutAgentWorkspaceMcpServersResult =
   | { outcome: "saved"; receiptId: string | null }
   | {
       outcome: "server_unknown";
-      /** Index into the request's `server_ids`. */
+      /** Index into the servers the change names to be on. */
       at: number;
     }
-  | { outcome: "not_found" | "actor_inactive" | "outranked" };
+  | { outcome: "not_found" | "actor_inactive" | "outranked" | "list_changed" };
 
 export interface AgentWorkspaceMcpStore {
   /** Every server of the workspace, by name; null when it has no such agent. */
@@ -68,15 +69,16 @@ export interface AgentWorkspaceMcpStore {
     agentId: string,
   ): Promise<AgentWorkspaceMcpServerRow[] | null>;
   /**
-   * Replaces the agent's set in one transaction: the agent row is locked
-   * first (as a session start does), then the named servers, so a server
-   * deleted meanwhile is `server_unknown` rather than a dangling row.
+   * Changes the servers on for the agent in one transaction: the agent row
+   * is locked first (as a session start does), then the servers named to be
+   * on, so a server deleted meanwhile is `server_unknown` rather than a
+   * dangling row.
    */
   put(input: {
     workspaceId: string;
     agentId: string;
-    serverIds: readonly string[];
-    /** The servers the client saw; one outside it and `serverIds` is left as it is. Undefined: every server not named is off. */
+    change: ListChange;
+    /** The servers a whole list was made of: one outside both is not compared. */
     seenServerIds?: readonly string[] | undefined;
     userId: string;
     principal: Principal;

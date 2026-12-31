@@ -170,6 +170,38 @@ export function draftOf(connection: MonitoringConnection | null): Draft {
   };
 }
 
+/** What was changed of `was`, over the connection as it is `now`. */
+export function rebased(
+  draft: Draft,
+  was: MonitoringConnection | null,
+  now: MonitoringConnection | null,
+): Draft {
+  const [from, to] = [draftOf(was), draftOf(now)];
+  const pick = <Value>(of: (from: Draft) => Value): Value =>
+    JSON.stringify(of(draft)) === JSON.stringify(of(from)) ? of(to) : of(draft);
+  return {
+    destination: pick((one) => one.destination),
+    fields: {
+      grafana_cloud: pick((one) => one.fields.grafana_cloud),
+      datadog: pick((one) => one.fields.datadog),
+      langfuse: pick((one) => one.fields.langfuse),
+      custom: pick((one) => one.fields.custom),
+    },
+    credentials: draft.credentials,
+    signals: pick((one) => one.signals),
+    includeContent: pick((one) => one.includeContent),
+  };
+}
+
+/** The connection of one source, as the page's read has it. */
+export const connectionIn = (
+  shown: MonitoringResponse,
+  { engine }: Source,
+): MonitoringConnection | null =>
+  engine === undefined
+    ? shown.connection
+    : (shown.engines.find((one) => one.engine === engine)?.connection ?? null);
+
 /**
  * The signals ticked that this destination takes, in the list's order. One
  * that takes a single signal has no box to tick: it is always sent.
@@ -273,9 +305,16 @@ export function problemsOf(
 export type ConnectBody = Pick<
   ConnectMonitoringRequest,
   "target" | "signals"
-> & { credential?: string; include_content: boolean };
+> & {
+  credential?: string;
+  expected_revision?: number;
+  include_content: boolean;
+};
 
-export function requestOf(draft: Draft): ConnectBody {
+export function requestOf(
+  draft: Draft,
+  connection: MonitoringConnection | null,
+): ConnectBody {
   const { destination } = draft;
   const credential = (draft.credentials[destination] ?? "").trim();
   return {
@@ -291,6 +330,9 @@ export function requestOf(draft: Draft): ConnectBody {
     signals: [...chosenSignals(draft)],
     include_content: draft.includeContent,
     ...(credential === "" ? {} : { credential }),
+    ...(connection?.revision === undefined
+      ? {}
+      : { expected_revision: connection.revision }),
   };
 }
 

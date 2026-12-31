@@ -47,6 +47,8 @@ export const GITHUB_TOOL_HANDLERS: ToolHandlers = {
   ) => {
     const opened = await services.pullRequests.open(actor, sessionId, {
       readBody: async () => body,
+      attemptId,
+      follow: wait_for_review,
     });
     if (opened.created && wait_for_review) {
       const { repository_id, number } = opened.pull_request;

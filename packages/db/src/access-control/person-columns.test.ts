@@ -34,6 +34,8 @@ const NOBODY = [
   "conversation_turns.limit_reached_by",
   "conversation_turns.given_up_by",
   "deletion_replay.served_by",
+  // How a session came to work on it: it opened it, or took it over.
+  "github_work.started_by",
   "queue_messages.claimed_by",
   "session_achievements.superseded_by",
   "sessions.execution_revoked_by",

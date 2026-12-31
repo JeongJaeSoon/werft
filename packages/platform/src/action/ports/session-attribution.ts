@@ -1,4 +1,4 @@
-import type { SessionTrigger } from "@werft-ai/contracts";
+import type { AgentCharacter, SessionTrigger } from "@werft-ai/contracts";
 
 /**
  * Who a session's commits and pull requests are attributed to, read now: a link made or dropped mid-session
@@ -9,6 +9,8 @@ export type SessionAttributionRecord = {
   trigger: SessionTrigger;
   agentId: string | null;
   agentReleaseId: string | null;
+  /** Its agent as it is called and drawn now. */
+  agent: { name: string; character: AgentCharacter } | null;
   /** Null when no person started it (an agent or operator key). */
   starter: {
     userId: string;

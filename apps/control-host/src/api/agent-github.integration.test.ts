@@ -480,11 +480,23 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(read.legacy_defaults).toBeNull();
 
     // A card edit's release keeps the settings: nothing GitHub moved.
+    const seen = (await (
+      await send("GET", `/v1/agents/${agentId}`, asCookie(cookies.admin))
+    ).json()) as {
+      behavior_revision: number;
+      agent: { activation_revision: number };
+    };
     const edited = await send(
       "PATCH",
       `/v1/agents/${agentId}`,
       asCookie(cookies.admin),
-      { card: { ...card, role: "문의 분류와 담당 제안" } },
+      {
+        card: { ...card, role: "문의 분류와 담당 제안" },
+        expected_revisions: {
+          behavior_revision: seen.behavior_revision,
+          activation_revision: seen.agent.activation_revision,
+        },
+      },
     );
     expect(edited.status).toBe(200);
     const versions = (

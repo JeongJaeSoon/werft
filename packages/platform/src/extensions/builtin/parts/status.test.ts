@@ -998,21 +998,27 @@ describe("what the status tool answers", () => {
     }
   });
 
-  test("merging, in a session that never does, is off with nobody to turn it on", async () => {
-    const { github } = (await asking(
-      { alone: MEMBER },
-      {
-        connections: async () => ({
-          ...connections,
-          github: { ...connections.github, mergePullRequests: "never_here" },
-        }),
-      },
-    )({ about: "connections" })) as { github: Record<string, unknown> };
-    expect(github.merge_pull_requests).toEqual({
-      state: "off",
-      reason: agentError("MERGES_NOT_HERE").message,
-    });
-  });
+  test.each([
+    ["session that never does", "never_here", "MERGES_NOT_HERE"],
+    ["turn no person asked for", "not_asked", "MERGE_NOT_ASKED"],
+  ] as const)(
+    "merging, in a %s, is off with nobody to turn it on",
+    async (_, mergePullRequests, code) => {
+      const { github } = (await asking(
+        { alone: MEMBER },
+        {
+          connections: async () => ({
+            ...connections,
+            github: { ...connections.github, mergePullRequests },
+          }),
+        },
+      )({ about: "connections" })) as { github: Record<string, unknown> };
+      expect(github.merge_pull_requests).toEqual({
+        state: "off",
+        reason: agentError(code).message,
+      });
+    },
+  );
 
   test("an error's id says whether it still stands; one of no error here is not found", async () => {
     const get = asking({ alone: null });

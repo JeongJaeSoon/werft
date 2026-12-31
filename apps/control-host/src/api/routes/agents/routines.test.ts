@@ -633,6 +633,27 @@ describe("the other routine routes", () => {
     );
   });
 
+  test("a change of the channels the service refuses as made on another list is 409 with its reason", async () => {
+    const change = { add_channel_ids: ["C0WATCHED"], remove_channel_ids: [] };
+    const asked: unknown[] = [];
+    const response = await app({
+      setChannels: async (_caller, _id, body) => {
+        asked.push(body);
+        throw new SessionServiceError("REVISION_CONFLICT", "read", undefined, {
+          reason_code: "list_changed",
+        });
+      },
+    }).request(`/v1/routines/${ROUTINE}/channels`, send("PUT", change));
+    expect(asked).toEqual([change]);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: {
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "list_changed" },
+      },
+    });
+  });
+
   test("a body that is not a preview or a choice of channels, a page size out of range, or a body too large is refused before the service", async () => {
     const routes = app({});
     const pad = "x".repeat(REQUEST_BODY_MAX_BYTES);

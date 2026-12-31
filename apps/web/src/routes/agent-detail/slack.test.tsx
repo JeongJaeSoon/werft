@@ -1908,10 +1908,16 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app/bots`]: () =>
         json(200, { items, truncated: false }),
       [`PUT ${PATH}/slack/app/bots`]: async (request: Request) => {
-        const ids: string[] = (await request.json()).allowed_user_ids;
+        const { add_user_ids: added, remove_user_ids: removed } =
+          await request.json();
         items = items
-          .filter((bot) => bot.state === "active" || ids.includes(bot.user_id))
-          .map((bot) => ({ ...bot, allowed: ids.includes(bot.user_id) }));
+          .map((bot) => ({
+            ...bot,
+            allowed:
+              added.includes(bot.user_id) ||
+              (bot.allowed && !removed.includes(bot.user_id)),
+          }))
+          .filter((bot) => bot.state === "active" || bot.allowed);
         return json(200, { items, truncated: false });
       },
     });
@@ -1942,7 +1948,10 @@ describe("Slack management", () => {
     const saved = api.calls.find(
       (call) => call.method === "PUT" && call.path === `${PATH}/slack/app/bots`,
     );
-    expect(saved?.body).toEqual({ allowed_user_ids: ["U0REVIEW"] });
+    expect(saved?.body).toEqual({
+      add_user_ids: ["U0REVIEW"],
+      remove_user_ids: ["U0OLD"],
+    });
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "답할 봇 고르기" }) === null,
@@ -2047,8 +2056,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app/bots`]: () =>
         json(200, { items, truncated: true }),
       [`PUT ${PATH}/slack/app/bots`]: async (request: Request) => {
-        const ids: string[] = (await request.json()).allowed_user_ids;
-        const added = ids.at(-1) ?? "";
+        const [added = ""]: string[] = (await request.json()).add_user_ids;
         if (added in refusals) {
           return apiError(400, "BAD_REQUEST", "internal message", false, {
             reason_code: refusals[added as keyof typeof refusals],
@@ -2107,7 +2115,7 @@ describe("Slack management", () => {
     await user.clear(field);
     await user.type(field, "U0FAR");
     await user.click(add);
-    // Each writes the whole list, so a save waits for the add.
+    // Each answers the list, so a save waits for the add.
     const save = within(dialog).getByRole("button", { name: "저장" });
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(true));
     // Closed and opened again meanwhile, the picker still waits for it.
@@ -2135,9 +2143,7 @@ describe("Slack management", () => {
       (call) => call.method === "PUT" && call.path.endsWith("/bots"),
     );
     // Saved beside what was saved already.
-    expect(last.at(-1)?.body).toEqual({
-      allowed_user_ids: ["U0REVIEW", "U0FAR"],
-    });
+    expect(last.at(-1)?.body).toEqual({ add_user_ids: ["U0FAR"] });
     const far = await within(reopened).findByRole("checkbox", { name: "far" });
     expect(far.getAttribute("aria-checked")).toBe("true");
     expect(

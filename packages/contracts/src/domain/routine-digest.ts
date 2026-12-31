@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import { NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
@@ -18,12 +19,19 @@ export const agentRoutineDigestSchema = z
   .strict();
 export type AgentRoutineDigest = z.infer<typeof agentRoutineDigestSchema>;
 
+/** The values sent change; the rest stay as they are. */
 export const agentRoutineDigestRequestSchema = agentRoutineDigestSchema
   .extend({ time_zone: z.string().min(1).max(64) })
-  .refine(({ starts_at, ends_at }) => starts_at !== ends_at, {
-    path: ["ends_at"],
-    message: "ends_at must differ from starts_at",
-  });
+  .partial()
+  .refine(namesOne, NAMES_ONE)
+  .refine(
+    ({ starts_at, ends_at }) =>
+      starts_at === undefined || starts_at !== ends_at,
+    {
+      path: ["ends_at"],
+      message: "ends_at must differ from starts_at",
+    },
+  );
 export type AgentRoutineDigestRequest = z.infer<
   typeof agentRoutineDigestRequestSchema
 >;

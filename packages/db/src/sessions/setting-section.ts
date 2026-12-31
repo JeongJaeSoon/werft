@@ -326,7 +326,7 @@ export const achievementJudgeSection: SettingValueSection<Database> = {
     const saved = await createPostgresAchievementRuleStore(tx).setJudge({
       actor,
       receiptId,
-      settings: values.get(JUDGE) as AchievementJudgeSettings,
+      change: values.get(JUDGE) as AchievementJudgeSettings,
     });
     if (saved.outcome !== "set") throw settingsStale();
     return [receiptId];

@@ -14,6 +14,14 @@ import {
 import type { AgentRoutineDigestStore } from "./ports/routine-digest-store.ts";
 import { resolvedTimeZone } from "./zoned-time.ts";
 
+const BAD_TIME_ZONE = () =>
+  new SessionServiceError(
+    "BAD_REQUEST",
+    "time_zone must be an IANA time zone",
+    undefined,
+    { reason_code: "bad_time_zone" },
+  );
+
 /**
  * An agent's overnight digest, read by whoever reads the agent's settings and
  * saved by whoever may change its routines: a signed-in person, never an API
@@ -53,25 +61,27 @@ export function createAgentRoutineDigestService(deps: {
         agent(agentId),
       );
       const asked = await read();
-      const timeZone = resolvedTimeZone(asked.time_zone);
-      if (timeZone === null) {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "time_zone must be an IANA time zone",
-          undefined,
-          { reason_code: "bad_time_zone" },
-        );
-      }
-      const digest = { ...asked, time_zone: timeZone };
-      const { outcome } = await store.set({
+      const timeZone =
+        asked.time_zone === undefined
+          ? undefined
+          : resolvedTimeZone(asked.time_zone);
+      if (timeZone === null) throw BAD_TIME_ZONE();
+      const result = await store.set({
         workspaceId: caller.ownerId,
         agentId,
-        digest,
+        change: { ...asked, ...(timeZone && { time_zone: timeZone }) },
         principal: caller,
       });
-      switch (outcome) {
+      switch (result.outcome) {
         case "saved":
-          return digest;
+          return result.digest;
+        case "no_time_zone":
+          throw BAD_TIME_ZONE();
+        case "no_hours":
+          throw new SessionServiceError(
+            "BAD_REQUEST",
+            "ends_at must differ from starts_at",
+          );
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "outranked":

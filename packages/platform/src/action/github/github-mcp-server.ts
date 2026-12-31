@@ -298,6 +298,7 @@ export function createGitHubMcpServer(deps: {
             enabled: state.enabled,
             readsOnly: state.readsOnly,
             neverMerges: state.neverMerges,
+            unasked: state.unasked ?? false,
             requesterRefusal: state.requesterRefusal,
             channelRefusal,
             turnId: state.turnId,

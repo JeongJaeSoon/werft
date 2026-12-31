@@ -475,72 +475,13 @@ describe("a wait on a pull request's review", () => {
   });
 });
 
-describe("the reviews gone on with though no person asked", () => {
-  const at = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE);
-
-  test("one with a word to it or a comment on a line counts; a bare approval, a bot's and a reader's are passed", async () => {
-    const { state, reader, target, asked } = world();
-    state.permissions = { mina: "write", reader: "read" };
-    state.reviewPages = [
-      [
-        review(5, person("mina"), at(0), false),
-        review(6, { login: "acme[bot]", isBot: true }, at(1)),
-        review(7, person("reader"), at(2)),
-      ],
-    ];
-    const passed = await reader.read(target("pr_review"), {}, true);
-    expect(passed).toMatchObject({
-      kind: "not_yet",
-      baseline: { submitted_at: at(2).getTime(), review_id: 7 },
-      ignored: [
-        { reviewId: "6", reason: "not_a_person" },
-        { reviewId: "7", reason: "not_repository_writer" },
-      ],
-    });
-    if (passed.kind !== "not_yet") throw new Error(passed.kind);
-
-    state.commented = [8];
-    state.reviewPages[0]?.push(review(8, person("mina"), at(3), false));
-    asked.length = 0;
-    expect(
-      await reader.read(target("pr_review"), passed.baseline, true),
-    ).toMatchObject({ kind: "happened", seen: { reviewId: "8" } });
-    expect(asked).toEqual([
-      "pull",
-      "reviews 1",
-      "permission mina",
-      "comments 8",
-    ]);
-
-    state.reviewPages[0]?.push(review(9, person("mina"), at(4)));
-    const next = { submitted_at: at(3).getTime(), review_id: 8 };
-    expect(await reader.read(target("pr_review"), next, true)).toMatchObject({
-      kind: "happened",
-      seen: { reviewId: "9" },
-    });
-  });
-
-  test("a bare approval is what a person who asked waits for", async () => {
-    const { state, reader, target } = world();
-    state.permissions = { mina: "write" };
-    state.reviewPages = [[review(5, person("mina"), NOW, false)]];
-    expect(await reader.read(target("pr_review"), {})).toMatchObject({
-      kind: "happened",
-      seen: { reviewId: "5" },
-    });
-  });
-
-  test("once the pull request is merged or closed it is over, whatever review is left", async () => {
-    for (const mergedAt of [NOW.toISOString(), null]) {
-      const { state, reader, target, asked } = world();
-      state.permissions = { mina: "write" };
-      state.reviewPages = [[review(5, person("mina"))]];
-      state.pull = { state: "closed", mergedAt };
-      expect(await reader.read(target("pr_review"), {}, true)).toEqual({
-        kind: "over",
-      });
-      expect(asked).toEqual(["pull"]);
-    }
+test("a bare approval is what a person who asked waits for", async () => {
+  const { state, reader, target } = world();
+  state.permissions = { mina: "write" };
+  state.reviewPages = [[review(5, person("mina"), NOW, false)]];
+  expect(await reader.read(target("pr_review"), {})).toMatchObject({
+    kind: "happened",
+    seen: { reviewId: "5" },
   });
 });
 

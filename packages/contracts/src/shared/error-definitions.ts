@@ -214,7 +214,7 @@ const API_ROWS = {
   }),
   PULL_REQUEST_MISSING: withAgent(row("conflict", 409), {
     message:
-      "Nothing was done: there is no pull request of that number that this call can act on.",
+      "Nothing was done: there is no pull request of that number that this call can act on. One that another task opened is taken over with open_pull_request, its branch as `head`.",
     next: ["fix_call", "ask_person"],
     who: "requester",
   }),

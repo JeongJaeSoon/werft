@@ -72,6 +72,7 @@ import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
   appShortfalls,
+  followShortfall,
   type NamedConnection,
   namedConnections,
   neededFor,
@@ -659,6 +660,13 @@ function AppRow({
             shortfalls={shortfalls}
             pending={pending}
           />
+          {state === "rejected" ? null : (
+            <FollowBlock
+              connection={connection}
+              webhook={keyLine?.webhook?.url != null}
+              linked={state === "short"}
+            />
+          )}
         </div>
       </TableCell>
       <TableCell variant="nowrap">
@@ -812,6 +820,58 @@ function NeedBlock({
           copiedLabel={t("github.copied")}
         />
       </div>
+    </div>
+  );
+}
+
+/** `pull_request_review` as GitHub's own list of events writes it. */
+const eventName = (event: string) =>
+  `${event.charAt(0).toUpperCase()}${event.slice(1)}`.replaceAll("_", " ");
+
+/**
+ * What would bring the reviews and checks of an agent's pull request here at
+ * once. It works without, only later, so it is no warning. `linked`: the
+ * note above already links to where it is added.
+ */
+function FollowBlock({
+  connection,
+  webhook,
+  linked,
+}: {
+  readonly connection: NamedConnection;
+  readonly webhook: boolean;
+  readonly linked: boolean;
+}) {
+  const { t } = useI18n();
+  const lacks = followShortfall(connection, webhook);
+  if (lacks === null) return null;
+  const url = permissionsUrl(connection);
+  const permissions = permissionsText(t, lacks.permissions);
+  const list = [
+    permissions === "" ? null : t("github.follow.permissions", { permissions }),
+    lacks.events.length === 0
+      ? null
+      : t("github.follow.events", {
+          events: lacks.events.map(eventName).join(", "),
+        }),
+  ].filter((part) => part !== null);
+  return (
+    <div className="flex flex-col gap-2">
+      <Text variant="sub">{t("github.follow.need")}</Text>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        {list.map((part) => (
+          <li key={part}>
+            <Text as="span" variant="sub">
+              {part}
+            </Text>
+          </li>
+        ))}
+      </ul>
+      {url && !linked ? (
+        <div>
+          <ExternalButton href={url} text={t("github.follow.add")} />
+        </div>
+      ) : null}
     </div>
   );
 }

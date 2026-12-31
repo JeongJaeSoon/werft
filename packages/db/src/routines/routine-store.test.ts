@@ -1,20 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  RoutineLocalDate,
-  RoutineLocalTime,
-  RoutineSkipReason,
-  RoutineTimeZone,
+import {
+  type RoutineLocalDate,
+  type RoutineLocalTime,
+  type RoutineSkipReason,
+  type RoutineTimeZone,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
+  callerFor,
+  emptyPermissionPolicy,
   InvalidCursorError,
+  type ListChange,
   type RoutineClaimDecision,
   type RoutineMoveResult,
   type RoutineRecord,
+  type RoutineRight,
   type RoutineSave,
   type RoutineStore,
   RoutineTransitionRefusedError,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -1659,6 +1665,181 @@ describe("routine store", () => {
     ]);
   });
 
+  describe("[보안] a change saved with the rights its person was let make it by", () => {
+    let userId: string;
+
+    /** One more manager of the team that manages the agent. */
+    const manager = async () => {
+      const id = crypto.randomUUID();
+      await client.query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'p')",
+        [id, `${id}@example.invalid`],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [world.workspaceId, id],
+      );
+      await client.query(
+        `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+         SELECT $1, $2, managing_team_id, $3, 'manager' FROM agents WHERE id = $4`,
+        [crypto.randomUUID(), world.workspaceId, id, world.agentId],
+      );
+      return id;
+    };
+
+    beforeEach(async () => {
+      userId = await manager();
+      // The team is never left with none.
+      await manager();
+    });
+
+    const by = (...rights: RoutineRight[]) => ({
+      principal: callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: world.workspaceId,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      receiptId: crypto.randomUUID(),
+      rights,
+    });
+    const make = (...rights: RoutineRight[]) =>
+      store.createAudited(routineInput(world), null, {
+        ...by(...rights),
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "hash",
+      });
+    const turnOn = (id: string, right: RoutineRight) =>
+      store.moveAudited(
+        world.workspaceId,
+        id,
+        {
+          to: "on",
+          nextRunAt: Date.now() + DAY,
+          makerChecked: true,
+          teamChangedAt: null,
+        },
+        by(right),
+      );
+    const edit = (id: string, right: RoutineRight) =>
+      store.saveAudited(
+        world.workspaceId,
+        id,
+        { instructions: "new" },
+        { ...by(right), operation: "edit_routine", teamChangedAt: null },
+      );
+    const watch = (id: string, right: RoutineRight) =>
+      store.setChannelsAudited(
+        world.workspaceId,
+        id,
+        { add: ["C9"], remove: [] },
+        by(right),
+      );
+    const runNow = (id: string, right: RoutineRight) =>
+      store.runNowAudited(
+        world.workspaceId,
+        id,
+        { block: null },
+        { ...by(right), teamChangedAt: null },
+      );
+    const reasonOf = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return "saved";
+      } catch (error) {
+        if (!(error instanceof SessionServiceError)) throw error;
+        const details = error.details as { reason_code?: string } | null;
+        return `${error.code} ${details?.reason_code ?? "inactive"}`;
+      }
+    };
+    const paused = async () => {
+      const routine = await created({ kind: "look_around", sources: [] });
+      await store.pause(routine.id, "person");
+      return routine.id;
+    };
+    const everyChange = async (id: string) => [
+      await reasonOf(edit(id, "routine.resume")),
+      await reasonOf(watch(id, "routine.manage")),
+      await reasonOf(runNow(id, "routine.resume")),
+      await reasonOf(turnOn(id, "routine.resume")),
+    ];
+
+    test("goes through while they hold them", async () => {
+      expect(await reasonOf(make("session.submit"))).toBe("saved");
+      expect(await everyChange(await paused())).toEqual(Array(4).fill("saved"));
+    });
+
+    test("is refused, nothing saved, once their role in the managing team no longer holds it", async () => {
+      const id = await paused();
+      const before = await store.find(world.workspaceId, id);
+      await client.query(
+        "UPDATE member_team_members SET role = 'member' WHERE user_id = $1",
+        [userId],
+      );
+      expect(await everyChange(id)).toEqual(Array(4).fill("FORBIDDEN role"));
+      expect(await reasonOf(make("session.submit", "workspace.manage"))).toBe(
+        "FORBIDDEN role",
+      );
+      expect(await store.find(world.workspaceId, id)).toEqual(before);
+      expect(await runCount(id)).toBe(0);
+      // What a member may still do is saved.
+      expect(await reasonOf(make("session.submit"))).toBe("saved");
+      expect(await reasonOf(watch(id, "routine.pause"))).toBe("saved");
+    });
+
+    for (const [what, statement] of [
+      [
+        "their membership",
+        "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      ],
+      ["their account", "UPDATE users SET disabled_at = now() WHERE id = $1"],
+    ] as const)
+      test(`is refused, nothing saved, once ${what} is off`, async () => {
+        const id = await paused();
+        const before = await store.find(world.workspaceId, id);
+        await client.query(statement, [userId]);
+        expect(await everyChange(id)).toEqual(
+          Array(4).fill("FORBIDDEN inactive"),
+        );
+        expect([
+          await reasonOf(turnOn(id, "session.submit")),
+          await reasonOf(make("session.submit")),
+        ]).toEqual(Array(2).fill("FORBIDDEN inactive"));
+        expect(await store.find(world.workspaceId, id)).toEqual(before);
+        expect(await store.list(world.workspaceId, world.agentId)).toHaveLength(
+          1,
+        );
+      });
+
+    test("is refused once the workspace's permissions deny them asking", async () => {
+      const id = await paused();
+      await db.insert(schema.workspacePermissionPolicies).values({
+        workspaceId: world.workspaceId,
+        revision: 1,
+        policy: {
+          ...emptyPermissionPolicy(world.workspaceId),
+          assignments: [
+            {
+              target: { kind: "user", id: userId },
+              roles: [],
+              permissions: [{ action: "session.submit", effect: "deny" }],
+            },
+          ],
+        },
+        changedBy: userId,
+      });
+      expect([
+        await reasonOf(make("session.submit")),
+        await reasonOf(turnOn(id, "session.submit")),
+      ]).toEqual(Array(2).fill("FORBIDDEN role"));
+    });
+  });
+
   test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed and none of the words", async () => {
     const routine = await created({ nextRunAt: 1_900_000_000_000 });
     const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
@@ -1822,43 +2003,60 @@ describe("routine store", () => {
     });
   });
 
-  test("the channels a look-around watches are set whole beside its other places, with a receipt of those before and after; the same again writes none", async () => {
+  test("the channels a look-around watches are changed beside its other places, with a receipt of those before and after; what changes none writes none", async () => {
     const past = { id: crypto.randomUUID(), kind: "past_tasks" as const };
     const watching = await created({ kind: "look_around", sources: [past] });
     const task = await created();
-    const setTo = (id: string, ...channelIds: string[]) =>
-      store.setChannelsAudited(world.workspaceId, id, channelIds, audit());
-    const first = await setTo(watching.id, "C2", "C3", "C2");
+    const send = (id: string, change: ListChange) =>
+      store.setChannelsAudited(world.workspaceId, id, change, audit());
+    const change = async (
+      id: string,
+      add: string[],
+      ...remove: string[]
+    ): Promise<RoutineMoveResult | null> => {
+      const set = await send(id, { add, remove });
+      if (set === "list_changed") throw new Error(set);
+      return set;
+    };
+    const first = await change(watching.id, ["C2", "C3", "C2"]);
     const kept = first?.routine.sources?.[1];
     expect(first?.routine.sources).toEqual([
       past,
       { id: expect.any(String), kind: "channel", channelId: "C2" },
       { id: expect.any(String), kind: "channel", channelId: "C3" },
     ]);
-    const same = await setTo(watching.id, "C3", "C2");
-    const second = await setTo(watching.id, "C4", "C2");
+    const same = await change(watching.id, ["C3"], "C9");
+    // Two people, each from C2 and C3: one drops C3, the other adds C4.
+    await change(watching.id, [], "C3");
+    const second = await change(watching.id, ["C4"]);
     expect(second?.routine.sources).toEqual([
       past,
-      { id: expect.any(String), kind: "channel", channelId: "C4" },
       kept as NonNullable<typeof kept>,
+      { id: expect.any(String), kind: "channel", channelId: "C4" },
     ]);
-    const none = await setTo(watching.id);
+    expect(await send(watching.id, { whole: ["C2", "C3"] })).toBe(
+      "list_changed",
+    );
+    expect(await send(watching.id, { whole: ["C4", "C2"] })).toMatchObject({
+      receiptId: null,
+    });
+    const none = await change(watching.id, [], "C2", "C4");
     expect(none?.routine.sources).toEqual([past]);
     expect(
       [first, same, second, none].map((set) => set?.receiptId === null),
     ).toEqual([false, true, false, false]);
     expect((await receiptsOf(watching.id)).map((one) => one.operation)).toEqual(
-      Array(3).fill("set_routine_channels"),
+      Array(4).fill("set_routine_channels"),
     );
     const results = (await receiptsOf(watching.id)).map((one) => one.result);
     expect(results).toContainEqual({
-      channel_ids_before: ["C2", "C3"],
-      channel_ids_after: ["C4", "C2"],
+      channel_ids_before: ["C2"],
+      channel_ids_after: ["C2", "C4"],
     });
     await store.remove(watching.id);
     expect([
-      await setTo(watching.id, "C2"),
-      await setTo(task.id, "C2"),
+      await change(watching.id, ["C2"]),
+      await change(task.id, ["C2"]),
     ]).toEqual([null, null]);
   });
 

@@ -78,10 +78,10 @@ describe("an agent's overnight digest setting", () => {
   });
 
   const store = () => createPostgresAgentRoutineDigestStore(db);
-  const change = (digest: typeof ON) => ({
+  const change = (values: Partial<typeof ON>) => ({
     workspaceId,
     agentId,
-    digest,
+    change: values,
     principal: callerFor(
       {
         kind: "user",
@@ -106,15 +106,43 @@ describe("an agent's overnight digest setting", () => {
   test("off until saved; a change leaves a receipt with both, saving the same again none", async () => {
     expect(await store().read(workspaceId, agentId)).toEqual(OFF);
     for (let i = 0; i < 2; i += 1) {
-      expect(await store().set(change(ON))).toEqual({ outcome: "saved" });
+      expect(await store().set(change(ON))).toEqual({
+        outcome: "saved",
+        digest: ON,
+      });
     }
     expect(await store().read(workspaceId, agentId)).toEqual(ON);
-    const later = { ...ON, ends_at: "09:30" };
-    await store().set(change(later));
+    // Two people, each changing one hour of what both had read.
+    await store().set(change({ ends_at: "09:30" }));
+    await store().set(change({ starts_at: "22:00" }));
+    expect(await store().read(workspaceId, agentId)).toEqual({
+      ...ON,
+      starts_at: "22:00",
+      ends_at: "09:30",
+    });
     expect(await receiptResults()).toEqual([
       { digest_before: OFF, digest_after: ON },
-      { digest_before: ON, digest_after: later },
+      {
+        digest_before: { ends_at: "08:30" },
+        digest_after: { ends_at: "09:30" },
+      },
+      {
+        digest_before: { starts_at: "21:00" },
+        digest_after: { starts_at: "22:00" },
+      },
     ]);
+  });
+
+  test("a change that leaves no time zone or no hours with what is stored saves nothing", async () => {
+    expect(await store().set(change({ enabled: true }))).toEqual({
+      outcome: "no_time_zone",
+    });
+    await store().set(change(ON));
+    expect(await store().set(change({ ends_at: ON.starts_at }))).toEqual({
+      outcome: "no_hours",
+    });
+    expect(await store().read(workspaceId, agentId)).toEqual(ON);
+    expect(await receiptResults()).toHaveLength(1);
   });
 
   test("hours that ended before a change are dealt with", async () => {
@@ -176,6 +204,6 @@ describe("an agent's overnight digest setting", () => {
   test("a team manager of the agent's team saves it", async () => {
     await noLongerOwner();
     await joinFixtureTeam(db, workspaceId, ownerId, "manager");
-    expect(await store().set(change(ON))).toEqual({ outcome: "saved" });
+    expect(await store().set(change(ON))).toMatchObject({ outcome: "saved" });
   });
 });

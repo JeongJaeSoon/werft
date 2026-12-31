@@ -46,8 +46,30 @@ const input = z
       .describe(
         "For `pr_checks`: the full id of the commit, such as the one you just pushed (`git rev-parse HEAD`). It needs no pull request.",
       ),
+    keep_following: z
+      .boolean()
+      .default(false)
+      .describe(
+        "With `pr_review`, for a pull request that is this session's: true only when the person asks now that you go on again by yourself with its reviews and CI, after that was turned off. Never for one review, or for any other word of theirs. It takes no note.",
+      ),
   })
-  .refine((args) => args.take_back || args.note !== undefined, NOTE_MISSING)
+  .refine(
+    (args) => args.take_back || args.keep_following || args.note !== undefined,
+    NOTE_MISSING,
+  )
+  .refine(
+    (args) =>
+      !args.keep_following ||
+      (args.for === "pr_review" &&
+        !args.take_back &&
+        args.note === undefined &&
+        args.until === undefined),
+    {
+      path: ["keep_following"],
+      message:
+        "keep_following goes with pr_review and pull_request_number alone. What else the person asks for is a call of its own",
+    },
+  )
   .refine(
     (args) =>
       args.for !== "pr_checks" ||
@@ -73,7 +95,7 @@ const DESCRIPTION = [
   WAIT_TOOL_WORDS,
   "When what is left depends on something others outside this session can see, such as CI, a review or a merge, start with this instead of holding the turn open, reading again or sleeping. After it answers that the wait is on, finish the turn: say what you did and what you are waiting for. For a time, use `set_follow_up`.",
   "`pr_checks` goes by `commit_sha`, the other two by `pull_request_number`. It works in the same turn you push in: once `git push` has gone through, give the commit you pushed, and only that commit's checks count, never those of the one before it. After a fix is pushed, call it with the new commit. Commits with no pull request take one wait a repository.",
-  "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review, or asks again after it was turned off.",
+  "The reviews of a pull request this session opened are gone on with already, without this: call it for them only when the person asks now for more than answering the review. Where a person turned that off, it stays off until one asks you to go on by yourself again: then call it with `keep_following`. Asked for the next review alone, wait for that one with a note.",
   'For example: "fix CI until it passes", "address the review when it comes", "once this is merged, write the release note".',
 ].join(" ");
 
@@ -344,6 +366,28 @@ export function waitPart(deps: {
               return errorResult(why);
             }
             if (!("target" in found)) return found;
+            if (args.keep_following) {
+              const followed = await deps.store.followAgain(call, {
+                id: randomUUID() as WaitId,
+                repositoryId: found.target.repositoryId,
+                pullRequestNumber: args.pull_request_number as number,
+              });
+              if (followed.outcome === "armed") {
+                return said(
+                  "On again: a new turn starts here for each review of it and each CI failure of yours. Tell the person so, and go on with what else they asked.",
+                );
+              }
+              if (followed.reason === "not_its_work") {
+                return said(
+                  "Not turned on: that pull request is not this session's work now. If it is open, `open_pull_request` for its branch takes it over when a person asks for that.",
+                );
+              }
+              return errorResult(
+                followed.reason === "not_asked_now"
+                  ? agentError("NO_PERSON_ASKED")
+                  : armError(followed.reason, place),
+              );
+            }
             const outcome = await deps.store.arm(call, {
               id: randomUUID() as WaitId,
               ...found,

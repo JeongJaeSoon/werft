@@ -260,6 +260,7 @@ function app(
       },
     }),
     gate,
+    lineOf: async () => "",
     redact: sanitizeText,
     checkText: createWrittenTextCheck({
       scanner: inProcessPushScanner({
@@ -840,6 +841,7 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
       trigger: "personal_key",
       agentId: AGENT,
       agentReleaseId: RELEASE,
+      agent: null,
       starter: { userId: "user-1", github: { id: "583231", login: "octocat" } },
       authorApp: null,
       authorPinned: false,
@@ -849,6 +851,7 @@ describe("GET /v1/sessions/{id}/github/attribution", () => {
       trigger: "web",
       agentId: null,
       agentReleaseId: null,
+      agent: null,
       starter: null,
       authorApp: null,
       authorPinned: false,

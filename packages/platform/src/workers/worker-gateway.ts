@@ -44,7 +44,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   EGRESS_PACKAGES_OFF_REASON,
-  ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
@@ -130,6 +129,7 @@ import {
 } from "../limits/index.ts";
 import {
   appBotAuthor,
+  claimGitFieldsOf,
   claimGitOf,
   coAuthorOfLink,
   type NeutralizeEvent,
@@ -1773,10 +1773,7 @@ export function createWorkerGateway(
             workspace_enforce: workspaceEnforce,
             checkpoint_workspace_limit_bytes: checkpointWorkspaceLimit,
             ...claimGrantsOf(binding.grants, request.capabilities),
-            ...(git === undefined
-              ? {}
-              : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
-            ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
+            ...claimGitFieldsOf(record, git, gitAuthor),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...sessionFields,
             ...binding.repositoryOnWire,

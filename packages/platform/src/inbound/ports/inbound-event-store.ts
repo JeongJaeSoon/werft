@@ -49,6 +49,14 @@ export type InboundEvent = Omit<InboundEventInput, "now"> & {
   settledAt: Date | null;
 };
 
+/**
+ * Whether the event wakes no one, and goes with the next turn there is: a
+ * comment on a pull request that called on no agent.
+ */
+export const waitsForNextTurn = ({
+  facts,
+}: Pick<InboundEvent, "facts">): boolean => facts.comment_id !== undefined;
+
 /** Every call stays in the workspace it names. */
 export interface InboundEventStore {
   /**
@@ -64,13 +72,18 @@ export interface InboundEventStore {
     settlement: InboundSettlement,
   ): Promise<InboundEvent | null>;
   /**
-   * The wait's event still `received` (one at most, as whoever records one
-   * settles the last first), and how many of its events have ended.
+   * The wait's events still `received`, oldest first (`allOpen`: more than one
+   * only of a pull request a session has as its work), the last of them a turn
+   * is to come of, and how many of its events have ended.
    */
   ofWait(
     workspaceId: WorkspaceId,
     waitId: WaitId,
-  ): Promise<{ open: InboundEvent | null; ended: number }>;
+  ): Promise<{
+    open: InboundEvent | null;
+    allOpen: InboundEvent[];
+    ended: number;
+  }>;
   /** Newest first, `limit` at most for each wait. */
   listOfWaits(
     workspaceId: WorkspaceId,

@@ -151,6 +151,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       emergencyStopped: false,
       adminEnded: false,
       neverMerges: false,
+      unasked: false,
       ownerId: workspaceId,
       sessionId,
       repositoryId: "sample-app",

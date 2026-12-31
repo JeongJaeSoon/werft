@@ -42,6 +42,7 @@ import {
   createPostgresWorkerUnitOfWork,
   turnRowPlace,
 } from "@werft-ai/db";
+import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
 import { answerAs } from "@werft-ai/db/testing/asking-session";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -2839,6 +2840,7 @@ describe("a session's pull requests, on stored rows and a fake GitHub", () => {
         catalog: held,
         gate,
         branches: store,
+        work: createPostgresWorkTakeOver(db),
         redact: sanitizeText,
         checkText: async () => null,
         attribution: createPostgresSessionAttributionStore(db),

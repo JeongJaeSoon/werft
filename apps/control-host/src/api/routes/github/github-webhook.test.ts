@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac, randomBytes } from "node:crypto";
 import {
+  GITHUB_WEBHOOK_BODY_MAX_BYTES,
   githubWebhookResponseSchema,
-  REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
   createGitHubWebhookDeliveries,
@@ -27,7 +27,7 @@ const sign = (body: string, secret: string) =>
 function setup() {
   const secret = randomBytes(24).toString("hex");
   const reads: number[] = [];
-  const counted: string[] = [];
+  const signalled: unknown[] = [];
   const lookups: number[] = [];
   const pushed: GitHubPush[] = [];
   const gate = githubWebhookGateOf();
@@ -49,10 +49,9 @@ function setup() {
               lookups.push(1);
               return gate.lookup();
             },
-            admit: (appId) => {
-              counted.push(appId);
-              return gate.admit(appId);
-            },
+          },
+          pullRequestSignalled: async (signal) => {
+            signalled.push(signal);
           },
           log: { received: async () => {}, mismatched: async () => {} },
           logFailed: () => {},
@@ -80,7 +79,7 @@ function setup() {
       body,
     });
   };
-  return { secret, reads, counted, lookups, pushed, deliver };
+  return { secret, reads, signalled, lookups, pushed, deliver };
 }
 
 describe("the GitHub webhook route", () => {
@@ -102,18 +101,37 @@ describe("the GitHub webhook route", () => {
     ]);
   });
 
-  test("a body over 64 KiB is 413 before anything reads it", async () => {
-    const { reads, counted, deliver } = setup();
+  test("a review of a long pull request is taken, and a body over the limit is 413 before anything reads it", async () => {
+    const { reads, signalled, deliver } = setup();
+    const review = JSON.stringify({
+      action: "submitted",
+      installation: { id: 60 },
+      repository: { id: 7 },
+      sender: { type: "User" },
+      // The longest GitHub takes, in letters of three bytes.
+      review: { body: "가".repeat(65_536) },
+      pull_request: { number: 12, body: "가".repeat(65_536) },
+    });
+    const event = { "X-GitHub-Event": "pull_request_review" };
+    expect((await deliver(review, event)).status).toBe(202);
+    expect(signalled).toEqual([
+      {
+        workspaceIds: ["w-1"],
+        repositoryId: 7,
+        pullRequestNumbers: [12],
+        headSha: null,
+      },
+    ]);
+    reads.length = 0;
     const response = await deliver(
-      JSON.stringify({ pad: "x".repeat(REQUEST_BODY_MAX_BYTES) }),
+      JSON.stringify({ pad: "x".repeat(GITHUB_WEBHOOK_BODY_MAX_BYTES) }),
     );
     expect(response.status).toBe(413);
     expect(reads).toEqual([]);
-    expect(counted).toEqual([]);
   });
 
   test("1,000 forged deliveries are 401 and take no one's room, and the next signed push is 202", async () => {
-    const { counted, lookups, reads, pushed, deliver } = setup();
+    const { lookups, reads, pushed, deliver } = setup();
     const status: number[] = [];
     for (let i = 0; i < 1000; i += 1) {
       const body = `{"n":${i}}`;
@@ -134,14 +152,12 @@ describe("the GitHub webhook route", () => {
     // Only a well-formed signature needs the stored secret to be judged.
     expect(reads).toHaveLength(333);
     expect(lookups).toHaveLength(1);
-    expect(counted).toEqual([]);
     expect((await deliver(PUSH)).status).toBe(202);
-    expect(counted).toEqual([String(REAL_APP)]);
     expect(pushed).toHaveLength(1);
   });
 
   test("600 forged deliveries naming the real App are 401, count nothing and read the secret within the cap", async () => {
-    const { counted, reads, pushed, deliver } = setup();
+    const { reads, pushed, deliver } = setup();
     for (let i = 0; i < 600; i += 1) {
       const body = `{"n":${i}}`;
       const forged = sign(body, randomBytes(24).toString("hex"));
@@ -150,7 +166,6 @@ describe("the GitHub webhook route", () => {
       ).toBe(401);
     }
     expect(reads).toHaveLength(600);
-    expect(counted).toEqual([]);
     expect((await deliver(PUSH)).status).toBe(202);
     expect(pushed).toHaveLength(1);
   });
@@ -179,16 +194,11 @@ describe("the GitHub webhook route", () => {
     expect((await deliver(PUSH)).status).toBe(202);
   });
 
-  test("past the per-App rate a signed push is 429 and wakes nothing", async () => {
+  test("signed deliveries are taken however many come in a minute", async () => {
     const { pushed, deliver } = setup();
-    for (let i = 0; i < 600; i += 1) {
-      expect((await deliver("{}", { "X-GitHub-Event": "ping" })).status).toBe(
-        202,
-      );
-    }
-    const limited = await deliver(PUSH);
-    expect(limited.status).toBe(429);
-    expect(limited.headers.get("Retry-After")).not.toBeNull();
-    expect(pushed).toEqual([]);
+    const status = new Set<number>();
+    for (let i = 0; i < 2000; i += 1) status.add((await deliver(PUSH)).status);
+    expect([...status]).toEqual([202]);
+    expect(pushed).toHaveLength(2000);
   });
 });

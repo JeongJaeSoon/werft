@@ -749,10 +749,21 @@ export const updateAgentRequestSchema = z
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
+    expected_revisions: z
+      .object({
+        behavior_revision: z.number().int().min(0),
+        activation_revision: z.number().int().min(-1),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "The agent's `behavior_revision` and `activation_revision` as they were read when the edit began. The save is 409 when either has moved. A `card` or `connection_id` without this is taken only when it is what is saved already.",
+      }),
   })
   .strict()
   .refine(
-    (patch) => Object.keys(patch).length > 0,
+    ({ expected_revisions: _seen, ...patch }) => Object.keys(patch).length > 0,
     "at least one field is required",
   );
 

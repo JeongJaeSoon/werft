@@ -13,7 +13,8 @@ import type {
   TurnStatus,
 } from "@werft-ai/contracts";
 import { CodedError } from "@werft-ai/runtime-core";
-import type { Principal } from "../../access-control/index.ts";
+import type { Principal, RoleAction } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
@@ -232,8 +233,18 @@ export type RoutineRunPage = {
   nextCursor: string | null;
 };
 
-/** Who changed a routine, for the receipt the change writes with it. */
-export type RoutineAudit = { principal: Principal; receiptId: string };
+export type RoutineRight = RoleAction | "session.submit";
+
+/**
+ * Who changed a routine, for the receipt the change writes with it. A change
+ * carries the `rights` its person was let make it by: one who no longer holds
+ * them where it is saved, or is no longer active, is refused.
+ */
+export type RoutineAudit = {
+  principal: Principal;
+  receiptId: string;
+  rights?: readonly RoutineRight[];
+};
 
 export type RoutineCreateAudit = RoutineAudit & {
   idempotencyKey: string;
@@ -526,17 +537,17 @@ export interface RoutineStore {
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | "team_changed" | null>;
   /**
-   * Makes these the channels a look-around routine watches, its other places
-   * as they are; one it watched already keeps its id. Writes a
+   * Changes the channels a look-around routine watches as they are then, its
+   * other places as they are; one it watched already keeps its id. Writes a
    * `set_routine_channels` receipt with the ids before and after, or none
    * when they are the same. Null when the workspace has no such routine.
    */
   setChannelsAudited(
     workspaceId: string,
     routineId: string,
-    channelIds: readonly string[],
+    change: ListChange,
     audit: RoutineAudit,
-  ): Promise<RoutineMoveResult | null>;
+  ): Promise<RoutineMoveResult | "list_changed" | null>;
   /**
    * The one way a routine's instructions are saved: they are the word of
    * whoever saves them from then on, changed or not, and whatever else is

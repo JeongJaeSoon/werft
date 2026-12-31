@@ -60,13 +60,30 @@ Mention the agent in a channel thread and ask, for example, "tell me when CI fin
 
 Each time it carries on, the server checks again whether this may be done in the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
 
-### Reviews of a PR the agent opened [#opened-reviews]
+### Reviews and CI of a PR the agent opened [#opened-reviews]
 
-When a session's agent opens a PR, it waits for reviews of that PR without being asked. One line about it is posted in the thread, with **Turn off** on it. For a session with no Slack thread, see **Watching** in the web console.
+When a session's agent opens a PR, that PR becomes **this session's PR**. Without being asked, the session goes on to fix it when a review comes in or CI fails. One PR belongs to one session, and its news goes to that session only. One line about it is posted in the thread, with **Turn off** on it. In the web console, the **this session's PR** card at the end of the conversation lists what came in, a line each, and **Turn off auto-replies** turns it off.
 
-- **Reviews it carries on from**: Those with comments, by someone who can write to the repository. An approval with no comment, a bot's review, and a review by someone who cannot write start nothing.
-- **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. It does no other work a review asks for. An approving review does not make it merge the PR: a person asks for that in the conversation.
-- **The next review**: After a fix it waits for the next review. It ends when the PR is merged or closed, when someone presses **Turn off**, or on the end date (seven days). On the end date only that line changes, and nothing new is posted.
+| News | What the session does |
+|---|---|
+| A review with comments or a change request, by someone who can write to the repository | Goes on to fix it. One submitted review is one batch |
+| Failed CI on the last commit this session pushed | Looks at it after every check of that commit has finished. When CI runs again on the same commit and fails again, it looks up to twice |
+| Failed CI on a commit someone else pushed, passed CI, an approval with no comment, anything a bot writes | Nothing |
+| An ordinary comment on the PR | Nothing right away. It reads the comment the next time it goes on |
+
+- **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. When CI fails, it reads the log first. It fixes a fault in the code. For a server or network fault it changes nothing and says so in one line on the PR. It does no other work a review or a log asks for.
+- **Merging**: While the session goes on by itself, the Werft server refuses a merge, even with **Merge PRs** on. A person asks for a merge in a message in the conversation. An answer picked with a button under the agent's question is not asking. One asked for ahead, such as "merge it once CI passes" or "merge it once it is approved", still happens. What was asked of a review stays until one comes, even when the session fixes CI or reads comments before that.
+- **News that comes while it works**: It finishes what it is doing, then looks at everything that came in, at once.
+- **Whose permissions**: Those of the person who first asked for the work, and only for that PR.
+- **When three fixes in a row fail**: It stops, even if the reasons differ, and leaves a note on the PR and in the session about where it is stuck. Later CI failures start nothing. When a person asks again in the session, the count starts over.
+- **When the same commit fails more than twice**: From the third time on, it only adds a line to the card and starts nothing. A new commit, or a person writing in the session, starts that count over.
+- **When something was to follow once CI passes**: If it stops for either reason above, it no longer waits to do that, such as merging. It says so once in the thread where it was asked, and in the web console. Ask again after the fix.
+- **Turning it back on**: After it was turned off, a person asks in the session, for example "keep following this PR again". It is on again, starting with what came in meanwhile. "Just look at this review", or any other request, does not turn it on.
+- **When it ends**: When the PR is merged or closed, when the session ends, when another session takes over the PR, when someone turns it off, or on the end date (seven days). On the end date only that line changes, and nothing new is posted. Work it goes on with by itself does not move that date.
+- **Cost**: Each time it goes on, it uses the model, and the cost comes out of the agent's monthly budget. It stops at the budget or the [session limit](/usage-and-limits). Turn it off on a PR where you do not want it.
+- **What it writes on GitHub**: It uses only what is on GitHub: the PR, the code, and the commits. Even in a session started in a private channel or a direct message, it is told not to carry over what was said there.
+- **How soon**: Where Werft receives GitHub's events, it goes on within seconds. Elsewhere Werft reads about once a minute, so it goes on a little later. See [how to receive them right away](/integrations/github#follow-events).
+- **A PR another session opened**: Say "carry on with this PR", and your session takes it over. From then on its news goes to the new session only. If the session that had it is at work, yours does not take it over and says so. The new session does not see the other one's conversation, so it goes on from the PR and the code alone.
 - **When it does not wait**: If you say "don't wait for the review" when you ask, it does not. Once turned off for a PR, it stays off even when the same session pushes again. To start it again, ask for it. In a session that does not meet the [conditions above](#waits), it only opens the PR.
 
 ### When a wait stops or ends [#wait-ends]

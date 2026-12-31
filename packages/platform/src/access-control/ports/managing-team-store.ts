@@ -39,6 +39,8 @@ type ManagingTeamRefusal = {
 export type SetManagingTeamResult =
   | { outcome: "set" | "unchanged"; agent: Agent }
   | { outcome: "team_empty"; agentIds: string[] }
+  /** What the change cuts is no longer what whoever asked was shown. */
+  | { outcome: "preview_changed" }
   | ManagingTeamRefusal;
 
 export type PreviewManagingTeamResult =
@@ -51,14 +53,18 @@ export type PreviewManagingTeamResult =
 export interface ManagingTeamStore {
   /**
    * Never to null: a managing team is replaced, not cleared. What `keep` does
-   * not name is cut in the same transaction (`ManagingTeamKeep`).
+   * not name is cut in the same transaction (`ManagingTeamKeep`). Nothing is
+   * written when `expectedRevision` is not the preview's now, or when `keep`
+   * comes without one and leaves out something the agent has.
    */
   set(input: {
     actor: TeamActor;
     receiptId: string;
     agentId: string;
     teamId: string;
+    /** Naming no list is cutting all there is by then, whatever that is. */
     keep: ManagingTeamKeep;
+    expectedRevision?: string | undefined;
   }): Promise<SetManagingTeamResult>;
   /** What a change to `teamId` would do now, judged as `set` judges it. */
   preview(input: {
