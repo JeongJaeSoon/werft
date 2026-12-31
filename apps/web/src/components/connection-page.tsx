@@ -1,6 +1,7 @@
 import {
   cn,
   DangerZone,
+  PART_TITLE,
   PageHeadContext,
   PageSaysContext,
   SettingsSection,
@@ -104,10 +105,7 @@ export function ConnectionParts({
       <div
         className={cn("-mb-4 grid min-h-8 content-center", alone && "sr-only")}
       >
-        <h2
-          id={titleId}
-          className="m-0 font-semibold text-part tracking-[-0.01em]"
-        >
+        <h2 id={titleId} className={PART_TITLE}>
           {title}
         </h2>
       </div>

@@ -339,7 +339,7 @@ describe("DetailPanel beside a list", () => {
       );
       expect(title?.textContent).toBe("세션 상세");
       expect(title?.className).not.toContain("sr-only");
-      // 13px title and the kit's 28px icon button, as the design's sheet head.
+      // 14px title and the kit's 28px icon button, as the design's sheet head.
       expect(title?.className.split(" ")).toContain("text-control");
       expect(
         view.getByRole("button", { name: "닫기" }).getAttribute("data-size"),

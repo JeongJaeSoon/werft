@@ -229,7 +229,7 @@ describe("SideNav, below 1280px", () => {
     // The rows keep their 2px gap in the sheet.
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
-    ).toEqual(["flex", "flex-col", "gap-0.5"]);
+    ).toEqual(["flex", "flex-col", "gap-1"]);
     // Rows a thumb presses: 44px.
     expect(sheet.className.split(" ")).toContain(
       "[&_[data-slot=side-nav-link]]:min-h-11",

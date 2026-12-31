@@ -432,7 +432,7 @@ describe("the Werft app in the Slack settings", () => {
     const { api } = open(CONNECTED, {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    await screen.findByRole("region", { name: "채널" });
+    await screen.findByRole("heading", { level: 2, name: "채널" });
     for (const name of ["Werft 알림", "알림 종류"]) {
       expect(screen.queryByText(name)).toBeNull();
     }

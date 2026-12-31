@@ -561,19 +561,19 @@ describe("app shell", () => {
     });
   }
 
-  // Settings tabs and forms run to the frame's edge like the lists: nothing
-  // between the frame and the page caps its width.
-  for (const [path, title] of [
-    ["/sessions", "세션 관리"],
-    ["/account", "내 계정"],
-    ["/settings/workspace", "일반"],
-    ["/settings/workspace/integrations/slack", "Slack"],
-    ["/settings/workspace/integrations/github", "GitHub"],
-    ["/settings/workspace/api-keys", "API 키"],
-    ["/account/api-keys/new", "새 개인 키"],
-    ["/agents/new", "새 에이전트"],
+  // A list runs to the frame's edge and a settings page keeps to the settings
+  // column, which the frame decides: nothing between them caps the width.
+  for (const [path, title, fit] of [
+    ["/sessions", "세션 관리", undefined],
+    ["/account", "내 계정", "settings"],
+    ["/settings/workspace", "일반", "settings"],
+    ["/settings/workspace/integrations/slack", "Slack", "settings"],
+    ["/settings/workspace/integrations/github", "GitHub", "settings"],
+    ["/settings/workspace/api-keys", "API 키", "settings"],
+    ["/account/api-keys/new", "새 개인 키", undefined],
+    ["/agents/new", "새 에이전트", undefined],
   ] as const) {
-    test(`${path} takes the whole frame`, async () => {
+    test(`${path} takes the whole frame, or the settings column`, async () => {
       renderAt(path, signedIn);
       const heading = await screen.findByRole("heading", {
         level: 1,
@@ -586,8 +586,10 @@ describe("app shell", () => {
         el && el.getAttribute("data-slot") !== "page-frame-body";
         el = el.parentElement
       ) {
-        if (el.className.includes("max-w-")) capped.push(el.className);
+        // Not `in-data-[fit=settings]:max-w-…`, which waits for the frame's word.
+        if (/(^|\s)max-w-/.test(el.className)) capped.push(el.className);
       }
+      expect(contentColumn()?.dataset.fit).toBe(fit);
       expect(el).not.toBeNull();
       expect(capped).toEqual([]);
     });

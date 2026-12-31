@@ -29,7 +29,7 @@
 | `channel_search` | 에이전트가 들어가지 않은 공개 채널의 글도 찾는다 | `search:read.public` | 들어가 있는 채널만 읽는다 |
 <!-- features:end -->
 
-지금 `held`인 기능은 없습니다. `channel_search`의 `setting`은 워크스페이스의 "공개 채널 검색"과 에이전트의 "Slack 채널 검색"이 모두 켜져 있을 때 켜집니다. 꺼 둔 에이전트의 앱에는 이 권한을 묻지 않고, 나중에 켜면 그 앱을 한 번 더 승인합니다.
+지금 `held`인 기능은 없습니다. `channel_search`의 `setting`은 워크스페이스의 "공개 채널 검색"과 에이전트의 "공개 채널 검색"이 모두 켜져 있을 때 켜집니다. 꺼 둔 에이전트의 앱에는 이 권한을 묻지 않고, 나중에 켜면 그 앱을 한 번 더 승인합니다.
 
 `code_channels:manage`를 묻는 앱의 설정에는 `features.code_channels.enabled`도 들어갑니다.
 
