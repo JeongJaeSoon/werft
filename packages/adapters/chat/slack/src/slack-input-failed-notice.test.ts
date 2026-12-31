@@ -74,6 +74,7 @@ function harness(
     },
     boundReplies: {
       stoppedWork: () => null,
+      waitsForPerson: () => false,
       hiddenWork: () => null,
       hiddenByAdmin: () => null,
       heldSince: () => null,

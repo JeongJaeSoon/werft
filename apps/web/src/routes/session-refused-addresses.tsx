@@ -25,6 +25,9 @@ import {
 /** How many addresses an answer shows before the rest are asked for. */
 const SHOWN = 5;
 
+/** How often a request still open is read again while the page is in view. */
+const OPEN_REQUEST_REREAD_MS = 10_000;
+
 /**
  * What the session's ended turns were refused, as far as the server shows it
  * to this reader. The key sits under the session's refusals', so a turn's end
@@ -44,6 +47,11 @@ export function useRefusedAddresses(sessionId: string | undefined) {
           params: { path: { id: sessionId ?? "" } },
         }),
       ) as Promise<ListSessionRefusedAddressesResponse>,
+    // An owner answers elsewhere, and no event of the session says so.
+    refetchInterval: ({ state }) =>
+      state.data?.items.some(({ request }) => request?.state === "open")
+        ? OPEN_REQUEST_REREAD_MS
+        : false,
     retry: false,
   });
 }

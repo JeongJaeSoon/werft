@@ -32,6 +32,7 @@ const workOf = (over: Partial<FoundWork> = {}): FoundWork => {
     waitsFor: [],
     unverified: false,
     addressRequests: [],
+    failedCalls: [],
     pullRequests: [],
     link: null,
     ...over,
@@ -329,8 +330,16 @@ describe("find_work", () => {
       n,
       text: "다".repeat(500),
     }));
-    const one = await world({ detail: { ...workOf(), steps } }).call({
-      id: crypto.randomUUID(),
+    const failedCalls = [
+      { tool: "Read", times: 2 },
+      { tool: null, times: 1 },
+    ];
+    const one = await world({
+      detail: { ...workOf({ failedCalls }), steps },
+    }).call({ id: crypto.randomUUID() });
+    // What failed stays, however many of its steps are cut.
+    expect(one.structuredContent?.work).toMatchObject({
+      failed_tool_calls: [{ tool: "Read", times: 2 }, { times: 1 }],
     });
     const told = (one.structuredContent?.work as { steps: { n: number }[] })
       .steps;

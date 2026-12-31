@@ -32,14 +32,19 @@ export type AccountNeedStore = {
    * those alone that take no account of a person's own (`servers`). None for a
    * turn no person of the company asked in Slack.
    */
-  unconnected(call: AccountNeedCall): Promise<string[]>;
+  unconnected(
+    call: AccountNeedCall,
+  ): Promise<{ name: string; connects: Connects }[]>;
   /**
    * The turn stops for want of one of `unconnected`: the person who asked is
-   * told. `goes_on`: the work does by itself once it is connected; `told`: they
+   * told. `goesOn`: the work does by itself once it is connected; else they
    * have to ask again then. False when `server` is none of them; again in a
    * turn adds nothing.
    */
   waitFor(
     call: AccountNeedCall & { server: string },
-  ): Promise<"goes_on" | "told" | false>;
+  ): Promise<{ goesOn: boolean; connects: Connects } | false>;
 };
+
+/** Whose account is missing, by who connects it: the asker theirs, or a manager the agent's. */
+export type Connects = "asker" | "manager";

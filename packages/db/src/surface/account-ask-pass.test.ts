@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AccountAskDue,
+  type AccountNeedCall,
   type Caller,
   callerFor,
   createConnectionWaitPass,
@@ -252,6 +253,8 @@ const needs = () => {
     ) => store.note({ answeredRest: false, ...call }),
   };
 };
+const unconnectedNames = async (call: AccountNeedCall) =>
+  (await needs().unconnected(call)).map(({ name }) => name);
 const store = () => createPostgresAccountAskPassStore(db);
 const need = (of: Session, serverId = LINEAR) =>
   noteAccountNeed(db, { sessionId: of.sessionId, turn: 1, serverId });
@@ -1285,12 +1288,16 @@ describe("work that stopped for want of an account", () => {
   test("a server nobody connected is told by the agent, which waits for it", async () => {
     const of = await sharedDirectSession();
     // Nobody is told to connect an account that would not be used there.
-    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await unconnectedNames(of)).toEqual([]);
     await personal(of);
-    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    expect(await unconnectedNames(of)).toEqual(["calendar", "linear"]);
     expect(await needs().waitFor({ ...of, server: "payroll" })).toBe(false);
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    for (const _again of [false, true]) {
+      expect(await needs().waitFor({ ...of, server: "linear" })).toEqual({
+        goesOn: true,
+        connects: "asker",
+      });
+    }
     expect(await states()).toEqual([{ state: "waiting", account: null }]);
     expect(await lines()).toMatchObject([
       {
@@ -1300,7 +1307,7 @@ describe("work that stopped for want of an account", () => {
       },
     ]);
     await connect();
-    expect(await needs().unconnected(of)).toEqual(["calendar"]);
+    expect(await unconnectedNames(of)).toEqual(["calendar"]);
   });
 
   /** The turn as it is before an engine is handed it. */
@@ -1414,7 +1421,7 @@ describe("work that stopped for want of an account", () => {
       const of = await threadSession();
       await run(sql);
       const waitsFor = layers !== "{user}" && named;
-      expect(await needs().unconnected(of)).toEqual(
+      expect(await unconnectedNames(of)).toEqual(
         waitsFor ? ["calendar", "linear"] : [],
       );
       if (!waitsFor) {
@@ -1433,21 +1440,21 @@ describe("work that stopped for want of an account", () => {
     await takes("{user,agent}");
     const of = await threadSession();
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
-    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await unconnectedNames(of)).toEqual([]);
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
   });
 
   test("a session attached to the thread for its person alone waits for none", async () => {
     await takes("{workspace}");
     const of = await threadSession();
-    expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
+    expect(await unconnectedNames(of)).toEqual(["calendar", "linear"]);
     await run("DELETE FROM session_links WHERE id = $1", [of.linkId]);
     expect(await needs().inSlack(of.sessionId)).toBe(false);
     await run(
       "INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id, installation_id, channel_id, thread_ts, requester_user_id, post_mode) VALUES ($1, $2, $3, $4, 'C0ROOM', $5, $6, 'allow')",
       [of.sessionId, WORKSPACE, AGENT, INSTALL, THREAD, MINJI],
     );
-    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await unconnectedNames(of)).toEqual([]);
   });
 
   test("a session whose thread was closed is in Slack no more", async () => {
@@ -1492,9 +1499,9 @@ describe("work that stopped for want of an account", () => {
       "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
       [LINEAR],
     );
-    expect(await needs().unconnected(of)).toContain("linear");
+    expect(await unconnectedNames(of)).toContain("linear");
     await connect(LINEAR, "active", `agent:${AGENT}`);
-    expect(await needs().unconnected(of)).not.toContain("linear");
+    expect(await unconnectedNames(of)).not.toContain("linear");
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
     expect(await states()).toEqual([]);
   });
@@ -1540,7 +1547,9 @@ describe("work that stopped for want of an account", () => {
   test("a server they have to sign in to again is told as such", async () => {
     const of = await directSession();
     await connect(LINEAR, "needs_reauth");
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toMatchObject({
+      goesOn: true,
+    });
     expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
     expect(await lines()).toMatchObject([
       {
@@ -1552,14 +1561,16 @@ describe("work that stopped for want of an account", () => {
 
   test("in a channel the agent waits only for one that takes no person's own", async () => {
     const of = await threadSession();
-    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await unconnectedNames(of)).toEqual([]);
     await run(
       "UPDATE workspace_mcp_servers SET connection_layers = '{workspace,agent}' WHERE id = $1",
       [LINEAR],
     );
-    expect(await needs().unconnected(of)).toEqual(["linear"]);
+    expect(await unconnectedNames(of)).toEqual(["linear"]);
     expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(false);
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toMatchObject({
+      goesOn: true,
+    });
     await ended(of);
     // Neither their own nor the agent's is used in this channel.
     await connect();
@@ -1602,11 +1613,11 @@ describe("work that stopped for want of an account", () => {
       await roleOf(role);
       await run("UPDATE sessions SET created_by_user_id = $1", [startedBy]);
       await takes("{agent}");
-      expect(await needs().unconnected(of)).toEqual(
+      expect(await unconnectedNames(of)).toEqual(
         used ? ["calendar", "linear"] : [],
       );
-      expect(await needs().waitFor({ ...of, server: "linear" })).toBe(
-        used && "goes_on",
+      expect(await needs().waitFor({ ...of, server: "linear" })).toEqual(
+        used && { goesOn: true, connects: "manager" },
       );
       expect(await lines()).toHaveLength(used ? 1 : 0);
       await ended(of);
@@ -1658,12 +1669,14 @@ describe("work that stopped for want of an account", () => {
     const of = await threadSession();
     await takes("{agent}");
     await agentAccountIn("C0ROOM", false);
-    expect(await needs().unconnected(of)).toEqual([]);
+    expect(await unconnectedNames(of)).toEqual([]);
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
     await stop(of, "agent");
     expect(await states()).toEqual([]);
     await agentAccountIn();
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toMatchObject({
+      goesOn: true,
+    });
     await ended(of);
     await connect(LINEAR, "active", `agent:${AGENT}`);
     const id = await oneDue();
@@ -1717,7 +1730,9 @@ describe("work that stopped for want of an account", () => {
   test("waits for the workspace's account wherever it is used", async () => {
     const of = await directSession();
     await takes("{workspace}");
-    expect(await needs().waitFor({ ...of, server: "linear" })).toBe("goes_on");
+    expect(await needs().waitFor({ ...of, server: "linear" })).toMatchObject({
+      goesOn: true,
+    });
     await ended(of);
     await connect(LINEAR, "active", "workspace");
     expect(await goesOn()).toBe(true);
@@ -1795,10 +1810,10 @@ describe("work that stopped for want of an account", () => {
       expect(await lines()).toMatchObject([
         { channel_id: "D0MINJI", connects: { account: "own", again: true } },
       ]);
-      expect(await needs().unconnected(of)).toEqual(["calendar", "linear"]);
-      expect(await needs().waitFor({ ...of, server: "calendar" })).toBe(
-        "goes_on",
-      );
+      expect(await unconnectedNames(of)).toEqual(["calendar", "linear"]);
+      expect(
+        await needs().waitFor({ ...of, server: "calendar" }),
+      ).toMatchObject({ goesOn: true });
       expect(await states()).toHaveLength(2);
     });
 
@@ -2125,7 +2140,9 @@ describe("work that stopped for want of an account", () => {
       async (_name, standing) => {
         const of = await channelWork();
         await heard(standing);
-        expect(await needs().waitFor({ ...of, server: "linear" })).toBe("told");
+        expect(
+          await needs().waitFor({ ...of, server: "linear" }),
+        ).toMatchObject({ goesOn: false });
         await stop(of, "agent");
         expect(await offered()).toBe(0);
         expect(await goingOut()).toEqual(PLAIN);
@@ -2620,7 +2637,7 @@ describe("work that stopped for want of an account", () => {
       await agentAccountIn();
       await takes("{agent}");
       const of = await threadSession(asked);
-      expect(await needs().unconnected(of)).toEqual([]);
+      expect(await unconnectedNames(of)).toEqual([]);
       await stop(of, "agent");
       expect(await states()).toEqual([]);
     },

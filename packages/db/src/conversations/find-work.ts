@@ -81,6 +81,7 @@ type WorkRow = {
   reason: string | null;
   answer_not_posted: boolean;
   address_requests: StoredAddressRequest[] | null;
+  failed_calls: { tool: string | null; times: number }[] | null;
   pull_requests: { url: string; state: string }[] | null;
   channels: string[] | null;
   stays_private: boolean;
@@ -188,6 +189,23 @@ const deniedIn = (turn: SQL) => sql`(SELECT dr.payload ->> 'tool' AS tool,
     AND ${turn}.status = 'interrupted'
     AND dr.settled_reason = ${REQUEST_DENIED} LIMIT 1)`;
 
+/**
+ * The tools whose calls failed in the session, the last to fail first; null
+ * for none. Of a turn whose sources no longer stand, nothing; of a call whose
+ * event was archived, whose turn is then not known, that it failed alone.
+ */
+const failedCallsOf = (s: SessionAlias, stands: (turn: SQL) => SQL) =>
+  sql`(SELECT jsonb_agg(jsonb_build_object('tool', failed.tool,
+        'times', failed.times) ORDER BY failed.last DESC)
+    FROM (SELECT CASE WHEN ct.id IS NOT NULL THEN c.name END AS tool,
+        count(*)::int AS times, max(c.use_event_id) AS last
+      FROM tool_calls c
+      LEFT JOIN events e ON e.id = c.use_event_id
+      LEFT JOIN turns ct ON ct.id = e.turn_id
+      WHERE c.session_id = ${s}.id AND c.outcome = 'failed'
+        AND (ct.id IS NULL OR ${stands(sql`ct`)})
+      GROUP BY 1) failed)`;
+
 /** The task sessions of the agent the place may be told of, as `WorkRow`s. */
 function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
   const s = sessionAlias("sessions");
@@ -272,6 +290,8 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
       ${answer} IS NOT NULL AND ${notPosted} AS answer_not_posted,
       CASE WHEN NOT ${wordless}
         THEN ${addressRequestsOf(sql`${s}.id`, place)} END AS address_requests,
+      CASE WHEN NOT ${wordless}
+        THEN ${failedCallsOf(s, stands)} END AS failed_calls,
       (SELECT jsonb_agg(jsonb_build_object('url', pr.url, 'state', pr.state)
           ORDER BY pr.created_at)
         FROM session_outcomes pr
@@ -343,7 +363,8 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
       p.opened_at AS at, NULL::text AS asked_by,
       p.source_kind = 'look_around' AS routine,
       p.withdrawn_reason AS reason, false AS answer_not_posted,
-      NULL::jsonb AS address_requests, NULL::jsonb AS pull_requests,
+      NULL::jsonb AS address_requests, NULL::jsonb AS failed_calls,
+      NULL::jsonb AS pull_requests,
       -- Its card said it there, wherever it was read.
       CASE WHEN c.kind = 'channel' THEN ARRAY[c.channel_id]
         ELSE '{}'::text[] END AS channels,
@@ -468,6 +489,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
         addressRequests: requests.map((request) =>
           told?.has(request.address) ? request : { ...request, address: null },
         ),
+        failedCalls: row.failed_calls ?? [],
         pullRequests: row.pull_requests ?? [],
         link: null,
         sources: [
@@ -488,6 +510,7 @@ export function createPostgresWorkStore(db: Database): WorkStore {
             ({ kind, what }) => kind === "question" && what !== null,
           ) &&
           requests.length === 0 &&
+          row.failed_calls === null &&
           row.pull_requests === null && { statusOnly: true as const }),
       };
     });

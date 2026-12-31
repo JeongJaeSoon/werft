@@ -7,6 +7,7 @@ import {
   listEgressAllowRequestsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   returnOpenEgressAllowRequestsResponseSchema,
+  TIME_ZONE_HEADER,
 } from "@werft-ai/contracts";
 import {
   type EgressAllowRequestService,
@@ -228,6 +229,25 @@ describe("GET /v1/workspace/egress-allow-requests", () => {
     }
     expect(asked).toEqual(["open", "closed"]);
     expect((await send({}, "GET", `${base}?state=allowed`)).status).toBe(400);
+  });
+
+  test("the reader's time zone goes along; a name that is none does not", async () => {
+    const asked: unknown[] = [];
+    const app = createApiApp({
+      registerRoutes: (router) =>
+        registerEgressAllowRequestRoutes(router, {
+          list: async (_caller: unknown, _query: unknown, reader: unknown) => {
+            asked.push(reader);
+            return { items: [], next_cursor: null, open_count: 0 };
+          },
+        } as unknown as EgressAllowRequestService),
+    });
+    for (const zone of ["Asia/Seoul", "Nowhere/None"]) {
+      await app.request(base, {
+        headers: { ...headers, [TIME_ZONE_HEADER]: zone },
+      });
+    }
+    expect(asked).toEqual([{ timeZone: "Asia/Seoul" }, {}]);
   });
 
   test("refusals keep their codes", async () => {

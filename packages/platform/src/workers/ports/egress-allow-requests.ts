@@ -69,9 +69,11 @@ export type EgressAllowRequestStore = {
    * open. With `agentId`, the requests that agent asked, every state, and
    * only that agent's ask on each; null when it is no live agent.
    * `presentTeamOnly` leaves out those of before its managing team came to it.
+   * The days of its refusals are those of `timeZone`; UTC's without it.
    */
   list(
     input: ReadBy & {
+      timeZone?: string;
       workspaceId: string;
       state?: "open" | "closed";
       agentId?: string;
