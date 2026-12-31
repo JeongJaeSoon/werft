@@ -260,7 +260,7 @@ On each claim, the worker writes `0600` user-level config files into the `HOME` 
 | --- | --- | --- |
 | npm (also read by pnpm/Bun) | `.npmrc` | `registry=<relay>/packages/npm/` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` pointing to `<relay>/packages/rubygems` |
-| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go` (no `direct`), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly -modcacherw`, `GOTMPDIR=~/go/tmp` |
+| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go` (no `direct`), `GOSUMDB=sum.golang.org <relay>/packages/gosum`, `GOFLAGS=-mod=readonly -modcacherw` |
 | pip | `.config/pip/pip.conf` | `index-url = <relay>/packages/pypi/simple/` and `break-system-packages = true` under `[global]` |
 | uv (`0.13.13` or later) | `.config/uv/uv.toml` | `proxy-index` serving `https://pypi.org/simple` from `<relay>/packages/pypi/simple/` and files from `<relay>/packages/pypi-files/packages/`; `uv.lock` keeps the original addresses |
 | yarn 2 or later | `.yarnrc.yml` | `npmRegistryServer: "<relay>/packages/npm"`, with `127.0.0.1` in `unsafeHttpWhitelist` |

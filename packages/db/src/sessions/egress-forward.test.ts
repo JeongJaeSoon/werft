@@ -1364,12 +1364,10 @@ describe("the attempts bound to the address a request without a token came from"
     const [question] = sent;
     if (question === undefined) throw new Error("nothing was asked");
     // A table this small is scanned whole unless that is ruled out, and the
-    // live-row indexes would serve it as well as any. Without them, the
+    // live-row index would serve it as well as any. Without that one, the
     // address index is taken only when the question's own conditions imply
     // its predicate. This database is the test's alone.
-    await client.exec(
-      "DROP INDEX worker_credentials_live_idx; DROP INDEX worker_credentials_live_purpose_idx",
-    );
+    await client.exec("DROP INDEX worker_credentials_live_purpose_idx");
     await client.exec("SET enable_seqscan = off");
     const plan = await client.query<{ "QUERY PLAN": string }>(
       `EXPLAIN ${question.query}`,

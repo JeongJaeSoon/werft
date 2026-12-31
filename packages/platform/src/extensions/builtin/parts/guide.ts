@@ -11,6 +11,8 @@ import {
   GUIDE_TEXTS,
   GUIDE_TOPICS,
   guideFile,
+  guideIndex,
+  TURN_GUIDE_TOPICS,
   WERFT_SKILL,
   WERFT_SKILL_DESCRIPTION,
   WERFT_SKILL_NAME,
@@ -52,28 +54,38 @@ export const WERFT_SKILL_ENTRY = {
 export const READ_SKILL_TOOL = "read_skill";
 
 /** One part of the usage guide at a time, for an engine that takes no skill from an MCP server. */
-export function readSkillTool<Call>(): WerftMcpTool<Call> {
-  return werftTool({
-    name: READ_SKILL_TOOL,
-    description:
-      "Reads one part of the guide to working in Werft. Read a part once, when you first need it.",
-    input: z.object({
-      topic: z
-        .enum(GUIDE_TOPICS)
-        .optional()
-        .describe(
-          `${GUIDE_TOPICS.map((topic) => `\`${topic}\`: ${GUIDE_TEXTS[topic].when}.`).join(" ")} Left out: this list.`,
-        ),
+export function readSkillTool<Call>(
+  topics: typeof GUIDE_TOPICS = TURN_GUIDE_TOPICS,
+): WerftMcpTool<Call> {
+  return {
+    ...werftTool({
+      name: READ_SKILL_TOOL,
+      description:
+        "Reads one part of the guide to working in Werft. Read a part once, when you first need it.",
+      input: z.object({
+        topic: z
+          .enum(topics)
+          .optional()
+          .describe(
+            `${topics.map((topic) => `\`${topic}\`: ${GUIDE_TEXTS[topic].when}.`).join(" ")} Left out: this list.`,
+          ),
+      }),
+      call: async ({ topic }) => ({
+        content: [
+          {
+            type: "text",
+            text:
+              topic === undefined
+                ? guideIndex(topics)
+                : GUIDE_TEXTS[topic].text,
+          },
+        ],
+      }),
     }),
-    call: async ({ topic }) => ({
-      content: [
-        {
-          type: "text",
-          text: topic === undefined ? WERFT_SKILL : GUIDE_TEXTS[topic].text,
-        },
-      ],
-    }),
-  });
+    // It is to be read before the model tries for itself, so it is not left
+    // for a search the model makes only once something failed.
+    loadedAtStart: true,
+  };
 }
 
 function asked(text: string) {
@@ -123,7 +135,7 @@ const PROMPTS: WerftMcpPrompt[] = [
 /** How to use this server: the usage guide (also as a tool, for an engine that takes no skill) and the prompts for common checks. */
 export function guidePart(_context: WerftMcpPartContext): WerftMcpPart {
   return {
-    tools: [readSkillTool()],
+    tools: [readSkillTool(GUIDE_TOPICS)],
     resources: {
       list: async () => [
         {

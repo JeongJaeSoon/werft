@@ -13,6 +13,7 @@ import {
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
   type ConversationScheduledWorkToolResponse,
+  type ConversationThreadPart,
   type ConversationToolRefusalRead,
   type ConversationTurnId,
   type ConversationTurnResult,
@@ -45,9 +46,13 @@ export type ConversationActingTool =
   | typeof FOLLOW_UP_TOOL
   | typeof CONVERSATION_WAIT_TOOL
   | typeof SCHEDULED_WORK_TOOL;
-/** One read call: a read tool takes no argument, the others their own. */
+/**
+ * One read call: a read tool takes no argument, but that read_thread may take
+ * the part of one post to read; the others take their own.
+ */
 export type ConversationReadCall =
   | { tool: ConversationReadTool }
+  | { tool: "read_thread"; args: ConversationThreadPart }
   | {
       tool: ConversationRepositoryReadToolName | ChannelReadTool;
       args: Record<string, unknown>;
@@ -219,6 +224,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "channel_read_tools",
           "tasks_read_files",
           "draft_unclear_tasks",
+          "reply_calls_asker",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",

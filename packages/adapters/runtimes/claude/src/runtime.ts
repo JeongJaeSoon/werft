@@ -64,11 +64,7 @@ import {
 } from "./profile.ts";
 import { PROGRESS_TOOL, ProgressReminder } from "./progress-reminder.ts";
 import { askThrough, relayedToolDescriptions } from "./remote-mcp.ts";
-import {
-  mountsHere,
-  resumeNotice,
-  systemPromptAppend,
-} from "./repository-instructions.ts";
+import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
@@ -1110,7 +1106,7 @@ export function buildSdkOptions(
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
-      append: systemPromptAppend(config, mountsHere()),
+      append: systemPromptAppend(config),
       snapshot: true,
     },
     // The built-in set only; an MCP server's tools come with the server and

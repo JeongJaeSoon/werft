@@ -538,6 +538,58 @@ describe("what the receiver's turn came to", () => {
     expect(body).not.toContain(secret.slice(0, 12));
   });
 
+  test("[보안] an answer that can never be checked ends the work after five tries, told by its session and not by its words", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    const words = "The sum is 1,204.";
+    // Longer than is ever checked, on this thread or on the one aside.
+    await endLastTurn(db, sessionId, "completed", {
+      result: `${words} ${"a ".repeat(17 * 1024 * 1024)}`,
+    });
+    const warnings: unknown[] = [];
+    for (let tries = 1; tries < 5; tries += 1) {
+      await pass(warnings);
+      expect(await stands(id)).toBe("working");
+    }
+    await pass(warnings);
+    expect(await stands(id)).toBe("ended: failed");
+    expect(await talkOf(db, id)).toHaveLength(1);
+    expect(JSON.stringify(warnings)).not.toContain(words);
+
+    const [given] = await storeOf(db).givenBy({
+      sessionId: world.giverSessionId,
+    });
+    expect(given).toMatchObject({ word: null, unchecked: { sessionId } });
+    await endLastTurn(db, world.giverSessionId, "completed", {
+      result: "I handed it on.",
+    });
+    await pass();
+    const told = (await turnsIn(world.giverSessionId)).at(-1)?.message;
+    expect(told).toContain(sessionId);
+    expect(told).toContain("could not be checked for secrets");
+    expect(told).not.toContain(words);
+  }, 60_000);
+
+  test("an answer checked after a late try is told as any other, and the tries before it say nothing", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    await endLastTurn(db, await receiverSessionOf(db, id), "completed", {
+      result: "It is 1,204.",
+    });
+    await db
+      .update(agentHandoffs)
+      .set({ answerTries: 4 })
+      .where(eq(agentHandoffs.id, id));
+    await pass();
+    expect(await stands(id)).toBe("ended: done");
+    expect((await talkOf(db, id)).at(-1)?.body).toBe("It is 1,204.");
+    const [given] = await storeOf(db).givenBy({
+      sessionId: world.giverSessionId,
+    });
+    expect(given?.unchecked).toBeUndefined();
+  });
+
   test("a turn under way, in line or waiting on a person is not its end", async () => {
     const id = await handIn(db, world);
     await pass();
@@ -936,7 +988,9 @@ describe("telling the giver what came back", () => {
     await asks(sales, "Gross or net?");
     expect(
       await storeOf(db).returnsToTell({ limit: 9, lateAfterMs: 60_000 }),
-    ).toMatchObject([{ back: [{ id: sales }], goingOn: 1 }]);
+    ).toMatchObject([
+      { back: [{ id: sales }], others: [{ id: costs, is: "going_on" }] },
+    ]);
     await pass();
     await pass();
     expect((await giverTurns()).map(({ message }) => message)).toEqual([
@@ -953,9 +1007,39 @@ describe("telling the giver what came back", () => {
     const [, , declined, ...rest] = await giverTurns();
     expect(rest).toEqual([]);
     expect(declined?.message).toContain("| I cannot open the books.");
-    expect(declined?.message).toContain("or wait for an answer (1)");
+    expect(declined?.message).toContain("still to come (1)");
     expect(declined?.message).not.toContain("Gross or net?");
   });
+
+  test.each([
+    ["the first", 0],
+    ["the second", 1],
+  ])(
+    "stopped while the other works: %s, and which is over is told with each",
+    async (_, at) => {
+      const titles = ["The sales", "The costs"];
+      const ids = [
+        await handIn(db, world, { title: titles[0] as string }),
+        await handIn(db, world, { title: titles[1] as string }),
+      ];
+      const [stopped, done] = [ids[at], ids[1 - at]] as [HandoffId, HandoffId];
+      await giverDone();
+      await pass();
+      await storeOf(db).end(stopped, "stopped");
+      await pass();
+      const first = (await giverTurns()).at(-1)?.message;
+      expect(first).toContain(`Handoff ${stopped}, "${titles[at]}", to `);
+      expect(first).toContain(`- "${titles[1 - at]}": still going.`);
+      await giverDone();
+      await finish(done, "It is 1,204.");
+      await pass();
+      await pass();
+      const last = (await giverTurns()).at(-1)?.message;
+      expect(last).toContain(`Handoff ${done}, "${titles[1 - at]}", to `);
+      expect(last).toContain(`- "${titles[at]}": not done, as you were told`);
+      expect(last).toContain("All of it is over");
+    },
+  );
 
   test("one held for a person says so once", async () => {
     const id = await handIn(db, world);

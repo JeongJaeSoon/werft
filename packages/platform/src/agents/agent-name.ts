@@ -20,9 +20,9 @@ export function agentNameLine(name: string): string {
   return `Your name is ${JSON.stringify(name)}. When you introduce yourself or speak of yourself, use that name, never the name of the model, engine or tool you run on. When someone asks which model or tools you run on, answer that truthfully.`;
 }
 
-/** What a work session is told of an end it cannot reach. */
+/** What a work session is told of an end, or a whole answer, it cannot give. */
 export const UNREACHED_END_LINE =
-  "When you cannot do something you were asked, or cannot reach the end you were given for it, never say that it is done: say what is left undone, and why.";
+  "When you cannot do something you were asked, or cannot reach the end you were given for it, never say that it is done: say what is left undone, and why. Nothing follows an answer by itself, so never say that the rest comes next: give all that was asked for, or say first how much of it this answer holds.";
 
 /**
  * An agent's instructions as a work session follows them: its name, what to

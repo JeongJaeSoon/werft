@@ -100,12 +100,13 @@ export const leftForLaterTurns = (left: SQL): SQL =>
   sql`CASE WHEN NOT ${readElsewhere()} THEN ${left} END`;
 
 // A reply's row may hold a line of the server's instead, so the text is
-// compared.
+// compared, past the call it may open with (`conversation-replies.ts`).
 const ANSWER_POSTED = sql`EXISTS (
   SELECT 1 FROM slack_outbox o
   WHERE ${POSTS_OF_TURN}
     AND ${TAKEN_BY_SLACK}
-    AND o.body ->> 'text' = ct.answer_text)`;
+    AND o.body ->> 'text' IN (ct.answer_text,
+      concat('<@', o.body #>> '{mention_user_ids,0}', '> ', ct.answer_text)))`;
 
 /** A DM's person reads its answers in the console, whatever Slack took. */
 const ANSWER_SHOWN = sql`(${ANSWER_POSTED} OR EXISTS (

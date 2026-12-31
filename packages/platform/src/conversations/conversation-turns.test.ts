@@ -612,6 +612,7 @@ describe("conversation turns over the memory queue", () => {
           wait_tools: ["wait_for"],
           tasks_read_files: true,
           draft_unclear_tasks: true,
+          reply_calls_asker: true,
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -660,16 +661,17 @@ describe("conversation turns over the memory queue", () => {
     expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
       true,
     );
-    // Nor that an unclear task is drafted, to a runtime that takes all but it.
-    expect(
-      await taken(
-        CONVERSATION_TURN_TAKES.filter((t) => t !== "draft_unclear_tasks"),
-        tools,
-      ),
-    ).not.toHaveProperty("draft_unclear_tasks");
-    expect(
-      (await taken(["draft_unclear_tasks"], tools)).draft_unclear_tasks,
-    ).toBe(true);
+    // Nor that an unclear task is drafted, or that its question calls who
+    // asked, to a runtime that takes all but it.
+    for (const field of ["draft_unclear_tasks", "reply_calls_asker"] as const) {
+      expect(
+        await taken(
+          CONVERSATION_TURN_TAKES.filter((take) => take !== field),
+          tools,
+        ),
+      ).not.toHaveProperty(field);
+      expect((await taken([field], tools))[field]).toBe(true);
+    }
     // Nor the wait tool.
     expect(followUpsOnly).not.toHaveProperty("wait_tools");
     const waitsOnly = await taken(["wait_tools"], tools);

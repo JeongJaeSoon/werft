@@ -4,6 +4,7 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 import {
   type WaitNotice,
   type WaitNoticeSubject,
+  waitHeldForWordsText,
   waitNoticeText,
 } from "./slack-wait-notice.ts";
 
@@ -254,10 +255,28 @@ test("a time to look again is told by that time, naming no pull request and no e
       waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
       waitNoticeText(locale, subject, { is: "needs_person", seen: "time" }),
       waitNoticeText(locale, subject, { is: "asker_gone" }),
+      waitHeldForWordsText(locale, subject.dueAt),
     ]) {
       expect(said).not.toMatch(/PR|pull request|\{(pr|until|due)\}|2026-10-10/);
     }
   }
+});
+
+test("one for a time whose work is stopped says so, when it was for and what it goes with", () => {
+  const dueAt = new Date("2026-12-30T19:16:00Z");
+  const at = `<!date^${dueAt.getTime() / 1000}^{date_short} {time}|2026-12-30 19:16 UTC>`;
+  expect(
+    USER_LOCALE_VALUES.map((locale) => waitHeldForWordsText(locale, dueAt)),
+  ).toEqual(
+    USER_LOCALE_VALUES.map(
+      (locale) =>
+        ({
+          ko: `${at} 리마인드는 멈춰 있어요. 다시 말하면 그 말과 함께 전해요.`,
+          ja: `${at} のリマインドは停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます。`,
+          en: `The reminder for ${at} is paused. Write again, and it goes to the agent with your message.`,
+        })[locale],
+    ),
+  );
 });
 
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {

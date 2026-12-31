@@ -1,4 +1,7 @@
-import type { ConversationTopicId } from "@werft-ai/contracts";
+import type {
+  ConversationTopicId,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
 import type { AskedTurn } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { wokenTurns } from "../conversations/index.ts";
@@ -11,6 +14,8 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { replyKeyOf } from "./conversation-replies.ts";
+
+export { answersNotReadSaid, tellAnswerNotRead } from "./answer-notices.ts";
 
 /**
  * The turns a Slack user asked for in a topic, oldest first, each with the
@@ -28,12 +33,14 @@ export async function turnsAskedBy(
   },
 ): Promise<AskedTurn[]> {
   const rows = rowsOf<{
+    turn_id: ConversationTurnId;
     asked_ts: string;
     answered_ts: string | null;
     installation_id: string;
   }>(
     await db.execute(sql`
-      SELECT e.ts AS asked_ts, t.slack_installation_id AS installation_id,
+      SELECT asked.id AS turn_id, e.ts AS asked_ts,
+        t.slack_installation_id AS installation_id,
         CASE WHEN t.decision = 'reply' THEN (
           SELECT o.slack_ts FROM slack_outbox o
           WHERE o.dedupe_key = ${replyKeyOf(sql`t.id`)} AND o.status = 'sent'
@@ -59,6 +66,7 @@ export async function turnsAskedBy(
       ORDER BY t.created_at, t.id`),
   );
   return rows.map((row) => ({
+    turnId: row.turn_id,
     askedTs: row.asked_ts,
     answeredTs: row.answered_ts,
     installationId: row.installation_id,

@@ -39,7 +39,11 @@ import {
   type M1Waiting,
   runReplyJudgments,
 } from "./m1-judgments.ts";
-import type { NoOpenQuestion, OpenQuestion } from "./open-question.ts";
+import type {
+  NoOpenQuestion,
+  OpenQuestion,
+  UnreadAnswerReason,
+} from "./open-question.ts";
 import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
@@ -1432,6 +1436,7 @@ describe("runReplyJudgments", () => {
         answered?: () => Promise<void>;
         writes?: M1ReplyWrite[];
         held?: false;
+        notRead?: UnreadAnswerReason;
       } = {},
     ) => {
       const plain = claimOf();
@@ -1456,6 +1461,18 @@ describe("runReplyJudgments", () => {
         },
         judge: judgeOf(async (subject, given) => {
           const question = (await given?.questionTo?.()) ?? null;
+          if (options.notRead !== undefined && question !== null) {
+            return {
+              record: recordOf(subject, {
+                outcome: "not_called",
+                decision: "quiet",
+                reason: "budget_refused",
+              }),
+              left: [],
+              modelCalled: false,
+              notRead: { question, why: options.notRead },
+            };
+          }
           return {
             record: {
               ...recordOf(subject, {
@@ -1481,6 +1498,7 @@ describe("runReplyJudgments", () => {
                   answered:
                     options.answered ??
                     (async () => void did.push("their call")),
+                  notRead: async (why) => void did.push(`told ${why}`),
                 }
               : options.openTo();
           },
@@ -1551,6 +1569,15 @@ describe("runReplyJudgments", () => {
       expect(did).toEqual([]);
       expect(warned).toHaveLength(1);
       expect(JSON.stringify(warned)).not.toContain("thanks all");
+    });
+
+    test("one no judgment was made of tells its writer why, once it is written so, and is no turn", async () => {
+      expect((await run(true, { notRead: "budget" })).did).toEqual([
+        "told budget",
+      ]);
+      expect(
+        (await run(true, { notRead: "budget", writes: ["dropped"] })).did,
+      ).toEqual([]);
     });
 
     test("one whose gate closed at its write calls nothing", async () => {
@@ -1700,6 +1727,65 @@ describe("createM1JudgmentRunner", () => {
     expect(judge.subjects).toEqual([]);
     expect(disks.length).toBeGreaterThan(1);
     expect([...new Set(disks)]).toEqual([5 * 1024 * 1024]);
+  });
+
+  test("a pass with nothing due looks once, and one place looks while others judge", async () => {
+    const threads: ClaimedReplyJudgment[][] = [];
+    const { store, batches, asked } = storesOf(threads, []);
+    const { judge, settle, releaseAll } = heldJudge();
+    const runner = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+      recheckMs: 500,
+    });
+    await runner.runOnce();
+    expect(asked).toEqual(["reply", "batch"]);
+
+    asked.length = 0;
+    threads.push([replyIn("C1")], [replyIn("C2")], [replyIn("C3")]);
+    const pass = runner.runOnce();
+    await settle();
+    expect(judge.subjects).toHaveLength(3);
+    // The three that were due, and the look that found no fourth.
+    expect(asked).toEqual(["reply", "reply", "reply", "reply", "batch"]);
+    await releaseAll();
+    await pass;
+  });
+
+  test("a place that could not look goes on looking while another judges", async () => {
+    const threads = [[replyIn("C1")]];
+    const { store, batches } = storesOf(threads, []);
+    const { judge, settle, releaseAll } = heldJudge();
+    const { claimReplies } = store;
+    let looks = 0;
+    const runner = createM1JudgmentRunner({
+      batches,
+      store: {
+        ...store,
+        claimReplies: async (options) => {
+          looks += 1;
+          if (looks === 2) throw new Error("connection lost");
+          return claimReplies(options);
+        },
+      },
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+      recheckMs: 1,
+    });
+    const failed = runner.runOnce().catch((error: unknown) => String(error));
+    await settle();
+    threads.push([replyIn("C2")]);
+    await settle();
+    expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
+      "C1",
+      "C2",
+    ]);
+    await releaseAll();
+    expect(await failed).toContain("connection lost");
   });
 
   /** Channels C1, C2, … for `count` threads of one reply each. */

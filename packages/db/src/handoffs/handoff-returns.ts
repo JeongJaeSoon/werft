@@ -12,7 +12,16 @@ import {
   REQUEST_DENIED,
   returnsDue,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -39,6 +48,7 @@ import {
   lockHandoff,
   markTaken,
   moveHandoff,
+  uncheckedAnswerOf,
 } from "./handoff-rows.ts";
 
 // What the receivers wrote back, as the giver is told of it: once for each,
@@ -254,6 +264,7 @@ function backOf({
     endReason: endReasonOf(handoff),
     cutOff,
     denied,
+    unchecked: uncheckedAnswerOf(handoff),
     text: word?.body ?? null,
     // An emptied word says nothing of the deleted post it came from.
     sources: word?.body == null ? null : word.sources,
@@ -307,9 +318,18 @@ export async function returnsOfTurns(
         giverAgentId: first.handoff.giverAgentId,
         asker: askerOf(first.handoff),
         back: back.map(backOf),
-        goingOn: ofTurn.filter(
-          ({ handoff }) => handoff.state !== "ended" && !ids.has(handoff.id),
-        ).length,
+        others: ofTurn
+          .filter(({ handoff }) => !ids.has(handoff.id))
+          .map((one) => {
+            const { id, title, state, endReason } = one.handoff;
+            const over = endReason === "done" ? "done" : "not_done";
+            return {
+              id,
+              title,
+              is:
+                state !== "ended" ? "going_on" : isTold(one) ? over : "to_tell",
+            };
+          }),
         late: back.some((one) => (cameAt(one)?.getTime() ?? 0) < lateBefore),
       },
     ];
@@ -406,6 +426,24 @@ export async function untoldReturns(
     back.push(one);
   }
   return back;
+}
+
+/** Whether any of these, its title included, was told of a channel's posts. */
+export async function anyToldOfChannels(
+  tx: Database,
+  ids: readonly HandoffId[],
+): Promise<boolean> {
+  const [one] = await tx
+    .select({ id: agentHandoffs.id })
+    .from(agentHandoffs)
+    .where(
+      and(
+        inArray(agentHandoffs.id, [...ids]),
+        isNotNull(agentHandoffs.toldChannels),
+      ),
+    )
+    .limit(1);
+  return one !== undefined;
 }
 
 export async function markTold(

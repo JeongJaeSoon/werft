@@ -1,3 +1,7 @@
+import type {
+  ConversationCallRefusedBy,
+  ConversationTurnId,
+} from "@werft-ai/contracts";
 import type { ClaimedReplyJudgment } from "./m1-judgments.ts";
 
 /**
@@ -16,10 +20,26 @@ export type OpenQuestion = {
   taken?: true;
   /** Takes the reply as its writer's call of the agent; once, however often. */
   answered(): Promise<void>;
+  /**
+   * Tells its writer, in its thread, that the reply was not read, in the words
+   * a mention refused for the same reason gets: once for the question.
+   */
+  notRead(why: UnreadAnswerReason): Promise<void>;
 };
+
+/**
+ * Why no judgment told whether a reply answers the question: what refused its
+ * budget, a model connection that takes no call, or a model that gave none.
+ */
+export type UnreadAnswerReason =
+  | ConversationCallRefusedBy
+  | "model_refused"
+  | "model_failed";
 
 /** A turn a person asked for in a thread, by the posts it went between. */
 export type AskedTurn = {
+  /** The turn of the call itself, whichever turn the reply is of. */
+  turnId: ConversationTurnId;
   /** The post that asked for it. */
   askedTs: string;
   /** The agent's reply it ended on, as posted; null for no reply. */

@@ -366,6 +366,9 @@ export const conversationTurns = pgTable(
     decision: text().$type<ConversationTurnDecision>(),
     decisionReason: text("decision_reason"),
     answerText: text("answer_text"),
+    // A reply's: it asks what the work cannot go on without, so its post calls
+    // whoever asked. Null for any other.
+    needsAnswer: boolean("needs_answer"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
     // `TalkTold` of a DM's turn as it was last handed out: places and ids,
@@ -1087,6 +1090,7 @@ export const judgmentBatches = pgTable(
       table.closedAt,
     ),
     index("judgment_batches_closed_idx").on(table.closedAt),
+    index("judgment_batches_conversation_idx").on(table.conversationId),
   ],
 );
 

@@ -136,6 +136,14 @@ describe("a platform MCP server against the actual SDK", () => {
     expect(requests[1]).toContain("probe:ok");
   }, 90_000);
 
+  test("a tool the server marks so is in the first request whole, and one it does not is left to the search", async () => {
+    const definition = "Says the platform server answered";
+    const first = async (meta?: Record<string, unknown>) =>
+      (await turn({ probeMeta: () => meta })).requests[0];
+    expect(await first({ "anthropic/alwaysLoad": true })).toContain(definition);
+    expect(await first()).not.toContain(definition);
+  }, 180_000);
+
   test("a server that refuses once and then answers its handshake late still has its instructions with the model", async () => {
     // The engine waits for the relay, and the relay for the server.
     const { requests, calls } = await turn({

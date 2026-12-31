@@ -13,6 +13,7 @@ import {
   type M1Decision,
   type M1ModelReason,
   type M1SummaryOutcome,
+  MODEL_CALL_REFUSED_STATUSES,
   type TaskProposalId,
   type TaskReplyKind,
 } from "@werft-ai/contracts";
@@ -44,7 +45,7 @@ import {
   type PostNaming,
   type TeamBots,
 } from "./named-in-post.ts";
-import type { OpenQuestion } from "./open-question.ts";
+import type { OpenQuestion, UnreadAnswerReason } from "./open-question.ts";
 import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 
@@ -404,6 +405,11 @@ export type M1Judgment = {
    * it judged is neither spoken to nor left alone by anyone's choice.
    */
   unread?: true;
+  /**
+   * What the agent asked the reply's writer back, and why no judgment told
+   * whether it answers: its writer is told that it was not read.
+   */
+  notRead?: { question: OpenQuestion; why: UnreadAnswerReason };
   /** What the model said the message is (`kind`); null for no word of it. */
   saidKind?: string | null;
   /** The line an answered judgment gave for the summary; null: none. */
@@ -583,9 +589,6 @@ export function createM1Judge(deps: Deps) {
       if (release.outcome === "no_active_release") {
         return notCalled("no_active_settings", null);
       }
-      if (release.outcome === "unavailable") {
-        return notCalled("model_unavailable", release.releaseId);
-      }
       const naming = await namingOthers(subject);
       const named = subject.posts.map(
         ({ inputId }) => naming.get(inputId)?.names ?? "none",
@@ -594,6 +597,19 @@ export function createM1Judge(deps: Deps) {
         return notCalled("addressed_to_other_agent", release.releaseId);
       }
       const question = (await options.questionTo?.()) ?? null;
+      // Not of a reply to somebody else, nor of one taken as the answer before.
+      const notRead = (why: UnreadAnswerReason): Pick<M1Judgment, "notRead"> =>
+        question === null ||
+        question.taken === true ||
+        named.every((names) => names === "others")
+          ? {}
+          : { notRead: { question, why } };
+      if (release.outcome === "unavailable") {
+        return {
+          ...notCalled("model_unavailable", release.releaseId),
+          ...notRead("model_refused"),
+        };
+      }
       const system = m1System(
         release.instructions,
         subject.grade,
@@ -663,6 +679,8 @@ export function createM1Judge(deps: Deps) {
       let limited = 0;
       let faults = 0;
       let malformed = false;
+      // Whether its provider takes no call of the connection's.
+      let refused = false;
       // The end of the provider's last asked wait.
       let askAgainAt: Date | undefined;
       const first = options.firstAttempt ?? 1;
@@ -745,7 +763,10 @@ export function createM1Judge(deps: Deps) {
             break;
           case "timed_out":
           case "unreachable":
-          case "provider_error":
+          case "provider_error": {
+            const connectionRefused =
+              result.outcome === "provider_error" &&
+              MODEL_CALL_REFUSED_STATUSES.includes(result.status);
             if (providerLimited(result)) {
               // Nobody waits on M1: its next call does not take back at once
               // the room a person's turn is waiting for, and its thread is
@@ -796,11 +817,13 @@ export function createM1Judge(deps: Deps) {
             // the try after it came to.
             if (!malformed) {
               failed = RETRYABLE_FAILED[result.outcome] ?? "unreachable";
+              refused = connectionRefused;
             }
             faults += 1;
             if (!result.retryable) break;
             if (faults < M1_ATTEMPTS) continue;
             break;
+          }
           case "refused":
           case "concurrency_limited":
           case "unavailable":
@@ -815,6 +838,11 @@ export function createM1Judge(deps: Deps) {
               return {
                 ...notCalled(reason, release.releaseId),
                 left,
+                ...(result.outcome === "refused"
+                  ? notRead(result.by)
+                  : result.outcome === "unavailable"
+                    ? notRead("model_refused")
+                    : {}),
               };
             }
             break;
@@ -853,9 +881,11 @@ export function createM1Judge(deps: Deps) {
         modelCalled,
         // Not one whose next try was stopped (its budget, a limit, a turn of
         // its thread): what stopped it stands.
-        ...(verdict === null && malformed && faults >= M1_ATTEMPTS
-          ? { unread: true as const }
-          : {}),
+        ...(verdict !== null
+          ? {}
+          : malformed && faults >= M1_ATTEMPTS
+            ? { unread: true as const }
+            : notRead(refused ? "model_refused" : "model_failed")),
         saidKind: said,
         summary: verdict === null ? null : summaryDraft(fitted, byInput, line),
       };
