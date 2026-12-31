@@ -705,7 +705,7 @@ function Inbox() {
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
       >
-        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           {read.data === undefined ? null : (
             <Tabs
               className={TABS_ALONE}

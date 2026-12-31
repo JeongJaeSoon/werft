@@ -48,40 +48,40 @@ The issuer is part of user identity and cannot be edited after creation, and onl
 
 ### 2. Register an app at the IdP [#2-idp에-앱-등록하기]
 
-Check these two values under **Values to register at the provider** on the detail screen.
+Check these two values under **Values to register with the sign-in service** on the detail screen.
 
 | Screen field | Use |
 | --- | --- |
 | **Redirect URI** | `<CONSOLE_ORIGIN>/auth/callback/<provider-id>` (unique per provider; register verbatim at the IdP) |
-| **Where the server sends requests** | IdP hosts called by the API server (allow in firewalls/egress rules) |
+| **Request addresses** | IdP hosts called by the API server (allow in firewalls/egress rules) |
 
 Create a web application (confidential client, authorization code flow) at the IdP with this Redirect URI. werft always requests the fixed scope `openid email profile` with PKCE (`S256`) and does not support public clients without a client secret. See [Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값) for per-IdP instructions.
 
 ### 3. Enter client credentials [#3-client-값-넣기]
 
-In the **Client** section of the detail screen, enter the values issued by the IdP.
+In the **Client details** section of the detail screen, enter the values issued by the IdP.
 
-1. Choose **Change** next to **Client ID**, enter the client ID, and pick the **Client authentication method** matching your IdP app: `HTTP Basic (client_secret_basic)` or `POST body (client_secret_post)` (defaults to Basic if advertised by the IdP, else POST).
+1. Choose **Change** next to **Client ID**, enter the client ID, and pick the **Client authentication** matching your IdP app: `HTTP Basic (client_secret_basic)` or `POST body (client_secret_post)` (defaults to Basic if advertised by the IdP, else POST).
 2. Choose **Set value** next to **Client secret** and paste the secret (after saving, only the last four characters remain visible).
 
-Once both are saved, the provider moves to **Test required**.
+Once both are saved, the provider moves to **Needs a test**.
 
 ### 4. Run a test sign-in [#4-테스트-로그인]
 
-Choose **Test sign-in** under **Test and enable**. After signing in at the IdP, **Test sign-in result** is displayed; testing creates neither an account nor a session.
+Choose **Test sign-in** under **Test and turn on**. After signing in at the IdP, **Test sign-in result** is displayed; testing creates neither an account nor a session.
 
 | Result field | Meaning |
 | --- | --- |
 | Subject (`sub`) | IdP user identifier (paired with issuer as the identity key) |
 | Email, `email_verified` | Email and verification flag from the IdP ("Not sent" if omitted) |
-| Proven address | Whether werft trusts this email address for the account |
-| If this account signs in | Expected outcome under the current rules |
+| Email verification | Whether werft trusts this email address for the account |
+| Sign-in result | Expected outcome under the current rules |
 
 If testing fails, look up the **Reason code** in [Test sign-in reason codes](/run-server/self-hosting/reference/sso-providers#테스트-로그인의-이유-코드). Editing settings while a test is in progress prevents it from being recorded as passed, so test again.
 
 ### 5. Turn it on [#5-켜기]
 
-After a passing test, the state becomes **Ready to enable** and **Enable** unlocks. Enabling adds the provider button (for example **Sign in with Keycloak**) to the sign-in screen.
+After a passing test, the state becomes **Ready to turn on** and **Turn on** unlocks. Enabling adds the provider button (for example **Sign in with Keycloak**) to the sign-in screen.
 
 | State | Meaning |
 | --- | --- |
@@ -91,18 +91,18 @@ After a passing test, the state becomes **Ready to enable** and **Enable** unloc
 | Enabled | Shown on the sign-in screen |
 | Enabled · new secret pending | Enabled while a replacement client secret awaits testing |
 
-Editing a disabled provider, or disabling a provider whose rules were edited while enabled, returns it to **Test required**.
+Editing a disabled provider, or disabling a provider whose rules were edited while enabled, returns it to **Needs a test**.
 
 ### 6. Choose who can sign in [#6-누가-들어올-수-있나]
 
-Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Who can come in** in **Workspace settings > Manage > Sign-in**.
+Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Joining** in **Workspace settings > Manage > Sign-in**.
 
 - **On**: new people need an invitation. Existing members sign in as before.
 - **Off**: on providers that list allowed domains, people on those domains join as members without an invitation. A provider with no allowed domain still needs one.
 
-When providers have different rules, two buttons take the place of the switch: **Invited people only** and **Without an invitation too**. Nothing changes until you choose one. A newly added provider starts out needing an invitation.
+When providers have different rules, two buttons take the place of the switch: **Invited people only** and **Join without an invitation**. Nothing changes until you choose one. A newly added provider starts out needing an invitation.
 
-To set allowed domains and the verified email rule, choose **Change rules** under **Who can sign in** on the provider's detail screen. Changes take effect immediately on an enabled provider; a disabled provider requires a new test sign-in before enabling.
+To set allowed domains and the verified email rule, choose **Change rules** under **Joining rules** on the provider's detail screen. Changes take effect immediately on an enabled provider; a disabled provider requires a new test sign-in before enabling.
 
 | Rule | Values |
 | --- | --- |
@@ -110,7 +110,7 @@ To set allowed domains and the verified email rule, choose **Change rules** unde
 | **Join without an invite** | **Not accepted** (default) or **Join as a member** |
 | **Verified email** | **Required** (default) or **Not required** |
 
-A "proven address" means the IdP sent `email_verified: true`; for Google, the address must also be `gmail.com` or match the Workspace domain (`hd`). Accounts with `email_verified: false` can never sign in under any setting. When allowed domains are set, accounts without a proven address are refused; even when **Verified email** is not required, IdP accounts that omit `email_verified` can join only via an invite link. On Google providers, **Verified email** cannot be turned off and **Join without an invite** requires allowed domains.
+"Email verification" means the IdP sent `email_verified: true`; for Google, the address must also be `gmail.com` or match the Workspace domain (`hd`). Accounts with `email_verified: false` can never sign in under any setting. When allowed domains are set, accounts without a proven address are refused; even when **Verified email** is not required, IdP accounts that omit `email_verified` can join only via an invite link. On Google providers, **Verified email** cannot be turned off and **Join without an invite** requires allowed domains.
 
 Sign-in requests through a provider are evaluated top to bottom:
 
@@ -277,7 +277,7 @@ Members who are already disabled stay disabled. Those the earlier provider disab
 ## Verify [#확인]
 
 1. Open `/login` in a signed-out browser and confirm the provider button appears and returns to the console after IdP sign-in.
-2. Confirm the provider detail screen shows **Enabled** and a **Last passed test** timestamp.
+2. Confirm the provider detail screen shows **On** and a **Last test that passed** timestamp.
 3. Check that the public login-methods endpoint lists the enabled provider.
 
 ```bash
@@ -292,8 +292,8 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Non-`https` address refused**: The issuer or an IdP endpoint uses `http`. Production installs require `https`.
 - **Discovery issuer mismatch**: Enter the issuer verbatim from the IdP, including trailing `/` or tenant segments ([Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값)).
 - **IdP rejects redirect URI mismatch**: Match the IdP app's redirect URI with **Redirect URI** on screen (deleting and recreating a provider changes its id and URL).
-- **Test reason code `code_refused`**: The IdP token endpoint rejected code exchange. Verify client ID, client secret, **Client authentication method**, redirect URI, and IdP logs.
-- **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have the primary owner start a test sign-in and sign in with that account to inspect "If this account signs in" and the reason code.
+- **Test reason code `code_refused`**: The IdP token endpoint rejected code exchange. Verify client ID, client secret, **Client authentication**, redirect URI, and IdP logs.
+- **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have the primary owner start a test sign-in and sign in with that account to inspect "Sign-in result" and the reason code.
 - **Sign-in `403` ("This account cannot sign in — …")**: The email domain is outside allowed domains.
 - **Post-IdP `503` ("Server is not responding — …")**: The API could not reach the IdP, received an IdP error, or blocked the IdP address. Run test sign-in to check the `provider_` reason code.
 - **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **My account > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have the primary owner [reopen password sign-in](#되돌리기).
@@ -305,8 +305,8 @@ All reason codes are listed in [SSO provider values](/run-server/self-hosting/re
 ## Roll back [#되돌리기]
 
 - **Pause a provider**: Choose **Disable** on the detail screen. The button disappears and all sessions created through it (including yours) end immediately. If no settings or rules changed since the last passing test, you can re-enable without retesting.
-- **Change client ID, auth method, or discovery document**: Disable the provider, edit, pass test sign-in, and re-enable (name and **Who can sign in** rules can be edited while enabled).
-- **Rotate client secret**: Choose **Replace value** while enabled to stage the new secret as a candidate; live logins keep using the current secret until test sign-in passes. Re-enter the current secret to cancel the candidate.
+- **Change client ID, auth method, or discovery document**: Disable the provider, edit, pass test sign-in, and re-enable (name and **Joining rules** can be edited while enabled).
+- **Rotate client secret**: Choose **Change value** while enabled to stage the new secret as a candidate; live logins keep using the current secret until test sign-in passes. Re-enter the current secret to cancel the candidate.
 - **Delete a provider**: Disable it first, then choose **Delete** to remove settings and client secret. User identity links stay in the DB, so recreating with the same issuer restores the same user mappings.
 - **Reopen password sign-in**: Choose **Turn on** under **Password login** to allow password users to sign in again.
 - **Offboard a user deleted from the IdP**: Without [automatic deactivation](#auto-deactivation) werft does not learn of IdP deletions, so **Disable** the user in **Members** to revoke their sessions and personal keys.

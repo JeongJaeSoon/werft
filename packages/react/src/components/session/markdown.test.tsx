@@ -68,6 +68,16 @@ describe("Markdown", () => {
     ).toBe("표");
   });
 
+  test("표의 모든 칸에 위아래와 오른쪽 여백이 있다", () => {
+    const { container } = render(<Markdown text={REPLY} tableLabel="표" />);
+    const cells = [...container.querySelectorAll("th, td")];
+    expect(cells).toHaveLength(4);
+    for (const cell of cells)
+      expect(cell.className.split(" ")).toEqual(
+        expect.arrayContaining(["py-2", "pr-5"]),
+      );
+  });
+
   test("HTML과 위험한 링크는 마크업이 되지 않고 글자로만 남는다", () => {
     const hostile = [
       "<script>window.__pwned = 1</script>",

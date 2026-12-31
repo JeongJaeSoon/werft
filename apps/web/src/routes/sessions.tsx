@@ -400,7 +400,7 @@ export function SessionsScreen() {
       }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           <SessionTabs
             value={tab}
             counts={counts.data}

@@ -70,7 +70,7 @@ Allow outbound traffic from both the API container and the egress proxy to `api.
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Still to do** in **Workspace settings > Basics > General > Export & import**.
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Needs setup** in **Workspace settings > Basics > General > Export & import**.
 
 ```json
 {
@@ -115,7 +115,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 
 ## Member GitHub account linking [#member-accounts]
 
-A workspace owner selects the authoring App under **Workspace settings > Connections > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+A workspace owner selects the authoring App under **Workspace settings > Connections > GitHub → Member GitHub accounts**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
 
 How members link their account and what a commit records is in [Your account and connections](/my-account#github).
 

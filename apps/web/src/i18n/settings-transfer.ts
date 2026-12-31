@@ -1,4 +1,7 @@
 export const settingsTransferKo = {
+  "settingsTransfer.rowHint":
+    "이 워크스페이스의 설정을 파일로 받거나 다른 설치의 파일에서 가져옵니다.",
+  "settingsTransfer.open": "내보내기·가져오기",
   "settingsTransfer.export": "내보내기",
   "settingsTransfer.download": "설정 파일 받기",
   "settingsTransfer.downloading": "설정 파일을 만드는 중…",
@@ -196,6 +199,9 @@ export const settingsTransferEn: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
+  "settingsTransfer.rowHint":
+    "Download this workspace's settings as a file, or import another installation's.",
+  "settingsTransfer.open": "Export or import",
   "settingsTransfer.export": "Export",
   "settingsTransfer.download": "Download settings file",
   "settingsTransfer.downloading": "Preparing the file…",
@@ -405,6 +411,9 @@ export const settingsTransferJa: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
+  "settingsTransfer.rowHint":
+    "このワークスペースの設定をファイルに書き出すか、別のインストールのファイルから取り込みます。",
+  "settingsTransfer.open": "書き出し・取り込み",
   "settingsTransfer.export": "書き出し",
   "settingsTransfer.download": "設定ファイルをダウンロード",
   "settingsTransfer.downloading": "ファイルを作成しています…",

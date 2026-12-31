@@ -360,9 +360,7 @@ function TeamDetail({
   // Managers first, each part in the order the team came in.
   const people = detail?.members
     .filter((person) => !("disabled_at" in person && person.disabled_at))
-    .sort(
-      (a, b) => Number(b.role === "manager") - Number(a.role === "manager"),
-    );
+    .sort((a, b) => Number(manages(b)) - Number(manages(a)));
   const loading = <Skeleton label={t("status.loading.title")} />;
   return (
     <div className="grid gap-4">
@@ -421,7 +419,7 @@ function TeamDetail({
                       </span>
                     ) : null}
                   </span>
-                  {person.role === "manager" ? (
+                  {manages(person) ? (
                     <Badge>{t("role.teamManager")}</Badge>
                   ) : null}
                 </li>
@@ -505,6 +503,9 @@ type TeamFacts = Pick<
   "id" | "name" | "member_count" | "managers"
 >;
 
+const manages = (person: GetTeamResponse["members"][number]) =>
+  person.role === "manager";
+
 function factsOf({
   id,
   name,
@@ -517,8 +518,7 @@ function factsOf({
     member_count,
     managers: members.filter(
       (person) =>
-        person.role === "manager" &&
-        !("disabled_at" in person && person.disabled_at),
+        manages(person) && !("disabled_at" in person && person.disabled_at),
     ),
   };
 }

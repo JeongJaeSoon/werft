@@ -441,6 +441,34 @@ export function rawUiRatchet(
   return problems;
 }
 
+/** Two class words with no space between, which Tailwind makes no rule for. */
+const gluedClasses = (text: string): string[] =>
+  text.match(
+    /(?<![\w-])(?:[mp][trblxyse]?|gap(?:-[xy])?|[wh]|size)-\d+(?:\.\d+)?(?:[a-z]+-|\[)[^\s"'`]*/g,
+  ) ?? [];
+
+test("two class words always have a space between", async () => {
+  expect(gluedClasses('"border-b py-2pr-5 pl-0"')).toEqual(["py-2pr-5"]);
+  expect(gluedClasses('"px-4 py-2.5[&::marker]:hidden"')).toHaveLength(1);
+  expect(gluedClasses('"py-2 pr-5 py-2.5 [&::marker]:hidden w-1/2"')).toEqual(
+    [],
+  );
+  const found: string[] = [];
+  let read = 0;
+  for (const scope of [...scopes, "packages/ui/src"])
+    for await (const path of new Bun.Glob("**/*.{ts,tsx}").scan(
+      join(root, scope),
+    )) {
+      read += 1;
+      const text = await Bun.file(join(root, scope, path)).text();
+      found.push(
+        ...gluedClasses(text).map((one) => `${scope}/${path}: ${one}`),
+      );
+    }
+  expect(read).toBeGreaterThan(300);
+  expect(found).toEqual([]);
+});
+
 describe("raw UI values in screens and domain parts", () => {
   test("no colour or length is written beyond tests/raw-ui-values-allowlist.ts", async () => {
     const { counts, scanned } = await rawUiValuesIn(root, scopes);

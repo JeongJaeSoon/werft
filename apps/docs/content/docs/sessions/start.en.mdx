@@ -10,10 +10,10 @@ A session is a conversation that runs on an agent's current settings, the ones s
 ## Start in the web console
 
 1. Open **Agents** in the left sidebar and open the agent you want to use.
-2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Responsible team** (`workspace`: the people of the responsible team and of the teams added to the agent, its managers and the workspace owners; not the `team` scope in the table below) under **Who can see it**, and send. **Responsible team** names every team that will see it. The choice is remembered per person and workspace as the next dialog's default; it starts as **Responsible team**.
+2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Responsible team** (`workspace`: the people of the responsible team and of the teams added to the agent, its managers and the workspace owners; not the `team` scope in the table below) under **Visibility**, and send. **Responsible team** names every team that will see it. The choice is remembered per person and workspace as the next dialog's default; it starts as **Responsible team**.
 3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a caller limit appear in the dialog.
 
-You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Responsible team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
+You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Visibility** choice: it uses the remembered choice (**Responsible team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
 
 Find agents, sessions and screens by name with the search in the sidebar or ⌘K (Ctrl K on Windows and Linux). On a phone, a tab line at the bottom replaces the sidebar, and the owner screens and **My account** are under **More**.
 
@@ -41,7 +41,7 @@ From the top, the web console's session screen has the way back to **My sessions
 
 - **Outputs**: achievements and one list of rows: changed files (path and lines added and removed), pull requests and reviews, pushes, and `out/` files, in that order. The number beside the tab's name counts all these rows. This tab opens first.
 - **Activity**: **Steps** shows one row per turn with only the step, its state, and its time. A step cut off because the worker lost the session, and why the next step cannot start, show under that row. Checkpoints: where the workspace was saved, newest first as a timeline, ten more at a time; where a new attempt begins the timeline reads "Continues from #n" or "Fresh start", and a session without a repository does not count changed files. **Log** lists what happened in the session, newest first, grouped by day (Today, This week from Monday, then months). The session's start, messages and replies, runs of tool calls (with their count), and blocked addresses are lines with an icon. A routine's start, a watch, a reply the agent went on to by itself, a waiting approval or question, a failed turn and the session's end take up to two lines, with a kind tag and a state. Press an entry (Enter and Space work too) to read all of it; whatever did not fit on the first line, the person's name first, then shows below. Each item this session [watches](/autonomy/waiting-and-handoffs#follow-ups) has one **Watching** entry with when it was set, what it watches, who asked, and its state now; one that ended or stopped also gives when and why. A reply the agent went on to by itself, because what it waited for happened, is a **Went on** entry that says what happened. A routine's start names the routine, or reads "Deleted routine" for one that was deleted. A routine you may not read is called only a routine, without saying whether it was deleted. The session header and the conversation's routine line follow the same rule for a deleted routine.
-- **Details**: the title with **Rename**, the visibility (its creator gets **Change**), when it started, the cost, and a Slack task's **Closing rules**. Unfold **More details** for the session ID with its copy button, the agent and the settings this session uses (and why, when they are not the current settings), the requester, where it started ("Slack #channel name" for a session started in Slack), the first message, the execution isolation level, the token count, and when the workspace is kept until. When the workspace is set aside within 24 hours, a line above the conversation says so too. When [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) is going to delete the session, the date and how to keep it show there instead, from 7 days before. Sending the session a message before then, or writing in its Slack thread (for a closed session too), keeps it, and its unused time is counted from the start again.
+- **Details**: the title with **Rename**, the visibility (its creator gets **Change**), when it started, the cost, and a Slack task's **End conditions**. Unfold **More details** for the session ID with its copy button, the agent and the settings this session uses (and why, when they are not the current settings), the requester, where it started ("Slack #channel name" for a session started in Slack), the first message, the execution isolation level, the token count, and when the workspace is kept until. When the workspace is set aside within 24 hours, a line above the conversation says so too. When [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) is going to delete the session, the date and how to keep it show there instead, from 7 days before. Sending the session a message before then, or writing in its Slack thread (for a closed session too), keeps it, and its unused time is counted from the start again.
 
 What you can do to the session is in the header. **Pause** (**Resume** for a paused session) is a button of its own, and the menu (⋯) has [**Start over**](#restart), [**Continue in a new session**](#carry-on), **End session**, and **Ask to hide**. An owner's menu also has **Hide conversation** and [**Emergency stop**](#session-emergency-stop) under a line. Only what you can do is shown.
 
@@ -88,7 +88,7 @@ When an execution goes away during `terminate` or `close`, Werft looks for what 
 
 ## Dormant tasks [#dormant]
 
-Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and **Closing rules** on the console's **Details** tab). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
+Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and **End conditions** on the console's **Details** tab). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
 
 ## The Sessions list [#session-list]
 
@@ -110,10 +110,10 @@ A session that is `private` now cannot be widened. Any other scope fails with `4
 
 In the web console, only the creator of a session a person started sees a button next to **Visibility** in the session screen's **Details** tab.
 
-- A session the team sees: **Change** offers **Responsible team** (**Follows the channel** for a session started in a public Slack channel), **Chosen teams**, **Chosen people**, and **Only me**. You can choose teams you are not in, and add people by finding their name or remove them. Unless you are an owner, you can only find people who belong to a team. Each chosen team and person is marked **Can continue** or **View only**: they only view it when they cannot see [the memory the session has read](/agents/memory). Choosing **Only me** says it cannot be widened again.
+- A session the team sees: **Change** offers **Responsible team** (**Follows the channel** for a session started in a public Slack channel), **Selected teams**, **Selected people**, and **Only me**. You can choose teams you are not in, and add people by finding their name or remove them. Unless you are an owner, you can only find people who belong to a team. Each chosen team and person is marked **Can continue** or **View only**: they only view it when they cannot see [the memory the session has read](/agents/memory). Choosing **Only me** says it cannot be widened again.
 - A session only you see: if you are in the responsible team, **Continue in a team session** opens [a new session that team sees](#carry-on). The original session stays only yours.
 
-Changing a session started in a Slack channel's thread to **Chosen teams**, **Chosen people** or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
+Changing a session started in a Slack channel's thread to **Selected teams**, **Selected people** or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
 
 Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace owners (the primary owner can still read it through [Audit view](/audit#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`.
 
@@ -121,7 +121,7 @@ Who sees a session as its channel changes between private and public depends on 
 
 | Session | While the channel is private | While the channel is public |
 | --- | --- | --- |
-| **Chosen teams** or **Chosen people** | Of the chosen, those in the channel now | The chosen teams and people |
+| **Selected teams** or **Selected people** | Of the chosen, those in the channel now | The chosen teams and people |
 | Viewers never chosen | Channel members who can use the agent | Everyone who can use the agent |
 | **Only me** | Its creator alone, while in the channel | Its creator alone |
 
@@ -140,7 +140,7 @@ When you can talk in a session shared with you, go on in that session. When you 
 | Outputs, working folder, attached repositories | Not carried over | Kept |
 | Waiting messages and approvals | Not carried over | Cancelled |
 | Waits it set | Not carried over | Ended; can be set again |
-| Who can see it | Only me, or the responsible team | Kept |
+| Visibility | Only me, or the responsible team | Kept |
 
 - **What carries over**: when the original session was started over, only what was said since the last time. If nothing was said since, it cannot be continued. In a long conversation the agent reads the last 100,000 characters and knows there was more before them. If you need a file, say where it is in the first message.
 - **Continuing with the team**: offered only when someone in the responsible team continues a session only they see, and only when the agent has a responsible team. Once you send the first message, that team sees the conversation you took along.
@@ -152,7 +152,7 @@ When you can talk in a session shared with you, go on in that session. When you 
 
 **Overview**, under Owner, puts what needs a person now and what the agents did today on one screen. Workspace owners see every agent; an agent's managers see only the agents they manage. Members who manage no agent have no Overview, and its address takes them to the inbox.
 
-- **Needs attention**: what has stopped comes first (a model connection's refused key, a routine that stopped itself, a spent budget), then what waits for a person (sessions waiting over 30 minutes for an answer, apps and channels to approve). Four rows show, and **Show N more** opens the rest. A row opens the screen where you fix it.
+- **To do**: what has stopped comes first (a model connection's refused key, a routine that stopped itself, a spent budget), then what waits for a person (sessions waiting over 30 minutes for an answer, apps and channels to approve). Four rows show, and **Show N more** opens the rest. A row opens the screen where you fix it.
 - **Today**: counted from midnight on your own clock. Each card opens the list it counts.
 - **Agents**: the last active first, with today's work, this month's achievements and cost, and the budget used. "This month" follows UTC for achievements and the budget month time zone (UTC by default) for cost. A workspace with no achievement rules has no achievements column.
 - **Cost**: the last 30 days, one bar a day. Today is hatched because it is not over. On a phone each bar is a week. **Details** opens Usage for the same 30 days. Only workspace owners see this part and the seats.
@@ -161,11 +161,11 @@ When you can talk in a session shared with you, go on in that session. When you 
 | --- | --- |
 | Finished | Sessions whose last turn completed today. Sessions running, in line, or waiting for an answer now are left out; one closed after it finished today counts. A session counts once. |
 | Without asking anyone | Finished sessions with no approval request or question today |
-| Messages answered | Messages answered in the conversation itself, without opening a session |
+| Direct replies | Messages answered in the conversation itself, without opening a session |
 | Failed | Sessions whose last turn failed today or ended with an unknown result. A turn a person stopped is not a failure. |
 | Running | Sessions running now |
 
-The totals for cost, seats, and achievements count everything, so they include sessions you cannot see. Finished, messages answered, failed, running, needs attention, and last active count only the sessions and conversations you can see. The lists that open from a figure, achievements included, hold only what you can see: the rest appears neither as a row nor by title or name.
+The totals for cost, seats, and achievements count everything, so they include sessions you cannot see. Finished, direct replies, failed, running, To do, and last active count only the sessions and conversations you can see. The lists that open from a figure, achievements included, hold only what you can see: the rest appears neither as a row nor by title or name.
 
 ## Conversation log [#conversation-log]
 

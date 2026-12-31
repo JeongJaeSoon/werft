@@ -1365,3 +1365,15 @@ describe("no profile in copy", () => {
     },
   );
 });
+
+test.each(LOCALES.map((locale) => [locale] as const))(
+  "%s: where new agents appear is called by the list's own title",
+  (locale) => {
+    const copy = catalogs[locale];
+    expect(copy["agents.listWithheld"]).toContain(
+      { ko: "'", en: "'", ja: "「" }[locale] +
+        copy["agentAdmins.mine.title"] +
+        { ko: "'", en: "'", ja: "」" }[locale],
+    );
+  },
+);

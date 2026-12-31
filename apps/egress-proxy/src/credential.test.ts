@@ -39,6 +39,7 @@ import {
 } from "./credential.ts";
 import {
   NOT_DECIDED,
+  PACKAGES_OFF_REASONS,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
 import type { Authorized } from "./credential-grant.ts";
@@ -4196,6 +4197,36 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
+  // cmd/go/internal/web: a longer body is printed as "[Truncated: too long.]".
+  const GO_PRINTS_BYTES = 8 * 81;
+  test.each([...PACKAGES_OFF_REASONS.keys()])(
+    "go prints the whole of a packages_off refusal (%s)",
+    async (cause) => {
+      const off = proxy(
+        authorizer(() =>
+          Response.json(
+            {
+              code: "FORBIDDEN",
+              message: "off",
+              details: { reason_code: "packages_off", cause },
+            },
+            { status: 403 },
+          ),
+        ).url,
+        1,
+      );
+      const refused = await fetch(
+        `http://127.0.0.1:${off.port}/packages/go/github.com/pkg/errors/@v/v0.9.1.info`,
+        { headers: { authorization: "Bearer wek_test" } },
+      );
+      const body = await refused.bytes();
+      expect(new TextDecoder().decode(body)).toContain(
+        String(PACKAGES_OFF_REASONS.get(cause)),
+      );
+      expect(body.length).toBeLessThanOrEqual(GO_PRINTS_BYTES);
+    },
+  );
+
   test("a packages_off refusal says why as the authorizer's cause has it, also in a header Bun prints, gives RubyGems a 409 Bundler does not read as a bad token, and logs one info line", async () => {
     const up = upstream(() => new Response("ok"));
     const lines: string[] = [];
@@ -4259,7 +4290,7 @@ describe("startCredentialProxy", () => {
         agentError("PACKAGES_OFF", {
           next: "ask_person",
           fill: {
-            why: "the public package registries are turned off for this agent in its settings",
+            why: "it is turned off in this agent's settings",
           },
         }),
       ),

@@ -1563,6 +1563,46 @@ describe("워크스페이스 설정", () => {
     );
   });
 
+  test.each([
+    ["ko", "설정 내보내기·가져오기", "내보내기·가져오기"],
+    ["en", "Export & import", "Export or import"],
+    ["ja", "設定の書き出し・取り込み", "書き出し・取り込み"],
+  ] as const)(
+    "일반에서 설정 내보내기·가져오기를 눌러 연다 (%s)",
+    async (locale, title, open) => {
+      renderAt(
+        "/settings/workspace",
+        { "GET /v1/auth/me": () => json(200, me()) },
+        locale,
+      );
+      const link = await screen.findByRole("link", { name: open });
+      expect(link.getAttribute("href")).toBe("/settings/workspace/transfer");
+      const user = await setupUser();
+      await user.click(link);
+      await screen.findByRole("heading", { level: 1, name: title });
+    },
+  );
+
+  test("[보안] 설치의 설정을 바꿀 수 없으면 일반에 설정 내보내기·가져오기 줄이 없다", async () => {
+    const owner = me();
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...owner,
+          permissions: owner.permissions.filter(
+            (one: string) => one !== "installation.settings.manage",
+          ),
+        }),
+    });
+    await screen.findByRole("region", { name: "기본 정보" });
+    expect(
+      [...document.querySelectorAll("a[href]")].filter((link) =>
+        link.getAttribute("href")?.startsWith("/settings/workspace/transfer"),
+      ),
+    ).toHaveLength(0);
+    expect(screen.queryByText("설정 내보내기·가져오기") === null).toBe(true);
+  });
+
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {
     renderAt("/settings/workspace/", {
       "GET /v1/auth/me": () => json(200, me()),

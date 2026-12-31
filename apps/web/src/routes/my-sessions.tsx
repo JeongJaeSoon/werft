@@ -178,7 +178,7 @@ export function MySessionsScreen() {
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
       >
-        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:1rem]">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           <Tabs
             className={TABS_ALONE}
             value={tab}

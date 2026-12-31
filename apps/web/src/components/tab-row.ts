@@ -15,7 +15,7 @@ export const TAB_ROW =
  * `--werft-stack-gap`.
  */
 export const TABS_ALONE =
-  "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem))]";
+  "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,var(--werft-space-4)))]";
 
 export const activeTabOf = (
   row: RefObject<HTMLElement | null>,

@@ -18,7 +18,7 @@ export const agentListKo = {
   "agents.team.showAll": "모든 팀 보기",
   "agents.slackActionShort": "Slack 조치 필요",
   "agents.listWithheld":
-    "전체 에이전트 목록은 오너만 봅니다. 새 에이전트를 만들면 아래 '내가 맡은 에이전트'에 나옵니다.",
+    "전체 에이전트 목록은 오너만 봅니다. 새 에이전트를 만들면 아래 '내 담당 에이전트'에 나옵니다.",
   "agent.notFound.title": "에이전트를 찾을 수 없습니다",
   "agent.notFound.body":
     "삭제되었거나, 주소가 틀렸거나, 볼 수 없는 에이전트입니다.",
@@ -79,7 +79,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.team.showAll": "Show all teams",
   "agents.slackActionShort": "Slack needs attention",
   "agents.listWithheld":
-    "Only owners can see the full agent list. Agents you create appear under 'Agents I look after' below.",
+    "Only owners can see the full agent list. Agents you create appear under 'My agents' below.",
   "agent.notFound.title": "Agent not found",
   "agent.notFound.body":
     "It was deleted, the address is wrong, or you cannot see it.",
@@ -122,7 +122,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
 export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.new": "新規エージェント",
   "agents.listWithheld":
-    "すべてのエージェントの一覧を見られるのはオーナーのみです。新しく作成したエージェントは、下の「担当しているエージェント」に表示されます。",
+    "すべてのエージェントの一覧を見られるのはオーナーのみです。新しく作成したエージェントは、下の「自分の担当エージェント」に表示されます。",
   "agent.notFound.title": "エージェントが見つかりません",
   "agent.notFound.body":
     "削除されたか、アドレスが間違っているか、閲覧できないエージェントです。",

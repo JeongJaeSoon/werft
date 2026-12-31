@@ -118,7 +118,7 @@ function cells(row: TableRow, tag: "th" | "td", ctx: Context, align: Align[]) {
       key={index}
       style={{ textAlign: align[index] ?? undefined }}
       className={cn(
-        "min-w-18 border-b [tbody>tr:last-child>&]:border-b-0 py-2pr-5 pl-0 text-left align-top first:whitespace-nowrap",
+        "min-w-18 border-b [tbody>tr:last-child>&]:border-b-0 py-2 pr-5 pl-0 text-left align-top first:whitespace-nowrap",
         tag === "th"
           ? "font-medium text-caption text-subtle-foreground"
           : "first:font-medium",

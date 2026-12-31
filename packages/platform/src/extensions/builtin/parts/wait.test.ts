@@ -239,7 +239,10 @@ describe("wait_for", () => {
     [
       "reading CI off for the workspace",
       "over_workspace_ceiling",
-      { code: "workflows_off", who: "a workspace owner" },
+      {
+        code: "workflows_off",
+        who: expect.stringMatching(/^a workspace owner \(/),
+      },
     ],
     ["GitHub off for the agent", "github_disabled", {}],
     ["no repository to mean", "repository_none", {}],

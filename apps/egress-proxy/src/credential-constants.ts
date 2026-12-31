@@ -104,10 +104,7 @@ export const PACKAGES_OFF = "packages_off";
  * the switch.
  */
 export const PACKAGES_OFF_REASONS = new Map([
-  [
-    "switched_off",
-    "the public package registries are turned off for this agent in its settings",
-  ],
+  ["switched_off", "it is turned off in this agent's settings"],
   [
     "agent_paused",
     "this agent is paused, and a paused agent's sessions reach no registry",
