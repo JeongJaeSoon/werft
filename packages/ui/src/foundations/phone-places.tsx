@@ -10,6 +10,8 @@ import { createPortal } from "react-dom";
 export interface PhonePlaces {
   /** Null while the line says the title by itself. */
   readonly title: HTMLElement | null;
+  /** A quiet line under the title, still on that line. */
+  readonly under: HTMLElement | null;
   readonly actions: HTMLElement | null;
   readonly tabs: HTMLElement | null;
 }

@@ -35,14 +35,14 @@ export function StatCard({
   return (
     <Card
       data-slot="stat-card"
-      className={cn("min-w-0 gap-1 py-4 max-md:py-3", className)}
+      className={cn("min-w-0 gap-1 py-3", className)}
       {...props}
     >
-      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-description text-muted-foreground leading-5 max-md:px-3">
+      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-description text-muted-foreground leading-5">
         {label}
         {badge}
       </div>
-      <div className="whitespace-nowrap px-4 max-md:px-3">
+      <div className="whitespace-nowrap px-4">
         <StatValue className={cn(muted && "text-subtle-foreground")}>
           {value}
         </StatValue>
@@ -56,12 +56,12 @@ export function StatCard({
         )}
       </div>
       {chart ? (
-        <div data-slot="stat-card-chart" className="px-4 max-md:px-3">
+        <div data-slot="stat-card-chart" className="px-4">
           {chart}
         </div>
       ) : null}
       {description ? (
-        <div className="px-4 text-caption text-subtle-foreground leading-4 [overflow-wrap:anywhere] max-md:px-3">
+        <div className="px-4 text-caption text-subtle-foreground leading-4 [overflow-wrap:anywhere]">
           {description}
         </div>
       ) : null}

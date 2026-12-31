@@ -7,7 +7,7 @@ import { useBlockText } from "./text.ts";
 import type { WorkGoing } from "./work-going.ts";
 
 const ROW =
-  "grid min-h-6.5 w-full grid-cols-[--spacing(4)_minmax(0,1fr)_auto] items-center gap-2 text-left text-description max-md:min-h-8";
+  "grid min-h-7 w-full grid-cols-[--spacing(4)_minmax(0,1fr)_auto] items-center gap-2 text-left text-description max-md:min-h-8";
 const MARK = "size-3.5 justify-self-center";
 
 function Row({
