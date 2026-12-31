@@ -7,9 +7,11 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
+  type ApiConnectionRules,
   type ApiConnectionStore,
   type Caller,
   type KeysAtHand,
+  requireSeen,
   roleHolds,
   type SecretBox,
 } from "@werft-ai/platform";
@@ -226,7 +228,7 @@ export function createPostgresApiConnectionStore(
       });
     },
 
-    setRules(caller, connectionId, change) {
+    setRules(caller, connectionId, change, seen) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, null);
         if ("refused" in actor) return actor;
@@ -247,6 +249,7 @@ export function createPostgresApiConnectionStore(
           followsAllowed:
             merged.followsAllowed && merged.pathPatterns.length === 0,
         };
+        requireSeen<ApiConnectionRules>(before, rules, seen);
         if (isDeepStrictEqual(before, rules)) {
           return { saved: { id: connectionId } };
         }

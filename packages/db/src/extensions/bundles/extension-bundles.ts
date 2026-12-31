@@ -4,6 +4,7 @@ import type {
   SkillAvailability,
 } from "@werft-ai/contracts";
 import type {
+  AttachedVersion,
   BundleManifest,
   ExtensionBundle,
   ExtensionBundleReview,
@@ -21,6 +22,7 @@ import {
   checkBaseline,
   extensionSourceOf,
   repositoryVersionUsable,
+  requireSeen,
   roleHolds,
 } from "@werft-ai/platform";
 import {
@@ -1396,6 +1398,24 @@ export function createPostgresExtensionBundleStore(
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_attachments:${input.workspaceId}:${scope}:${agentId ?? ""}:${bundle.name}`}, 0))`,
         );
         if (input.kind === "attach") {
+          if (input.seen) {
+            const [stored] = await tx
+              .select({
+                bundleId: extensionAttachments.bundleId,
+                follows: extensionAttachments.follows,
+                mode: extensionAttachments.mode,
+              })
+              .from(extensionAttachments)
+              .where(target);
+            if (stored !== undefined || input.seen.read !== undefined)
+              requireSeen<AttachedVersion | null>(
+                stored
+                  ? { ...stored, mode: stored.mode as ExtensionMode }
+                  : null,
+                { bundleId: follow ? null : bundle.id, follows: follow, mode },
+                input.seen,
+              );
+          }
           await tx.delete(extensionAttachments).where(target);
           await tx.insert(extensionAttachments).values({
             id: randomUUID(),

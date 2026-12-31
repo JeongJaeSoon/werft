@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Turn the engine's WebSearch on or off and set its domain list (owner)
-         * @description Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.
+         * @description Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. With `web_search_domains`, send what you last read of it as `expected_web_search_domains`: when that is not what is saved, or a request without it would change the list, the answer is 409 `settings_changed` and nothing is saved. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -2039,7 +2039,7 @@ export interface paths {
         head?: never;
         /**
          * Save execution settings
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change. `packages_redirect_hosts` is a whole list: send the one you last read as `expected_packages_redirect_hosts`. When that is not the saved list, or a request without it would change the list, the answer is 409 `settings_changed` and nothing is saved. Saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4994,7 +4994,7 @@ export interface paths {
         head?: never;
         /**
          * Change which requests an API connection's key goes with
-         * @description Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` mean what they mean for a new connection; one left out stays as it is saved, and an empty `path_patterns` removes the saved ones. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.
+         * @description Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` mean what they mean for a new connection; one left out stays as it is saved, and an empty `path_patterns` removes the saved ones. Send the three values the list gave as `expected_rules`: when they are not the saved ones, or a request without it would change them, the answer is 409 `settings_changed` and nothing changes. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6301,7 +6301,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version every agent of the workspace gets
-         * @description Owners signed in to the console as a person. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.
+         * @description Owners signed in to the console as a person. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before: send that as `expected_attachment`. When it is not what the scope names now, or a request without it would replace one, the answer is 409 `settings_changed` and nothing changes. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6373,7 +6373,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version the agent gets
-         * @description The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
+         * @description The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules, and what `expected_attachment` does, are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9954,7 +9954,7 @@ export interface paths {
         put?: never;
         /**
          * Set how one model of a connection is charged
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. Send the `billing` and `rates` the list gave as `expected_model_billing`: when they are not the model's now, or a request without it would change them, the answer is 409 `settings_changed` and nothing changes. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12407,6 +12407,8 @@ export interface components {
             budget_time_zone?: string;
             slack_channel_kind_check_utc_minute?: number;
             slack_channel_kind_check_interval_hours?: number;
+            /** @description Sent with `packages_redirect_hosts`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_packages_redirect_hosts?: string[];
         };
         ConnectMonitoringRequest: {
             target: {
@@ -12564,6 +12566,12 @@ export interface components {
         WebSearchRequest: {
             web_search?: boolean;
             web_search_domains?: {
+                /** @enum {string} */
+                kind: "allow" | "block";
+                domains: string[];
+            } | null;
+            /** @description Sent with `web_search_domains`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_web_search_domains?: {
                 /** @enum {string} */
                 kind: "allow" | "block";
                 domains: string[];
@@ -23322,6 +23330,18 @@ export interface components {
                 cache_write?: string;
                 cache_write_long?: string;
             };
+            /** @description The model's `billing` and `rates`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_model_billing?: {
+                /** @enum {string} */
+                billing: "per_token" | "none";
+                rates?: {
+                    input: string;
+                    output: string;
+                    cache_read?: string;
+                    cache_write?: string;
+                    cache_write_long?: string;
+                };
+            };
         };
         SetSettingsCredentialRequest: {
             value: string;
@@ -25274,6 +25294,12 @@ export interface components {
         UpdateApiConnectionRequest: {
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
             path_patterns?: string[];
+            /** @description Which requests the key goes with, all three as the list gives them. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_rules?: {
+                methods: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
+                path_patterns: string[];
+                follows_allowed: boolean;
+            };
         };
         UpdateApiConnectionResponse: {
             /** Format: uuid */
@@ -27864,6 +27890,14 @@ export interface components {
             version_id: string;
             /** @enum {string} */
             mode: "required" | "forbidden";
+            /** @description What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. Null for a skill not attached, which one without it may attach. The version of one that follows is not compared. */
+            expected_attachment?: {
+                /** @description The version named; for a following attachment the current version, null while there is none. */
+                version_id: string | null;
+                follows: boolean;
+                /** @enum {string} */
+                mode: "required" | "forbidden";
+            } | null;
         } | {
             /**
              * @description Follow the skill's current version: each turn of a session takes the one current when the turn starts.
@@ -27872,6 +27906,14 @@ export interface components {
             follow: true;
             /** @enum {string} */
             mode: "required";
+            /** @description What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. Null for a skill not attached, which one without it may attach. The version of one that follows is not compared. */
+            expected_attachment?: {
+                /** @description The version named; for a following attachment the current version, null while there is none. */
+                version_id: string | null;
+                follows: boolean;
+                /** @enum {string} */
+                mode: "required" | "forbidden";
+            } | null;
         };
         SkillAttachmentResponse: {
             name: string;
@@ -34466,6 +34508,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -46799,6 +46856,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -65649,7 +65721,16 @@ export interface operations {
                  *         "HEAD",
                  *         "OPTIONS",
                  *         "POST"
-                 *       ]
+                 *       ],
+                 *       "expected_rules": {
+                 *         "methods": [
+                 *           "GET",
+                 *           "HEAD",
+                 *           "OPTIONS"
+                 *         ],
+                 *         "path_patterns": [],
+                 *         "follows_allowed": true
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["UpdateApiConnectionRequest"];
@@ -65742,6 +65823,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -75573,6 +75669,21 @@ export interface operations {
                     };
                 };
             };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
             /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
             413: {
                 headers: {
@@ -76108,6 +76219,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -102334,7 +102460,10 @@ export interface operations {
                 /**
                  * @example {
                  *       "model": "claude-sonnet-5-6",
-                 *       "billing": "none"
+                 *       "billing": "none",
+                 *       "expected_model_billing": {
+                 *         "billing": "per_token"
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["SetConnectionModelBillingRequest"];

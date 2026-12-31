@@ -492,6 +492,12 @@ integration("starting an agent's session from the console", () => {
 
     // A rule changes what the agent runs; a save of the instructions alone
     // answers `unchanged` and makes no new settings.
+    const seen = (await (
+      await send("GET", `/v1/agents/${agentId}`, asCookie(cookies.owner))
+    ).json()) as {
+      behavior_revision: number;
+      agent: { activation_revision: number };
+    };
     const saved = await send(
       "PATCH",
       `/v1/agents/${agentId}`,
@@ -500,6 +506,10 @@ integration("starting an agent's session from the console", () => {
         card: {
           ...card,
           rules: [{ id: "r1", text: "시험 빈틈도 요약한다.", source: "user" }],
+        },
+        expected_revisions: {
+          behavior_revision: seen.behavior_revision,
+          activation_revision: seen.agent.activation_revision,
         },
       },
     );

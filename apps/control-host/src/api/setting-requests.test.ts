@@ -14,6 +14,7 @@ type Schema = {
   anyOf?: Schema[];
   oneOf?: Schema[];
   allOf?: Schema[];
+  additionalProperties?: boolean | Schema;
   default?: unknown;
   deprecated?: boolean;
 };
@@ -32,8 +33,6 @@ const document: Document = await Bun.file(
 ).json();
 
 const SECRET = "a secret is put in whole: none is ever read back to change";
-const ONE_ITEM =
-  "puts one item of a list, named in the path, and leaves the others";
 
 /** What is rightly replaced whole, and why. */
 const WHOLE: Record<string, string> = {
@@ -43,12 +42,21 @@ const WHOLE: Record<string, string> = {
   putApiConnectionKey: SECRET,
   putAgentApiConnectionKey: SECRET,
   putWorkspaceMcpOAuthClient: SECRET,
-  putWorkspaceSkillAttachment: ONE_ITEM,
-  putAgentSkillAttachment: ONE_ITEM,
-  setSettingsConnectionModelBilling:
-    "sets the billing of the one model it names",
+  updatePullRequest:
+    "writes what one pull request says, once; it is text and no setting",
   saveAgentSettings:
     "makes a settings version and changes none; activating it says what was seen",
+};
+
+/** What was seen that is of the values named here and of no other. */
+const SEEN_OF: Record<string, readonly string[]> = {
+  "updateAgent.expected_revisions": ["card", "connection_id"],
+};
+
+/** What is written as more than one value and is picked at once, and why. */
+const ONE_VALUE: Record<string, string> = {
+  "updateAgent.character":
+    "one picture: its kind and its color are picked together",
 };
 
 /** POSTs that change a setting under another name than the ones below. */
@@ -83,7 +91,26 @@ function shapesOf(
     : several.flatMap((one) => shapesOf(one, schemas));
 }
 
-const isWhole = (schema: Schema) => schema.type === "array";
+/** How many values it holds: a list or a map holds many. */
+function valuesOf(
+  schema: Schema,
+  schemas: Document["components"]["schemas"],
+): number {
+  return Math.max(
+    ...shapesOf(schema, schemas).map((shape) =>
+      shape.items !== undefined ||
+      [shape.type].flat().includes("array") ||
+      typeof shape.additionalProperties === "object"
+        ? Number.POSITIVE_INFINITY
+        : shape.properties === undefined
+          ? 1
+          : Object.values(shape.properties).reduce(
+              (sum, property) => sum + valuesOf(property, schemas),
+              0,
+            ),
+    ),
+  );
+}
 
 /** How a request says what it changes; null for one that does not. */
 function wayOf(
@@ -106,18 +133,44 @@ function wayOf(
         resolved(property.items ?? {}, schemas).properties ?? {},
       ).some((name) => SEEN.test(name)),
     );
-    if (itemsSeen || properties.some(([name]) => SEEN.test(name)))
+    // What was seen of one value says nothing of the others beside it.
+    const seen = properties.flatMap(([name]) =>
+      SEEN.test(name)
+        ? (SEEN_OF[`${operation.operationId}.${name}`] ?? [
+            name.replace(/^expected_/, ""),
+          ])
+        : [],
+    );
+    if (
+      itemsSeen ||
+      seen.some((name) => !Object.hasOwn(shape.properties ?? {}, name)) ||
+      seen.includes("revision") ||
+      seen.includes("version")
+    )
       return "seen";
     const named = properties.filter(
-      ([name, { deprecated }]) => !deprecated && !BESIDE.test(name),
+      ([name, { deprecated }]) =>
+        !deprecated &&
+        !BESIDE.test(name) &&
+        !SEEN.test(name) &&
+        !seen.includes(name),
     );
+    if (named.length === 0) return seen.length === 0 ? null : "seen";
     // Beside other values the channel is the place they are changed at.
     const set =
       named.length === 1
         ? named
         : named.filter(([name]) => name !== "channel_id");
-    if (set.length === 0) return null;
     if (set.every(([name]) => LISTED.test(name))) return "list";
+    if (
+      set.some(
+        ([name, property]) =>
+          !LISTED.test(name) &&
+          !Object.hasOwn(ONE_VALUE, `${operation.operationId}.${name}`) &&
+          valuesOf(property, schemas) > 1,
+      )
+    )
+      return null;
     const required = new Set(shape.required);
     if (
       set.every(
@@ -126,12 +179,7 @@ function wayOf(
       )
     )
       return "changed values";
-    const [only, ...others] = set;
-    return only !== undefined &&
-      others.length === 0 &&
-      !isWhole(resolved(only[1], schemas))
-      ? "one value"
-      : null;
+    return set.length === 1 ? "one value" : null;
   });
   return ways.includes(null) ? null : (ways[0] ?? null);
 }
@@ -179,7 +227,10 @@ test("a request that says only how the whole is to be is none of the three", () 
         operationId: "putThing",
         requestBody: { content: { "application/json": { schema } } },
       },
-      { Thing: { type: "object", properties: { revision: {} } } },
+      {
+        Thing: { type: "object", properties: { revision: {} } },
+        Rule: { type: "object", properties: { a: {}, b: {} } },
+      },
     );
   const text = { type: "string" };
   const list = { type: "array", items: text };
@@ -194,7 +245,22 @@ test("a request that says only how the whole is to be is none of the three", () 
     object({ name: text, role: text, reason: text }, "name", "role"),
     object({ add_ids: list, name: text }, "name"),
     object({}),
-  ]).toEqual([null, null, null, null, null, null]);
+    // Named or not, a list or several values under one name go in whole.
+    object({ user_ids: list }),
+    object({ limits: { type: "object", additionalProperties: text } }),
+    object({ rule: { type: "object", properties: { a: text, b: text } } }),
+    object({
+      rule: {
+        anyOf: [
+          { type: "null" },
+          { type: "object", properties: { a: text, b: text } },
+        ],
+      },
+    }),
+    object({ rule: { $ref: "#/components/schemas/Rule" } }, "rule"),
+    // What was seen of one list says nothing of the other.
+    object({ ids: list, expected_ids: list, hosts: list }),
+  ]).toEqual(Array.from({ length: 12 }, () => null));
   expect(
     wayOfBody({
       anyOf: [
@@ -218,6 +284,19 @@ test("a request that says only how the whole is to be is none of the three", () 
     }),
     object({ enabled: text, reason: text }, "enabled"),
     object({ ids: list, expected_ids: list }, "ids"),
+    object({ ids: list, hosts: list, expected_rules: text }),
+    object({ ids: list, expected_ids: list, name: text }),
+    object({ rule: { type: "object", properties: { a: text } } }),
     wayOfBody({ $ref: "#/components/schemas/Thing" }),
-  ]).toEqual(["changed values", "list", "list", "one value", "seen", "seen"]);
+  ]).toEqual([
+    "changed values",
+    "list",
+    "list",
+    "one value",
+    "seen",
+    "seen",
+    "changed values",
+    "changed values",
+    "seen",
+  ]);
 });

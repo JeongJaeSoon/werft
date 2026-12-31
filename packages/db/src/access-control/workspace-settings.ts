@@ -9,6 +9,7 @@ import type {
   RenameWorkspaceResult,
   RoleAction,
   SavedSetting,
+  Seen,
   SharedChannelsSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
@@ -16,7 +17,7 @@ import type {
   WebSearchSettingStore,
   WorkspaceNameStore,
 } from "@werft-ai/platform";
-import { guestUse, needsOf, roleHolds } from "@werft-ai/platform";
+import { guestUse, needsOf, requireSeen, roleHolds } from "@werft-ai/platform";
 import { eq, inArray, sql } from "drizzle-orm";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
@@ -194,11 +195,13 @@ function saveOf<Setting extends Record<string, unknown>>(
     actorUserId,
     principal,
     change,
+    seen = {},
   }: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
     change: { [Name in keyof Setting]?: Setting[Name] | undefined };
+    seen?: { [Name in keyof Setting]?: Seen<Setting[Name]> };
   }): Promise<SavedSetting<Setting> | null> =>
     db.transaction(async (tx) => {
       if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
@@ -210,6 +213,10 @@ function saveOf<Setting extends Record<string, unknown>>(
       if (row === undefined) return null;
       const before = stored.parse(row.settings);
       const setting = { ...before, ...change } as Setting;
+      for (const [name, read] of Object.entries(seen)) {
+        if (change[name] !== undefined)
+          requireSeen(before[name], setting[name], read as Seen<unknown>);
+      }
       await tx
         .update(workspaces)
         .set({

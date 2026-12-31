@@ -3548,7 +3548,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Turn the engine's WebSearch on or off and set its domain list (owner)",
     description:
-      "Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.",
+      "Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. With `web_search_domains`, send what you last read of it as `expected_web_search_domains`: when that is not what is saved, or a request without it would change the list, the answer is 409 `settings_changed` and nothing is saved. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.",
     auth: "session",
     body: "WebSearchRequest",
     requestExample: {
@@ -3565,7 +3565,8 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: "019a0000-0000-7000-8000-0000000000c1",
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
@@ -6015,7 +6016,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
     summary: "Save execution settings",
-    description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves \`session_cleanup_after_days\` (\`session_cleanup.manage\`). All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
+    description: `${SETTINGS_MANAGERS} Only the keys sent change. \`packages_redirect_hosts\` is a whole list: send the one you last read as \`expected_packages_redirect_hosts\`. When that is not the saved list, or a request without it would change the list, the answer is 409 \`settings_changed\` and nothing is saved. Saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves \`session_cleanup_after_days\` (\`session_cleanup.manage\`). All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
     requestExample: {
@@ -6043,7 +6044,8 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 503],
+    errors: [400, 401, 403, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     errorNotes: {
       BAD_REQUEST:
         "Also when a value is outside its key's range or of another type; `details.issues[].path` names that key. An unknown key is reported on the body itself, with an empty `path`. `packages_redirect_hosts` adding an entry some workspace also allows its agents to reach directly (the same host at the same port, case, a trailing dot and IPv6 brackets aside) is `details.reason_code: allowed_address_overlap`, those entries as sent in `details.hosts`; nothing is saved. Entries the saved list already shared with an allowed address are not counted: a list that drops one of them, or adds or drops one that overlaps nothing, is saved. An allowed address added at the same time is judged after the save or before it, never beside it. A `budget_time_zone` this API's runtime lists but the database does not know is `details.reason_code: unknown_time_zone`; nothing is saved.",
@@ -10084,17 +10086,25 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Change which requests an API connection's key goes with",
     description:
-      "Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` mean what they mean for a new connection; one left out stays as it is saved, and an empty `path_patterns` removes the saved ones. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.",
+      "Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` mean what they mean for a new connection; one left out stays as it is saved, and an empty `path_patterns` removes the saved ones. Send the three values the list gave as `expected_rules`: when they are not the saved ones, or a request without it would change them, the answer is 409 `settings_changed` and nothing changes. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.",
     auth: "session",
     body: "UpdateApiConnectionRequest",
-    requestExample: { methods: ["GET", "HEAD", "OPTIONS", "POST"] },
+    requestExample: {
+      methods: ["GET", "HEAD", "OPTIONS", "POST"],
+      expected_rules: {
+        methods: ["GET", "HEAD", "OPTIONS"],
+        path_patterns: [],
+        follows_allowed: true,
+      },
+    },
     success: {
       status: 200,
       schema: "UpdateApiConnectionResponse",
       description: "The ID of the connection.",
       example: { id: "019a0000-0000-7000-8000-0000000000c1" },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
@@ -11678,7 +11688,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceSkillAttachment",
     tag: "Workspace settings",
     summary: "Name the skill version every agent of the workspace gets",
-    description: `${SKILL_MANAGERS} \`version_id\` must be a version of \`name\` (400 \`version_name_mismatch\`), approved (\`version_not_approved\`) and not archived (\`version_archived\`); \`mode: forbidden\` takes any version that is not archived, approved or not, since it only keeps the name out. \`follow: true\` (with \`required\`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 \`repository_skill_workspace\`): it is attached to an agent only. A skill is on (\`required\`) or kept out (\`forbidden\`): \`mode: optional\` was removed and is 400 \`skill_mode_removed\`, whose message says to send \`required\`. Writes an \`attach_extension\` receipt.`,
+    description: `${SKILL_MANAGERS} \`version_id\` must be a version of \`name\` (400 \`version_name_mismatch\`), approved (\`version_not_approved\`) and not archived (\`version_archived\`); \`mode: forbidden\` takes any version that is not archived, approved or not, since it only keeps the name out. \`follow: true\` (with \`required\`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before: send that as \`expected_attachment\`. When it is not what the scope names now, or a request without it would replace one, the answer is 409 \`settings_changed\` and nothing changes. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 \`repository_skill_workspace\`): it is attached to an agent only. A skill is on (\`required\`) or kept out (\`forbidden\`): \`mode: optional\` was removed and is 400 \`skill_mode_removed\`, whose message says to send \`required\`. Writes an \`attach_extension\` receipt.`,
     auth: "session",
     body: "PutSkillAttachmentRequest",
     requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID, mode: "required" },
@@ -11688,7 +11698,8 @@ export const API_ROUTE_DECLARATIONS = [
       description: "What the workspace scope names now.",
       example: EXAMPLE_SKILL_ATTACHMENT,
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
@@ -11766,7 +11777,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putAgentSkillAttachment",
     tag: "Agents",
     summary: "Name the skill version the agent gets",
-    description: `The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
+    description: `The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules, and what \`expected_attachment\` does, are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 \`skill_unavailable\`, with its \`availability\`) unless the mode is \`forbidden\`. Writes an \`attach_extension\` receipt on the agent.`,
     auth: "session",
     body: "PutSkillAttachmentRequest",
     requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID, mode: "required" },
@@ -11785,7 +11796,8 @@ export const API_ROUTE_DECLARATIONS = [
         },
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
@@ -16999,10 +17011,14 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModelBilling",
     tag: "Installation settings",
     summary: "Set how one model of a connection is charged",
-    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (\`priced: false\` in the list); a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
+    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (\`priced: false\` in the list); a write without \`rates\` drops the model's rates. Send the \`billing\` and \`rates\` the list gave as \`expected_model_billing\`: when they are not the model's now, or a request without it would change them, the answer is 409 \`settings_changed\` and nothing changes. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
-    requestExample: { model: "claude-sonnet-5-6", billing: "none" },
+    requestExample: {
+      model: "claude-sonnet-5-6",
+      billing: "none",
+      expected_model_billing: { billing: "per_token" },
+    },
     success: {
       status: 200,
       schema: "SettingsChangeResponse",

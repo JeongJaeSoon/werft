@@ -19,7 +19,7 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
-import { NAMES_ONE, namesOne } from "../shared/setting-change.ts";
+import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
@@ -337,6 +337,12 @@ export type WebSearchSetting = z.infer<typeof webSearchSettingSchema>;
 /** The values sent change; the rest stay as they are. */
 export const webSearchRequestSchema = webSearchSettingSchema
   .partial()
+  .extend({
+    expected_web_search_domains: webSearchDomainsSchema
+      .nullable()
+      .optional()
+      .meta({ description: `Sent with \`web_search_domains\`. ${EXPECTED}` }),
+  })
   .refine(namesOne, NAMES_ONE);
 export const webSearchResponseSchema = webSearchSettingSchema
   .extend({ receipt_id: receiptIdSchema })

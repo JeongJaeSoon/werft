@@ -6,7 +6,7 @@ import {
   photoUrlSchema,
   timestampSchema,
 } from "../shared/index.ts";
-import { NAMES_ONE, namesOne } from "../shared/setting-change.ts";
+import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
@@ -77,6 +77,16 @@ export const updateApiConnectionRequestSchema = z
   .strictObject({
     methods: egressEntryMethodsSchema.optional(),
     path_patterns: createApiConnectionRequestSchema.shape.path_patterns,
+    expected_rules: z
+      .strictObject({
+        methods: egressEntryMethodsSchema,
+        path_patterns: z.array(z.string()),
+        follows_allowed: z.boolean(),
+      })
+      .optional()
+      .meta({
+        description: `Which requests the key goes with, all three as the list gives them. ${EXPECTED}`,
+      }),
   })
   .refine(namesOne, NAMES_ONE);
 export type UpdateApiConnectionRequest = z.infer<

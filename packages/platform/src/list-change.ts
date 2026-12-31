@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { SessionServiceError } from "./access-control/service-errors.ts";
 
 /** The values a request names, without those it leaves out. */
@@ -11,6 +12,30 @@ export const withChange = <Stored extends object>(
   stored: Stored,
   change: { readonly [Key in keyof Stored]?: Stored[Key] | undefined },
 ): Stored => ({ ...stored, ...definedOnly(change) });
+
+/**
+ * What the sender of a change had read of the value the change puts another
+ * in the place of; undefined for a request that does not say.
+ */
+export type Seen<Value> = { readonly read: Value | undefined };
+
+/**
+ * Refuses a change made on another value than the stored. One that does not
+ * say what it was made on is taken only when it leaves the stored as it is.
+ */
+export function requireSeen<Value>(
+  stored: Value,
+  next: Value,
+  { read }: Seen<Value>,
+): void {
+  if (isDeepStrictEqual(stored, read === undefined ? next : read)) return;
+  throw new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The setting is not the one the change was made on; read it again, and send what you read with the change",
+    undefined,
+    { reason_code: "settings_changed" },
+  );
+}
 
 /**
  * A change of a stored list: what to add and what to take out of it, or, from

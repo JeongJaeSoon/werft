@@ -890,12 +890,19 @@ export function createSettingsConsoleService(deps: {
           request.rates !== undefined,
         );
         if (refused !== null) throw refuse(refused);
+        const seen = request.expected_model_billing;
         return store.setConnectionModelBilling(
           id,
           {
             model: request.model,
             billing: request.billing,
             ...(request.rates === undefined ? {} : { rates: request.rates }),
+            seen: {
+              read: seen && {
+                billing: seen.billing,
+                rates: seen.rates ?? null,
+              },
+            },
           },
           actor,
         );

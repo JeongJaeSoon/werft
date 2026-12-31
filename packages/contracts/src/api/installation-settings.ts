@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { connectionKindSchema } from "../shared/provider-kind.ts";
-import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
+import {
+  EXPECTED,
+  LIST_OR_CHANGE,
+  listOrChange,
+} from "../shared/setting-change.ts";
 import { settingsPlanSchema } from "./settings-transfer.ts";
 
 const entries = z.record(z.string().min(1), z.record(z.string(), z.unknown()));
@@ -377,6 +381,16 @@ export const setConnectionModelBillingRequestSchema = z
     model: z.string().trim().min(1).max(128),
     billing: z.enum(MODEL_BILLING_VALUES),
     rates: modelRatesSchema.optional(),
+    expected_model_billing: z
+      .object({
+        billing: z.enum(MODEL_BILLING_VALUES),
+        rates: modelRatesSchema.optional(),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description: `The model's \`billing\` and \`rates\`. ${EXPECTED}`,
+      }),
   })
   .strict();
 

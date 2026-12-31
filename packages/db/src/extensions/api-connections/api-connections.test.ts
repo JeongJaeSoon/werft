@@ -6,6 +6,7 @@ import {
   parseUserId,
   parseWorkspaceId,
   SESSION_SCOPE_VALUES,
+  type UpdateApiConnectionRequest,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -159,6 +160,26 @@ describe("API connections as stored", () => {
       }),
       store: createPostgresApiConnectionStore(db, key),
     });
+  /** The rules listed now, as a change of them says it read them. */
+  const rulesRead = async (by: Caller, id: string) => {
+    const { connections } = await management().list(by);
+    const listed = connections.find((one) => one.id === id);
+    return {
+      methods: listed?.methods ?? null,
+      path_patterns: listed?.path_patterns ?? [],
+      follows_allowed: listed?.follows_allowed ?? false,
+    };
+  };
+  /** Changes the rules as the console does: on those it lists. */
+  const change = async (
+    by: Caller,
+    id: string,
+    rules: Pick<UpdateApiConnectionRequest, "methods" | "path_patterns">,
+  ) =>
+    management().update(by, id, {
+      ...rules,
+      expected_rules: await rulesRead(by, id),
+    });
   const registration = () => ({
     name: "Test API",
     hosts: [{ host: "api.example.invalid" }],
@@ -210,7 +231,7 @@ describe("API connections as stored", () => {
     }
     // The same as saved writes nothing.
     await api.update(admin, id, { methods: null });
-    await api.update(admin, id, { methods: ["POST"], path_patterns: ["^/v"] });
+    await change(admin, id, { methods: ["POST"], path_patterns: ["^/v"] });
     expect(await rulesNow()).toEqual({
       methods: ["POST"],
       path_patterns: ["^/v"],
@@ -218,24 +239,24 @@ describe("API connections as stored", () => {
       kept: true,
     });
     // What is left out stays: the paths, then the methods.
-    await api.update(admin, id, { methods: [...ENTRY_METHODS] });
+    await change(admin, id, { methods: [...ENTRY_METHODS] });
     expect(await rulesNow()).toEqual({
       methods: null,
       path_patterns: ["^/v"],
       follows_allowed: false,
       kept: true,
     });
-    await api.update(admin, id, { path_patterns: [] });
+    await change(admin, id, { path_patterns: [] });
     expect(await rulesNow()).toEqual({
       methods: null,
       path_patterns: [],
       follows_allowed: false,
       kept: true,
     });
-    await api.update(admin, id, { methods: null });
+    await change(admin, id, { methods: null });
     expect(await rulesNow()).toEqual(asSaved);
     // Held to paths again, it no longer goes as its address is allowed.
-    await api.update(admin, id, { path_patterns: ["^/v"] });
+    await change(admin, id, { path_patterns: ["^/v"] });
     expect(await rulesNow()).toEqual({
       ...asSaved,
       path_patterns: ["^/v"],
@@ -278,6 +299,32 @@ describe("API connections as stored", () => {
     expect(JSON.stringify(audit).includes(value)).toBe(false);
   });
 
+  test("[보안] a change of the requests a key goes with, made on others than it goes with now, is refused and changes nothing", async () => {
+    const { admin } = await world();
+    const other = await person(db, admin.ownerId, "owner");
+    const api = management();
+    const { id } = await api.create(admin, null, registration());
+    const began = await rulesRead(admin, id);
+    await change(other, id, { path_patterns: ["^/v1/"] });
+    const now = await rulesRead(admin, id);
+    for (const body of [
+      { methods: ["POST" as const], expected_rules: began },
+      { path_patterns: ["^/v2/"], expected_rules: began },
+      // One that does not say is taken only as what is stored.
+      { methods: ["POST" as const] },
+      { path_patterns: [] },
+    ]) {
+      await expect(api.update(admin, id, body)).rejects.toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "settings_changed" },
+      });
+    }
+    await api.update(admin, id, { path_patterns: ["^/v1/"] });
+    expect(await rulesRead(admin, id)).toEqual(now);
+    await change(admin, id, { methods: ["POST"] });
+    expect(await rulesRead(admin, id)).toEqual({ ...now, methods: ["POST"] });
+  });
+
   test("a change of the requests a key goes with moves on when the connection last changed and by whom, until its key is saved again", async () => {
     const { ws, admin } = await world();
     const other = await person(db, ws, "owner");
@@ -301,7 +348,7 @@ describe("API connections as stored", () => {
     expect(await last()).toEqual(saved);
 
     await Bun.sleep(2);
-    await api.update(other, id, { methods: ["POST"] });
+    await change(other, id, { methods: ["POST"] });
     const changed = await last();
     expect(changed.by).toBe(idOf(other));
     expect(changed.at).toBeGreaterThan(saved.at);
@@ -799,7 +846,12 @@ describe("API connections as stored", () => {
     const { id } = made.saved;
     const writes = () => [
       store.create(admin, null, registration(), rules),
-      store.setRules(admin, id, { ...rules, followsAllowed: true }),
+      store.setRules(
+        admin,
+        id,
+        { ...rules, followsAllowed: true },
+        { read: rules },
+      ),
       store.putKey(admin, null, id, {
         fields: [{ field_no: 1, value: fakeKey() }],
       }),

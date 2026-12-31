@@ -22,6 +22,7 @@ import {
   planSettingsImport,
   type RoleAction,
   receiptActorOf,
+  requireSeen,
   type SecretBox,
   type SettingsConsoleResult,
   type SettingsDocumentStore,
@@ -732,6 +733,11 @@ function consoleWrites(
         const before = billingOf(held, stored?.overrides);
         const previous = modelBillingOf(set.model, before).billing;
         const previousRates = stored?.overrides?.[set.model]?.rates;
+        requireSeen(
+          { billing: previous, rates: previousRates ?? null },
+          { billing: set.billing, rates: set.rates ?? null },
+          set.seen,
+        );
         // What the definition says already, with no rates, is no setting of
         // its own: the model is charged as that and the price data say again.
         const own =
