@@ -33,6 +33,7 @@ import {
   memberTeams,
   sessionContinuations,
   sessionLinks,
+  sessionShares,
   sessions,
   turns,
 } from "@werft-ai/db";
@@ -453,12 +454,15 @@ describe("what was said stays behind", () => {
 });
 
 describe("a thread an owner hid", () => {
-  const hide = async (id: string, keep: string[] = []) =>
+  const hide = async (id: string) =>
     hidingBy(
       db,
       world.workspaceId,
       await person(db, world.workspaceId, "owner"),
-    ).hide(id, keep);
+    ).hide(id);
+  /** Its one person's alone, so that it stays when the owner hides another. */
+  const keepToSelf = (id: string) =>
+    share(colleague, id as SessionId, { scope: "private" });
 
   test("is not named as the one that goes on, and takes no message", async () => {
     const id = await endedThread(world.asker);
@@ -476,8 +480,9 @@ describe("a thread an owner hid", () => {
   test("is not named as the one a kept thread goes on from", async () => {
     const id = await endedThread(world.asker);
     const next = await wentOn(await goOn(colleague, id));
-    await hide(id, [next.session_id]);
-    expect(await place(world.asker, next.session_id)).toMatchObject({
+    await keepToSelf(next.session_id);
+    await hide(id);
+    expect(await place(colleague, next.session_id)).toMatchObject({
       conversation: { id: room },
       continues: null,
     });
@@ -490,7 +495,13 @@ describe("a thread an owner hid", () => {
       result: "Closed ones too.",
     });
     await end(kept.session_id);
-    await hide(id, [kept.session_id]);
+    await keepToSelf(kept.session_id);
+    await hide(id);
+    // Seen by the team again, or none of its words would go along.
+    await db
+      .update(sessionShares)
+      .set({ scope: "workspace" })
+      .where(eq(sessionShares.sessionId, kept.session_id));
     const next = await wentOn(await goOn(colleague, kept.session_id));
     expect(await carriedInto(next.session_id)).toEqual([
       {
