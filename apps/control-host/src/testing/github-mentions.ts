@@ -419,7 +419,7 @@ export async function mentionWorld(db: Database) {
       .select()
       .from(githubMentions)
       .where(eq(githubMentions.workspaceId, workspaceId))
-      .orderBy(asc(githubMentions.receivedAt));
+      .orderBy(asc(githubMentions.calledAt), asc(githubMentions.commentId));
 
   await read();
 

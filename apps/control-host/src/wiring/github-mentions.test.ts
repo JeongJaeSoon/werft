@@ -520,25 +520,26 @@ describe("called more than once on one issue or pull request", () => {
     expect((await outcomes()).sort()).toEqual(["answered", "received"]);
   });
 
-  test("'stop' after a request stops what the request started, and says so once", async () => {
+  test("a request with 'stop' after it by the time it is read is never begun, and that is said once", async () => {
     inTurn();
     world.github.comments(ISSUE, teammate, `${CALL} fix this`);
     world.github.comments(ISSUE, teammate, `${CALL} stop`);
     await world.look();
-    const [session] = await allSessions();
-    expect((await lastTurn(session?.id ?? "")).status).toBe("cancelled");
+    expect(await allSessions()).toEqual([]);
     expect(await outcomes()).toEqual(["stopped", "stopped"]);
     expect(posted()).toEqual([expect.stringContaining("has been stopped")]);
   });
 
-  test("so it does later, whoever of its writers says it", async () => {
+  test("'stop' stops what the request before it started, whoever of its writers says it", async () => {
     inTurn();
     world.github.comments(ISSUE, teammate, `${CALL} fix this`);
     const { sessionId } = (await world.look()) ?? {};
+    expect((await lastTurn(sessionId ?? "")).status).toBe("queued");
     world.github.comments(ISSUE, await world.writer(), `${CALL} stop`);
     await world.look();
     expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
     expect(await outcomes()).toEqual(["stopped", "stopped"]);
+    expect(posted()).toEqual([expect.stringContaining("has been stopped")]);
   });
 
   test("'stop' reaches a request that waits for its session, and one not begun", async () => {

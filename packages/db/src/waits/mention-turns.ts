@@ -41,6 +41,7 @@ import {
   askerNow,
   type CutTurnRequesterParticipation,
   cancelQueuedInput,
+  expression,
   lastTurnSequence,
   lastTurnStatus,
   mentionIdOf,
@@ -80,7 +81,7 @@ const standsNow = () => sql<"open" | "busy" | "stopped" | "ended">`CASE
     AND NOT EXISTS (SELECT 1 FROM turns lt WHERE lt.session_id = s.id
       AND lt.status = 'cancelled'
       AND lt.terminal_reason = ${TURN_PERMISSION_REVOKED_REASON}
-      AND lt.sequence = (${lastTurnSequence(sql`s.id`, "mt")})) THEN 'stopped'
+      AND lt.sequence = (${lastTurnSequence(expression(sql`s.id`), "mt")})) THEN 'stopped'
   ELSE 'open' END`;
 
 /** The sessions `github_work` rows name, newest work first, as they stand. */

@@ -38,6 +38,7 @@ describe("a comment on GitHub that called an agent", () => {
       kind: "pull request",
       body: "merge it",
       confirmed,
+      later: false,
       material: "",
     });
 

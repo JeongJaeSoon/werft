@@ -1422,7 +1422,7 @@ describe("a turn a comment on GitHub asked for", () => {
       sequence: ended.sequence,
       answerId: randomInt(1, 1_000_000),
     });
-    const over = { outcome: "over", answered: false };
+    const over = { outcome: "over", answered: false } as const;
     expect(await store.turnEnd(await mentionNow(mentionId))).toEqual(over);
     await read(() => seen([review(1)]));
     expect((await wake()).woken).toBe(1);

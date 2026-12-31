@@ -44,7 +44,7 @@ type Logger = {
  */
 export type RepositoriesKnown = (repositoryId?: string) => boolean;
 
-/** Which failure it was, for whoever runs the server: never what was said. */
+/** Which failure it was, for the server's log: never what was said. */
 export const failureOf = (error: unknown) => ({
   error: error instanceof Error ? error.name : "error",
   ...(error instanceof GitHubCallError

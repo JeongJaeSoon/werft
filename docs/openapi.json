@@ -28287,6 +28287,7 @@
                     "not_own_pull_request",
                     "agent_deleted",
                     "mention_not_permitted",
+                    "mention_late",
                     "answers_comment_only"
                   ]
                 },

@@ -7,10 +7,12 @@ import {
   type ReleaseSpecRecord,
   releaseSpecRecord,
   verifyReleaseSpec,
+  type WorkerBinding,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { SessionRow } from "./fence.ts";
 
 /** The four `sessions` spec columns, written together (`sessions_spec_check`). */
 export type SessionSpecPin = {
@@ -24,6 +26,39 @@ export type SessionSpecPin = {
 export function specOf(stored: unknown): SpecSource | null {
   const parsed = specSourceSchema.safeParse(stored);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The session's spec, verified against its digests: what a claim runs. A
+ * live session always holds one (`sessions_pin_required`), and the claim
+ * binds only a session whose spec names a connection and model it runs, so
+ * one that does not verify here is a broken row, never a guess.
+ */
+export function sessionSpecOf(
+  session: Pick<
+    SessionRow,
+    | "id"
+    | "model"
+    | "specSource"
+    | "runtimeSpec"
+    | "specSourceDigest"
+    | "specDigest"
+  >,
+): Pick<WorkerBinding, "spec" | "specDigest" | "model"> {
+  const verdict = verifyReleaseSpec({
+    spec_source: session.specSource,
+    runtime_spec: session.runtimeSpec,
+    spec_source_digest: session.specSourceDigest,
+    spec_digest: session.specDigest,
+  });
+  if (!verdict.ok) {
+    throw new Error(`session ${session.id} has no spec that verifies`);
+  }
+  return {
+    spec: verdict.record.spec_source,
+    specDigest: verdict.record.spec_digest,
+    model: verdict.record.spec_source.model,
+  };
 }
 
 function pinOf(record: ReleaseSpecRecord): SessionSpecPin {

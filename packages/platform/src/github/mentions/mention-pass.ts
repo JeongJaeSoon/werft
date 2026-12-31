@@ -18,7 +18,7 @@ import type {
   MentionHolder,
   MentionReasonTold,
   MentionRole,
-  MentionTurnDue,
+  MentionTurnInLine,
   NamedAgent,
 } from "../ports/github-mention-store.ts";
 import { agentAnswered, isCall, writtenBy } from "./mention-calls.ts";
@@ -649,11 +649,12 @@ export function createMentionPass(deps: MentionPassDeps) {
     if (!begun && (await callsOff(read, read.later, agents.named, agent))) {
       return store.settle(mention, "stopped", { agentId: agent?.id ?? null });
     }
-    if (agent === null) return askWhich(read, chosen.is, agents);
+    if (chosen.is !== "agent") return askWhich(read, chosen.is, agents);
     if (task?.stands === "stopped") {
-      return tell(read, "session_stopped", "session_stopped", agent.id);
+      const { id } = chosen.agent;
+      return tell(read, "session_stopped", "session_stopped", id);
     }
-    return decide(read, agent, task, holder);
+    return decide(read, chosen.agent, task, holder);
   }
 
   /** No agent is known by what the comment says. */
@@ -860,7 +861,7 @@ export function createMentionPass(deps: MentionPassDeps) {
    * repository, and what the comment asks for still stands, if that has not
    * begun. Until GitHub said so the turn is held (`writerUnseen`).
    */
-  async function confirm(turn: MentionTurnDue): Promise<void> {
+  async function confirm(turn: MentionTurnInLine): Promise<void> {
     const { mention, sessionId, first, queuedAt } = turn;
     const work = await workOf(mention);
     if (work === null) {
@@ -897,7 +898,7 @@ export function createMentionPass(deps: MentionPassDeps) {
   }
 
   async function unconfirmedYet(
-    turn: MentionTurnDue,
+    turn: MentionTurnInLine,
     error: unknown,
   ): Promise<void> {
     const { turnId, mention, first, queuedAt } = turn;

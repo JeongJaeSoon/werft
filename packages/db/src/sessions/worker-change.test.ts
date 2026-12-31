@@ -54,7 +54,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
       ref: { stored: "connection:test-connection" },
     },
   },
-  models: ["claude-sonnet-5"],
+  models: ["claude-sonnet-5", "another-model"],
   repositories: {
     "sample-app": {
       url: "https://example.invalid/app.git",
@@ -446,6 +446,7 @@ describe("a turn a comment on GitHub asked for", () => {
         authorId: 41,
         authorLogin: "mina",
         state: "working",
+        agentId: world.agentId,
         sessionId: worker.sessionId,
         turnSequence: sequence,
       })

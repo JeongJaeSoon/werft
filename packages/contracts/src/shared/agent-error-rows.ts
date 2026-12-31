@@ -343,6 +343,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     who: "merger",
     actor: "werft",
   }),
+  MENTION_LATE: final(
+    "Nothing was merged: the comment on GitHub that asks for it was written over an hour before its turn began, and the pull request may have changed since. Say so in your answer, and that they can call you again if it is still to be merged.",
+  ),
   MENTION_NOT_PERMITTED: final(
     "Nothing was done: whoever wrote the comment on GitHub that asked for this may not have it done. It takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer.",
   ),

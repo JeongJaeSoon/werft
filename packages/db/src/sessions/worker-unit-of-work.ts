@@ -72,7 +72,6 @@ import {
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
-  verifyReleaseSpec,
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
@@ -266,6 +265,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { sessionSpecOf } from "./session-spec-pin.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { describeSpecRuntime, specRuntime } from "./spec-runtime.ts";
 import { standingRefusals } from "./standing-refusals.ts";
@@ -1310,39 +1310,6 @@ async function workerCannotCarry(
     return { outcome: "renamed_extension_plugins_unsupported" };
   }
   return null;
-}
-
-/**
- * The session's spec, verified against its digests: what a claim runs. A
- * live session always holds one (`sessions_pin_required`), and the claim
- * binds only a session whose spec names a connection and model it runs, so
- * one that does not verify here is a broken row, never a guess.
- */
-function sessionSpecOf(
-  session: Pick<
-    SessionRow,
-    | "id"
-    | "model"
-    | "specSource"
-    | "runtimeSpec"
-    | "specSourceDigest"
-    | "specDigest"
-  >,
-): Pick<WorkerBinding, "spec" | "specDigest" | "model"> {
-  const verdict = verifyReleaseSpec({
-    spec_source: session.specSource,
-    runtime_spec: session.runtimeSpec,
-    spec_source_digest: session.specSourceDigest,
-    spec_digest: session.specDigest,
-  });
-  if (!verdict.ok) {
-    throw new Error(`session ${session.id} has no spec that verifies`);
-  }
-  return {
-    spec: verdict.record.spec_source,
-    specDigest: verdict.record.spec_digest,
-    model: verdict.record.spec_source.model,
-  };
 }
 
 // The configs the session ran before its model moved, for a restore that

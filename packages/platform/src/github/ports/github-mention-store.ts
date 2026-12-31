@@ -88,7 +88,7 @@ export type GitHubMention = MentionPlace & {
 export type MentionCall = { at: Date; headSha: string | null };
 
 /** A turn in line for a mention, whose writer is to be asked of anew first. */
-export type MentionTurnDue = {
+export type MentionTurnInLine = {
   mention: GitHubMention;
   sessionId: string;
   turnId: number;
@@ -229,13 +229,13 @@ export interface GitHubMentionStore {
    */
   writerSeen(id: string, sessionId?: string): Promise<void>;
   /** The turns in line for a mention whose writer was last seen a while ago. */
-  turnsDue(limit: number): Promise<MentionTurnDue[]>;
+  turnsDue(limit: number): Promise<MentionTurnInLine[]>;
   /**
    * Takes the turn out of line, and is done with its mention for `outcome`,
    * or has that decided on anew. False when the turn had started, or ended.
    */
   withdraw(
-    turn: MentionTurnDue,
+    turn: MentionTurnInLine,
     outcome: GitHubMentionOutcome | "again",
   ): Promise<boolean>;
   /** `failed` counts one more try that came to nothing. */
