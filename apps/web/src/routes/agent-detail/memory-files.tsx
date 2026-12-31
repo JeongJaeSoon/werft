@@ -253,7 +253,7 @@ export function MemoryFiles({
           onRetry={() => void search.refetch()}
         />
       ) : null}
-      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] xl:grid-cols-[var(--werft-layout-toc-width)_minmax(0,41.5rem)_minmax(var(--werft-layout-toc-width),1fr)]">
+      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] xl:grid-cols-[var(--werft-layout-toc-width)_minmax(0,--spacing(166))_minmax(var(--werft-layout-toc-width),1fr)]">
         <MemoryTree
           folders={folders}
           unplaced={unplaced}

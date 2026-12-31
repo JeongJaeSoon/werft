@@ -78,7 +78,7 @@ export function OverviewTab({
     <>
       <Figures agentId={agent.id} />
       <SpokeFirst agentId={agent.id} />
-      <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2 @min-[62rem]:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2 @beside:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-8">
           <NewestSessions agentId={agent.id} />
           {menu}
@@ -113,7 +113,7 @@ function Figures({ agentId }: { readonly agentId: string }) {
     <ul
       aria-label={t("agent.glance.label")}
       // The last card starts where what stands on the right below it does.
-      className="m-0 grid list-none grid-cols-2 items-stretch gap-3 p-0 @3xl:grid-cols-3 @3xl:gap-4 @min-[62rem]:grid-cols-[repeat(2,calc((var(--werft-line-side)-3rem)/2))_minmax(0,1fr)] [&>:last-child]:col-span-2 @3xl:[&>:last-child]:col-span-1 @min-[62rem]:[&>:last-child]:ml-4"
+      className="m-0 grid list-none grid-cols-2 items-stretch gap-3 p-0 @3xl:grid-cols-3 @3xl:gap-4 @beside:grid-cols-[repeat(2,calc((var(--werft-line-side)_-_--spacing(12))/2))_minmax(0,1fr)] [&>:last-child]:col-span-2 @3xl:[&>:last-child]:col-span-1 @beside:[&>:last-child]:ml-4"
     >
       <Figure
         label={t("agent.glance.running")}

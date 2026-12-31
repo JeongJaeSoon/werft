@@ -177,7 +177,7 @@ function CommandText({
           className={cn(
             // What wraps hangs under the line it belongs to.
             "block pl-[calc(1rem*(1+var(--werft-code-depth,0)))] -indent-4",
-            line.next && "mt-1.75",
+            line.next && "mt-2",
           )}
           style={
             line.depth > 0

@@ -754,7 +754,8 @@ export function SessionDetail({
             // It begins at a phone's line on top: a thumb needs that room to
             // press the head's first line.
             thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
-            under && "[mask-image:linear-gradient(transparent,#000_1rem)]",
+            under &&
+              "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
           )}
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >

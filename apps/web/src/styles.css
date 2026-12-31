@@ -55,12 +55,12 @@ html {
   @variant max-md {
     /* A page's tabs and the rule under them, for a talk as high as the rest. */
     &:has(> [data-slot="phone-tabs-place"]:not(:empty)) {
-      --werft-shell-tabs-h: calc(var(--werft-phone-tabs-height) + 1px);
+      --werft-shell-tabs-h: var(--werft-phone-tabs-room);
     }
 
     /* Over the keyboard there is room for the talk, not for the bar. */
     &:has(> [data-slot="page-flush"] textarea:focus) {
-      --werft-shell-foot: 0px;
+      --werft-shell-foot: calc(var(--werft-space-1) * 0);
 
       & ~ [data-slot="phone-tab-bar"] {
         display: none;

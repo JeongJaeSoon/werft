@@ -19,7 +19,7 @@ const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
  * screen too short for that fall back to the page scroll.
  */
 export const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h)-var(--werft-shell-tabs-h,0px)-var(--werft-shell-foot,0px))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h)-var(--werft-shell-tabs-h)-var(--werft-shell-foot))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * The `DetailLayout` in that frame: the conversation takes the height left

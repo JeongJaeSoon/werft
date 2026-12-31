@@ -343,6 +343,8 @@
     --werft-shell-notice-h: 0px;
     /* What the console shell covers at the screen's foot: a phone's tab line. */
     --werft-shell-foot: 0px;
+    /* And under the line on top of a phone: a page's tabs, where it has them. */
+    --werft-shell-tabs-h: 0px;
     /* The 720px reading column. */
     --werft-layout-reading-width: 45rem;
     --werft-layout-sidebar-width: 14.75rem;
@@ -380,6 +382,7 @@
     --werft-layout-mobile-tabbar-height: 3.5rem;
     /* A page's tabs right under the header line, over their own rule. */
     --werft-phone-tabs-height: 2.75rem;
+    --werft-phone-tabs-room: calc(var(--werft-phone-tabs-height) + 1px);
     /* A phone's row of two lines, and of one. */
     --werft-phone-row-two: 4.5rem;
     --werft-phone-row-one: 3.5rem;

@@ -570,7 +570,7 @@ describe("tokens.css", () => {
     expect(px(true)).toEqual({ xs: 14, sm: 16 });
   });
 
-  test("폰에서 줄 높이는 글자 크기의 1.5배 이상이다", () => {
+  test("폰에서 글자 크기마다 줄 높이는 하나다", () => {
     const phone = new Map(
       tokenDeclarations
         .filter((d) => d.atRules.includes("@media (width < 48rem)"))
@@ -583,18 +583,25 @@ describe("tokens.css", () => {
     );
     const rem = (name: string) =>
       phone.get(`--werft-${name}`) ?? base.get(`--werft-${name}`) ?? 0;
-    const close = [
-      ["caption", "note"],
+    const lines = [
+      ["caption", "xs"],
       ["body", "sm"],
       ["part", "part"],
       ["title", "title"],
       ["number", "number"],
       ["total", "total"],
-    ].filter(
+    ].map(
       ([leading, text]) =>
-        rem(`leading-${leading}`) / rem(`text-${text}`) < 1.5,
+        `${rem(`text-${text}`) * ROOT_FONT_SIZE_PX}/${rem(`leading-${leading}`) * ROOT_FONT_SIZE_PX}`,
     );
-    expect(close).toEqual([]);
+    expect(lines).toEqual([
+      "14/20",
+      "16/24",
+      "16/24",
+      "24/32",
+      "24/32",
+      "32/40",
+    ]);
   });
 
   test("시안의 바탕, 선, 글자, 강조 색을 두 테마에서 쓴다", () => {

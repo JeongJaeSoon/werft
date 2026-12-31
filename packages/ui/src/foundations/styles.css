@@ -891,6 +891,14 @@
   [data-narrow] td:not([data-keep]) {
     overflow: clip visible;
   }
+  /* The row's second line is read: a press on it is a press on the row. */
+  @media (width < 48rem) {
+    [data-narrow] [data-slot="table-summary"] a {
+      color: inherit;
+      font-weight: inherit;
+      pointer-events: none;
+    }
+  }
   @media (width < 64rem) {
     [data-stack]:not([data-narrow]) td:first-child {
       position: relative;

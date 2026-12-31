@@ -535,7 +535,8 @@ function NewCarried({
         tabIndex={0}
         className={cn(
           "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 max-md:-mt-4 max-md:pt-4 md:pt-6",
-          under && "[mask-image:linear-gradient(transparent,#000_1rem)]",
+          under &&
+            "[mask-image:linear-gradient(transparent,black_var(--werft-space-4))]",
         )}
       >
         {phone ? head : null}

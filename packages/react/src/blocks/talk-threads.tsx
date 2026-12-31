@@ -44,7 +44,7 @@ export function TalkLayout({
     <div
       data-slot="talk-layout"
       data-side-open={sideOpen || undefined}
-      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[calc(var(--werft-line-side)-3rem)_minmax(0,1fr)]"
+      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[calc(var(--werft-line-side)_-_--spacing(12))_minmax(0,1fr)]"
     >
       <div className="flex min-h-0 min-w-0 flex-col talk-alone:group-data-side-open/talk:hidden">
         {children}
@@ -52,7 +52,7 @@ export function TalkLayout({
       <section
         aria-label={t("talk.threads")}
         // The rule stands 24px before the line its words start on.
-        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:max-w-none talk-beside:border-l talk-beside:pl-[calc(1.5rem-1px)]"
+        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:max-w-none talk-beside:border-l talk-beside:pl-[calc(--spacing(6)_-_--spacing(0.25))]"
       >
         {side}
       </section>
