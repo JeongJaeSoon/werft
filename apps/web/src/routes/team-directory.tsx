@@ -267,12 +267,6 @@ function TeamTable({
                 summary={
                   <TableFacts
                     facts={[
-                      row.managers?.length ? (
-                        <>
-                          {t("role.teamManager")}{" "}
-                          <TeamManagers managers={row.managers} />
-                        </>
-                      ) : null,
                       row.memberCount === undefined
                         ? null
                         : t("teams.memberCount", { count: row.memberCount }),
@@ -280,6 +274,9 @@ function TeamTable({
                         ? t("teams.directory.agentCount", {
                             count: row.agents.length,
                           })
+                        : null,
+                      row.managers?.length
+                        ? `${t("role.teamManager")} ${managerNames(t, row.managers)}`
                         : null,
                     ]}
                   />
@@ -296,7 +293,7 @@ function TeamTable({
                       event.preventDefault();
                       onPick(row.id);
                     }}
-                    className="truncate font-medium text-foreground as-rows:text-link"
+                    className="truncate font-medium text-foreground"
                   >
                     {row.name}
                   </RouterLink>

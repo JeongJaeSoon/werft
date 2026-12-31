@@ -591,10 +591,10 @@ function ConnectionRow({
         summary={
           <TableFacts
             facts={[
+              <StateText key="state" state={item.state} />,
               provider,
               address,
               t(costText(item)),
-              <StateText key="state" state={item.state} />,
             ]}
           />
         }

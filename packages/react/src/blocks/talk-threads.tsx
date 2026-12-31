@@ -240,7 +240,7 @@ export function ThreadList({
                 <li key={row.id}>
                   {renderLink(row.id, {
                     className:
-                      "-mx-2 flex min-h-14 items-center gap-3 rounded-row px-2 py-1.5 text-foreground no-underline hover:bg-hover max-md:min-h-16",
+                      "-mx-2 flex min-h-14 items-center gap-3 rounded-row px-2 py-1.5 text-foreground no-underline hover:bg-hover max-md:min-h-(--werft-phone-row-two)",
                     children: (
                       <>
                         {row.face ? (

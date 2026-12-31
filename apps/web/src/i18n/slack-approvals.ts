@@ -55,6 +55,7 @@ export const slackApprovalsKo = {
   "slackApprovals.offTitle": "{agent}: 꺼진 기능",
   "slackApprovals.showOff": "{agent}의 꺼진 기능 보기: {features}",
   "slackApprovals.approve": "Slack에서 승인",
+  "slackApprovals.approveShort": "승인",
   "slackApprovals.approveAgain": "다시 승인",
 
   "slackApprovals.progress": "{total}개 가운데 {done}개 끝남",
@@ -165,6 +166,7 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.offTitle": "{agent}: off for now",
   "slackApprovals.showOff": "Show what is off for {agent}: {features}",
   "slackApprovals.approve": "Approve in Slack",
+  "slackApprovals.approveShort": "Approve",
   "slackApprovals.approveAgain": "Approve again",
 
   "slackApprovals.progress": "{done} of {total} done",
@@ -265,6 +267,7 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.offTitle": "{agent}: オフの機能",
   "slackApprovals.showOff": "{agent} のオフの機能を表示: {features}",
   "slackApprovals.approve": "Slack で承認",
+  "slackApprovals.approveShort": "承認",
   "slackApprovals.approveAgain": "もう一度承認",
 
   "slackApprovals.progress": "{total} 件中 {done} 件完了",

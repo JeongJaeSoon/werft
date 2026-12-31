@@ -324,6 +324,8 @@ function Row({
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
       <TableCell
+        lead={session.agent ? <AgentFace agent={session.agent} /> : <span />}
+        leadOnPhone
         summary={
           // One line, its parts 6px apart, "·" a part of its own. Too narrow,
           // the requester's name gives way before the agent's, and both before
@@ -345,12 +347,9 @@ function Row({
             <span aria-hidden="true">·</span>
             <span
               data-slot="row-agent"
-              className="flex min-w-5 shrink-[1e8]! items-center gap-1.5"
+              className="min-w-5 shrink-[1e8]! truncate"
             >
-              {session.agent ? (
-                <AgentFace agent={session.agent} className="size-5" />
-              ) : null}
-              <span className="min-w-0 truncate">{agentName}</span>
+              {agentName}
             </span>
             {requester ? (
               <>

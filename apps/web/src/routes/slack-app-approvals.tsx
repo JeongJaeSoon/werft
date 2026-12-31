@@ -43,6 +43,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableHead,
   TableHeader,
   TableRow,
@@ -50,7 +51,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { Dash } from "../components/agent-columns.tsx";
@@ -574,14 +575,10 @@ function AppTable({
     if (app.missing_features.length === 0) return null;
     const features = slackFeatureNames(t, app.missing_features);
     return (
-      <TextLink
-        asChild
-        variant="table"
-        className="font-normal text-foreground as-rows:text-inherit"
-      >
+      <TextLink asChild variant="table" className="font-normal text-foreground">
         <button
           type="button"
-          className="max-w-full cursor-pointer truncate text-left align-middle as-rows:-my-2.5 as-rows:whitespace-normal as-rows:py-2.5"
+          className="max-w-full cursor-pointer truncate text-left align-middle"
           aria-label={t("slackApprovals.showOff", {
             agent: app.agent.name,
             features,
@@ -640,15 +637,15 @@ function AppTable({
                 <TableCell
                   lead={<AgentFace agent={app.agent} />}
                   summary={
-                    <span className="flex flex-col items-start gap-1 whitespace-normal">
-                      {status(app)}
-                      {app.state === "needs_approval" ? (
-                        off(app)
-                      ) : (
-                        <span>{last(app)}</span>
-                      )}
-                      {app.team_name ? <span>{app.team_name}</span> : null}
-                    </span>
+                    <TableFacts
+                      facts={[
+                        <Fragment key="state">{status(app)}</Fragment>,
+                        app.state === "needs_approval"
+                          ? slackFeatureNames(t, app.missing_features)
+                          : last(app),
+                        app.team_name,
+                      ]}
+                    />
                   }
                 >
                   <TextLink asChild variant="table" className="text-foreground">
@@ -676,7 +673,11 @@ function AppTable({
                       aria-label={`${action}: ${app.agent.name}`}
                       onClick={() => onApprove(app.agent.id)}
                     >
-                      {action}
+                      {/* A phone's page name says where, so its button is short. */}
+                      <span className="max-md:hidden">{action}</span>
+                      <span className="md:hidden">
+                        {t("slackApprovals.approveShort")}
+                      </span>
                       <ExternalLink aria-hidden="true" />
                     </RowAction>
                   )}

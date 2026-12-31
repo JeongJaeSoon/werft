@@ -207,10 +207,10 @@ function InviteTable({
                     <TableFacts
                       facts={[
                         state,
+                        expires,
                         sender
                           ? `${t("members.invites.column.sender")} ${sender}`
                           : null,
-                        expires,
                       ]}
                     />
                   }

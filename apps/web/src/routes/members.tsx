@@ -672,20 +672,16 @@ function MemberTable({
                     />
                   }
                   summary={
-                    <>
-                      <span className="block truncate">{member.email}</span>
-                      {disabled || blocked || apart || teams ? (
-                        <TableFacts
-                          facts={[
-                            disabled || blocked ? state : null,
-                            endedBy,
-                            apart,
-                            settling,
-                            teams,
-                          ]}
-                        />
-                      ) : null}
-                    </>
+                    <TableFacts
+                      facts={[
+                        disabled || blocked ? state : null,
+                        endedBy,
+                        apart,
+                        settling,
+                        member.email,
+                        teams,
+                      ]}
+                    />
                   }
                 >
                   <span className="flex min-w-0 items-center gap-1.5">

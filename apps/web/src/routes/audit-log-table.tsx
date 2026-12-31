@@ -7,6 +7,7 @@ import {
   DetailPanelRoot,
   formatTableDateTime,
   KeyValueList,
+  PhoneMenuTile,
   type StatusDotStatus,
   StatusText,
   Table,
@@ -21,7 +22,8 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
-import { Fragment, type ReactNode } from "react";
+import { Bot } from "lucide-react";
+import type { ReactNode } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import {
@@ -137,6 +139,22 @@ function Actor({
         {actorLabel(t, row, people, agents)}
       </span>
     </span>
+  );
+}
+
+/** At the front of a phone's row: a photo, or a mark for what is no person. */
+function ActorFace({
+  row,
+  people,
+}: {
+  readonly row: AuditEvent;
+  readonly people: People;
+}) {
+  const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
+  return person ? (
+    <MemberPhoto name={person.display_name} photo={person.photo_url} />
+  ) : (
+    <PhoneMenuTile icon={<Bot aria-hidden="true" />} />
   );
 }
 
@@ -291,13 +309,11 @@ function Rows({
                 }}
               >
                 <TableCell
+                  lead={<ActorFace row={row} people={people} />}
+                  leadOnPhone
                   summary={
                     <TableFacts
-                      facts={[
-                        <Fragment key="actor">{actor}</Fragment>,
-                        action,
-                        target,
-                      ]}
+                      facts={[actorLabel(t, row, people, agents), target, at]}
                     />
                   }
                 >
@@ -306,7 +322,13 @@ function Rows({
                     aria-label={`${at}, ${action}`}
                     className="max-w-full cursor-pointer truncate text-left"
                   >
-                    <time dateTime={row.at}>{at}</time>
+                    {/* What was done names a row; its time does not. */}
+                    <time dateTime={row.at} className="as-rows:hidden">
+                      {at}
+                    </time>
+                    <span className="hidden font-medium as-rows:inline">
+                      {action}
+                    </span>
                   </button>
                 </TableCell>
                 <TableCell>{actor}</TableCell>

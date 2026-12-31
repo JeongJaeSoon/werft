@@ -37,8 +37,10 @@ import {
   formatTableDateTime,
   KeyValueList,
   Page,
+  PhoneMenuTile,
   RefusalNote,
   Skeleton,
+  SlackMark,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -564,7 +566,7 @@ function Inbox() {
         key={id}
         data-selected={id === effectiveId || undefined}
         className={cn(
-          "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border hover:bg-hover max-md:py-3",
+          "relative -mx-3 flex cursor-pointer items-center gap-3 rounded-row px-3 py-2.5 after:absolute after:inset-x-3 after:bottom-0 after:h-px after:bg-border hover:bg-hover max-md:min-h-(--werft-phone-row-two) max-md:py-2",
           id === effectiveId && "beside:bg-picked beside:hover:bg-picked",
         )}
         onClick={(event) => {
@@ -964,6 +966,8 @@ function RowAgentTile({
   // No list of agents has the assistant, so its face is not found there.
   const assistant = useMyAssistant();
   if (row.agentHidden) return <HiddenAgentTile size={size} />;
+  // It is about Slack apps, not one agent, so it has no face.
+  if (row.approvals) return <PhoneMenuTile icon={<SlackMark />} />;
   const id = row.setup?.agent.id ?? row.docker?.agentId;
   return (
     <AgentFace
