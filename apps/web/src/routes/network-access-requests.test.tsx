@@ -175,7 +175,7 @@ describe("허용 요청 탭", () => {
       name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "적용 범위" }),
+      within(dialog).getByRole("combobox", { name: "적용 대상" }),
       "agent",
     );
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
@@ -393,7 +393,7 @@ describe("허용 요청 탭", () => {
       name: "api.example.com:443 주소를 허용할까요?",
     });
     await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "적용 범위" }),
+      within(dialog).getByRole("combobox", { name: "적용 대상" }),
       "agent",
     );
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
@@ -454,9 +454,7 @@ describe("허용 요청 탭", () => {
     expect(await screen.findByText("열린 요청이 없습니다.")).toBeDefined();
     expect(screen.queryByRole("button", { name: "모두 거절" })).toBe(null);
     await user.click(
-      within(screen.getByRole("group", { name: "보기" })).getByText(
-        "처리한 요청",
-      ),
+      within(screen.getByRole("group", { name: "보기" })).getByText("처리됨"),
     );
     const row = within(
       await screen.findByRole("list", { name: "요청" }),
@@ -480,7 +478,7 @@ describe("허용 요청 탭", () => {
     const user = await requestsTab();
     await user.click(
       within(await screen.findByRole("group", { name: "보기" })).getByText(
-        "처리한 요청",
+        "처리됨",
       ),
     );
     const row = within(

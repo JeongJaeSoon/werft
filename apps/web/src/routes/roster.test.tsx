@@ -774,9 +774,9 @@ describe("에이전트 명단 (/dm)", () => {
   });
 
   for (const [locale, column, detail] of [
-    ["ko", "끝나지 않은 세션", "끝나지 않은 세션 3"],
-    ["en", "Unfinished sessions", "Unfinished sessions 3"],
-    ["ja", "未完了のセッション", "未完了のセッション 3"],
+    ["ko", "열린 세션", "끝나지 않은 세션 3"],
+    ["en", "Open sessions", "Unfinished sessions 3"],
+    ["ja", "進行中のセッション", "未完了のセッション 3"],
   ] as const) {
     test(`끝나지 않은 세션 열과 상세 줄은 ${locale}에서 running의 이름과 다르다`, async () => {
       const busy = workAgent("배포 지기", { waiting: 2, running: 1 });
@@ -789,7 +789,7 @@ describe("에이전트 명단 (/dm)", () => {
     });
   }
 
-  describe("내가 관리 탭", () => {
+  describe("내 담당 탭", () => {
     const administeredReads = (calls: readonly { readonly path: string }[]) =>
       calls.filter((call) => call.path === "/v1/assigned-agents");
 
@@ -829,7 +829,7 @@ describe("에이전트 명단 (/dm)", () => {
       history.push("/dm");
       expect(await rowNames()).toEqual(["문의 분류", "리뷰 도우미"]);
       absent(document.querySelector("[data-slot=manager-tag]"));
-      absent((await tabLinks()).queryByRole("link", { name: /내가 관리/ }));
+      absent((await tabLinks()).queryByRole("link", { name: /내 담당/ }));
     });
 
     test("관리 목록을 기다리는 동안 ?tab=managed는 빈 안내가 아니라 불러오는 중이다", async () => {
@@ -881,7 +881,7 @@ describe("에이전트 명단 (/dm)", () => {
       absent(screen.queryByRole("link", { name: "상세 보기" }));
     });
 
-    test("멤버에게는 기본 목록 옆에 내가 관리 탭이 있고, 관리하는 에이전트만 추린다", async () => {
+    test("멤버에게는 기본 목록 옆에 내 담당 탭이 있고, 관리하는 에이전트만 추린다", async () => {
       const { idle, waiting, running } = four();
       renderAt(
         "/dm",
@@ -905,7 +905,7 @@ describe("에이전트 명단 (/dm)", () => {
           "답변 대기 1",
           "진행 중 1",
           "쉬는 중 1",
-          "내가 관리 1",
+          "내 담당 1",
         ]),
       );
       // The mark is on the row of the agent the person manages, and only there.
@@ -931,12 +931,7 @@ describe("에이전트 명단 (/dm)", () => {
       const headers = within(await screen.findByRole("table"))
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
-      expect(headers).toEqual([
-        "에이전트",
-        "상태",
-        "끝나지 않은 세션",
-        "담당 팀",
-      ]);
+      expect(headers).toEqual(["에이전트", "상태", "열린 세션", "담당 팀"]);
     });
 
     const widths = () => {
@@ -983,23 +978,23 @@ describe("에이전트 명단 (/dm)", () => {
       const { idle } = four();
       renderAt("/dm", server({ agents: [idle], member: true }));
       await rowNames();
-      absent((await tabLinks()).queryByRole("link", { name: /내가 관리/ }));
+      absent((await tabLinks()).queryByRole("link", { name: /내 담당/ }));
     });
 
     test("관리자 화면에는 그 탭도 표시도 없고 소개 칸이 있다", async () => {
       const { idle } = four();
       renderAt("/dm", server({ agents: [idle], administered: [idle] }));
       await rowNames();
-      absent((await tabLinks()).queryByRole("link", { name: /내가 관리/ }));
+      absent((await tabLinks()).queryByRole("link", { name: /내 담당/ }));
       absent(document.querySelector("[data-slot=manager-tag]"));
       const headers = within(await screen.findByRole("table"))
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
       expect(headers).toEqual([
         "에이전트",
-        "소개",
+        "설명",
         "상태",
-        "끝나지 않은 세션",
+        "열린 세션",
         "담당 팀",
       ]);
     });

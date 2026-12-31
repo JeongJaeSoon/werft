@@ -50,7 +50,7 @@ test("an owner is told once that everyone in the teams started as their manager"
   expect(await screen.findByText(told)).toBeDefined();
   expect(
     screen.getByRole("link", { name: "팀 보기" }).getAttribute("href"),
-  ).toBe("/members/teams");
+  ).toBe("/teams");
   await user.click(screen.getByRole("button", { name: "닫기" }));
   expect(banner() === null).toBe(true);
   before.container.remove();
@@ -263,17 +263,17 @@ describe("the banners each login closes for itself", () => {
     [
       "a way to sign in connected",
       changed(["linked", "Google"]),
-      `${WHEN}에 내 계정에 로그인 수단이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기`,
+      `${WHEN}에 내 계정에 로그인 방법이 연결되었습니다: Google. 내가 하지 않았다면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요. 내 로그인 방법 보기`,
     ],
     [
       "the password removed",
       changed(["unlinked", null]),
-      `${WHEN}에 내 계정에서 로그인 수단의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기`,
+      `${WHEN}에 내 계정에서 로그인 방법의 연결이 해제되었습니다: 비밀번호. 내가 하지 않았다면 바로 워크스페이스 오너에게 알리세요. 내 로그인 방법 보기`,
     ],
     [
       "several changes, each named",
       changed(["unlinked", null], ["linked", "Google"]),
-      "내 계정의 로그인 수단이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 수단을 확인하고 워크스페이스 오너에게 알리세요. 내 로그인 수단 보기",
+      "내 계정의 로그인 방법이 2번 바뀌었습니다: 비밀번호 해제 및 Google 연결. 내가 하지 않은 것이 있다면 바로 로그인 방법을 확인하고 워크스페이스 오너에게 알리세요. 내 로그인 방법 보기",
     ],
     [
       "an owner another owner made",

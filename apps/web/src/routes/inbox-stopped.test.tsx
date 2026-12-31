@@ -332,7 +332,7 @@ test("an owner who cannot see a session cut off so reads the same of it, under a
   expect(text).toContain(
     "답을 기다리던 요청이 만료되어, 배포 지기의 세션에서 하던 일이 끊겼어요.",
   );
-  expect(list().textContent).toContain("일이 끊긴 세션");
+  expect(list().textContent).toContain("끊긴 세션");
 });
 
 test("someone who cannot see that session now reads its id and no title, and puts the line away", async () => {
@@ -364,7 +364,7 @@ test.each(["agent_manager", "owner"])(
     const panel = await detail();
     await user.click(
       within(list()).getByRole("link", {
-        name: "닫힌 세션",
+        name: "종료된 세션",
       }),
     );
     expect(history.location.pathname).toBe("/inbox");

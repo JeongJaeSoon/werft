@@ -138,13 +138,13 @@ const MENU_SEARCH_ITEMS: readonly CommandSearchItem[] = [
   {
     id: "general",
     label: "일반",
-    sub: "조직 설정",
+    sub: "기본",
     icon: <Settings aria-hidden="true" />,
   },
   {
     id: "mcp",
     label: "MCP 서버",
-    sub: "연결·도구",
+    sub: "연결",
     icon: <Settings aria-hidden="true" />,
   },
   {

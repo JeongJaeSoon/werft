@@ -1,6 +1,5 @@
 /** My account > Linked accounts: the person's own account on each service. */
 export const linkedKo = {
-  "linked.title": "연동 계정",
   "linked.intro":
     "Slack과 GitHub에서 내 이름과 권한으로 일하게 합니다. MCP 서버의 내 계정은 개인 대화와 나만 보기 세션에서 쓰고, 채널에서는 나에게 먼저 물은 뒤에만 씁니다.",
   "linked.connectLeft": "계정 연결 ({count})",
@@ -58,7 +57,6 @@ export const linkedKo = {
 };
 
 export const linkedEn: Record<keyof typeof linkedKo, string> = {
-  "linked.title": "Linked accounts",
   "linked.intro":
     "Lets work in Slack and GitHub go under your name and permissions. Your own account on an MCP server is used in DMs and “Only me” sessions, and in a channel only after you are asked.",
   "linked.connectLeft": "Connect account ({count})",
@@ -117,7 +115,6 @@ export const linkedEn: Record<keyof typeof linkedKo, string> = {
 };
 
 export const linkedJa: Record<keyof typeof linkedKo, string> = {
-  "linked.title": "連携アカウント",
   "linked.intro":
     "Slack と GitHub で自分の名前と権限で作業できるようにします。MCP サーバーの自分のアカウントは、個人の会話と「自分だけ」のセッションで使い、チャンネルでは先に自分に確認してから使います。",
   "linked.connectLeft": "アカウントを接続（{count}）",

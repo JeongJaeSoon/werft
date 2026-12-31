@@ -28,6 +28,7 @@ import {
   agentSettingsHistoryJa,
   agentSettingsHistoryKo,
 } from "../../i18n/agent-settings-history.ts";
+import { translate } from "../../i18n/i18n.tsx";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -42,7 +43,9 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
+
+const TO_HISTORY = translate("ko", "agent.tabs.toHistory");
 
 const agentsKo = {
   ...agentOverviewKo,
@@ -158,9 +161,7 @@ function spoken(element: Element): string {
 /** The innermost element that says this, alone or before the tab link. */
 const saying = (text: string) => {
   const says = (element: Element) =>
-    [text, `${text} ${agentsKo["agent.tabs.toHistory"]}`].includes(
-      spoken(element),
-    );
+    [text, `${text} ${TO_HISTORY}`].includes(spoken(element));
   return (_: string, element: Element | null) =>
     element !== null && says(element) && ![...element.children].some(says);
 };
@@ -902,7 +903,7 @@ describe("새 세션의 누가 보나", () => {
         api.calls.filter((call) => call.path === "/v1/auth/me").length,
       ).toBeGreaterThan(1),
     );
-    history.push(DETAIL);
+    act(() => history.push(DETAIL));
     const second = await openDialog();
     await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
   });
@@ -1095,7 +1096,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     expect(line.getAttribute("data-unreadable-settings")).toBe(OLDER);
     expect(
       await screen.findByRole("table", {
-        name: agentsKo["agent.settingsHistory.title"],
+        name: "변경 이력",
       }),
     ).toBeTruthy();
     // Nothing of the row but its id and why: no stored value reaches the page.
@@ -1214,7 +1215,6 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
   };
   const reasonFor = (settings: string) =>
     agentsKo["newSession.settingsUnreadable"].replace("{settings}", settings);
-  const TO_HISTORY = agentsKo["agent.tabs.toHistory"];
 
   for (const [shape, carried] of [
     ["상세에 릴리스가 없으면", false],
@@ -1263,7 +1263,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
         [`GET ${PATH}`]: () => json(200, detail),
       });
       const section = (
-        await screen.findByRole("heading", { name: "켜기까지" })
+        await screen.findByRole("heading", { name: "켜기 전 단계" })
       ).closest("section") as HTMLElement;
       const stepOf = (title: string) =>
         within(section).getByText(title).closest("li") as HTMLElement;

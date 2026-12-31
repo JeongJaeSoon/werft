@@ -2,13 +2,13 @@
 export const dmKo = {
   "dm.title": "대화",
   "dm.about": "에이전트 정보",
-  "dm.newSession": "이 에이전트와 새 세션",
-  "dm.sessions.open": "끝나지 않은 세션",
-  "dm.sessions.ended": "끝난 세션",
+  "dm.newSession": "새 세션",
+  "dm.sessions.open": "열린 세션",
+  "dm.sessions.ended": "종료된 세션",
   "dm.sessions.none": "없음",
   "dm.composer.stopped":
     "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 오너가 풀면 이어서 쓸 수 있습니다.",
-  "dm.composer.label": "에이전트에게 보낼 글",
+  "dm.composer.label": "에이전트에게 보낼 메시지",
   "dm.composer.placeholder": "{name}에게 쓰기",
   "dm.composer.send": "보내기",
   "dm.composer.hint": "Enter로 보내고, Shift+Enter로 줄을 바꿉니다.",
@@ -121,9 +121,9 @@ export const dmKo = {
 export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.title": "Conversations",
   "dm.about": "About this agent",
-  "dm.newSession": "New session with this agent",
-  "dm.sessions.open": "Unfinished sessions",
-  "dm.sessions.ended": "Finished sessions",
+  "dm.newSession": "New session",
+  "dm.sessions.open": "Open sessions",
+  "dm.sessions.ended": "Ended sessions",
   "dm.sessions.none": "None",
   "dm.composer.stopped":
     "This agent is emergency-stopped and takes no new messages. You can write again once an agent manager or an owner lifts the stop.",
@@ -245,9 +245,9 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
 export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.title": "会話",
   "dm.about": "エージェント情報",
-  "dm.newSession": "このエージェントで新しいセッション",
-  "dm.sessions.open": "終了していないセッション",
-  "dm.sessions.ended": "完了したセッション",
+  "dm.newSession": "新しいセッション",
+  "dm.sessions.open": "進行中のセッション",
+  "dm.sessions.ended": "終了したセッション",
   "dm.sessions.none": "なし",
   "dm.composer.stopped":
     "このエージェントは緊急停止中のため、新しいメッセージを受け付けません。エージェント管理者かオーナーが解除すると再び書けます。",

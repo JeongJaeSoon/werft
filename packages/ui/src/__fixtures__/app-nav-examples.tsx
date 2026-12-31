@@ -1,24 +1,29 @@
 import {
+  Activity,
   ArrowLeft,
   BookOpen,
   Bot,
+  Box,
   Briefcase,
+  FileText,
   Gauge,
   Globe,
+  IdCard,
   Inbox,
   KeyRound,
   LayoutDashboard,
   List,
   Lock,
   type LucideIcon,
-  Monitor,
-  Plug,
+  MessageSquare,
   Search,
   Server,
   Settings,
+  Shield,
   SlidersHorizontal,
   SquarePen,
   Trophy,
+  UserRound,
   Users,
 } from "lucide-react";
 import type { JSX, ReactNode, Ref } from "react";
@@ -58,7 +63,9 @@ const ADMIN_ROWS: readonly (readonly [string, LucideIcon])[] = [
   ["세션 관리", List],
   ["사용량", Gauge],
   ["성과", Trophy],
-  ["멤버·팀", Users],
+  ["멤버", UserRound],
+  ["팀", Users],
+  ["패키지 보안", Box],
   ["워크스페이스 설정", Settings],
 ];
 
@@ -86,29 +93,35 @@ const SETTINGS_GROUPS: readonly (readonly [
   readonly (readonly [string, LucideIcon])[],
 ])[] = [
   [
-    "조직 설정",
+    "기본",
     [
-      ["일반", Settings],
-      ["로그인", Lock],
-      ["역할과 권한", Users],
-      ["조직 API 키", KeyRound],
-    ],
-  ],
-  [
-    "연결·도구",
-    [
-      ["앱 연동", Plug],
-      ["MCP 서버", Server],
-      ["스킬 라이브러리", BookOpen],
-    ],
-  ],
-  [
-    "시스템 설정",
-    [
+      ["일반", IdCard],
       ["AI 모델", Bot],
-      ["세션 규칙", SlidersHorizontal],
-      ["응답 서버", Monitor],
+      ["스킬", BookOpen],
+    ],
+  ],
+  [
+    "연결",
+    [
+      ["MCP 서버", Server],
+      ["비밀 값", KeyRound],
+      ["모니터링", Activity],
+    ],
+  ],
+  [
+    "실행 환경",
+    [
       ["외부 사이트 접속", Globe],
+      ["세션 규칙", SlidersHorizontal],
+      ["응답 서버", MessageSquare],
+    ],
+  ],
+  [
+    "관리",
+    [
+      ["역할과 권한", Shield],
+      ["로그인", Lock],
+      ["감사 기록", FileText],
     ],
   ],
 ];

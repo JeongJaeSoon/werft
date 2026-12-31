@@ -7,10 +7,9 @@ audience: "Storage operators"
 outcome: "Verify per-storage guarantees and data retention conditions"
 ---
 
-## Contract [#계약]
+**A session goes on from its checkpoint in the object store, not from its workspace.** So back up the bucket together with the database. To resize, see [Capacity planning](/run-server/self-hosting/capacity); for a session that stopped, see [Recover stalled sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구).
 
-Look up workspaces, transcript and output sizes, object-store protection, and how long data is kept. To resize, see [Capacity planning](/run-server/self-hosting/capacity); to recover after a failure, see [Recover stalled sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구).
-
+<a id="계약" />
 ## Workspaces by backend [#backend별-workspace]
 
 | Aspect | Single server (Compose) | Kubernetes (Helm) |
@@ -20,9 +19,8 @@ Look up workspaces, transcript and output sizes, object-store protection, and ho
 | Inode limit | `EXECUTION_WORKSPACE_QUOTA_INODES` (default `1,000,000`) | None (filesystem default) |
 | Enforcement | Kernel XFS `prjquota` (verified by scheduler preflight) | CSI driver and filesystem (no Werft preflight) |
 | When exceeded | Worker write gets `ENOSPC` | `ENOSPC` if StorageClass enforces; node disk evicts past `worker.ephemeralStorageMb` (default `1024` MiB) |
-| Key settings | Host XFS filesystem and the two values above | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
-Check single-server enforcement with `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` and `xfs_quota -x -c 'report -p'`, and Kubernetes PVCs with:
+Check that the limit is really enforced. On a single server run `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` and `xfs_quota -x -c 'report -p'`. On Kubernetes run the commands below.
 
 ```bash
 kubectl get storageclass
@@ -32,71 +30,57 @@ kubectl -n werft exec <worker-pod> -- df -h /workspace
 kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
-- **Kubernetes PVCs**: a worker Pod always mounts a PVC (`/tmp` and HOME are memory emptyDir), and a replacement Pod reattaches to it. Check in your infrastructure whether the `StorageClass` really enforces size (kind's `local-path` does not) and whether a zonal PVC (such as EBS) can reattach from another AZ. Changing `worker.workspace.quotaMb` no longer matches the `werft.workspace-size` annotation on existing PVCs and refuses launches, so change it only when no session is unfinished.
-- **`worker.workspace.enforcedByStorage: true` (default `false`)**: your declaration that every workspace PVC hard-enforces the requested bytes. The worker reports `hard`/`unknown` when the mount is a dedicated `rw` one (not `/`), the filesystem total is `0.95`–`1.05`× the request, and PVC `capacity >= request`; otherwise `unknown` or `soft`. Changing it leaves existing PVCs and isolation stamps as they are and applies to new Pods.
+- **Check whether your Kubernetes StorageClass enforces size.** kind's `local-path` does not. Set `worker.workspace.enforcedByStorage: true` (default `false`) only when you have confirmed that every PVC does.
+- **Change `worker.workspace.quotaMb` only when no session is unfinished.** If the size differs from an existing PVC, its worker does not start. After a change on a single server, follow [Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전).
+- **A single server without XFS refuses to start.** To run without kernel enforcement, set `EXECUTION_WORKSPACE_QUOTA=off`. The worker then measures periodically and stops a turn that goes over.
+- **Raising the checkpoint limit alone changes nothing.** The limit (`checkpoint_workspace_limit_bytes`, default `10` GiB) is larger than the session disk (default `4096` MiB), so the disk fills first. Grow the disk too.
+- **Leave room for a restore.** The disk must be larger than twice the repository history plus the working files and `256` MiB. With less, a checkpoint saves but cannot be restored.
+- A worker image that declares a `VOLUME` outside `/workspace` is refused with `ImageVolumeError`.
 
+<a id="docker-quota와-회수" />
+### When a workspace is reclaimed [#작업-공간을-회수하는-때]
+
+| Session | When it is reclaimed |
+| --- | --- |
+| Ended sessions, paused sessions that can be restored | After `24` hours by default |
+| Idle sessions | After `24` hours by default, once the checkpoint covers the last turn |
+| Sessions that task rules closed without a recovery decision | After `14` days |
+| Workspaces less than `1` hour old, mounted workspaces | Not reclaimed |
+
+Change every time except the `14` days in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도). When a session starts again before that, it may use the files left behind (`node_modules`, build caches) as they are. This is not always so; do not rely on it.
+
+<a id="80-경고" />
+<a id="상한을-넘으면" />
 ## Transcript limits [#transcript-상한]
 
-One checkpoint's transcripts (root and all subagent JSONL) may total `512` MiB, and one part `16` MiB. The same limits are checked before the worker uploads (`captureTranscripts`), at API finalize (authoritative), and before a restore (`#checkManifest`).
+The transcripts in one checkpoint may total `512` MiB, and one file `16` MiB.
 
-### `80`% warning [#80-경고]
-
-When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werft emits one SSE `system` event (`transcript_near_limit`) and sets session `attention` to `TRANSCRIPT_LIMIT`. Work is not blocked. A session's Slack thread is told once per session, not again after `start_fresh`.
-
-### Exceeding the limit [#상한을-넘으면]
-
-- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and SSE `transcript_limit_reached` is sent. The Slack thread is told once per session the size, the limit, and how to go on (a new session, or Start over on the web).
-- The turn finishes `completed` but no checkpoint is committed, so new messages and a normal `close` fail with `409 CHECKPOINT_UNAVAILABLE`. Start a new session, or use `start_fresh` or terminate.
-- If this happens on an interrupted turn, the turn ends `outcome_unknown` (`interrupt_checkpoint_unavailable`), the session becomes `recovery_required`, and only the last committed checkpoint can be restored (`CONTEXT_GAP`).
+| When | What happens | What to do |
+| --- | --- | --- |
+| It reaches `80`% (`409.6` MiB) | The session's `attention` becomes `TRANSCRIPT_LIMIT` and the thread is told once. Work goes on. | Prepare a new session |
+| It goes over the limit | The turn's checkpoint is not saved. New messages are refused with `409 CHECKPOINT_UNAVAILABLE`. | Open a new session, or use Start over on the web |
+| It goes over on an interrupted turn | The session becomes `recovery_required` | Restore the last checkpoint. Work after it is lost. |
 
 <a id="결과물out-색인-상한" />
 ## Output (`out/`) index limits [#성과물out-색인-상한]
 
-On each checkpoint, the worker indexes regular files under `out/` into manifest `outputs` and uploads objects to `sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>`.
+Files the agent puts in `out/` are saved at every checkpoint. A file past the limits below is not saved, but the checkpoint does not fail.
 
-| Value | Default | When exceeded |
+| Measure | Limit | Past it |
 | --- | --- | --- |
-| Single file (`maxFileBytes`) | `64` MiB | Recorded as `{path, bytes, omitted: "too_large"}` without upload |
-| Total upload per checkpoint (`maxTotalBytes`) | `256` MiB | Subsequent files marked `too_large` |
-| File count (`maxFiles`) | `1,000` | Paths past `1,000` omitted (`outputs_dropped` log) |
+| One file | `64` MiB | Only its name and size stay |
+| Total of one checkpoint | `256` MiB | From the file that goes over, only names and sizes stay |
+| Number of files | `1,000` | Files later in path order are left out |
 
-Going past the index or manifest limits (`20,000` objects, `8` MiB) does not fail the checkpoint; it logs `outputs_refused`. Symlinks, `.git`, and non-UTF-8 names are not indexed. Files are read one at a time, so memory grows by at most `64` MiB. The same digest is not uploaded again, and the control plane keeps it under legal hold.
-
-## Docker quotas and reclamation [#docker-quota와-회수]
-
-Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionId>-<suffix>` at `/workspace`, tracked by labels (`werft.managed`, `.installation`, `.session-id`, `.workspace-quota`). The suffix is random each time to avoid an XFS `local`-driver bug with reused names. `terminate` removes only containers; scheduler pass step `4` reclaims volumes.
-
-- **Preflight**: on its first pass and when settings change, the scheduler uses a probe volume to check XFS byte size and `EXECUTION_WORKSPACE_QUOTA_INODES`, and refuses to start where they are unsupported. Even then it runs `reclaimWorkspaces` once to free disk. On success it records a hash of `DOCKER_HOST` and others in the marker file `<SCHEDULER_STATUS_FILE>.quota-verified`, whose path a pass receives in `SCHEDULER_QUOTA_PREFLIGHT_MARKER`.
-- **Turning kernel enforcement off**: set `EXECUTION_WORKSPACE_QUOTA=off` explicitly. The worker then measures periodically and stops a turn that goes over, whatever `WORKSPACE_ENFORCE` says.
-- **Inode limit and image checks**: a short-lived helper container (`WORKER_IMAGE`, `CAP_SYS_ADMIN` and `MKNOD`, `NetworkMode none`, read-only rootfs) sets XFS project `ihard`/`isoft` with `xfs_quota`, reflected in the `ISOLATION_CONTRACT` fingerprint. An image declaring a `VOLUME` outside `/workspace` fails with `ImageVolumeError`.
-- **Room a restore needs**: the session disk must be at least `1024` MiB. A restore uses, in turn, the bundle chain `B` (max `256` MiB), untracked files `U` (within `checkpoint_workspace_limit_bytes`, default `10` GiB; files over `256` MiB are split into `256` MiB parts), the workspace `.git` (`W≈B`), instructions objects `I`, and the working tree `T`. History from a repository's remote is not in `B` and is fetched again, so add its size `R` to every stage in the table below when you size the disk. In a session that attached repositories along the way, `R` is the history of all its repositories together.
-- **Checkpoint limit and disk size**: the default `10` GiB of `checkpoint_workspace_limit_bytes` is larger than the default session disk (`4096` MiB). So on a default installation the disk fills first and writes fail with `ENOSPC`, and raising this setting alone changes nothing; grow the disk too (`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`). With `U` over the disk less `2B + T + 256` MiB, a checkpoint saves but has no room to restore. A value an owner changes applies to a session whose saves were refused from its next save.
-
-| Stage | Concurrent usage | Peak |
-| --- | --- | --- |
-| Download | `B`, `U` | `256` MiB + `U` |
-| Staging / workspace fetch | Staged repo (`≈B`), `B` or `W`, `U` | `≈512` MiB + `U` |
-| Untracked write | `W`, `I`, `T`, `U` + active part | `2B + T + U + 256` MiB |
-| Post-checkout | `W`, `I`, `T`, `U` | `2B + T + U` |
-| Fresh fetch (reuse without checkpoint) | Existing `W, I, T, U` + bare mirror `M` + `Δ` | Session usage + `M + Δ` |
-
-- **When volumes are reclaimed**: `stopped` sessions (from `sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (from `sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) after `86400`s (`24`h) by default. An open session whose worker left, once the session rule "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. A session closed by task rules without a recovery decision keeps its volume until `sessions.workspace_retained_until` (`14`d).
-- **What is skipped**: volumes younger than the session rule "Never clear a workspace younger than" (default `3600`s) and mounted ones (`409`). The scheduler lists volumes first, then queries the database.
-- **Reusing the workspace left behind**: a session that starts again before reclamation uses the volume as it is if it still matches the last checkpoint, so files git ignores (`node_modules`, build caches) stay. The volume's lifetime and size do not change. It is emptied and rebuilt from the checkpoint in these cases:
-  - the worker did not leave cleanly or could not finish the check, or the content or worker image changed
-  - a person paused or ended the session, after an emergency stop or a recovery decision, or the session has Docker
-  - an additional repository cannot be fetched again, or the previous worker started on the volume left behind without restoring a checkpoint
-  - the session was given a [warm seat](/run-server/self-hosting/capacity#데운-자리선택), or first starts on its own volume again after one
-- **Resume during reclamation**: the scheduler first records a claim (`workspace_reclaim_id`) in the database; a resume or parked answer arriving meanwhile gets `503 BACKEND_UNAVAILABLE` (`retryable: true`).
-- **After changing the size**: when a volume's byte-size label differs from the new setting, `WorkspaceQuotaError` blocks the replacement and the running worker stays ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+Symbolic links, `.git`, and files whose names are not UTF-8 are not included.
 
 ## Shared object-store protection [#공통-object-store-보호]
 
-The default `locked` protection mode requires versioning, Object Lock, and SSE-S3 (`AES256`), placing legal holds on checkpoint object versions with no default retention or expiration lifecycle. For AWS bucket creation and minimal IAM see [Prepare storage](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비); for backup and verification see [Backup and restore](/run-server/self-hosting/backup-and-restore).
+The default protection mode is `locked`. Turn on versioning, Object Lock, and SSE-S3 (`AES256`) on the bucket, and set no default retention or expiration lifecycle. How to create it and the least privileges are in [Prepare storage](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비); backups are in [Backup and restore](/run-server/self-hosting/backup-and-restore).
 
 ## Per-data retention [#데이터별-보존]
 
-No delete API can be called with an API key. Content is deleted in two ways: with [Unused session cleanup](#안-쓰는-세션-정리) on, unused sessions lose their content and keep skeleton rows; and an owner can [delete a hidden conversation](/hidden-conversations) in the console, which the table calls conversation deletion.
+Most data is never deleted by itself. Content is deleted in two ways: you turn on [Unused session cleanup](#안-쓰는-세션-정리), or an owner [deletes a hidden conversation](/hidden-conversations) in the console. The table calls the second one conversation deletion. No delete API can be called with an API key.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
@@ -106,114 +90,96 @@ No delete API can be called with an API key. Content is deleted in two ways: wit
 | Authorization decisions, tool call audits, outbound access (addresses reached, addresses blocked, requests sent through a registered connection) | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
 | Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
-| Package security state (`package_allowances`, `package_alerts`, `repository_lockfiles`, `repository_vulnerable_packages`, `repository_dependabot_alerts`, `package_update_sessions`, `session_package_notices`) | PostgreSQL | Allowed versions, and versions found to be malicious after they were installed, indefinitely. The versions in each repository's default-branch lockfile, the vulnerable ones among them, and the packages its Dependabot alerts name, only as last read. For each session, the update it took on (the repository's id, when it started, and how the pull request's checks stand) indefinitely, and the versions its agent was told of for as long as the session | The rows of the versions an agent was told of go when unused sessions are cleaned up or a conversation is deleted. The rows of the updates stay | None |
+| Package security state (`package_allowances`, `package_alerts`, `package_update_sessions`, `session_package_notices`, and each repository's lockfile, vulnerabilities, and Dependabot alerts) | PostgreSQL | Allowed versions, versions later found malicious, and updates a session took on, indefinitely. A repository's state only as last read | Only the versions an agent was told of, at unused session cleanup and conversation deletion | None |
 | [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Session rule "Keep a copy of the audit log in file storage" |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
-| Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
-| Slack install state | PostgreSQL | `600`s | On use or reissue | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
-| Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
-| Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal | None |
-| Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | Conversation deletion | None |
+| Conversation inputs, engagement records, and turns (`conversation_inputs`, `conversation_engagements`, `conversation_turns`) | PostgreSQL | Indefinite | Conversation deletion | None |
 | Work handed to another agent and what the two wrote (`agent_handoffs`, `handoff_messages`) | PostgreSQL | Indefinite | Unused session cleanup purge and conversation deletion, the text only | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, conversation deletion | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
 | The agent's own work it looked up (`agent_work_reads`, only the ids of the work and its channels, whether its words were given, and whether it is of a package update) | PostgreSQL | Indefinite | Conversation deletion | None |
 | What Werft told a session's agent it blocked (`told_errors`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
-| Conversation thread engine ledger (`conversation_topic_sessions`) | PostgreSQL | `10`m after the thread's last turn. Holds the ids of the turn and the runtime, the places of the messages read, the session ids and creation times of the tasks it could not read, and when its first turn was handed out, never any text | Reconciler, conversation deletion | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
 | Locations of the notices of deleted sessions still to be deleted or changed in Slack, with the fixed words to put there (`slack_post_removals`, no session content) | PostgreSQL | Until deleted or changed, at most `30` days | slack role | None |
 | Hidden conversations and requests to hide (`hidden_conversations`, `hidden_sessions`, `conversation_hide_requests`; no content) | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
-| Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
-| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an owner's `admin_deleted` mark is kept until Slack reports the delete). When a message that calls the agent, or one in a DM that is on, is edited before Werft is done with it, the edited text is kept encrypted and removed once no agent has the message waiting or `15`m pass | Reconciler | None |
+| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced). When a message is edited before it is handled, the edited text is kept encrypted for at most `15`m | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Delete unused sessions" |
 | Records of deletions (ids, revision numbers, Slack message locations, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
-| Records of deletions not yet written to the bucket (`pending_deletion_records`) | PostgreSQL | Until written to the bucket | API, reconciler | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | On Docker, `50` MB × `5` files for each Compose service and session container (no limit on the trial LocalStack) | Rotation; a session container's logs are deleted with it | `x-logging` for Compose services, fixed for session containers, node driver on Kubernetes |
-| Unsettled provider usage reservations | PostgreSQL | Until settled (`7`d released unbilled; open kept) | API, reconciler | None |
 
-- **What a model call records**: one row per try, with the model company request ID and message ID the provider returned (no message ID when it answered with an error). A session's call adds its turn attempt ID and turn number, a conversation's call its conversation ID. A call that got an answer has the same token counts as its usage record (input, output, cache writes, cache reads). The prompt, answer, and error text are not stored. Both times start when the proxy begins to send the request and end at the response headers and at the end of the response.
-- **Content and masking**: prompts, replies, and tool input and output stay in `turns.message`, session events, transcripts, and archived events. Events and logs follow [masking rules](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림), but `turns.message` and transcripts keep the raw text.
-- **Conversation records and buffer**: when a Slack message is deleted or an agent stops listening to a channel, buffered rows are deleted at once (`werft_conversation_overheard_unlistened_dropped_total`). Old lines of a channel summary over `4,608` bytes are folded every `10` minutes.
-- **Unsettled usage reservations**: they keep counting against the session budget, and the reconciler warns when the lease expires. For traces see [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).
+- **`turns.message` and transcripts are the raw text, not masked.** Prompts, answers, and tool input and output are in them as they are. Events and logs have [masking rules](/run-server/self-hosting/observability#masking).
+- **Model call records hold no prompt, answer, or error text.** They hold only the model company's request ID and message ID, the ID of the session or conversation, token counts, and timings.
+- A model call whose usage was never reported counts as having spent the reserved amount, or an estimate from the request size. If the real usage arrives later, it is corrected. Nobody has to do anything.
 
+<a id="끝을-모르는-예산-예약" />
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
-With `session_cleanup_after_days` on (default `0` off, `30`–`3650` days), the reconciler warns in the thread and console `7` days before expiry and hides the session on expiry. After a `7`-day window to restore it, open sessions are closed and the purge job deletes them for good. Sessions whose thread had activity after the notice, or that are waiting or running, are skipped. While a wait the agent set is unfinished, or the thread has a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come, the session is neither warned about nor hidden.
+<Callout type="warn" title="Turning it on deletes the content of long-idle sessions for good">
+You can restore a session only for `7` days after it is hidden. Before you turn it on, upgrade every component to a release that has this setting.
+</Callout>
 
-- **What is purged**: session events, checkpoint rows and objects (`sessions/<id>/`), archived events (`session-archive/`), push records, and `slack_outbox`. Session and turn rows keep a skeleton. Receipts, tool calls, usage, PRs, conversation records, and memory remain, and a `purge_inactive_session` receipt is recorded.
-- **Notices in Slack**: When a session's content is deleted, the notices of Werft's it left in Slack that ask for something or read as work under way (a card that waits for an answer, a line that says it waits) are deleted there. A notice that something stopped, ended or failed, a notice that a setting of the channel or thread changed, and the card of a request that was settled stay with one line that says what came of it: the session's content, such as a command, a file name or the task's title, goes, and so do buttons and links. A notice that no such line fits is deleted, and so is one Slack does not allow to change. The agent's answers and people's messages stay as they are. If Slack does not take a request, only the message's location and the fixed words are kept and it is tried again for up to `30` days; deleting the session does not wait for it.
-- **Schedule**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs it once a day (midnight UTC). Keep it clear of [backups](/run-server/self-hosting/backup-and-restore#kubernetes-설치). To run it by hand:
+The primary owner sets `session_cleanup_after_days`. The default is `0` (off), and you can choose `30`–`3650` days.
+
+1. `7` days before expiry, Werft tells the thread and the console.
+2. On expiry it hides the session. You can restore it for `7` days.
+3. After that it closes the session, and a daily job deletes the content.
+
+A session whose thread had activity after the notice, or that is waiting or running, is left out. A session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come is neither told nor hidden.
+
+| Deleted | Kept |
+| --- | --- |
+| Session events and archived events | The skeleton of sessions and turns |
+| Checkpoints and the files in them | Receipts, tool calls, usage, PRs |
+| Push records, Slack send records | Conversation records, memory |
+| Werft's notices in Slack that wait for an answer or for work | The agent's answers and people's messages, and notices cut down to their result |
+
+- Helm runs it on `sessionPurge.schedule` (default `0 6 * * *`), and Compose `maintenance` once a day. Keep it clear of [backups](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+- Before deleting, it writes a [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) to the bucket. While the object store is down, deletion waits too.
+- If the cleanup has not run for more than a day, it starts over from the notice. If settings cannot be read, it deletes nothing.
+
+To run it now:
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 ```
 
-Before deleting content, the purge job writes a [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). If it cannot, the remaining sessions wait for the next run, so content stays longer while the object store is down. If cleanup has not run for more than a day, notified or hidden sessions show again and start over from the notice. If settings cannot be read, the reconciler skips and the purge job exits `1` without deleting anything.
-
-Upgrade all components to a release with this setting before turning it on.
-
-## Budget reservations of unknown end [#끝을-모르는-예산-예약]
-
-When no usage report comes within a call's `5`-minute lease, what it spent is unknown and the reserved amount is held (`unknown_at`). The reconciler counts it as spent at the times below; nobody has to do anything.
-
-| Call | When | Counted as spent |
-| --- | --- | --- |
-| A call of a cancelled or failed turn | `1` hour after the call started | The reserved amount |
-| A judgment or summary call with no turn | `1` hour after the call started | An estimate from the request size (a quarter of the bytes sent as input tokens, output `0`) |
-| Every other call | A day after its end became unknown | The reserved amount |
-
-- The amount is added to the budget and to the usage screen alike, with audit receipt `resolve_unknown_budget`.
-- If the real usage arrives later, the amount is corrected to it. The difference is applied once, to the budget of the month the call was made in, with audit receipt `adjust_unknown_budget`.
-
 ## Session event archive [#세션-이벤트-보관]
 
-A weekly job moves the events of long-idle sessions to `session-archive/<session id>/` in the checkpoint bucket, in `locked` protection mode only. The session rule "Move history of sessions idle for" controls it (default `180`d, `0` off or `30`–`3650`d, dry run `true` by default).
+The session rule **Move history of sessions idle for** (default `180` days) moves the events of long-idle sessions to `session-archive/` in the checkpoint bucket. It runs only in the `locked` protection mode. **At first it only counts.** To really move them, change **What the move job does**.
 
-- Sessions with a running turn or a waiting approval or question are skipped. A JSONL.gz object is written every `1000` events or `8` MiB, and DB rows are deleted only after the legal hold and the comparison.
-- Compose `maintenance` runs it weekly (`604800`s) and Helm on `sessionArchive.schedule` (default `0 5 * * 0`). By hand: `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`.
-- To restore, first raise the idle period so it is not archived again, then run `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`. The objects are the only copy of those events, so [back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치) the bucket with the database.
+<Callout type="warn" title="The moved files are the only copy">
+[Back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치) the bucket together with the database.
+</Callout>
+
+- Compose runs it once a week, and Helm on `sessionArchive.schedule` (default `0 5 * * 0`). To run it now, use `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`.
+- To move events back, first raise the idle period, then run `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`.
 
 ## Model call archive [#모델-호출-보관]
 
-The same job then moves old model calls (`model_calls`) to `model-call-archive/<workspace id>/<day>/` in the checkpoint bucket. It follows the [session event archive](#세션-이벤트-보관) settings and schedule and has no switch of its own. A dry run only logs the days and call counts.
+The same job also moves old model calls (`model_calls`) to `model-call-archive/`. It follows the settings and schedule of the [session event archive](#세션-이벤트-보관). The latest `30` days and calls whose cost is not settled stay.
 
-- **What moves**: calls of days (UTC) that ended longer ago than the set number of days. The latest `30` days and calls whose cost is not settled stay.
-- **How it moves**: a workspace's day is uploaded in files of up to `5000` calls, put under legal hold, and read back and checked before its rows are deleted. If the job stops midway, the next run continues.
-- **Screens and API**: summary, list, details, and CSV answer as before, to the same people. A summary of a period with moved days covers at most 24 hours at a time. One api works on three requests for moved calls at a time, so several people may wait longer, but other screens do not slow down. When the bucket cannot be read, the answer is an error, never `0` or an empty list.
-- **When it does not move**: before each day the job looks at the database connections. If no api that reads moved calls is connected, or any connection might not be able to, it stops there and logs the reason in the warning `Model call archive stopped; the next pass goes on`. Connections are told apart by [`application_name`](/run-server/self-hosting/reference/database#연결마다-거는-세션-설정).
-- **If it keeps stopping**: find the connections named in the reason. Shut down servers on an earlier release. If a monitoring tool or `psql` uses the same database user as Werft, give it its own. Behind a transaction-mode pooler the connections cannot be checked, so nothing is moved.
-- **Moving back**: no command puts calls back into the database. The files are the only copy, so back up the bucket with the database.
+- **No command moves them back into the database.** The moved files are the only copy, so back up the bucket together with the database.
+- Screens and the API look as before. A summary that includes moved days covers at most 24 hours at a time.
+- If the warning `Model call archive stopped; the next pass goes on` keeps coming, find the connections named in the reason. Shut down servers on an earlier release, and give monitoring tools and `psql` a database user of their own. Behind a transaction-mode pooler nothing is moved.
 
 ## Copy of the audit log [#감사-기록의-사본]
 
-With the session rule "Keep a copy of the audit log in file storage" on (off by default), the reconciler copies the audit rows of every workspace to `audit-log/` in the checkpoint bucket. Your SIEM reads those objects; Werft does not send to a SIEM. An installation with the object store off cannot turn it on.
+With the session rule **Keep a copy of the audit log in file storage** on (off by default), the audit rows of every workspace are copied to `audit-log/` in the checkpoint bucket. Your SIEM reads these files. Werft does not send to a SIEM.
 
-- **What is copied.** Rows of `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses` and `launch_plans`, including those from before it was on or while it was off. These tables hold no conversation text, and secret values are hidden. `receipts` rows go out as stored, minus the sign-in part and query of addresses.
-- **The rows stay in the database.** The database and its backups do not get smaller.
-- **Nothing is missed.** An object counts only after it is read back and compared; a failed one is sent again later, so a row may appear twice.
-- **Copies are locked.** In `locked` protection mode each object version gets a legal hold, which an operator releases before deleting it. Checkpoint GC and session purge do not touch `audit-log/`. Set no expiration lifecycle on it either.
-- **Status.** The session rules and audit log screens show when the last copy was made and how many rows have none yet. When it stops, they show why and since when, and the reconciler logs an error. If they say the export key is missing or differs, run the upgrade command once more with the same version. The installation makes that key; an operator never enters it.
-- **With LocalStack**, the copy is on the same server and is lost with it.
+- Rows from before you turned it on are copied too. They hold no conversation content, and secret values are hidden. The rows stay in the database.
+- In the `locked` protection mode the copies get a legal hold as well. To delete one, an operator releases the hold first.
+- When it stops, the session rules and audit log screens show why. If they say the export key is missing or differs, run the upgrade command once more with the same version.
+- With LocalStack the copy is on the same server and is lost with it.
 
-An object is gzipped JSON Lines, one row per line, with the key `audit-log/<workspace id>/<table>/<UTC date of the first row>/<time of the first row>-<first 16 characters of the sha256>.jsonl.gz`. Rows of no workspace use `_installation` as the id.
-
-| Field | Meaning |
-| --- | --- |
-| `table`, `id` | Which row of which table |
-| `version` | The row's version. A row that changes is copied again with a higher one |
-| `row` | The row's columns |
-| `counted` | On `authz_decisions` only: how many reads the row stands for and when the last one was, `null` for a row that stands for one |
-
-When you connect a SIEM:
-
-- **Limit its read access to `audit-log/`.** Read access to the whole bucket exposes checkpoints and full transcripts.
-- **Limit who can read it, too.** The copy also holds values the screen shows to the primary owner alone, such as how many memory files went when an agent was deleted. Restrict who can read the bucket to match.
+<Callout type="warn" title="Let the SIEM read only audit-log/">
+Read access to the whole bucket exposes checkpoints and full transcripts. The copy also holds values the screen shows to the primary owner alone, so restrict who can read it.
+</Callout>
 
 ```json
 {
@@ -234,21 +200,31 @@ When you connect a SIEM:
 }
 ```
 
-- **Filter object-created notifications** by the prefix `audit-log/`.
-- **Tell duplicates apart by `table` and `id`.** Among several lines of one row, the one with the highest `version` is current. `version` is a 64-bit integer; read it without losing precision.
+A file is gzipped JSON Lines, one row per line, and its name starts with `audit-log/<workspace id>/<table>/<UTC date of the first row>/`. Rows of no workspace have `_installation` in place of the id.
 
-After restoring the database from a backup, do [what a restore needs](/run-server/self-hosting/backup-and-restore#감사-기록의-사본) first.
+| Field | Meaning |
+| --- | --- |
+| `table`, `id` | Which row of which table |
+| `version` | The row's version. A row that changes is copied again with a higher one |
+| `row` | The row's columns |
+| `counted` | On `authz_decisions` only: how many reads the row stands for and when the last one was, `null` for a row that stands for one |
+
+The same row may come twice. Among lines with the same `table` and `id`, the one with the highest `version` is current. Read `version` as a 64-bit integer. After restoring the database from a backup, do [what a restore needs](/run-server/self-hosting/backup-and-restore#감사-기록의-사본) first.
 
 ## When a workspace volume is lost [#workspace-volume을-잃었을-때]
 
-A session continues from its checkpoint in object storage, not from its volume. Resuming one whose volume is gone makes an empty volume and restores the latest committed checkpoint (`checkpoint_revision`, `durability.last_checkpointed_turn_id`).
+When the session goes on, the last checkpoint is restored into an empty workspace. **The following is lost.**
 
-- **What is lost**: work after the last checkpoint, untracked files ignored by `.gitignore`/`.git/info/exclude` (build outputs, dependencies), untracked symbolic links, and state outside the working directory (tmpfs HOME). Keep files you need in unignored paths such as `out/`.
-- **Notice of missing paths**: ignored paths left out (`ignored.json`, up to `20` names plus a count) are reported to the thread, the console, and the agent's next input (not `AGENTS.md` or `CLAUDE.md`).
+- Work done after the last checkpoint
+- Files git ignores (build outputs, dependencies)
+- Symbolic links not added to git
+- Files outside the work folder
+
+Keep files you need where git does not ignore them, such as `out/`. The names of the missing files are given to the thread, the console, and the agent's next input.
 
 ## Copying files from a closed session's workspace [#닫힌-세션의-workspace에서-파일-꺼내기]
 
-A session closed by task rules without a recovery decision cannot be reopened, but its volume stays until `workspace_retained_until` (`14` days). Copy what you need read-only before then.
+A session that task rules closed without a recovery decision cannot be opened again. **Its workspace is reclaimed after `14` days, so copy the files out before then.** Once the container or Pod that copies them is gone, it may be reclaimed at once. If a reclaim once failed while the session was paused, it may go earlier, so do it soon.
 
 Compose:
 
@@ -282,4 +258,7 @@ kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
 
-A closed session has no worker, so even a `ReadWriteOnce` PVC mounts right away. Reclamation waits while the copy container or Pod is attached and runs once it is gone. If a reclaim claim that failed during a pause is still there when auto-close overlaps it, the workspace may be reclaimed without being retained.
+## Next steps [#다음에-읽을-곳]
+
+- [Backup and restore](/run-server/self-hosting/backup-and-restore): back up the bucket together with the database
+- [What is kept where](/run-server/self-hosting/data-locations): see at a glance where data stays

@@ -54,7 +54,7 @@ export function ManagingTeamRow({
             className="text-control text-muted-foreground [overflow-wrap:anywhere]"
           >
             <RouterLink
-              to="/members/teams/$teamId"
+              to="/teams/$teamId"
               params={{ teamId: agent.managing_team_id }}
             >
               {agent.managing_team_name}

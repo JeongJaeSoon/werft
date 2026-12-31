@@ -263,7 +263,7 @@ describe("exporting the settings", () => {
     const reads = () =>
       api.calls.filter(({ path }) => path.endsWith("/settings/export")).length;
     const holds = await screen.findByRole("list", {
-      name: "파일에 들어가는 것",
+      name: "포함 항목",
     });
     await within(holds).findByText("모델 연결 1개");
     within(holds).getByText("저장소 0개");
@@ -271,7 +271,7 @@ describe("exporting the settings", () => {
     // not see is not in the file, so it is not counted either.
     within(holds).getByText("그 밖의 설정 2개");
     expect(within(holds).queryByText(/^API 연결 \d/)).toBeNull();
-    const stays = screen.getByRole("list", { name: "들어가지 않는 것" });
+    const stays = screen.getByRole("list", { name: "제외 항목" });
     within(stays).getByText("등록한 키, 토큰, 로그인 정보");
     expect(
       within(stays)
@@ -280,7 +280,7 @@ describe("exporting the settings", () => {
         )
         .closest("details"),
     ).toBeNull();
-    within(stays).getByText("MCP 서버 주소의 ? 뒤");
+    within(stays).getByText("MCP 서버 주소의 쿼리");
 
     expect(reads()).toBe(0);
     const user = await setupUser();
@@ -362,9 +362,9 @@ describe("[보안] importing a settings file", () => {
       routes(() => answered(plan(), "dry_run")),
     );
     await choose(fileOf(DOCUMENT));
-    const entries = await screen.findByRole("table", { name: "더하는 것" });
+    const entries = await screen.findByRole("table", { name: "추가되는 항목" });
     // Each table's title counts its own rows; the sentence counts them all.
-    for (const name of ["더하는 것", "그 밖의 설정"]) {
+    for (const name of ["추가되는 항목", "그 밖의 설정"]) {
       const rows = within(screen.getByRole("table", { name })).getAllByRole(
         "row",
       );
@@ -389,10 +389,10 @@ describe("[보안] importing a settings file", () => {
     within(line(entries, "wiki")).getByText("로그인 필요");
     const settings = screen.getByRole("table", { name: "그 밖의 설정" });
     const allowed = line(settings, "허용 주소");
-    within(allowed).getByText("바깥 접속을 넓힘");
+    within(allowed).getByText("외부 사이트 접속을 넓힘");
     within(allowed).getByText(/^registry\.npmjs\.org:443/);
     const search = line(settings, "웹 검색(WebSearch)");
-    within(search).getByText("바깥 접속을 넓힘");
+    within(search).getByText("외부 사이트 접속을 넓힘");
     within(search).getByText("켜짐");
     within(search).getByText("기본값: 꺼짐");
     screen.getByText(/gateway 연결의 claude-sonnet-5-5 사용은 비용이 \$0/);
@@ -405,7 +405,7 @@ describe("[보안] importing a settings file", () => {
     );
     await choose(fileOf(DOCUMENT));
     await screen.findByText("2개를 빼고 7개를 더합니다.");
-    const left = screen.getByRole("table", { name: "빼는 것" });
+    const left = screen.getByRole("table", { name: "제거되는 항목" });
     within(line(left, "docs")).getByText(
       "이 설치의 것과 다름: 주소, 기본 브랜치",
     );
@@ -417,7 +417,7 @@ describe("[보안] importing a settings file", () => {
     within(retention).getByText("파일: 365일 · 지금: 90일");
     screen.getByRole("button", { name: "7개만 가져오기" });
     // What is here already is apart from both.
-    const kept = screen.getByText("이미 있어서 그대로 두는 것 1개");
+    const kept = screen.getByText("유지되는 항목 1개");
     expect(kept.closest("details")?.open).toBe(false);
     within(kept.closest("details") as HTMLElement).getByText("꺼져 있음");
     expect(within(left).queryByText("old-gateway")).toBeNull();
@@ -461,7 +461,7 @@ describe("[보안] importing a settings file", () => {
         ),
       );
       await choose(fileOf(DOCUMENT));
-      const left = await screen.findByRole("table", { name: "빼는 것" });
+      const left = await screen.findByRole("table", { name: "제거되는 항목" });
       within(left).getByText(says);
     },
   );
@@ -488,10 +488,9 @@ describe("[보안] importing a settings file", () => {
     );
     await choose(fileOf(DOCUMENT));
     await screen.findByText(/모두 이 설치에 이미 있습니다/);
-    expect(
-      screen.getByText("이미 있어서 그대로 두는 것 1개").closest("details")
-        ?.open,
-    ).toBe(true);
+    expect(screen.getByText("유지되는 항목 1개").closest("details")?.open).toBe(
+      true,
+    );
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "0개 가져오기" })
         .disabled,
@@ -544,7 +543,7 @@ describe("[보안] importing a settings file", () => {
     await screen.findByText(/^파일을 살펴보는 중입니다/);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "취소" }));
-    await screen.findByRole("button", { name: "파일 고르기" });
+    await screen.findByRole("button", { name: "파일 선택" });
     answer(answered(plan(), "dry_run"));
     await Bun.sleep(20);
     expect(screen.queryByText(/충돌이 없습니다/)).toBeNull();
@@ -675,7 +674,7 @@ describe("after an import", () => {
   test("each entry without its key is listed with the way to enter it", async () => {
     await imported();
     const todo = (
-      await screen.findByRole("heading", { name: "할 일이 남은 것" })
+      await screen.findByRole("heading", { name: "추가 설정 필요" })
     ).closest("section") as HTMLElement;
     expect(
       within(todo)
@@ -693,20 +692,18 @@ describe("after an import", () => {
     within(todo).getByText(API_OF_HELPDESK);
     // A private key file ends the same in every installation.
     expect(within(todo).queryByText(/••••----/)).toBeNull();
-    const ready = screen.getByRole("table", { name: "바로 쓸 수 있는 것" });
+    const ready = screen.getByRole("table", { name: "바로 사용 가능" });
     within(ready).getByText("웹 검색(WebSearch)");
     // What was here before the import is not here now.
     within(ready).getByText("켜짐");
     expect(within(ready).queryByText("gateway")).toBeNull();
-    within(screen.getByRole("table", { name: "가져오지 않은 것" })).getByText(
+    within(screen.getByRole("table", { name: "가져오지 않은 항목" })).getByText(
       "docs",
     );
-    const parts = screen
-      .getAllByRole("link")
-      .map((link) => link.getAttribute("href") ?? "")
-      .filter((href) => href.startsWith("#settings-transfer-"));
-    expect(parts).toHaveLength(3);
-    for (const href of parts) expect(document.querySelector(href)).toBeTruthy();
+    // Three sections are too few for a list of them.
+    expect(screen.queryByRole("navigation", { name: "목차" }) === null).toBe(
+      true,
+    );
   });
 
   test("a repository's private key goes in from its file, and the row goes", async () => {
@@ -740,7 +737,7 @@ describe("after an import", () => {
     ).toEqual({ value: pem });
     // The keyboard is not left on a button that went.
     await waitFor(() =>
-      expect(document.activeElement?.textContent).toBe("할 일이 남은 것"),
+      expect(document.activeElement?.textContent).toBe("추가 설정 필요"),
     );
   });
 
@@ -813,7 +810,7 @@ describe("after an import", () => {
         [TODO]: () => json(200, todoOf(ADD)),
       }),
     );
-    await screen.findByRole("heading", { name: "할 일이 남은 것" });
+    await screen.findByRole("heading", { name: "추가 설정 필요" });
     screen.getByRole("link", { name: "gateway 키 넣으러 가기" });
     expect(screen.queryByText(/••••/)).toBeNull();
     screen.getByRole("button", { name: "설정 파일 받기" });

@@ -554,7 +554,7 @@ export function InstallationNotices() {
         >
           {t("shell.teamManagersMade")}{" "}
           <Link asChild underline="always">
-            <RouterLink to="/members/teams">
+            <RouterLink to="/teams">
               {t("shell.teamManagersMade.open")}
             </RouterLink>
           </Link>

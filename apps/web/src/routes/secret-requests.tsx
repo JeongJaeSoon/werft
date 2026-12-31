@@ -281,7 +281,7 @@ function Lines({
 }) {
   const { t, locale } = useI18n();
   return (
-    <TableContainer label={title} framed>
+    <TableContainer label={title}>
       <Table aria-label={title} stackOnPhone>
         <TableHeader>
           <TableRow>

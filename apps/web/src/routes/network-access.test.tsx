@@ -88,13 +88,7 @@ describe("허용 주소 화면", () => {
       within(await list())
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual([
-      "주소",
-      "누구에게",
-      "허용하는 요청",
-      "추가한 사람·날짜",
-      "동작",
-    ]);
+    ).toEqual(["주소", "적용 대상", "허용 메서드", "추가한 사람·날짜", "동작"]);
     // The usual port goes unsaid; another is part of the address.
     expect(rows[0]?.querySelector("code")?.textContent).toBe("api.example.com");
     expect(rows[0]?.textContent).toContain("워크스페이스 전체");
@@ -447,7 +441,7 @@ describe("허용 주소 화면", () => {
         json(201, destination({ agent_id: AGENT, port: 8443 })),
     });
     const { user, dialog } = await openForm();
-    const scope = within(dialog).getByLabelText("적용 범위");
+    const scope = within(dialog).getByLabelText("적용 대상");
     await within(scope).findByRole("option", { name: "backend-fixer" });
     await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
     const port = within(dialog).getByLabelText("포트");

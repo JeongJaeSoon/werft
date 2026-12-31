@@ -62,7 +62,6 @@ export const SECTION = {
 } as const;
 /** The page's sections, in the side list's words. */
 export const SECTION_LABEL = {
-  slack: "agent.section.status",
   mode: "agentSlack.conversation",
   channels: "slack.channels",
   search: "agentChannelSearch.title",

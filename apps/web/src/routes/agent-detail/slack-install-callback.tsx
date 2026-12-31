@@ -197,7 +197,7 @@ export function SlackInstallCallback() {
               asChild
               variant={returnTo === "approvals" ? "default" : "outline"}
             >
-              <Link to={SLACK_APPROVALS_PATH}>{t("slackApprovals.nav")}</Link>
+              <Link to={SLACK_APPROVALS_PATH}>{t("menu.slackApprovals")}</Link>
             </Button>
           ) : null}
           <Button asChild variant="outline">

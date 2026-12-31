@@ -204,7 +204,7 @@ describe("one's own memory beside the conversation", () => {
     );
     const { user, panel } = await memoryTab();
     const waiting = await panel.findByRole("region", {
-      name: "폴더를 정할 기억",
+      name: "미분류 기억",
     });
     expect(waiting.textContent).toContain("옮기기 전에도 나만 볼 수 있습니다.");
     expect(waiting.textContent).not.toContain("오너");

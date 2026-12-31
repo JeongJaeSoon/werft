@@ -1,78 +1,105 @@
 ---
 title: "Connect GitHub"
-description: Connect a GitHub App, and set the workspace's capability limits, each agent's repositories and skill repositories
+description: "Connect a GitHub App, choose the features and repositories agents may use, and protect your branches."
 ---
 
-Workspace owners connect a GitHub App, set repository and capability limits, and turn repositories on for agents. How agents push and open pull requests is in [Hand over code work and push](/integrations/github-work).
-
-Werft never gives repository credentials to workers. Workers clone through the API egress proxy. The API (control-host) takes each `git push`, checks it and sends it to GitHub, and it performs pull request operations directly.
+An owner connects the App and sets the limits for the whole workspace, and then the repositories each agent may use are turned on. Pushes ask nobody for approval, so [protect the default branch](#default-branch-protection) first. Repository credentials are never given to the worker the agent runs in.
 
 ## Connect a GitHub App and workspace settings
 
-Workspace owners manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**. Only workspace owners can open this page.
+An owner does this under **Workspace settings > Connections > GitHub**.
 
-1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
-2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
-3. **Set capability ceilings**: Toggle switches under **Capabilities agents can use**. Changes save immediately; if an App lacks a required permission, **Add permissions on GitHub** appears on that row.
+1. Create a new App with **Create a GitHub App**, or connect an existing App with its App ID and private key (PEM). Creating one requires `CONSOLE_ORIGIN` on the server ([single-server installation](/run-server/self-hosting/single-server)).
+2. Install the App on an organization or a personal account with **Add organization**. For an existing App, set its **Setup URL** in GitHub's App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
+3. Set the workspace's limits under **Features agents may use**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
 
-The **Repositories agents use** table lists the agents that use each repository and when it was last used. Only agents you can see are named and counted. To change a repository's default branch or the App that handles it, open **Manage repositories**.
-
-Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https://werft.internal.example`) on the server ([single-server installation](/run-server/self-hosting/single-server)). If GitHub prompts for passkey verification (sudo mode) and lands on an empty form, complete verification and return to the console to click **Create on GitHub** again.
+If GitHub asks for a passkey and you land on an empty form, finish the check and click **Create on GitHub** in the console again.
 
 | Switch | Default | Required App permissions |
 | --- | --- | --- |
 | Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` (and `issues: read` to read issues) |
-| **Edit workflow files and view CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
-| **Run workflows directly (dispatch, rerun, cancel)** | Off | `actions: write` |
+| **Edit workflow files and see CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
+| **Run workflows directly (run, rerun, cancel)** | Off | `actions: write` |
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge PRs** | Off | Author App: `contents: write`, `pull_requests: read` |
 
-**Reading Dependabot alerts** has no switch. It is on when the author App has `vulnerability_alerts: read`, which GitHub's pages call **Dependabot alerts**. Werft uses it only to show what Dependabot found on the [package security](#dependabot-alerts) screen, and everything else works without it.
+A feature works only when it is on for both the workspace and the agent. An agent manager or an owner turns it on for the agent on its **GitHub** page. Turning one off refuses it from the next call.
 
-A capability works only when it is on in two places. An owner turns it on or off for the whole workspace in **App integrations > GitHub**, and an agent manager or a manager for each agent on the agent's **GitHub** page. One that is off for the workspace cannot be turned on on the agent's GitHub page, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
-
-An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
-
-In a [turn that goes on by itself](/autonomy/waiting-and-handoffs#opened-reviews), it merges nothing even with **Merge PRs** on, and cannot push the commits of an open pull request into the branch that pull request merges into. To have it merged, a person asks in a message in that conversation. An answer picked with a button under the agent's question does not ask for a merge.
+With **Merge PRs** on, the agent merges only pull requests a person asked for in writing in that conversation, including ones someone else opened. It never bypasses GitHub's rulesets, and does not merge a pull request that changes the settings files of the [secret check](/integrations/github-work#secret-check).
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
-### Dependabot alerts [#dependabot-alerts]
-
-The server reads Dependabot alerts and merges them into the [updates listed under package security](/run-server/self-hosting/explanation/isolation#vulnerable-packages). An App created from the console asks for this permission. Add it to an App you already use as follows.
-
-1. In the author App's GitHub settings, set **Permissions & events → Repository permissions → Dependabot alerts** to `Read-only` and save. **Add it on GitHub** on the package security screen opens this page.
-2. An owner of each organization or account where the App is installed approves the new permission on GitHub. Until then, the package security screen says it is waiting for approval.
-3. In the repository's **Settings → Advanced Security**, check that Dependabot alerts are on. A repository where they are off has no alerts to read.
-
-The permission only reads. Werft never dismisses or changes an alert.
-
 ### Default branch protection [#default-branch-protection]
 
-**GitHub's rules decide which branches can be pushed to.** Werft stops no push by the name of its branch. In a repository without rules, an agent can push straight to the default branch, make tags, delete branches and force-push. Put the branches you want to protect (the default branch, `release/*` and so on) and your tags in GitHub rulesets. Werft neither checks whether rules are on nor turns them on for you.
+<Callout type="warn" title="Without rules, an agent can push straight to the default branch and force-push">
+  Werft stops no push by the name of its branch, and neither checks whether rules are on nor turns them on for you. Making tags and deleting branches is up to GitHub's rules too.
+</Callout>
 
 1. Open repository **Settings → Rules → Rulesets → New branch ruleset** and target `Include default branch`. Add the other branches to protect.
 2. Enable **Restrict deletions**, **Block force pushes** and **Require a pull request before merging**. Enable **Restrict updates** too if nobody may change the branch directly.
 3. To protect tags, enable the same rules in a **New tag ruleset**.
 4. Do not add the Werft GitHub App to the **Bypass list**.
 
-To protect deployments, turn on GitHub's branch rules and environment rules. A workflow that starts by itself on a push is run by GitHub, whatever Werft's **Run workflows directly** switch says. To skip CI on pushes to some branches, add their names to `on.push.branches-ignore` in your workflow.
+To protect deployments, turn on GitHub's environment rules too. A workflow that starts by itself on a push is run by GitHub, whatever the **Run workflows directly** switch says.
 
-### When token issuance fails
+## Turn repositories on for an agent [#agent-repositories]
 
-If installation token issuance fails for clone, push, or PR, the repository route returns `503` and session attention becomes `STARTUP_FAILED`. Check `status` on the `GitHub request failed` line in API logs.
+An agent manager turns on the repositories to use on the agent's **GitHub** page. Changes save at once. To stop pushes, turn the repository's switch off or use GitHub's rules. An agent whose pushes were blocked earlier shows a notice with **Unblock**. Once unblocked, it cannot be blocked again on this page.
 
-| `status` | What to check |
+<Callout title="An agent also reads these repositories before it writes a proposal">
+  When it proposes first in an internal channel, it looks at files, pull requests and CI results, read only and in private repositories too. It does not read paths that look like env files, keys or certificates. The server keeps only where it read, shown in the agent's **Conversation log**. To stop it, turn the repository's switch off.
+</Callout>
+
+## Member GitHub accounts [#member-accounts]
+
+To have members named as co-authors of commits they asked for, an owner selects the authoring App under **Workspace settings > Connections > GitHub → Member GitHub accounts** and registers the Callback URL and the client secret. How members link is in [Your account and connections](/my-account#github).
+
+## Skill repositories
+
+An owner imports skills from `github.com` repositories. A private repository needs the authoring App installed on it. How to approve skills and give them to agents is in [Skills](/agents/skills).
+
+1. Under **Workspace settings > Basics > Skills > Repositories**, click **Add repository** and enter `owner/name` and a branch or tag. Left empty, the default branch is read.
+2. Turn on the skills to use. They are checked and wait for approval.
+
+New versions are checked about once a day, or at once with **Check now**. When a repository leaves the App (`access_lost`), only versions already approved stay in use. When an App is later installed on a repository added as public (`access_changed`), click **Read with the App installation**.
+
+## Get GitHub events right away [#follow-events]
+
+Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create a GitHub App** already has the permissions and events.
+
+1. An owner saves the API's `https` address that GitHub can reach under **Workspace settings > Connections > GitHub → Address that receives GitHub events**.
+2. If an App's row shows **Add on GitHub**, open **Permissions & events** in the App's settings on GitHub. Set **Issues** and **Checks** to **Read and write**, and turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite** and **Push**.
+3. The owner of each organization or account where the App is installed accepts the permission request on GitHub.
+
+For an App connected with its App ID and key, enter the URL (`<saved-origin>/v1/github/webhook`) and a secret in GitHub's webhook settings, and register the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner's login session. Failures of an external CI that uses only commit statuses, not Checks, are not noticed.
+
+### Check that events arrive [#webhook-deliveries]
+
+Below **Address that receives GitHub events**, the console shows whether events arrive for each App.
+
+| State | Meaning |
 | --- | --- |
-| `401` | Whether the App ID and private key match |
-| `404` | Whether the target repository is included in that App installation |
-| `422` | Repository name format |
+| **Nothing received** | No event arrived in the last 7 days. On GitHub, check that the App's webhook is active and has the right URL |
+| **Receiving** | The last event was handled |
+| **Failing** | The last event was not handled, or a request with a wrong signature came after it. Fix the reason shown, then redeliver the event from Advanced in the App's settings on GitHub |
 
-Allow outbound traffic from both the API container and the egress proxy to `api.github.com:443` and `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
+If requests with a wrong signature keep growing, check that the App's webhook secret matches the one saved in Werft. Werft keeps only the time, event name, repository and result of each event, for 7 days. It never stores the body, the signature or the sender's IP address.
 
-### GitHub Enterprise Server
+## Dependabot alerts [#dependabot-alerts]
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Still to do** in **Settings > System > Export & import**.
+Give the author App read permission, and what Dependabot found shows on the [package security](/agents/web-reading#vulnerable-packages) screen. A newly created App already has it. Werft never dismisses or changes an alert.
+
+1. In the author App's GitHub settings, set **Permissions & events → Repository permissions → Dependabot alerts** to `Read-only` and save.
+2. An owner of each organization or account where the App is installed approves the new permission on GitHub.
+3. In the repository's **Settings → Advanced Security**, check that Dependabot alerts are on.
+
+## GitHub Enterprise Server
+
+Apps in the console handle `github.com` only. Add repositories on GitHub Enterprise Server like this.
+
+1. [Import](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기) a settings document written like the one below.
+2. An owner enters the RSA private key (PEM) under **Needs setup** in **Workspace settings > Basics > General > Export & import**.
+3. Open the way out to `<ghes-host>:443` from the API and the egress proxy. For a private address, also put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and restart it.
 
 ```json
 {
@@ -94,99 +121,30 @@ Console Apps target `github.com` only. For GHES repositories, import them in the
 }
 ```
 
-Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
+Changing `app_id`, `installation_id` or `api_base` stops the sessions that used the repository with `CATALOG_MISMATCH`. Review approvals and workflow runs are not available here.
 
-Inside a session, `git push` works as it does for `github.com`. Issues, pull requests and CI are read with `gh api --hostname <ghes-host>`. Review approvals and workflow runs are not available on GHES.
+## When token issuance fails
 
-## Turn repositories on for an agent [#agent-repositories]
+When a clone, push or pull request fails with `503` or `STARTUP_FAILED`, the operator checks `status` on the `GitHub request failed` line in the API logs.
 
-An agent manager turns on allowed repositories on the agent's **GitHub** page. Changes on this page save immediately. Turning on the first repository also saves the default push policy for attached repositories (`allow`). Pushes do not ask a person for approval, so to block them, turn the repository's switch off or use GitHub's repository rules. An agent whose pushes were blocked earlier shows a notice with the reason, or says that the reason is not known when no record tells it. Agent managers and owners have **Unblock** there; anyone else is told whom to ask. Once lifted, the block cannot be set again on this screen.
-
-How to give work to an agent with a repository on is in [Hand over code work and push](/integrations/github-work).
-
-## Repositories read before a proposal
-
-Before an agent proposes work from channel posts it noticed itself, it reads the repositories allowed on its **GitHub** page with a read-only token: the repository list, folders and files on the default branch, pull requests with their changed files and patches, and CI status with CI job logs (the failed job unless one is picked), to write the plan it proposes. There is no separate switch. Take a repository off the allowed list, or turn the agent's GitHub off, and the next read is refused.
-
-- Only the agent's own turns in an internal channel it is bound to read. A turn a person called, a DM, a routine, a channel shared with another organization or with a pending invitation to one, or a channel Slack would not say is unshared reads nothing. In an internal channel, private repositories are read too.
-- Repositories outside the workspace settings are not read. CI status and CI logs are read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
-- Paths that look like env files, keys or certificates are not read (nor, in a pull request, such a path's patch or a file renamed from one), and secret-shaped lines in files, patches and logs that are read are masked.
-- The server keeps only where it read (repository, kind, path or pull request number, commit), never what it read. The content stays in the response server and is gone once the topic has been quiet for 10 minutes. The places go when the turn is deleted.
-- Open a turn on the agent's **Conversation log** page to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
-- Operators see reads and refusal reasons per tool in the metric `werft_conversation_repository_reads_total` (labels `tool`, `outcome`; see [metrics](/run-server/self-hosting/reference/metrics)).
-
-## Member GitHub account linking [#member-accounts]
-
-A workspace owner selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
-
-How members link their account and what a commit records is in [Your account and connections](/my-account#github).
-
-<a id="스킬-저장소" />
-## Skill repositories
-
-Workspace owners can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
-
-1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
-2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An owner reviews diffs and warnings and approves it to become the current version.
-3. **Assign to agents**: Under an agent's **Settings > Skills**, add skills and turn each one on or off with its switch. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
-4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
-5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions, and running sessions drop it from their next turn.
-
-If a private repository loses App installation access, its sync becomes `access_lost` while approved versions remain usable. If a public repository later falls under an App installation, sync becomes `access_changed` until an owner clicks **Read via App installation**.
-
-| Registration error | Meaning |
+| `status` | What to check |
 | --- | --- |
-| 400 `no_installation` | No active authoring App installation exists |
-| 400 `repository_not_reachable` | Repository not found or private without App access |
-| 400 `repository_not_public` | Private or internal repository not covered by an App installation |
-| 400 `ref_not_found` | Branch, tag, or commit does not exist |
-| 400 `listing_refused` | Truncated tree or invalid `marketplace.json` (see `details.issues`) |
-| 409 `repository_already_registered` | Repository is already registered |
-| 409 `source_name_taken` | Another repository already uses that source name (see `details.holders`) |
-| 502 `GITHUB_UNAVAILABLE` | GitHub call failed or rejected the App |
+| `401` | Whether the App ID and private key match |
+| `404` | Whether the target repository is included in that App installation |
+| `422` | Repository name format |
 
-Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository), [`POST …/{id}/access`](/reference/http-api/workspace-settings/setSkillRepositoryAccess)
+The API and the egress proxy must be able to reach `api.github.com:443` and `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
 
-<a id="git-스킬-webhook" />
-### Git skill webhook
+When a skill repository cannot be added, look at the error code.
 
-Configure a push webhook to detect updates in App-installed skill repositories within seconds.
-
-1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Address that receives GitHub events**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
-2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
-3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an owner register the same secret. The screen for this is not ready yet. Until then, as an exception, an owner calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner sign-in session.
-
-`POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 1 MiB). Events with a valid signature are never refused, however many arrive. A burst of requests from Apps Werft does not know gets `429`.
-
-#### Hear of an agent's PRs right away [#follow-events]
-
-When a review comes in or CI fails on a PR an agent opened, [its session goes on to fix it](/autonomy/waiting-and-handoffs#opened-reviews). Without these events, Werft reads GitHub about once a minute and goes on from there. With them, it goes on within seconds.
-
-An App made with **Create a GitHub App** in the console has them from the start. An App made before does not get them by itself. When something is missing, the App's row under **App integrations > GitHub** names it, with an **Add on GitHub** link. The App's owner adds it on GitHub.
-
-1. On GitHub, under **Settings → Developer settings → GitHub Apps**, press **Edit** on the App and open **Permissions & events**. For an organization's App, start from the organization's **Settings**.
-2. Under **Repository permissions**, set **Issues** and **Checks** to **Read and write**.
-3. Under **Subscribe to events**, turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues** and **Check suite**. Leave **Push** on.
-4. Press **Save changes**.
-5. An owner of each organization, or the owner of each account, where the App is installed accepts the permission request GitHub sends. Until then, what worked before keeps working.
-
-Werft reads only CI that reports through Checks, such as GitHub Actions. A failure in an external CI that uses only the older commit statuses starts nothing.
-
-#### Check that events arrive [#webhook-deliveries]
-
-Below **Address that receives GitHub events**, the console shows whether events arrive for each App.
-
-| State | Meaning |
+| Error code | What to do |
 | --- | --- |
-| **Nothing received** | No event arrived in the last 7 days. On GitHub, check that the App's webhook is active and has the right URL |
-| **Receiving** | The last event was handled |
-| **Failing** | The last event was not handled, or a request with a wrong signature came after it. Fix the reason shown, then redeliver the event from Advanced in the App's settings on GitHub |
+| `no_installation`, `repository_not_public` | Install the authoring App, on the repository itself when it is private |
+| `repository_not_reachable`, `ref_not_found` | Check the names of the repository, branch and tag, and the App's read permission |
+| `listing_refused` | Fix `marketplace.json`. The details are in `details.issues` |
+| `repository_already_registered`, `source_name_taken` | The repository or the name is already in use. Use the existing one or change the name |
 
-For requests with a wrong signature, you see only the count for the last 24 hours and the time of the last one. If the count keeps growing, check that the App's webhook secret matches the one saved in Werft.
+## Read next
 
-Werft keeps the time, event name, repository and result of each event for 7 days. It keeps up to 1,000 recent events per workspace and removes successful ones first. It never stores the body, the signature or the sender's IP address. Requests above 1 MiB or without a signature header are not recorded.
-
-## Next steps
-
-- [Hand over code work and push](/integrations/github-work): handing over work, refused pushes, push records and command results
-- [Connect and configure Slack](/integrations/slack): installing the Slack app and connecting channels
+- [Hand over code work and push](/integrations/github-work): give code work and fix refused pushes
+- [Skills](/agents/skills): approve imported skills and give them to agents

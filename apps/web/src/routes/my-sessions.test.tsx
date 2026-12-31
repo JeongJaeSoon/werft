@@ -96,7 +96,10 @@ const five = () => [
   session("답을 기다림", "needs_input", { cost_usd: "1.25" }),
   session("일하는 중", "running", { cost_usd: "0.50" }),
   session("줄 서 있음", "queued", { cost_usd: "0" }),
-  session("끝낸 일", "idle", { admission_state: "closed", cost_usd: "2.00" }),
+  session("끝낸 일", "idle", {
+    admission_state: "closed",
+    cost_usd: "2.00",
+  }),
   session("멈춘 일", "stopped", {
     admission_state: "stopped",
     cost_usd: "0.25",
@@ -180,11 +183,11 @@ describe("my sessions (/my-sessions)", () => {
       ).toEqual([true, false]),
     );
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: /지켜보는 일\s*2/ }));
+    await user.click(screen.getByRole("tab", { name: /추적 중인 작업\s*2/ }));
     await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
     expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
     const list = within(
-      screen.getByRole("region", { name: "지켜보는 일" }),
+      screen.getByRole("region", { name: "추적 중인 작업" }),
     ).getAllByRole("listitem");
     expect(list).toHaveLength(2);
     expect(list[0]?.textContent).toContain("PR #491 · CI가 끝나면");
@@ -214,12 +217,29 @@ describe("my sessions (/my-sessions)", () => {
       });
       await waitFor(() =>
         expect(seen.at(-1)).toBe(
-          "전체 5,답변 대기 1,진행 중 2,쉬는 중·멈춤 1,종료됨 1,지켜보는 일 1",
+          "전체 5,답변 대기 1,진행 중 2,쉬는 중·멈춤 1,종료됨 1,추적 중인 작업 1",
         ),
       );
     } finally {
       Element.prototype.scrollIntoView = scroll;
     }
+  });
+
+  test("the place of the follow-ups is held until they are read, and goes where there are none", async () => {
+    const read = Promise.withResolvers<void>();
+    const answer = watchServer([]);
+    renderAt("/my-sessions", {
+      ...server(five()).routes,
+      "GET /v1/watches": async (request) => {
+        await read.promise;
+        return answer(request);
+      },
+    });
+    await table();
+    const held = () => screen.queryByText("지켜보는 일을 불러오는 중");
+    expect(held() === null).toBe(false);
+    read.resolve();
+    await waitFor(() => expect(held() === null).toBe(true));
   });
 
   test("the follow-ups section lists open ones, folds the ended, and an opened wait says what came in", async () => {
@@ -239,7 +259,7 @@ describe("my sessions (/my-sessions)", () => {
     });
     const user = await setupUser();
     const section = within(
-      await screen.findByRole("region", { name: "지켜보는 일" }),
+      await screen.findByRole("region", { name: "추적 중인 작업" }),
     );
     await user.click(await section.findByRole("button", { name: /자세히/ }));
     expect(section.getByText("아직 들어온 것이 없습니다.")).toBeTruthy();
@@ -270,7 +290,7 @@ describe("my sessions (/my-sessions)", () => {
       "warn",
     );
     const section = within(
-      await screen.findByRole("region", { name: "지켜보는 일" }),
+      await screen.findByRole("region", { name: "추적 중인 작업" }),
     );
     await (await setupUser()).click(
       await section.findByRole("button", { name: "자세히: 알 수 없음" }),

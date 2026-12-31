@@ -129,7 +129,9 @@ describe("설정 › 관리자 없는 에이전트", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...server(),
     });
-    const tab = await screen.findByRole("link", { name: "관리자 지정 필요" });
+    const tab = await screen.findByRole("link", {
+      name: "관리자 없는 에이전트",
+    });
     expect(
       within(tab.closest("nav") as HTMLElement)
         .getAllByRole("link")
@@ -262,7 +264,7 @@ describe("설정 › 관리자 없는 에이전트", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(
-      screen.queryByRole("link", { name: "관리자 지정 필요" }) === null,
+      screen.queryByRole("link", { name: "관리자 없는 에이전트" }) === null,
     ).toBe(true);
     expect(screen.queryByRole("link", { name: "주인 없는 봇" }) === null).toBe(
       true,

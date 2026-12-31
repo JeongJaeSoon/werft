@@ -1,6 +1,5 @@
 export const agentSettingsHistoryKo = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.title": "변경 이력",
   "agent.settingsHistory.auto": "지난 설정으로 되돌릴 수 있습니다.",
   "agent.settingsHistory.colWhen": "저장 시각",
   "agent.settingsHistory.colBy": "만든 사람",
@@ -102,7 +101,6 @@ export const agentSettingsHistoryEn: Record<
   string
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.title": "Change history",
   "agent.settingsHistory.auto": "You can go back to earlier settings.",
   "agent.settingsHistory.colWhen": "Saved",
   "agent.settingsHistory.colBy": "Saved by",
@@ -205,7 +203,6 @@ export const agentSettingsHistoryJa: Record<
   string
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.title": "変更履歴",
   "agent.settingsHistory.auto": "以前の設定に戻せます。",
   "agent.settingsHistory.colWhen": "保存日時",
   "agent.settingsHistory.colBy": "保存した人",

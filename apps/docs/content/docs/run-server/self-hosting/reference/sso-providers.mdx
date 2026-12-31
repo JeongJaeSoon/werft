@@ -7,27 +7,16 @@ audience: "프라이머리 오너"
 outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 ---
 
-## 계약
+**공급자마다 넣을 값과, 실패했을 때 화면에 나오는 이유 코드를 찾는 곳이다.** 붙이는 순서는 [SSO 로그인](/run-server/self-hosting/sso)에 있다. 실제 서버로 확인한 것은 Keycloak뿐이다. Google Workspace, OneLogin, Entra ID, Okta는 시험용 IdP로만 확인했다. 어긋나는 점은 [이슈](https://github.com/JeongJaeSoon/werft/issues)로 알린다.
 
-이 페이지는 [SSO 로그인](/run-server/self-hosting/sso)의 값을 공급자별로 찾는 곳이다. werft 쪽 값(화면 이름, 상태, 이유 코드)은 werft 코드가 정한 것이다. IdP 쪽 화면과 메뉴 이름은 각 공급자가 바꿀 수 있으므로 공급자의 문서를 함께 본다.
-
-### 확인 상태
-
-| 공급자 | 확인한 방법 |
-| --- | --- |
-| Keycloak | 실제 Keycloak 서버로 공급자 추가, 테스트 로그인, 켜기, 로그인, 첫 가입, 초대 가입, 계정 연결과 연결 요구, 허용 도메인과 검증되지 않은 주소의 거절, 끄기와 세션 끊김, 틀린 PKCE verifier의 거절, 비밀번호 로그인 닫기, 복구 명령을 확인했다 |
-| Google Workspace | 공개 문서의 모양을 흉내 낸 시험용 IdP로만 확인했다. 실제 Google Workspace로는 확인 전이다 |
-| OneLogin | 시험용 IdP로만 확인했다. 실제 OneLogin으로는 확인 전이다. 특히 client secret을 쓰는 앱에서 OneLogin이 틀린 PKCE verifier를 거절하는지는 모른다 |
-| Microsoft Entra ID | 시험용 IdP로만 확인했다. 실제 Entra ID로는 확인 전이다 |
-| Okta | 시험용 IdP로만 확인했다. 실제 Okta로는 확인 전이다 |
-
-실제 공급자에서 어긋나는 점을 찾으면 테스트 로그인의 이유 코드와 함께 [이슈](https://github.com/JeongJaeSoon/werft/issues)로 알린다.
+<a id="계약" />
+<a id="확인-상태" />
 
 ## 공급자별 값
 
-모든 공급자에서 werft에 넣는 값은 네 가지다: Issuer, Client ID, Client secret, Client 인증 방식. IdP에는 화면의 **Redirect URI** 하나를 등록한다. werft가 요청하는 scope는 `openid email profile`이고, 언제나 PKCE(S256)를 보낸다.
+모든 공급자에서 Werft에 넣는 값은 네 가지다: Issuer, Client ID, Client secret, Client 인증 방식. IdP에는 화면의 **Redirect URI** 하나를 등록한다. Werft가 요청하는 scope는 `openid email profile`이고, 언제나 PKCE(S256)를 보낸다.
 
-| 공급자 | Issuer 모양 | 주소 증명 | 초대 없이 가입 |
+| 공급자 | Issuer 모양 | 이메일 확인 | 초대 없이 가입 |
 | --- | --- | --- | --- |
 | Google Workspace | `https://accounts.google.com` | `email_verified`와 Workspace 도메인(`hd`) | 허용 도메인이 있을 때만 |
 | OneLogin | `https://<subdomain>.onelogin.com/oidc/2` | 기본 설정은 없다 | 기본 설정은 안 된다 |
@@ -35,116 +24,105 @@ outcome: "공급자별 입력 값과 화면의 이유 코드를 찾는다"
 | Okta | `https://<org>.okta.com` 또는 `https://<org>.okta.com/oauth2/<server>` | `email_verified`(UserInfo) | 허용 도메인이 있을 때만 |
 | Keycloak | `https://<host>/realms/<realm>` | `email_verified` | 허용 도메인이 있을 때만 |
 
-"주소 증명"이 없는 공급자의 사람은 초대 링크나 계정 연결로만 들어온다. 그런 공급자에 허용 도메인을 넣으면 모든 로그인이 거절된다(`403`).
+"이메일 확인"이 없는 공급자의 사람은 초대 링크나 계정 연결로만 들어온다. 그런 공급자에 허용 도메인을 넣으면 모든 로그인이 거절된다(`403`).
 
-**초대 없이 가입**은 어느 공급자에서나 허용 도메인이 하나 이상 있어야 켜진다. 회사 IdP에도 게스트나 협력사 계정이 섞이기 쉬워서, 도메인 없이 켜면 그 IdP의 계정이면 누구나 멤버로 들어온다.
+<a id="허용-도메인-없이-초대-없이-가입이-켜진-공급자" />
 
-### 허용 도메인 없이 초대 없이 가입이 켜진 공급자
+<Callout type="warn" title="허용 도메인 없이는 초대 없이 가입을 켤 수 없다">
+도메인이 없으면, 주소를 증명하는 IdP에서는 게스트와 협력사 계정까지 누구나 멤버가 된다. 이 규칙이 생기기 전에 켠 공급자는 지금도 그렇게 열려 있으니 확인한다.
+</Callout>
 
-이 규칙 전에 허용 도메인 없이 **초대 없이 가입**을 켠 공급자는 그대로 둔다. 로그인도 가입도 전처럼 된다. 공급자 화면의 **초대 없이 가입** 줄에 경고가 보인다. 이런 공급자에서 공급자가 이메일 주소를 보증하는 계정이면 누구나 초대 없이 멤버로 들어온다. 주소를 보증하지 않는 공급자(위 표에서 "주소 증명"이 없는 공급자)에서는 초대 없이 가입이 일어나지 않는다.
+그런 공급자는 화면의 **초대 없이 가입** 줄에 경고가 보인다. 공급자에 따라 이렇게 고친다. 둘 다 하지 않고 **가입 조건**을 저장하면 `400 jit_requires_domains`로 거절된다.
 
-- 이름, client ID, secret 같은 다른 설정은 전처럼 바꿀 수 있다.
-- **누가 들어올 수 있나**의 규칙을 저장하려면 허용 도메인을 하나 이상 적거나 로그인 화면의 **초대받은 사람만**을 켠다. 둘 다 아니면 `400 jit_requires_domains`로 거절된다.
-- 주소를 보증하는 공급자(Okta, Keycloak 등)는 허용 도메인을 적는다. 적기 전에 멤버 목록에서 이미 들어온 멤버의 이메일 도메인을 본다. 이미 가입한 계정은 그대로 남지만, 허용 도메인 밖의 계정은 다음 로그인부터 거절된다(연결된 계정도 같다).
-- 주소를 보증하지 않는 공급자(Entra ID, 기본 설정의 OneLogin)는 허용 도메인을 적지 말고 **초대받은 사람만**을 켠다. 허용 도메인을 적으면 주소가 증명되지 않은 계정은 모두 거절되므로, 이미 연결된 계정도 로그인하지 못한다.
-
-### 다시 로그인으로 본인 확인 [#reauth]
-
-비밀번호 없이 SSO로만 로그인하는 프라이머리 오너는 [역할을 넘길 때](/members#primary-owner), 오너와 프라이머리 오너는 [숨긴 대화 삭제](/hidden-conversations#once-deleted)를 예약할 때 다시 로그인해 본인임을 보인다. werft는 IdP에 다시 로그인을 요청하고(`max_age=0`, Google이 아니면 `prompt=login`도), 돌아온 id_token의 `auth_time`이 요청한 때 이후인지 본다. `auth_time`과 `iat`의 간격을 요청하고 돌아오기까지 걸린 시간과 견주므로, 서버와 IdP의 시계가 어긋나 있어도 된다. 두 값이 초 단위라 1초까지는 봐준다. `auth_time`이 없거나 요청하기 전이면 넘기지도 예약하지도 않는다. 공급자의 이름이 아니라 이 값으로만 정한다. 한 번 다시 로그인한 것으로는 한 번만 넘기거나 예약할 수 있다.
-
-`auth_time`을 주지 않는 로그인 서비스(Google 등)로만 로그인하고 비밀번호가 없는 오너와 프라이머리 오너는 먼저 비밀번호를 만들어 본인 확인에 쓴다. 콘솔의 비밀번호 **만들기**도 같은 본인 확인을 요구하므로 다음 차례로 만든다.
-
-1. 오너가 서버 운영자에게 비밀번호를 만드는 링크를 요청한다.
-2. 운영자가 요청한 사람이 그 오너인지 다른 방법으로 확인하고, [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`로 링크를 만들어 보낸다.
-3. 오너가 링크를 열어 비밀번호를 만들고, 전처럼 회사 로그인으로 다시 로그인한다.
-4. 역할을 넘기거나 숨긴 대화 삭제를 예약할 때 그 비밀번호를 입력한다.
-
-비밀번호 로그인을 닫은 동안에도 된다. 그때 프라이머리 오너가 아닌 오너는 이 비밀번호로 로그인할 수 없고 본인 확인에만 쓴다.
-
-비밀번호 없는 사람이 [로그인 수단을 연결할 때](/run-server/self-hosting/sso#8-계정-연결과-끊기)도 같은 방법으로 확인한다. 다른 점은 하나다. `auth_time`이 없어도 연결은 되지만, 그 수단은 **확인되지 않음**이라 여기의 본인 확인에는 쓸 수 없다. `auth_time`이 요청하기 전이면 연결하지 않는다. 이메일이 같아 [자동 연결된 수단](/run-server/self-hosting/sso#8-계정-연결과-끊기)과 이 기능 전에 이미 있는 계정에 연결한 수단도 **확인되지 않음**이다. 원래 수단으로 로그인할 수 없는 프라이머리 오너는 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)으로 역할을 넘긴다.
-
-| 공급자 | `auth_time` |
-| --- | --- |
-| Google Workspace | Google은 인증 요청의 `claims`로 `auth_time`을 청하고 설정에서 켠 앱에만 보낸다. werft는 `claims`로 청하지 않으므로 오지 않는다. 본인 확인에는 위 차례로 만든 비밀번호를 쓴다 |
-| Microsoft Entra ID | 앱 등록의 선택적 클레임(ID 토큰)에 `auth_time`을 더해야 온다 |
-| 그 밖의 OIDC 공급자 | 표준은 `max_age`를 받은 공급자가 `auth_time`을 보내도록 정한다. 보내지 않으면 본인 확인에 위 차례로 만든 비밀번호를 쓴다 |
+- **주소를 증명하는 공급자**(Google, Okta, Keycloak)는 허용 도메인을 적는다. 먼저 멤버 목록에서 이메일 도메인을 본다. 도메인 밖의 계정은 연결된 계정이어도 다음 로그인부터 거절된다.
+- **증명하지 않는 공급자**(Entra ID, 기본 설정의 OneLogin)는 로그인 화면의 **초대받은 사람만**을 켠다. 허용 도메인은 적지 않는다.
 
 ### Google Workspace
 
-IdP에서 만들 것: Google Cloud 콘솔에서 OAuth client를 웹 애플리케이션으로 만들고, 승인된 리디렉션 URI에 화면의 **Redirect URI**를 넣는다. 받은 client ID와 client secret을 werft에 넣는다.
+IdP에서 만들 것: Google Cloud 콘솔에서 OAuth client를 웹 애플리케이션으로 만들고, 승인된 리디렉션 URI에 화면의 **Redirect URI**를 넣는다. 받은 client ID와 client secret을 Werft에 넣는다.
 
-| werft 값 | 넣을 것 |
+| Werft 값 | 넣을 것 |
 | --- | --- |
 | Issuer | `https://accounts.google.com` |
 | Client 인증 방식 | 처음 값(`client_secret_basic`) |
 | 검증된 이메일 | **요구함**. Google 공급자는 끌 수 없다 |
 | 허용 도메인 | Workspace 도메인. **초대 없이 가입**을 켜려면 필요하다 |
 
-Google만의 규칙:
-
-- 주소 증명: `email_verified`가 `true`이고, 주소가 `gmail.com`이거나 계정의 Workspace 도메인(`hd`)과 같아야 한다. Google 계정에 붙인 다른 도메인의 주소는 로그인은 되지만 증명된 주소로 보지 않는다.
-- 허용 도메인이 있으면 Workspace 계정만 받는다. `hd`가 주소의 도메인과 같고 목록에 있어야 한다. 개인 `gmail.com` 계정은 목록에 `gmail.com`을 넣어도 들어오지 못한다.
-- 허용 도메인이 하나면 werft가 Google에 `hd`를 넘겨 그 도메인의 계정을 먼저 고르게 한다. 판정은 돌아온 token으로 다시 한다.
-- id_token의 `iss`가 스킴 없는 `accounts.google.com`이어도 받는다.
-- Google은 인가 응답에 `iss`를 붙인다고 알리므로, 돌아온 주소에 `iss`가 없으면 거절한다(`response_issuer_mismatch`).
-- 같은 Google 계정의 `sub`는 OAuth client가 달라도 같다. client를 새로 만들어도 있던 연결이 산다.
+- `gmail.com`이나 계정의 Workspace 도메인(`hd`)의 주소만 증명된 것으로 본다. Google 계정에 붙인 다른 도메인의 주소는 증명되지 않는다.
+- 허용 도메인이 있으면 Workspace 계정만 받는다. 목록에 `gmail.com`을 넣어도 개인 계정은 들어오지 못한다.
+- OAuth client를 새로 만들어도 있던 연결은 그대로 산다.
 
 ### OneLogin
 
-IdP에서 만들 것: OneLogin 관리 화면에서 OpenID Connect 앱을 만든다. Application Type은 Web, Token Endpoint의 인증 방식은 Basic 또는 POST로 한다. "None (PKCE)"는 werft가 지원하지 않는다. Redirect URI에 화면의 값을 넣는다.
+IdP에서 만들 것: OneLogin 관리 화면에서 OpenID Connect 앱을 만든다. Application Type은 Web, Token Endpoint의 인증 방식은 Basic 또는 POST로 한다. "None (PKCE)"는 Werft가 지원하지 않는다. Redirect URI에 화면의 값을 넣는다.
 
-| werft 값 | 넣을 것 |
+| Werft 값 | 넣을 것 |
 | --- | --- |
 | Issuer | `https://<subdomain>.onelogin.com/oidc/2` |
 | Client 인증 방식 | OneLogin 앱에 고른 방식과 같은 것. OneLogin 앱은 방식을 하나만 받는다. 다르면 테스트가 `code_refused`로 실패한다 |
 | 검증된 이메일 | 기본 설정에서는 **요구하지 않음**. 요구하면 모든 로그인이 `email_unverified`로 거절된다 |
 | 허용 도메인 | 기본 설정에서는 비운다 |
 
-OneLogin은 기본으로 `email_verified`를 보내지 않는다. 그래서 기본 설정의 OneLogin 사람은 주소가 증명되지 않는다. 초대 링크로 가입하고, 기존 계정은 로그인한 뒤 연결한다. **초대 없이 가입**은 쓸 수 없다. OneLogin 관리자가 사용자 정의 속성 `email_verified`(값 `true`)를 만들어 앱의 parameter로 id_token에 넣으면, 주소가 증명되어 **검증된 이메일**을 요구하고 허용 도메인과 **초대 없이 가입**을 쓸 수 있다. 이 속성은 OneLogin에서 사용자가 자기 이메일을 스스로 바꿀 수 없을 때만 넣는다. 테스트 로그인 결과의 `email_verified`로 어느 쪽인지 본다.
+OneLogin은 기본으로 `email_verified`를 보내지 않아 주소가 증명되지 않는다. 사람은 초대 링크로 가입하거나, 로그인한 뒤 계정을 연결한다. 주소를 증명하려면 사용자 정의 속성 `email_verified`(값 `true`)를 만들어 앱의 parameter로 id_token에 넣는다. **사용자가 자기 이메일을 스스로 바꿀 수 없을 때만 넣는다.** 들어갔는지는 테스트 로그인 결과에서 본다.
 
 ### Microsoft Entra ID
 
 IdP에서 만들 것: Entra 관리 센터의 앱 등록에서 Web 플랫폼의 redirect URI에 화면의 값을 넣고, client secret을 만든다. id_token에 `email`을 넣으려면 선택적 클레임에 `email`을 더한다.
 
-| werft 값 | 넣을 것 |
+| Werft 값 | 넣을 것 |
 | --- | --- |
 | Issuer | `https://login.microsoftonline.com/<tenant-id>/v2.0`. `<tenant-id>`는 디렉터리(tenant) ID다 |
 | Client 인증 방식 | 처음 값 |
 | 검증된 이메일 | **요구하지 않음**. 요구하면 모든 로그인이 거절된다 |
 | 허용 도메인 | 비운다 |
 
-Entra ID만의 규칙:
-
-- `common`·`organizations` issuer는 설정 문서의 issuer가 `{tenantid}` 틀이라 `issuer_mismatch`로 만들 수 없다. tenant별 issuer를 쓴다.
-- Entra ID는 `email_verified`를 보내지 않는다. 사람은 초대 링크로 가입하거나 로그인한 뒤 연결한다. **초대 없이 가입**은 쓸 수 없다.
-- id_token에 `email`이 없으면 werft가 UserInfo endpoint에 한 번 묻는다. 그래도 주소는 증명되지 않는다.
-- Entra ID의 `sub`는 앱 등록마다 다르다. client ID를 다른 앱 등록의 것으로 바꾸면 모든 사람의 연결이 끊긴다.
-- client secret에는 만료가 있다. 만료 전에 공급자를 켠 채로 새 secret을 넣고 테스트 로그인으로 바꾼다([되돌리기](/run-server/self-hosting/sso#되돌리기)).
-- 설정 문서가 PKCE 지원을 알리지 않지만 werft는 PKCE를 보낸다.
+- `common`과 `organizations` issuer는 쓸 수 없다(`issuer_mismatch`). tenant별 issuer를 쓴다.
+- 주소가 증명되지 않으므로 사람은 초대 링크로 가입하거나, 로그인한 뒤 계정을 연결한다.
+- **client ID를 다른 앱 등록의 것으로 바꾸지 않는다.** 모든 사람의 연결이 끊긴다.
+- client secret은 만료된다. 그 전에 공급자를 켠 채로 새 secret을 넣고 테스트 로그인으로 바꾼다([되돌리기](/run-server/self-hosting/sso#되돌리기)).
 
 ### Okta
 
 IdP에서 만들 것: Okta 관리 화면에서 OIDC Web Application 앱을 만들고, Sign-in redirect URI에 화면의 값을 넣는다. client authentication은 client secret으로 한다.
 
-| werft 값 | 넣을 것 |
+| Werft 값 | 넣을 것 |
 | --- | --- |
 | Issuer | org 서버는 `https://<org>.okta.com`, 사용자 정의 인가 서버는 `https://<org>.okta.com/oauth2/<server>`(예: `default`). 앱이 쓰는 서버의 issuer를 넣는다 |
 | Client 인증 방식 | Okta 앱에 고른 방식과 같은 것 |
 | 검증된 이메일 | **요구함** |
 
-Okta의 id_token에는 주소가 없을 수 있다. 그때 werft가 UserInfo에서 `email`과 `email_verified`를 읽는다. UserInfo의 `sub`가 id_token과 다르면 거절한다(`userinfo_subject_mismatch`). UserInfo가 주소를 검증하지 않았다고 하면 어느 설정에서도 거절한다.
-
 ### Keycloak
 
-IdP에서 만들 것: realm에 OpenID Connect client를 만든다. Client authentication을 켜고(confidential), Standard flow를 쓰고, Valid redirect URIs에 화면의 값을 넣는다. Credentials 탭의 client secret을 werft에 넣는다.
+IdP에서 만들 것: realm에 OpenID Connect client를 만든다. Client authentication을 켜고(confidential), Standard flow를 쓰고, Valid redirect URIs에 화면의 값을 넣는다. Credentials 탭의 client secret을 Werft에 넣는다.
 
-| werft 값 | 넣을 것 |
+| Werft 값 | 넣을 것 |
 | --- | --- |
 | Issuer | `https://<host>/realms/<realm>` |
 | Client 인증 방식 | Keycloak client의 Client Authenticator가 "Client Id and Secret"이면 처음 값 |
 | 검증된 이메일 | **요구함** |
 
-Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소를 검증하지 않은 사용자는 `false`라서 어느 설정에서도 거절한다(`email_unverified`). Keycloak에서 검증한다. Keycloak은 `RS256`과 `ES256` 서명 모두 된다.
+Keycloak에서 주소를 검증하지 않은 사용자는 어느 설정에서도 거절된다(`email_unverified`). Keycloak에서 검증한다.
+
+## 다시 로그인으로 본인 확인 [#reauth]
+
+비밀번호 없이 SSO로만 로그인하는 사람은 [프라이머리 오너를 넘길 때](/members#primary-owner)와 [숨긴 대화 삭제](/hidden-conversations#once-deleted)를 예약할 때 다시 로그인해 본인임을 보인다. IdP가 다시 로그인한 때(`auth_time`)를 알려 주지 않으면 이 길을 쓸 수 없다. 한 번 다시 로그인한 것은 한 번만 쓴다.
+
+| 공급자 | `auth_time` | 할 일 |
+| --- | --- | --- |
+| Google Workspace | 오지 않는다 | 아래 차례로 비밀번호를 만든다 |
+| Microsoft Entra ID | 설정하면 온다 | 앱 등록의 선택적 클레임(ID 토큰)에 `auth_time`을 더한다 |
+| 그 밖의 OIDC 공급자 | 표준대로면 온다 | 오지 않으면 비밀번호를 만든다 |
+
+`auth_time`이 오지 않으면 콘솔에서 스스로 비밀번호를 만들 수 없다. 같은 본인 확인을 요구하기 때문이다.
+
+1. 오너가 서버 운영자에게 비밀번호를 만드는 링크를 요청한다.
+2. 운영자가 요청한 사람이 그 오너인지 다른 방법으로 확인하고, [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`로 링크를 만들어 보낸다.
+3. 오너가 링크를 열어 비밀번호를 만들고, 전처럼 회사 로그인으로 다시 로그인한다.
+4. 역할을 넘기거나 숨긴 대화 삭제를 예약할 때 그 비밀번호를 입력한다.
+
+- 비밀번호 로그인을 닫은 동안에도 된다. 그때 프라이머리 오너가 아닌 오너는 이 비밀번호로 로그인할 수 없고, 본인 확인에만 쓴다.
+- [로그인 방법을 연결할 때](/run-server/self-hosting/sso#8-계정-연결과-끊기) `auth_time`이 오지 않았거나 이메일이 같아 자동으로 연결된 수단은 **확인되지 않음**이다. 이 수단으로는 본인 확인을 할 수 없다.
+- 원래 수단으로 로그인할 수 없는 프라이머리 오너는 [운영자 명령](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)으로 역할을 넘긴다.
 
 ## 설정 문서의 문제
 
@@ -168,7 +146,7 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 
 | 이유 코드 | 원인 | 조치 |
 | --- | --- | --- |
-| `provider_unreachable` | IdP의 token·JWKS·UserInfo endpoint에서 응답이 없다 | 네트워크와 **서버가 요청을 보내는 곳**의 host를 본다 |
+| `provider_unreachable` | IdP의 token·JWKS·UserInfo endpoint에서 응답이 없다 | 네트워크와 **요청 주소**의 host를 본다 |
 | `provider_answered` | IdP가 `5xx`로 답했거나, JWKS가 `200`이 아니거나 키 목록이 아닌 문서로 답했다 | IdP 상태와 JWKS 주소의 응답을 보고 다시 테스트한다 |
 | `provider_address_not_allowed` | endpoint의 이름이 요청할 수 없는 주소로 풀린다 | IdP의 DNS를 본다 |
 | `config_changed` | 테스트하는 동안 설정이나 secret이 바뀌었다 | 다시 테스트한다 |
@@ -193,11 +171,11 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 
 ## 이 계정이 로그인하면
 
-테스트가 통과하면 그 계정이 실제로 로그인했을 때의 결과가 나온다.
+테스트가 통과하면 그 계정이 실제로 로그인했을 때의 결과가 **로그인 결과**에 나온다.
 
 | 결과 | 뜻 |
 | --- | --- |
-| 연결된 계정으로 로그인됩니다 | 이 공급자 계정이 werft 사용자에 연결돼 있다 |
+| 연결된 계정으로 로그인됩니다 | 이 공급자 계정이 Werft 사용자에 연결돼 있다 |
 | 같은 주소의 계정에 자동으로 연결되어 그 계정으로 로그인됩니다 | 연결은 없고 증명된 주소의 계정이 있다. 첫 로그인에서 그 계정에 연결된다 |
 | 같은 주소의 계정이 있지만 … 로그인되지 않습니다 | 연결은 없고, 증명된 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있다 |
 | 새 멤버로 가입됩니다 | **초대 없이 가입**으로 멤버가 된다 |
@@ -220,15 +198,15 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 | `409 REVISION_CONFLICT` | `no_password` | 프라이머리 오너에게 비밀번호가 없는데 닫으려 했거나, 닫힌 동안 비밀번호가 없는 사람에게 프라이머리 오너를 넘기려 했다 |
 | `409 REVISION_CONFLICT` | `not_eligible` | 프라이머리 오너를 넘겨받을 사람이 활성 워크스페이스 오너가 아니다 |
 | `409 REVISION_CONFLICT` | `emergency_login` | 비밀번호 로그인이 닫힌 동안 비밀번호로 들어올 수 있는 유일한 사람의 비밀번호를 끊거나, 그 사람을 비활성화·정지하거나 역할을 내리려 했다(프라이머리 오너 자신의 비활성화·정지·역할 내리기는 `primary_owner`) |
-| `409 REVISION_CONFLICT` | `last_login_method` | 쓸 수 있는 마지막 로그인 수단을 끊으려 했다 |
+| `409 REVISION_CONFLICT` | `last_login_method` | 쓸 수 있는 마지막 로그인 방법을 끊으려 했다 |
 | `409 REVISION_CONFLICT` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 재설정 링크를 발급하려 했다(받는 사람이 누구든) |
 | `403` | `password_login_closed` | 비밀번호 로그인이 닫힌 동안 초대를 비밀번호로 수락하려 했다 |
-| `403` | `session_too_old` | 로그인한 지 10분이 지난 세션으로 로그인 수단을 연결·끊으려 했다 |
+| `403` | `session_too_old` | 로그인한 지 10분이 지난 세션으로 로그인 방법을 연결·끊으려 했다 |
 | `403` | `login_time_missing` | 다시 로그인해 본인임을 보이는 중에 IdP가 `auth_time`을 주지 않았다([다시 로그인으로 본인 확인](#reauth)) |
 | `403` | `login_time_stale` | `auth_time`이 다시 로그인을 요청하기 전이다. IdP가 전에 한 로그인으로 그냥 돌려보냈다 |
 | `403` | `other_account` | 지금 세션에 로그인한 계정과 다른 계정으로 다시 로그인했다 |
 | `403` | `domain_not_allowed` | 공급자에서 로그인한 계정이 **허용 도메인** 밖이다 |
-| `403` | `method_unconfirmed` | 지금 세션에 로그인한 수단이 **확인되지 않음**이라, 다시 로그인해도 이 일의 본인 확인이 되지 않고, 다른 로그인 수단도 끊을 수 없다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인된다 |
+| `403` | `method_unconfirmed` | 지금 세션에 로그인한 수단이 **확인되지 않음**이라, 다시 로그인해도 이 일의 본인 확인이 되지 않고, 다른 로그인 방법도 끊을 수 없다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인된다 |
 | `409 REVISION_CONFLICT` | `password_required` | 비밀번호가 있는 계정이 다시 로그인으로 본인 확인을 하려 했다. 비밀번호를 쓴다 |
 | `409 LOGIN_LINK_REQUIRED` | | 증명된 주소의 계정에 이 공급자의 다른 계정이 이미 연결돼 있거나, 초대 가입에서 초대 주소와 다른 주소가 증명돼 공급자 계정을 붙이지 않았다 |
 | `409 ALREADY_EXISTS` | `login_method_linked`, `issuer_linked` 또는 없음 | `login_method_linked`: 이 공급자 계정이 이미 사용자에 연결돼 있다(자기 계정 포함). `issuer_linked`: 연결하려는 사용자에게 같은 issuer의 다른 계정이 있다. 없음: 같은 issuer의 공급자를 또 만들려 했다 |
@@ -237,24 +215,9 @@ Keycloak은 사용자마다 `email_verified`를 보낸다. Keycloak에서 주소
 
 ## 감사 기록
 
-공급자와 로그인 설정의 변경은 DB의 `receipts` 테이블에 남는다. `operation` 값은 다음과 같다.
+공급자와 로그인 설정을 바꾼 일은 감사 기록과 DB의 `receipts`에 남는다. client secret, 비밀번호, 토큰의 값은 남지 않는다. 복구 명령으로 바꾼 일은 `actor`가 비어 있고 `result`의 `by` 또는 `issued_by`가 `operator_cli`다.
 
-| `operation` | 무엇 |
-| --- | --- |
-| `create_login_provider`, `update_login_provider`, `delete_login_provider` | 공급자 만들기, 이름·client·규칙 바꾸기, 삭제 |
-| `set_login_provider_secret` | client secret 넣기(값은 남기지 않는다) |
-| `refresh_login_provider_discovery` | 설정 문서 다시 읽기 |
-| `test_login_provider` | 테스트 로그인 통과 |
-| `enable_login_provider`, `disable_login_provider` | 켜기, 끄기(끊은 세션 수) |
-| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [자동 비활성화](/run-server/self-hosting/sso#auto-deactivation) 켜기(토큰을 새로 만들거나 Google 관리자로 연결한 것 포함), 이미 비활성화된 사람을 확인하고 켜기, 끄기. 토큰의 값은 남기지 않는다. 다른 회사의 Google로 연결해 회사 계정과 끊긴 활성 멤버가 있으면 `connect_login_directory`의 `result`에 그 수가 `members_unlinked`로 남는다 |
-| `unlink_company_account` | 이어져 있던 회사 계정과 멤버가 끊김. 다시 이어질 때까지 한 번 남는다. 다른 회사의 Google로 연결해 끊긴 사람은 위의 수로만 남는다 |
-| `set_password_login` | 비밀번호 로그인 열기·닫기 |
-| `set_emergency_admin` | 비상 로그인 담당(이전 설정) 바꾸기. 지금은 남지 않으며 앞 판의 기록에만 있다 |
-| `set_credential_lifetimes` | 로그인과 API key의 최대 수명 바꾸기 |
-| `apply_credential_lifetimes` | 만료 없는 API key에 30일 뒤 만료 주기 |
-| `link_login_method`, `unlink_login_method` | 계정 연결, 끊기. 화면에서 연결했으면 `result`의 `confirmed_with`가 본인 확인에 쓴 것(`password`, `provider`)이고, 확인을 거치지 못했으면 `null`이다. 비밀번호와 증거의 값은 남기지 않는다 |
-| `rename_self` | 자기 표시 이름 바꾸기 |
-| `accept_invite` | 초대 수락(공급자 가입 포함) |
-| `issue_password_reset`, `reset_password` | 재설정 token 발급, 사용 |
+## 다음에 읽을 곳
 
-복구 명령이 한 변경은 `actor`가 비어 있고 `result`의 `by` 또는 `issued_by`가 `operator_cli`다.
+- [SSO 로그인](/run-server/self-hosting/sso): 공급자를 붙이고 켠다
+- [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애): 로그인할 수 없을 때 푼다

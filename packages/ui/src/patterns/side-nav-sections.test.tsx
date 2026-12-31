@@ -23,7 +23,13 @@ const GROUPS = [
       { id: "b", label: "채널" },
     ],
   },
-  { label: "관리", items: [{ id: "c", label: "위험 구역" }] },
+  {
+    label: "관리",
+    items: [
+      { id: "log", label: "기록" },
+      { id: "c", label: "위험 구역" },
+    ],
+  },
   { label: "비어 있음", items: [] },
 ] as const;
 
@@ -34,7 +40,7 @@ function renderPage() {
       closeLabel="구역 닫기"
       groups={GROUPS}
     >
-      {["a", "b", "c"].map((id) => (
+      {["a", "b", "log", "c"].map((id) => (
         <section key={id} id={id} tabIndex={-1}>
           {id} 본문
         </section>
@@ -51,7 +57,10 @@ interface Layout {
   readonly clientHeight?: number;
 }
 
-/** happy-dom has no layout: state where each section sits, then scroll. */
+/**
+ * happy-dom has no layout: state where each section sits, then scroll. One
+ * left out is hidden.
+ */
 async function scrollTo({
   tops,
   hidden = [],
@@ -59,12 +68,14 @@ async function scrollTo({
   scrollHeight = 3000,
   clientHeight = 900,
 }: Layout): Promise<void> {
-  for (const id of ["a", "b", "c"]) {
+  for (const id of ["a", "b", "log", "c"]) {
     const element = document.getElementById(id) as HTMLElement;
     element.getBoundingClientRect = () =>
       ({ top: tops[id] ?? 0 }) as unknown as DOMRect;
     element.getClientRects = () =>
-      (hidden.includes(id) ? [] : [{}]) as unknown as DOMRectList;
+      (hidden.includes(id) || tops[id] === undefined
+        ? []
+        : [{}]) as unknown as DOMRectList;
   }
   const root = document.documentElement;
   Object.defineProperty(root, "clientHeight", {
@@ -99,18 +110,20 @@ describe("SideNavSections", () => {
     expect(links.map((link) => link.textContent)).toEqual([
       "앱",
       "채널",
+      "기록",
       "위험 구역",
     ]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "#a",
       "#b",
+      "#log",
       "#c",
     ]);
     expect(
       within(nav)
         .getAllByRole("group")
         .map((group) => group.textContent),
-    ).toEqual(["앱채널", "관리위험 구역"]);
+    ).toEqual(["앱채널", "관리기록위험 구역"]);
     // happy-dom puts every section at the top, so the last one counts as read.
     expect(current()).toEqual(["위험 구역"]);
   });
@@ -131,11 +144,21 @@ describe("SideNavSections", () => {
         aria-label="구역"
         closeLabel="닫기"
         groups={[
-          { items: [{ id: "a", label: "앱" }] },
-          { items: [{ id: "b", label: "채널" }] },
+          {
+            items: [
+              { id: "a", label: "앱" },
+              { id: "b", label: "채널" },
+            ],
+          },
+          {
+            items: [
+              { id: "log", label: "기록" },
+              { id: "c", label: "위험 구역" },
+            ],
+          },
         ]}
       >
-        {["a", "b"].map((id) => (
+        {["a", "b", "log", "c"].map((id) => (
           <section key={id} id={id} tabIndex={-1} />
         ))}
       </SideNavSections>,
@@ -144,7 +167,31 @@ describe("SideNavSections", () => {
       screen()
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["앱", "채널"]);
+    ).toEqual(["앱", "채널", "기록", "위험 구역"]);
+  });
+
+  test("구역이 넷보다 적으면 목록이 없고, 읽은 뒤 넷이 되어도 적던 것이 그대로 남는다", async () => {
+    const page = (ids: readonly string[]) => (
+      <SideNavSections
+        aria-label="구역"
+        closeLabel="닫기"
+        groups={[{ items: ids.map((id) => ({ id, label: id })) }]}
+      >
+        <input aria-label="이름" />
+        {ids.map((id) => (
+          <section key={id} id={id} tabIndex={-1} />
+        ))}
+      </SideNavSections>
+    );
+    const { rerender } = render(page(["a", "b", "log"]));
+    const listed = () => screen().queryByRole("navigation") !== null;
+    expect(listed()).toBe(false);
+    const field = screen().getByRole("textbox") as HTMLInputElement;
+    await (await setupUser()).type(field, "결제");
+    rerender(page(["a", "b", "log", "c"]));
+    expect(listed()).toBe(true);
+    expect(screen().getByRole("textbox") === field).toBe(true);
+    expect(field.value).toBe("결제");
   });
 
   test("접힌 한 줄은 지금 구역의 이름을 보인다", async () => {

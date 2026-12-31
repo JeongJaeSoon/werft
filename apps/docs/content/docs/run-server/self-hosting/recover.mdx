@@ -36,6 +36,20 @@ docker exec "$RECONCILER_CONTAINER" \
 
 최근 결과는 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그에서 본다. reconciler는 Docker socket 없이 DB에 epoch fence와 `desired_state = terminated`만 기록하며, 실제 컨테이너 제거는 scheduler가 맡는다.
 
+#### scheduler 상태 읽기 [#scheduler-status]
+
+새 세션이 시작하지 않거나 대기열이 줄지 않으면 `scheduler --health`와 `/tmp/scheduler-status.json`, scheduler 로그를 본다. pass의 종료 코드는 아래와 같다.
+
+| 종료 코드 | 뜻 | 할 일 |
+| --- | --- | --- |
+| `0` | 끝남 | 없음 |
+| `75` | 다른 pass가 도는 중이라 건너뜀 | 되풀이되어 health가 실패하면 scheduler가 둘 떠 있는지 본다 |
+| `76` | 끝났지만 시작에 거듭 실패한 세션이 있음 | 아래 표에서 그 세션의 `reason`을 찾는다 |
+| `77` | api가 [지운 내용을 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다림 | api 로그에서 진행을 본다 |
+| `1` | 실패 | 로그의 오류를 고친다 |
+
+scheduler를 멈춰도 도는 worker는 끝나지 않는다.
+
 #### checkpoint 복원 실패·시작 실패·lease 상실
 
 worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30초, 60초 backoff 뒤 재시도하고, 3번째 실패에서 세션을 `recovery_required`로 멈춘다(`RESTORE_FAILED` 또는 `STARTUP_FAILED`, 이벤트 `checkpoint_restore_failed`·`startup_failed`).
@@ -110,7 +124,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### 2. 로그인 복구 (SSO 장애)
 
-[프라이머리 오너](/members#primary-owner)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+[프라이머리 오너](/members#primary-owner)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **워크스페이스 설정 > 관리 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_login`, `providers`)를 조회한다. `emergency_login`의 `email`은 비밀번호 로그인을 닫은 동안 비밀번호로 들어올 사람이고, `ready`는 그 사람이 지금 들어올 수 있는지다.
 
@@ -228,7 +242,7 @@ stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(
   2. 이제 모든 행이 옛 키이므로 api와 slack을 옛 키로 띄운다.
   3. 콘솔이나 API로 고장 난 행을 고친다.
      - 저장한 연동 비밀이면 다시 넣거나 지운다.
-     - CA 키면 콘솔 **암호화된 연결 검사 인증서** 칸([허용 주소](/agents/network-access))의 **지금 바로 교체**로 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. **지금 바로 교체**를 한 번 더 해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
+     - CA 키면 콘솔 **TLS 검사 인증서** 칸([허용 주소](/agents/network-access))의 **지금 바로 교체**로 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. **지금 바로 교체**를 한 번 더 해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
      - Slack 앱 비밀이면 앱 종류에 따라 이렇게 고친다.
        - 직접 만든(`manual`) 앱: 비밀을 다시 넣는 화면은 준비 중이다. 그때까지는 예외로 오너 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다.
        - 플랫폼이 만든 앱: API는 비밀 쓰기를 `403 server_managed_secret`으로 거부한다. 봇 토큰이 고장 났으면 에이전트의 Slack 화면에서 앱을 다시 설치한다(설치가 봇 토큰을 새로 쓴다). 서명 비밀이나 클라이언트 비밀이 고장 났으면 콘솔에서 앱을 지우고 다시 만든 뒤 다시 설치한다.
@@ -283,6 +297,8 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
 | 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 오너 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
 | 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
+| 이전 버전으로 되돌린 뒤 scheduler 로그에 `IsolationContractError` | 새 버전이 띄운 worker가 남아 있음. 다시 새 버전으로 올리거나 그 컨테이너를 직접 지운다 |
+| 설정을 바꾼 뒤 옛 worker가 오래 남음 | 도는 턴이 끝나기를 기다리는 중. 로그의 `session_id`로 세션이 멈췄는지 확인한 뒤 [terminate](/sessions/lifecycle#terminate)한다. 돌던 턴은 `outcome_unknown`이 된다 |
 
 ## 되돌리기
 

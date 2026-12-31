@@ -18,7 +18,8 @@ import { cn } from "../foundations/cn.ts";
  * equally between the columns (gapShares), or, in a list with a long title, by
  * the ratios its headers declare. A cell never wraps: it ends in "…" and
  * carries its whole text, so every row is one line: 48px in a list, 40px in a
- * `framed` or `compact` table. The words of the first and last cells stand on
+ * `framed` or `compact` table, 56px where a cell has two lines in either. A
+ * line parts two rows; there is none under the last. The words of the first and last cells stand on
  * the page's own edges and a row's ground reaches --werft-table-padding-x past
  * them; neighbours sit --werft-table-cell-padding-x from each side. There is no
  * frame and no header ground, unless the container is `framed` (a card of its
@@ -335,8 +336,9 @@ const COMPACT =
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
   /**
-   * A table that is a card of its own (in a settings group, a chat message):
-   * the card's edge, words 16px in, no line under the last row.
+   * A table under a heading of its own (in a settings group, a chat message)
+   * is a card: the card's edge, words 16px in. The list a page is about has
+   * no heading and no card.
    */
   readonly framed?: boolean | undefined;
 };
@@ -595,7 +597,7 @@ export function TableRow({
       data-inactive={inactive || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "as-rows:flex as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-3",
+        "as-rows:flex as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-3 as-rows:[tbody:last-child>&:last-child]:border-b-0",
         // The row's, not its last cell's: that one may be hidden there.
         "as-rows:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
@@ -720,7 +722,9 @@ export function TableCell({
       data-keep={keepOnPhone || undefined}
       className={cn(
         CELL,
-        "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
+        // No line under the last row, unless the sums stand below it. A cell of
+        // two lines is 56px.
+        "h-[var(--werft-row-min-height)] text-left leading-5 [tbody:last-child>tr:last-child>&]:border-b-0 group-data-[framed]/frame:[tr:last-child>&]:border-b-0 md:[&.whitespace-normal]:py-[7.5px] md:has-[[data-slot=row-lines]]:h-14 md:has-[[data-slot=row-lines]]:py-[7.5px] md:[--werft-row-line-gap:0px] [&_[data-slot=row-lines]>*]:leading-5",
         CELL_VARIANT[variant],
         "as-rows:hidden as-rows:h-auto as-rows:border-0 as-rows:p-0 as-rows:group-data-[framed]/frame:last:pr-0",
         "as-rows:first:block as-rows:first:min-w-0 as-rows:first:max-w-none as-rows:first:flex-1",
