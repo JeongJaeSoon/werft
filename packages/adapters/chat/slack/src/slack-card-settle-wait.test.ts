@@ -40,9 +40,11 @@ async function settleWith(
   edit: () => void = () => {},
   {
     stopped = false,
+    heldForWords = false,
     rendered = null,
   }: {
     stopped?: boolean;
+    heldForWords?: boolean;
     rendered?: SurfaceCardClaim["rendered"];
   } = {},
 ) {
@@ -62,6 +64,8 @@ async function settleWith(
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
       stopped,
+      heldForWords,
+      ...(heldForWords ? { dueAt: new Date("2026-10-09T03:00:00Z") } : {}),
     }),
     beginSend: async () => new Date(0),
     finish: told("finish"),
@@ -137,16 +141,28 @@ describe("the line of a wait in the card settle pass", () => {
     });
   });
 
-  test("once the wait goes on after the stop the post says what it waits for again", async () => {
-    const calls = await settleWith(null, undefined, {
-      rendered: "waitStopped",
-    });
+  test("while one for a time goes with a person's next words the same post says so, over its [Turn off]", async () => {
+    const calls = await settleWith(null, undefined, { heldForWords: true });
     expect(edited(calls)).toEqual({
-      text: "waiting for CI",
-      rendered: "open",
+      text: expect.stringMatching(
+        /^<!date\^\d+\^.*> 리마인드는 멈춰 있어요\. 다시 말하면 그 말과 함께 전해요\.$/,
+      ),
+      rendered: "waitForWords",
       button: true,
     });
   });
+
+  test.each(["waitStopped", "waitForWords"] as const)(
+    "once the wait goes on after the stop the post says what it waits for again (%s)",
+    async (rendered) => {
+      const calls = await settleWith(null, undefined, { rendered });
+      expect(edited(calls)).toEqual({
+        text: "waiting for CI",
+        rendered: "open",
+        button: true,
+      });
+    },
+  );
 
   test.each([
     ["an edit", null, { stopped: true }, "updateMessage"],

@@ -1,5 +1,6 @@
 import {
   SLACK_EMOJI_ASK_VALUES,
+  slackPermalinkSchema,
   slackScopeSegmentSchema,
   slackTsSchema,
   userLocaleSchema,
@@ -20,8 +21,10 @@ export const slackReactedSchema = z.object({
   threaded: z.boolean(),
   user: z.string().min(1),
   text: z.string(),
-  /** Whose answer to it, asked for by no one, its thread already holds. */
+  /** Whose answer to it its thread already holds. */
   answered_by: z.enum(["self", "other"]).optional(),
+  /** That answer's address; not in one taken in by a version before. */
+  answer_url: slackPermalinkSchema.optional(),
   /** Of who asked; not in one taken in by a version before. */
   locale: userLocaleSchema.optional(),
   files: z

@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -16,6 +17,7 @@ import type { SurfaceOutboxEntry, SurfaceOutboxRow } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
+import { turnAnswerTexts } from "../conversations/input-texts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -207,6 +209,93 @@ describe("a conversation turn's reply decision", () => {
         locale: "ko",
         requested_by: "Ada Lovelace",
       },
+    });
+  });
+
+  describe("that needs an answer to go on", () => {
+    const QUESTION = "Which format should it be in?";
+    const ASKER = "U0ASKER";
+    /** The turn's row, as it is once `set` is on it. */
+    const asked = async (set: string, answer = QUESTION) => {
+      const turnId = await turnOf({ threadTs: nextTs(), answer });
+      await client.query(
+        `UPDATE conversation_turns SET ${set} WHERE id = '${turnId}'`,
+      );
+      return turnId;
+    };
+    const said = async (turnId: ConversationTurnId) => {
+      expect(await replies().post(turnId)).toBe("enqueued");
+      const [row] = await rowsOfTurn(turnId);
+      const { text, mention_user_ids } = row?.body as {
+        text: string;
+        mention_user_ids?: string[];
+      };
+      return { text, calls: mention_user_ids };
+    };
+    const BY_MENTION = `slack_subject = '{"slackUserId": "${ASKER}"}'`;
+    const NEEDS = "needs_answer = true";
+    const CALLED = { text: `<@${ASKER}> ${QUESTION}`, calls: [ASKER] };
+    const UNCALLED = { text: QUESTION, calls: undefined };
+    // Not left for a later test's claim.
+    afterEach(() => client.exec("DELETE FROM slack_outbox"));
+
+    test("calls whoever asked in the thread, once, and its answer still counts as posted", async () => {
+      const turnId = await asked(`${NEEDS}, ${BY_MENTION}`);
+      expect(await said(turnId)).toEqual(CALLED);
+      expect(await replies().post(turnId)).toBe("duplicate");
+      await client.query(
+        "UPDATE slack_outbox SET status = 'sent', slack_ts = '9.9' WHERE conversation_turn_id = $1",
+        [turnId],
+      );
+      expect((await turnAnswerTexts(db, [turnId])).get(turnId)).toEqual({
+        text: QUESTION,
+        posted: true,
+      });
+    });
+
+    test("calls them alone, whoever else its words name, and not twice", async () => {
+      const others = "<@U0OTHER> or <!subteam^S0TEAM> may know. ";
+      const byOthers = await asked(
+        `${NEEDS}, ${BY_MENTION}`,
+        `${others}${QUESTION}`,
+      );
+      expect(await said(byOthers)).toEqual({
+        text: `<@${ASKER}> ${others}${QUESTION}`,
+        calls: [ASKER],
+      });
+      const named = `<@${ASKER}>, which one?`;
+      expect(await said(await asked(`${NEEDS}, ${BY_MENTION}`, named))).toEqual(
+        { text: named, calls: [ASKER] },
+      );
+    });
+
+    test("calls no one for an answer that needs none, or in a DM", async () => {
+      expect(await said(await asked(BY_MENTION))).toEqual(UNCALLED);
+      const dm = await asked(`${NEEDS}, ${BY_MENTION}`);
+      await client.query(
+        `UPDATE conversation_topics SET conversation_kind = 'dm'
+         WHERE id = (SELECT topic_id FROM conversation_turns WHERE id = $1)`,
+        [dm],
+      );
+      expect(await said(dm)).toEqual(UNCALLED);
+    });
+
+    test("in a turn nobody called, calls whoever the work goes on for, and no one where nobody asked", async () => {
+      const agents = `${NEEDS}, requester_kind = 'agent'`;
+      expect(await said(await asked(agents))).toEqual(UNCALLED);
+      const woken = await asked(agents);
+      await client.query(
+        `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+           conversation_id, topic_id, armed_turn_id, asked_by_kind,
+           asked_by_id, source_ts, created_at, due_at, state, note,
+           woken_turn_id)
+         SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id,
+           topic_id, gen_random_uuid(), 'slack_user', $1, '1.1',
+           now() - interval '2 hours', now(), 'pending', 'look again', id
+         FROM conversation_turns WHERE id = $2`,
+        [ASKER, woken],
+      );
+      expect(await said(woken)).toEqual(CALLED);
     });
   });
 

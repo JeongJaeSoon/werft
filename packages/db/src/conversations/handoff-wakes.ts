@@ -22,6 +22,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { turnSubmitter } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
+  anyToldOfChannels,
   giveUpReturn,
   recordWake,
   settleWake,
@@ -287,7 +288,9 @@ export function createPostgresTopicHandoffWakes(
           back,
           try: returns.try,
         });
-        if (back.some(({ handoff }) => handoff.toldChannels !== null)) {
+        // The turn is told the titles of the others too.
+        const named = [...returns.back, ...returns.others].map(({ id }) => id);
+        if (await anyToldOfChannels(tx, named)) {
           await inheritChannelReads(tx, returns.giverTurnId, turnId);
         }
         await inheritWorkReads(tx, returns.giverTurnId, turnId);

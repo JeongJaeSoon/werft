@@ -31,6 +31,8 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
  * run until they allow it. Read when an engine starts, never again by it.
  */
 export const USER_INTERACTION_MARK = "anthropic/requiresUserInteraction";
+/** The same, of a tool its tool search never holds back (`loadedAtStart`). */
+export const LOADED_AT_START_MARK = "anthropic/alwaysLoad";
 
 // JSON-RPC and MCP error codes.
 const INVALID_REQUEST = -32600;
@@ -228,15 +230,21 @@ export function createWerftMcpServer(deps: {
         };
         return answer({
           tools: await Promise.all(
-            listed.map(async (tool) => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-              annotations: { readOnlyHint: tool.writes !== true },
-              ...((await asksPerson(tool))
-                ? { _meta: { [USER_INTERACTION_MARK]: true } }
-                : {}),
-            })),
+            listed.map(async (tool) => {
+              const marks = {
+                ...((await asksPerson(tool)) && {
+                  [USER_INTERACTION_MARK]: true,
+                }),
+                ...(tool.loadedAtStart && { [LOADED_AT_START_MARK]: true }),
+              };
+              return {
+                name: tool.name,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+                annotations: { readOnlyHint: tool.writes !== true },
+                ...(Object.keys(marks).length > 0 && { _meta: marks }),
+              };
+            }),
           ),
         });
       }

@@ -1,9 +1,11 @@
 import {
+  answersNotReadSaid,
   createPostgresBoundReplyStore,
   createPostgresSlackInboundEventStore,
   type Database,
   findAgentSlackApp,
   inboundEventTime,
+  tellAnswerNotRead,
   turnsAskedBy,
   waitsSaid,
 } from "@werft-ai/db";
@@ -28,6 +30,8 @@ export function slackOpenQuestions(deps: {
   db: Database;
   secrets: () => SecretStore;
   slack: Pick<SlackThreadApi, "threadReplies">;
+  /** For the link an owner's budget line carries; null, it goes without. */
+  consoleOrigin: string | null;
 }): OpenQuestions {
   const { db } = deps;
   const inbox = createPostgresSlackInboundEventStore(db);
@@ -76,6 +80,8 @@ export function slackOpenQuestions(deps: {
       );
       // That it waits for their answer leaves its question the last it wrote.
       const waits = await waitsSaid(db, topicId);
+      // So does that an answer to it was not read: the next one may be.
+      const notRead = await answersNotReadSaid(db, topicId);
       const exchange = await slackQuestionTo(
         deps.slack,
         token,
@@ -86,7 +92,7 @@ export function slackOpenQuestions(deps: {
           slackUserId: replier,
         },
         turns,
-        [...deleted, ...waits],
+        [...deleted, ...waits, ...notRead],
       );
       if (typeof exchange === "string") return exchange;
       const questionTs = exchange.posts.at(-1)?.ts ?? "";
@@ -126,6 +132,18 @@ export function slackOpenQuestions(deps: {
               botUserId,
             },
             exchange,
+          );
+        },
+        async notRead(why) {
+          const about = turns.find(
+            ({ answeredTs }) => answeredTs === questionTs,
+          );
+          if (about === undefined) return;
+          await tellAnswerNotRead(
+            db,
+            { turnId: about.turnId, questionTs },
+            why,
+            deps.consoleOrigin,
           );
         },
       };

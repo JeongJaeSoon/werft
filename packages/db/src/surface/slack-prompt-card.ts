@@ -19,6 +19,7 @@ import {
   answerSurfaceOf,
   createPostgresPendingRequests,
   sessionIsPrivate,
+  timeWaitsForWord,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -173,14 +174,21 @@ export const noWaitEnded = (row: SQL): SQL => sql`(
     SELECT 1 FROM agent_waits w
     WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'))`;
 
+/** Whether wait `w`, for a time, goes with a person's next words, come or not. */
+const heldForWords = (db: Database) => sql<boolean>`(
+  w.state IN ('waiting', 'waking') AND ${timeWaitsForWord(db, sql`w.id`)})`;
+
 /**
- * Whether the line in outbox row `o` says that an emergency stop holds its
- * wait when none does, or the other way round.
+ * Whether the line in outbox row `o` says that a stop holds its wait when none
+ * does, or the other way round, or says it of the other kind of stop.
  */
-export const stopUntold = sql`(o.body ->> 'wait_id' IS NOT NULL
-  AND EXISTS (SELECT 1 FROM agent_waits w
-    WHERE w.id = (o.body ->> 'wait_id')::uuid AND ${waitHeldByStop})
-    <> (coalesce(o.settle_rendered, 'open') = 'waitStopped'))`;
+export const stopUntold = (db: Database) => sql`(
+  o.body ->> 'wait_id' IS NOT NULL AND coalesce((
+      SELECT CASE WHEN ${waitHeldByStop} THEN 'waitStopped'
+        WHEN ${heldForWords(db)} THEN 'waitForWords' END
+      FROM agent_waits w WHERE w.id = (o.body ->> 'wait_id')::uuid), 'open')
+    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitForWords')
+      THEN o.settle_rendered ELSE 'open' END)`;
 
 /** What the redraw of a card that no prompt asks for reads. */
 export const cardReadsOf = (
@@ -195,6 +203,11 @@ export const cardReadsOf = (
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
     const { target, endReason, expiresAt } = wait;
+    const [now] = rowsOf<{ held: boolean }>(
+      await db.execute(sql`
+        SELECT ${heldForWords(db)} AS held FROM agent_waits w
+        WHERE w.id = ${wait.id}::uuid`),
+    );
     return {
       kind: target.kind,
       pullRequestNumber: pullRequestOf(target)?.pullRequestNumber ?? null,
@@ -202,6 +215,7 @@ export const cardReadsOf = (
       expiresAt,
       endReason,
       stopped: heldByStop(wait),
+      heldForWords: now?.held === true,
     };
   },
 });

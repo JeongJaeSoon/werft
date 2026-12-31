@@ -503,6 +503,8 @@ const ADDED: Readonly<Record<string, string>> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
+  MATPLOTLIBRC:
+    "a fact of the image, not a behavior switch: matplotlib's own variable, which the worker's Dockerfile sets to the settings file it ships and the worker hands on to the engine's environment. No operator sets it",
   PACKAGE_ADVISORIES_URL:
     "a fact of the network, not a behavior switch: where the api fetches the list of packages known to be malicious, for an installation that reaches outside only through an address of its own. The operator who narrows the api's outbound addresses sets it beside them. It takes no value that turns the checks off",
   PGPASSWORD:
