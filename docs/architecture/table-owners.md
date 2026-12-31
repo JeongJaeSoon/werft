@@ -247,7 +247,7 @@
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |
-| `session_continuations` | `sessions` | Kiel. 끝난 스레드를 이어 가는 새 스레드. 새 세션마다 한 행. 글은 없고 세션의 id, 앞의 말이 넘어갔는지, 시각만 있다 |
+| `session_continuations` | `sessions` | Kiel. 끝난 스레드를 이어 가는 새 스레드. 새 세션마다 한 행. 글은 없고 두 세션의 id, 앞의 말이 넘어가지 않았으면 그 까닭, 시각만 있다 |
 | `session_ending_notices` | `sessions` | Kiel |
 | `session_endings` | `sessions` | Kiel. 사람이 실행이 묶인 세션을 끝낼 때 한 줄. reconciler가 하던 바깥일을 정리하고, API가 GitHub에 물은 답을 더한다(`sessions/session-endings.ts`) |
 | `session_event_archives` | `sessions` | Kiel |

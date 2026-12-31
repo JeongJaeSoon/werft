@@ -452,11 +452,16 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT tp.* FROM conversation_topics tp
             WHERE ${shownTopic(input)}
           ), said AS (
-            SELECT i.topic_id, i.id AS key,
-              ${microsOf(sql`i.received_at`)} AS us, i.slack_ts AS ts
-            FROM own_topics tp
-            JOIN conversation_inputs i ON i.topic_id = tp.id
-            WHERE i.client_message_id IS NOT NULL AND ${shownWebMessage}
+            -- OFFSET 0 has each topic's messages looked up by its index, which
+            -- a planner that expects few topics does not.
+            SELECT tp.id AS topic_id, written.*
+            FROM own_topics tp CROSS JOIN LATERAL (
+              SELECT i.id AS key, ${microsOf(sql`i.received_at`)} AS us,
+                i.slack_ts AS ts
+              FROM conversation_inputs i
+              WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
+                AND ${shownWebMessage}
+              OFFSET 0) written
             UNION ALL
             SELECT ct.topic_id, COALESCE(q.input_id, ct.id),
               min(${microsOf(sql`ct.created_at`)}), min(engaged.ts)
