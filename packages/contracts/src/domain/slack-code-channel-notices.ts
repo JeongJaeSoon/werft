@@ -151,9 +151,9 @@ export const SLACK_CODE_CHANNEL_NOTICES = {
     codeChannelWokenHeld:
       "I looked again but did not pass the next step on to the work. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
     routineCodeChannelHeld:
-      "The routine '{name}' did not hand this run to the work in the code channel.I pass things on from here only while everyone in the code channel is in this channel too. I will check again on the next run. If it is needed before then, please write it in the code channel.",
+      "The routine '{name}' did not hand this run to the work in the code channel. I pass things on from here only while everyone in the code channel is in this channel too. I will check again on the next run. If it is needed before then, please write it in the code channel.",
     routineCodeChannelHeldLast:
-      "The routine '{name}' did not hand this run to the work in the code channel.I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
+      "The routine '{name}' did not hand this run to the work in the code channel. I pass things on from here only while everyone in the code channel is in this channel too. If it is still needed, please write it in the code channel.",
     codeChannelDone: "The work moved to a code channel is done.",
     codeChannelEndedOnWeb:
       "The work moved to a code channel was ended by someone on the web.",
