@@ -7,27 +7,27 @@ audience: "初回設置担当者"
 outcome: "運用環境に合った設置経路を選ぶ"
 ---
 
-チームで使う Werft サーバーを単一サーバーと Kubernetes のどちらに設置するかを選びます。
+クラスターがなければ単一サーバーを、すでに Kubernetes を使っているか高可用性が必要なら Kubernetes を選びます。まず試すだけなら[ローカルで試す](/run-server/self-hosting/try-locally)に進みます。
 
 ## 設置方法を選ぶ [#설치-방식-고르기]
 
-Werft サーバーは API（Webコンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
+| | 単一サーバー | Kubernetes |
+| --- | --- | --- |
+| 設置の方法 | Linux 一台に Docker Compose | Helm chart |
+| 必要なもの | Docker 28+、Compose 2.24.6+、`prjquota` で mount した XFS ディスク | `helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16 |
+| 会話とファイルを置く場所 | AWS S3 だけ | S3 互換ストレージ |
+| 高可用性 | 対応しない | 対応する |
+| 始める | [単一サーバーへの設置](/run-server/self-hosting/single-server) | [Kubernetes への設置](/run-server/self-hosting/kubernetes) |
+
+どちらでも `ghcr.io` からイメージを受け取れる必要があります。Git サーバーは入っていないので、GitHub リポジトリをつないで使います。
 
 <ServerMap />
 
-**単一サーバー**は Linux 一台の Docker Compose で動かし、`scripts/test-ops.sh` で運用します。セッションごとに worker コンテナが一つ起動します。Docker 28+、Compose 2.24.6+、`prjquota` で mount した XFS ディスク、永続 AWS S3 が必要です。ほかの S3 互換 endpoint と高可用性（HA）には対応しません。[単一サーバー設置](/run-server/self-hosting/single-server)に従います。
+## 設置の順序 [#운영과-레퍼런스]
 
-**Kubernetes** は公開 Helm chart で設置し、セッションごとに worker Pod が一つ起動します。既存のクラスター・PostgreSQL・object store がある場合や、高可用性、カスタム S3 endpoint が必要な場合に選びます。`helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16、S3 互換ストレージが必要です。[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。設置にリポジトリの checkout は不要です。
+1. [ストレージを準備します](/run-server/self-hosting/prepare-storage)。
+2. 上の表で選んだ方法で設置します。
+3. [最初のオーナーを作ります](/run-server/self-hosting/users-and-keys)。
+4. [設定と安全を確認します](/run-server/self-hosting/after-install)。
 
-本番設置の前に kind や LocalStack で試すには [ローカル試用設置](/run-server/self-hosting/try-locally)を参照します。XFS ディスクと checkpoint bucket は [ストレージの準備](/run-server/self-hosting/prepare-storage)で用意し、設置から Slack の初回応答までの流れは [初回設置から Slack 応答まで](/run-server/self-hosting/first-install)で進めます。
-
-既存設置を新しいバージョンへ上げる場合は [Compose アップグレード](/run-server/self-hosting/upgrade-compose) または [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes) に従います。
-
-設置を終えたら、[設置後の点検](/run-server/self-hosting/after-install)でコンソールの設定と検証インストールのチェックリストを確認します。
-
-## 運用とリファレンス [#운영과-레퍼런스]
-
-- [バックアップと復元](/run-server/self-hosting/backup-and-restore) · [停止と削除](/run-server/self-hosting/stop-and-remove)
-- [容量計画・変更](/run-server/self-hosting/capacity) · [障害復旧](/run-server/self-hosting/recover) · [セキュリティ事故への対応](/run-server/self-hosting/incident-response) · [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance)
-- [設定・キー・ポート](/run-server/self-hosting/reference/configuration) · [ストレージと上限](/run-server/self-hosting/reference/storage) · [配布パッケージ契約](/run-server/self-hosting/reference/packages)
-- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability)
+Slack で最初の返答を受けるまで一度にたどるには、[初回設置から Slack 応答まで](/run-server/self-hosting/first-install)を見ます。すでに設置したなら、[Compose](/run-server/self-hosting/upgrade-compose) か [Kubernetes](/run-server/self-hosting/upgrade-kubernetes) のアップグレードに進みます。

@@ -94,90 +94,39 @@ describe("Slack과 GitHub 화면의 목차", () => {
   });
   const admin = () => json(200, me(undefined, "owner"));
   const member = () => json(200, memberMe());
-  // The connection's own state is on the page's head, so the list leaves out
-  // the part that says it.
-  const HEADS = new Set(["slack", "github"]);
-
-  const SLACK_ALL = [
-    "Slack 앱을 만드는 토큰",
-    "Slack 앱에 넣을 주소",
-    "Slack 알림을 받는 주소",
-    "자동으로 만든 Slack 앱",
-    "Slack 채널 읽기",
-    "공개 채널 검색",
-    "다른 조직과 함께 쓰는 채널",
-    "위험 구역",
-  ];
-  const GITHUB_ALL = [
-    "GitHub App",
-    "설치",
-    "에이전트가 쓰는 저장소",
-    "에이전트가 쓸 수 있는 기능",
-    "멤버 GitHub 계정 연결",
-    "GitHub 알림을 받는 주소",
-    "위험 구역",
-  ];
+  // One order for every connection; a screen only leaves out what it has not.
+  const SLACK_ALL = ["채널", "기능", "앱", "고급", "위험 구역"];
+  const GITHUB_ALL = ["저장소", "기능", "앱", "고급", "위험 구역"];
   test.each([
     ["Slack, 오너, 토큰 있음", SLACK, admin, slack(true), SLACK_ALL],
-    [
-      "Slack, 오너, 아직 아무것도 없음",
-      SLACK,
-      admin,
-      slack(false),
-      ["Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
-    ],
-    [
-      "Slack, 멤버",
-      SLACK,
-      member,
-      {},
-      ["Slack 채널 읽기", "공개 채널 검색", "다른 조직과 함께 쓰는 채널"],
-    ],
+    ["Slack, 오너, 아직 아무것도 없음", SLACK, admin, slack(false), ["앱"]],
+    ["Slack, 멤버", SLACK, member, {}, ["채널", "기능", "고급"]],
     ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
-    [
-      "GitHub, 오너, App 없음",
-      GITHUB,
-      admin,
-      github(false),
-      ["GitHub 알림을 받는 주소"],
-    ],
+    ["GitHub, 오너, App 없음", GITHUB, admin, github(false), ["앱"]],
   ])(
-    "%s: 구역이 넷 이상이면 목차가 빠짐없이 차례대로 가리키고, 적으면 없다",
+    "%s: 구역은 정해진 차례로 서고, 목차가 있으면 빠짐없이 가리킨다",
     async (_, path, who, answers, names) => {
       renderAt(path, { "GET /v1/auth/me": who, ...answers });
       const main = within(await screen.findByRole("main"));
-      // The sections on the page itself, by what a screen reader calls them.
-      const sections = () =>
-        main
-          .queryAllByRole("region")
-          .filter((region) => region.id !== "" && !HEADS.has(region.id));
+      const titles = () => main.queryAllByRole("heading", { level: 2 });
       await waitFor(() =>
-        expect(
-          sections().map(
-            (region) => within(region).getAllByRole("heading")[0]?.textContent,
-          ),
-        ).toEqual(names),
+        expect(titles().map((title) => title.textContent)).toEqual(
+          names.map((name) => expect.stringContaining(name)),
+        ),
       );
       const nav = screen.queryByRole("navigation", { name: "목차" });
-      expect(
-        nav &&
+      if (nav)
+        expect(
           within(nav)
             .getAllByRole("link")
             .map((link) => [link.textContent, link.getAttribute("href")]),
-      ).toEqual(
-        names.length < 4
-          ? null
-          : sections().map((region, at) => [names[at] ?? "", `#${region.id}`]),
-      );
-      // No titled section is left out of the list.
-      expect(
-        main
-          .getAllByRole("region")
-          .filter((region) => region.tagName === "SECTION" && region.id === "")
-          // A table's frame is named for the table, not a section of the page.
-          .filter((region) => region.dataset.slot !== "table-container")
-          .map((region) => region.textContent),
-      ).toEqual([]);
+        ).toEqual(
+          titles().map((title, at) => [
+            names[at] ?? null,
+            `#${title.closest("section")?.id}`,
+          ]),
+        );
+      expect(nav !== null).toBe(names.length >= 4);
     },
   );
 

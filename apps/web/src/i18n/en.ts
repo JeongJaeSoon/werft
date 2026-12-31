@@ -205,7 +205,7 @@ export const slackEn = {
   "slack.delete": "Delete app",
   "slack.deleteTitle": "Delete the Slack app",
   "slack.deleteWarning":
-    "Deletes the Slack app and its stored credentials. This can't be undone.",
+    "Deletes the Slack app and its stored credentials. This cannot be undone.",
   "slack.deleted": "Slack app deleted.",
   "slack.deletedStillCleaning":
     "Slack app deleted. Slack hasn't answered yet, so Werft keeps trying to clean up there.",
@@ -300,20 +300,20 @@ export const slackEn = {
   "slack.agentAccount.resume": "Turn back on",
   "slack.agentAccount.resumeOf":
     "Turn the agent's account back on in {channel}",
-  "slack.judgments": "Judgments",
+  "slack.judgments": "Recent activity",
   "slack.judgments.hint": "What it decided about answering channel messages.",
   "slack.judgments.visibleOnly":
     "A private channel's records are shown only to people in that channel, and the numbers count only the channels you can see.",
   "slack.judgments.hintQuiet":
     "It does not propose first for now. When called, it still answers.",
   "slack.judgments.hintOn":
-    "A conversation turn answers a message judged worth joining (a turn may decide not to answer).",
+    "A conversation turn answers posts judged worth an answer (it may still choose not to).",
   "slack.judgments.knobs":
     "If judgments come too often or too rarely, adjust Propose first or the agent instructions. The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
-    "Only workspace owners and this agent's managers see its judgments.",
-  "slack.judgments.loading": "Loading judgments",
-  "slack.judgments.empty": "No judgments to show",
+    "Only workspace owners and this agent's managers see its recent activity.",
+  "slack.judgments.loading": "Loading recent activity",
+  "slack.judgments.empty": "No activity to show",
   "slack.judgments.emptyHint":
     "They appear once Propose first is on and a channel listens to every message.",
   "slack.judgments.byChannel": "Judgments by channel",
@@ -321,7 +321,7 @@ export const slackEn = {
   "slack.judgments.deferred": "Deferred",
   "slack.judgments.unlistenedDropped": "Dropped unlistened (all time)",
   "slack.judgments.unjudgedDropped": "Dropped unjudged (all time)",
-  "slack.judgments.speakRate": "Speak rate",
+  "slack.judgments.speakRate": "Answer rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
   "slack.judgments.reasonCount": "{reason} {count}",
@@ -348,8 +348,8 @@ export const slackEn = {
   "slack.judgments.answer.channel_stopped": "Channel stopped",
   "slack.judgments.answer.not_started": "Not started",
   "slack.judgments.message": "Slack message",
-  "slack.judgments.speak": "Speak",
-  "slack.judgments.quiet": "Stay quiet",
+  "slack.judgments.speak": "Answer",
+  "slack.judgments.quiet": "Listen only",
   "slack.judgments.open": "View in Slack",
   "slack.judgments.openOf": "View the message in {channel} in Slack",
   "slack.judgments.noSettings":
@@ -399,18 +399,17 @@ export const slackEn = {
   "slack.off": "Off",
   "slack.on": "On",
   "slack.inUseOf": "Use in {channel}",
-  "slack.bots": "Bots to answer",
-  "slack.botsHint":
-    "Answers when a chosen bot @mentions this agent directly. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
+  "slack.bots": "Allowed bots",
+  "slack.botsHint": "Answers when a chosen bot @mentions this agent directly.",
   "slack.botsNone": "None",
   "slack.botsCount": "{count}",
   "slack.botsEdit": "Change",
-  "slack.botsTitle": "Choose bots to answer",
+  "slack.botsTitle": "Choose bots to allow",
   "slack.botsDialogHint":
-    "Only bots in this Slack workspace can be chosen. Other agents' bots of this Werft cannot.",
+    "Only bots in this Slack workspace can be chosen. Other agents' bots of this Werft cannot. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
   "slack.botsEmpty": "No bots to choose from.",
   "slack.botsSave": "Save",
-  "slack.botsSaved": "Bots to answer saved.",
+  "slack.botsSaved": "Allowed bots saved.",
   "slack.botGone": "Gone from Slack",
   "slack.botUnverified": "Not checked",
   "slack.botsUnverifiedHint":

@@ -14,7 +14,7 @@ const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const CONSOLE = "https://werft.example.test";
 const EVENTS = "https://events.example.test/in";
 const TEMPLATE = "/v1/slack/events/{agent_id}";
-const TITLE = "Slack 알림을 받는 주소";
+const TITLE = "수신 주소";
 const INVALID =
   "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.";
 
@@ -57,7 +57,7 @@ const opened = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   return area;
 };
 
-describe("연동 › Slack의 Slack 알림을 받는 주소", () => {
+describe("Slack 화면의 수신 주소", () => {
   test("owner는 토큰이 없어도 본다: 비어 있으면 콘솔 주소를 쓴다고 하고, 열면 보낼 URL을 미리 보여 준다", async () => {
     renderAt(SLACK, routes(null));
     const user = await setupUser();

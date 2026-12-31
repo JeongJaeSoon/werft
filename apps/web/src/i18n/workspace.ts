@@ -17,17 +17,19 @@ export const workspaceKo = {
     "표시 기간은 소수 없이 일 단위의 정수로 정하세요.",
   "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
-  "workspace.channelReading": "Slack 채널 읽기",
+  "workspace.channelReading": "채널 읽기 범위",
   "workspace.channelReadingHint":
     "읽은 글은 볼 수 있는 사람에게만 나가고 저장하지 않습니다.",
-  "workspace.channelReadingDays": "처음 읽는 기간(일)",
+  "workspace.channelReadingDays": "처음 읽는 기간",
   "workspace.channelReadingDaysHint":
     "더 필요하면 그 앞의 글도 이어서 읽습니다.",
-  "workspace.channelReadingPosts": "한 번에 읽는 글(개)",
+  "workspace.channelReadingPosts": "한 번에 읽는 글",
+  "workspace.channelReadingDaysValue": "{count}일",
+  "workspace.channelReadingPostsValue": "{count}개",
   "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
-  "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
+  "workspace.channelReadingSaved": "채널 읽기 범위를 저장했습니다.",
   "workspace.channelSearch": "공개 채널 검색",
-  "workspace.channelSearchLabel": "들어가지 않은 공개 채널에서도 찾기",
+  "workspace.channelSearchLabel": "공개 채널 검색",
   "workspace.channelSearchDescription":
     "들어가지 않은 공개 채널의 글도 찾아 답합니다.",
   "workspace.channelSearchHint":
@@ -46,6 +48,15 @@ export const workspaceKo = {
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
   "integrations.sectionNav": "목차",
+  "connection.channels": "채널",
+  "connection.repositories": "저장소",
+  "connection.features": "기능",
+  "connection.apps": "앱",
+  "connection.app": "앱",
+  "connection.recent": "최근 기록",
+  "connection.advanced": "고급",
+  "connection.fewer": "간단히 보기",
+  "connection.times": "{count}번",
   "workspace.basics": "기본 정보",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
@@ -57,7 +68,7 @@ export const workspaceKo = {
   "workspace.slackEmpty": "아직 등록된 토큰이 없습니다",
   "workspace.slackEmptyHint":
     "Slack에서 App Configuration Token을 만들어 등록하세요. 등록하면 에이전트의 Slack 화면에서 그 에이전트의 앱을 만들고 설치할 수 있습니다.",
-  "workspace.slackApps": "자동으로 만든 Slack 앱",
+  "workspace.slackApps": "에이전트 앱",
   "workspace.slackAppsList": "앱 목록",
   "workspace.slackAppsEmpty": "이 콘솔이 만든 Slack 앱이 아직 없습니다.",
   "workspace.slackAppsApp": "앱",
@@ -83,7 +94,7 @@ export const workspaceKo = {
   "workspace.tokenReenter": "토큰 재등록",
   "workspace.tokenUnsetHint":
     "이미 만든 앱은 계속 동작합니다. 새 앱을 만들려면 토큰을 등록하세요.",
-  "workspace.tokenSection": "Slack 앱을 만드는 토큰",
+  "workspace.tokenSection": "앱 생성 토큰",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "등록 안 됨",
   "workspace.tokenActive": "확인됨",
@@ -100,10 +111,10 @@ export const workspaceKo = {
   "workspace.tokenRejected":
     "Slack이 이 토큰을 받지 않았습니다. 방금 만든 Refresh Token인지, Access Token을 넣지 않았는지 확인하세요.",
   "workspace.danger": "위험 구역",
-  "workspace.tokenDelete": "App Configuration Token 삭제",
+  "workspace.tokenDelete": "앱 생성 토큰 삭제",
   "workspace.tokenDeleteHint":
     "새 Slack 앱을 만들 수 없게 됩니다. 이미 만든 앱과 설치는 그대로입니다.",
-  "workspace.tokenDeleteTitle": "App Configuration Token을 삭제할까요?",
+  "workspace.tokenDeleteTitle": "앱 생성 토큰을 삭제할까요?",
   "workspace.delete": "삭제",
   "workspace.tokenIssuer": "발급자 {id}",
   "workspace.tokenTeam": "팀 {id}",
@@ -115,12 +126,12 @@ export const workspaceKo = {
     "발급자가 바뀌어 앞으로 만드는 앱의 협업자도 바뀝니다.",
   "workspace.tokenStoreUnavailable":
     "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
-  "workspace.tokenDeleted": "App Configuration Token을 삭제했습니다.",
-  "workspace.addressesTitle": "Slack 앱에 넣을 주소",
+  "workspace.tokenDeleted": "앱 생성 토큰을 삭제했습니다.",
+  "workspace.addressesTitle": "앱에 등록할 주소",
   "workspace.addressesHint": "직접 만든 Slack 앱에 넣는 주소입니다.",
-  "workspace.addressRedirect": "Slack 로그인 뒤 돌아올 주소",
+  "workspace.addressRedirect": "Redirect URL",
   "workspace.addressRedirectHint": "Slack의 Redirect URLs 칸에 넣습니다.",
-  "workspace.addressEvents": "Slack이 알림을 보낼 주소",
+  "workspace.addressEvents": "이벤트 Request URL",
   "workspace.addressEventsHint":
     "Slack의 Request URL 칸에 넣습니다. {agent_id} 자리에는 에이전트 ID를 적습니다.",
   "workspace.addressCopy": "복사",
@@ -131,11 +142,11 @@ export const workspaceKo = {
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 주소를 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "workspace.addressNoHttps":
     "Slack은 https 주소만 부릅니다. 콘솔의 공개 주소가 https가 아니어서 이벤트 주소를 만들 수 없습니다.",
-  "workspace.eventsTitle": "Slack 알림을 받는 주소",
+  "workspace.eventsTitle": "수신 주소",
   "workspace.eventsHint":
     "Slack의 알림이 콘솔과 다른 주소로 들어올 때만 적습니다.",
   "workspace.eventsLabel": "https 주소",
-  "workspace.eventsScope": "이 설치의 모든 워크스페이스에 적용됩니다.",
+  "workspace.eventsScope": "이 서버의 모든 워크스페이스에 적용됩니다.",
   "workspace.eventsConsole": "콘솔 주소 사용",
   "workspace.eventsChange": "변경",
   "workspace.eventsComputed": "비워 두면 쓰는 주소: {url}",
@@ -224,18 +235,19 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Enter the number of days to show as a whole number.",
   "workspace.retentionSaved": "The audit log shows the last {days} days.",
   "workspace.save": "Save",
-  "workspace.channelReading": "Slack channel reading",
+  "workspace.channelReading": "Reading range",
   "workspace.channelReadingHint":
     "What it reads goes only to people who can see those posts, and is not stored.",
-  "workspace.channelReadingDays": "Days to read first",
+  "workspace.channelReadingDays": "First reading span",
   "workspace.channelReadingDaysHint":
     "It goes on to earlier posts when it needs more.",
-  "workspace.channelReadingPosts": "Posts to read at a time",
+  "workspace.channelReadingPosts": "Posts per read",
+  "workspace.channelReadingDaysValue": "{count} days",
+  "workspace.channelReadingPostsValue": "{count} posts",
   "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
-  "workspace.channelReadingSaved": "Saved Slack channel reading.",
+  "workspace.channelReadingSaved": "Saved the reading range.",
   "workspace.channelSearch": "Public channel search",
-  "workspace.channelSearchLabel":
-    "Search public channels agents haven't joined",
+  "workspace.channelSearchLabel": "Public channel search",
   "workspace.channelSearchDescription":
     "Agents also find messages in public channels they haven't joined.",
   "workspace.channelSearchHint":
@@ -254,6 +266,15 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
   "integrations.sectionNav": "On this page",
+  "connection.channels": "Channels",
+  "connection.repositories": "Repositories",
+  "connection.features": "Features",
+  "connection.apps": "Apps",
+  "connection.app": "App",
+  "connection.recent": "Recent activity",
+  "connection.advanced": "Advanced",
+  "connection.fewer": "Show fewer",
+  "connection.times": "{count} times",
   "workspace.basics": "Basics",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
@@ -266,7 +287,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackEmpty": "No token registered yet",
   "workspace.slackEmptyHint":
     "Make an App Configuration Token in Slack and register it here. Then each agent's Slack page can make and install that agent's app.",
-  "workspace.slackApps": "Slack apps made here",
+  "workspace.slackApps": "Agent apps",
   "workspace.slackAppsList": "Apps",
   "workspace.slackAppsEmpty": "This console has not made a Slack app yet.",
   "workspace.slackAppsApp": "App",
@@ -292,7 +313,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReenter": "Re-register token",
   "workspace.tokenUnsetHint":
     "Apps already made keep working. Register a token to make new ones.",
-  "workspace.tokenSection": "Token that makes Slack apps",
+  "workspace.tokenSection": "App creation token",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "Not registered",
   "workspace.tokenActive": "Verified",
@@ -309,10 +330,10 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenRejected":
     "Slack rejected this token. Check that it is a newly made Refresh Token, not the Access Token.",
   "workspace.danger": "Danger zone",
-  "workspace.tokenDelete": "Delete App Configuration Token",
+  "workspace.tokenDelete": "Delete the app creation token",
   "workspace.tokenDeleteHint":
     "No new Slack app can be made. Apps already made and their installs stay as they are.",
-  "workspace.tokenDeleteTitle": "Delete the App Configuration Token?",
+  "workspace.tokenDeleteTitle": "Delete the app creation token?",
   "workspace.delete": "Delete",
   "workspace.tokenIssuer": "Issuer {id}",
   "workspace.tokenTeam": "Team {id}",
@@ -324,12 +345,12 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "The issuer changed, so apps made from now on get a new collaborator.",
   "workspace.tokenStoreUnavailable":
     "The secret store is unavailable. Ask the server's operator to check its configuration.",
-  "workspace.tokenDeleted": "Deleted the App Configuration Token.",
-  "workspace.addressesTitle": "Addresses for a Slack app",
+  "workspace.tokenDeleted": "Deleted the app creation token.",
+  "workspace.addressesTitle": "Addresses to register",
   "workspace.addressesHint": "Addresses for a Slack app you made yourself.",
-  "workspace.addressRedirect": "Address Slack returns to after sign-in",
+  "workspace.addressRedirect": "Redirect URL",
   "workspace.addressRedirectHint": "Goes in Slack's Redirect URLs field.",
-  "workspace.addressEvents": "Address Slack sends notifications to",
+  "workspace.addressEvents": "Events Request URL",
   "workspace.addressEventsHint":
     "Goes in Slack's Request URL field. Put the agent's ID where {agent_id} stands.",
   "workspace.addressCopy": "Copy",
@@ -340,11 +361,11 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "The console's public address (CONSOLE_ORIGIN) is not set, so no address can be made. Ask the operator to set it.",
   "workspace.addressNoHttps":
     "Slack only calls https addresses. The console's public address is not https, so no events address can be made.",
-  "workspace.eventsTitle": "Address for Slack notifications",
+  "workspace.eventsTitle": "Receiving address",
   "workspace.eventsHint":
     "Fill this in only when Slack's notifications come in at another address than the console's.",
   "workspace.eventsLabel": "https address",
-  "workspace.eventsScope": "Applies to every workspace of this installation.",
+  "workspace.eventsScope": "Applies to every workspace on this server.",
   "workspace.eventsConsole": "Uses the console address",
   "workspace.eventsChange": "Change",
   "workspace.eventsComputed": "Used while empty: {url}",
@@ -435,17 +456,19 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "表示期間は小数を使わず、日数の整数で入力してください。",
   "workspace.retentionSaved": "監査ログの画面に {days} 日分を表示します。",
   "workspace.save": "保存",
-  "workspace.channelReading": "Slack チャンネルの読み取り",
+  "workspace.channelReading": "チャンネルの読み取り範囲",
   "workspace.channelReadingHint":
     "読んだ内容は、その投稿を見られる人にだけ届き、保存されません。",
-  "workspace.channelReadingDays": "最初に読む日数",
+  "workspace.channelReadingDays": "最初に読む期間",
   "workspace.channelReadingDaysHint":
     "さらに必要なら、その前の投稿も続けて読みます。",
-  "workspace.channelReadingPosts": "一度に読む投稿数",
+  "workspace.channelReadingPosts": "一度に読む投稿",
+  "workspace.channelReadingDaysValue": "{count}日",
+  "workspace.channelReadingPostsValue": "{count}件",
   "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
-  "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
+  "workspace.channelReadingSaved": "チャンネルの読み取り範囲を保存しました。",
   "workspace.channelSearch": "公開チャンネルの検索",
-  "workspace.channelSearchLabel": "参加していない公開チャンネルも検索",
+  "workspace.channelSearchLabel": "公開チャンネルの検索",
   "workspace.channelSearchDescription":
     "参加していない公開チャンネルの投稿も探して答えます。",
   "workspace.channelSearchHint":
@@ -464,6 +487,15 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
   "integrations.sectionNav": "目次",
+  "connection.channels": "チャンネル",
+  "connection.repositories": "リポジトリ",
+  "connection.features": "機能",
+  "connection.apps": "アプリ",
+  "connection.app": "アプリ",
+  "connection.recent": "最近の記録",
+  "connection.advanced": "詳細設定",
+  "connection.fewer": "簡易表示",
+  "connection.times": "{count} 回",
   "workspace.basics": "基本情報",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
@@ -476,7 +508,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.slackEmpty": "登録されたトークンはまだありません",
   "workspace.slackEmptyHint":
     "Slack で App Configuration Token を作成して登録してください。登録すると、各エージェントの Slack 画面でそのエージェントのアプリを作成してインストールできます。",
-  "workspace.slackApps": "自動で作った Slack アプリ",
+  "workspace.slackApps": "エージェントのアプリ",
   "workspace.slackAppsList": "アプリ一覧",
   "workspace.slackAppsEmpty":
     "このコンソールが作った Slack アプリはまだありません。",
@@ -503,7 +535,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenReenter": "トークンを再登録",
   "workspace.tokenUnsetHint":
     "作成済みのアプリはそのまま動作します。新しいアプリを作成するにはトークンを登録してください。",
-  "workspace.tokenSection": "Slack アプリを作るトークン",
+  "workspace.tokenSection": "アプリ作成トークン",
   "workspace.token": "App Configuration Token",
   "workspace.tokenUnset": "未登録",
   "workspace.tokenActive": "確認済み",
@@ -520,10 +552,10 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.tokenRejected":
     "Slack がこのトークンを受け付けませんでした。新しく作成した Refresh Token か、Access Token を入れていないか確認してください。",
   "workspace.danger": "危険な操作",
-  "workspace.tokenDelete": "App Configuration Token を削除",
+  "workspace.tokenDelete": "アプリ作成トークンを削除",
   "workspace.tokenDeleteHint":
     "新しい Slack アプリを作成できなくなります。作成済みのアプリとインストールはそのままです。",
-  "workspace.tokenDeleteTitle": "App Configuration Token を削除しますか?",
+  "workspace.tokenDeleteTitle": "アプリ作成トークンを削除しますか？",
   "workspace.delete": "削除",
   "workspace.tokenIssuer": "発行者 {id}",
   "workspace.tokenTeam": "チーム {id}",
@@ -535,12 +567,12 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "発行者が変わったため、今後作成するアプリのコラボレーターも変わります。",
   "workspace.tokenStoreUnavailable":
     "秘密情報ストアを利用できません。サーバーの運用者に設定の確認を依頼してください。",
-  "workspace.tokenDeleted": "App Configuration Token を削除しました。",
-  "workspace.addressesTitle": "Slack アプリに入れるアドレス",
+  "workspace.tokenDeleted": "アプリ作成トークンを削除しました。",
+  "workspace.addressesTitle": "アプリに登録するアドレス",
   "workspace.addressesHint": "自分で作った Slack アプリに入れるアドレスです。",
-  "workspace.addressRedirect": "Slack ログイン後に戻るアドレス",
+  "workspace.addressRedirect": "Redirect URL",
   "workspace.addressRedirectHint": "Slack の Redirect URLs 欄に入れます。",
-  "workspace.addressEvents": "Slack が通知を送るアドレス",
+  "workspace.addressEvents": "イベントの Request URL",
   "workspace.addressEventsHint":
     "Slack の Request URL 欄に入れます。{agent_id} の部分にはエージェント ID を入れます。",
   "workspace.addressCopy": "コピー",
@@ -551,12 +583,12 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が設定されていないため、アドレスを作れません。運用者に設定を依頼してください。",
   "workspace.addressNoHttps":
     "Slack は https のアドレスにしか接続しません。コンソールの公開アドレスが https ではないため、イベントのアドレスを作れません。",
-  "workspace.eventsTitle": "Slack の通知を受け取るアドレス",
+  "workspace.eventsTitle": "受信アドレス",
   "workspace.eventsHint":
     "Slack の通知がコンソールとは別のアドレスに届くときだけ入力します。",
   "workspace.eventsLabel": "https アドレス",
   "workspace.eventsScope":
-    "このインストールのすべてのワークスペースに適用されます。",
+    "このサーバーのすべてのワークスペースに適用されます。",
   "workspace.eventsConsole": "コンソールのアドレスを使用",
   "workspace.eventsChange": "変更",
   "workspace.eventsComputed": "空のときに使うアドレス: {url}",

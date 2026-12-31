@@ -180,6 +180,7 @@ export {
 export {
   PageBreadcrumbProvider,
   type PageBreadcrumbProviderProps,
+  PageHeadContext,
   PageHeader,
   type PageHeaderProps,
   PageHeadPart,

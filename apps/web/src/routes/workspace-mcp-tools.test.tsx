@@ -94,7 +94,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     renderAt(PAGE, routes([server({ tool_default: "read_only" })]));
     const { row } = await opened();
     expect(row.textContent).toContain(
-      "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+      "기본 도구 권한: 읽기 허용·쓰기 차단(새 서버 기본)",
     );
     expect(row.textContent).not.toContain("모두 허용(기존 서버 기본)");
   });
@@ -103,7 +103,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     renderAt(PAGE, routes([server({ tool_default: "allow_all" })]));
     const { row } = await opened();
     expect(row.textContent).toContain(
-      "설정 안 한 도구: 모두 허용(기존 서버 기본)",
+      "기본 도구 권한: 모두 허용(기존 서버 기본)",
     );
     expect(row.textContent).not.toContain("읽기 허용·쓰기 차단(새 서버 기본)");
   });

@@ -199,7 +199,7 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     renderAt(PATH, routes(unread));
     const table = await installationTable();
     expect(within(table).getByText("확인 못 함")).toBeDefined();
-    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
+    await screen.findByRole("heading", { level: 2, name: "기능" });
     expect(screen.queryByText(/승인 대기/) === null).toBe(true);
     expect(screen.queryByText("GitHub에서 승인") === null).toBe(true);
   });
@@ -223,7 +223,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     });
     renderAt(PATH, routes(short));
     const need = await screen.findByText(
-      /workflow 파일 수정과 CI 결과 보기, workflow 직접 실행 \(실행·재실행·취소\) 기능을 쓰려면 이 App에 Actions 쓰기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
+      /workflow 수정·CI 조회, workflow 실행 기능을 쓰려면 이 App에 Actions 쓰기, Checks 읽기, Workflows 쓰기 권한이 필요합니다/,
     );
     expect(need).toBeDefined();
     expect(
@@ -453,7 +453,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "멤버 GitHub 계정 연결 메뉴",
+        name: "멤버 계정 연결 메뉴",
       }),
     );
     await user.click(
@@ -644,10 +644,14 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
       }),
     ).toBeDefined();
     expect(
-      within(titleRowOf("설치")).getByRole("button", { name: "조직 추가" }),
+      within(titleRowOf("설치된 계정")).getByRole("button", {
+        name: "조직 추가",
+      }),
     ).toBeDefined();
     expect(
-      within(titleRowOf("설치")).queryByRole("button", { name: "App 추가" }),
+      within(titleRowOf("설치된 계정")).queryByRole("button", {
+        name: "App 추가",
+      }),
     ).toBeNull();
   });
 
@@ -661,7 +665,9 @@ describe("GitHub 연결 › 구역의 추가 버튼 위치", () => {
       within(box).getByRole("button", { name: "조직 추가" }),
     ).toBeDefined();
     expect(
-      within(titleRowOf("설치")).queryByRole("button", { name: "조직 추가" }),
+      within(titleRowOf("설치된 계정")).queryByRole("button", {
+        name: "조직 추가",
+      }),
     ).toBeNull();
   });
 });
@@ -698,7 +704,7 @@ describe("GitHub 연결 › 저장소 관리", () => {
       await screen.findByText("아직 GitHub App을 설치한 계정이 없습니다."),
     ).toBeDefined();
     const held = await screen.findByRole("table", {
-      name: "에이전트가 쓰는 저장소",
+      name: "저장소",
     });
     expect(within(held).getByText("acme/sandbox")).toBeDefined();
     expect(within(held).getByText("설치 밖")).toBeDefined();
@@ -706,7 +712,7 @@ describe("GitHub 연결 › 저장소 관리", () => {
     await user.click(screen.getByRole("button", { name: "저장소 관리" }));
     const sheet = await screen.findByRole("dialog", { name: "저장소" });
     const outside = within(sheet).getByRole("table", {
-      name: "설치 밖 저장소",
+      name: "접근할 수 없는 저장소",
     });
     expect(within(outside).getByText("acme/sandbox")).toBeDefined();
     expect(within(outside).getAllByText("설치 밖").length).toBeGreaterThan(0);

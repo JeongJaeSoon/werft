@@ -1,10 +1,5 @@
-import {
-  useIsFetching,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { Link, useLocation } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type { ListWorkspaceSlackAppsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -32,7 +27,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -43,8 +38,6 @@ import { appDeletedKey, slackFailure } from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
-
-const SLACK_APPS_ANCHOR = "slack-apps";
 
 /** The workspace's own app is no agent's: it has a section of its own. */
 export const agentSlackApps = (items: readonly MadeApp[]) =>
@@ -73,37 +66,16 @@ export function useWorkspaceSlackApps() {
  */
 export function SlackApps() {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const workspaceId = useMe()?.workspace?.id ?? "";
-  const canManage = useHasPermission("workspace.manage");
   const apps = useWorkspaceSlackApps();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const items = agentSlackApps(apps.data?.items ?? []);
   // An older API does not say.
   const left = apps.data?.left_in_slack ?? [];
   const none = items.length === 0 && left.length === 0;
-  const anchored = useLocation({
-    select: (location) => location.hash === SLACK_APPS_ANCHOR,
-  });
-  const loading =
-    useIsFetching({ queryKey: scopedKey(client, "workspace", workspaceId) }) >
-      0 ||
-    (canManage && apps.isPending);
-  const scrolled = useRef(false);
-  // The router scrolls to the hash on render, while the cards above this one
-  // are still loading and the page is too short to move; land here once
-  // they have settled.
-  useEffect(() => {
-    if (!anchored || loading || scrolled.current) return;
-    scrolled.current = true;
-    document.getElementById(SLACK_APPS_ANCHOR)?.scrollIntoView({
-      block: "start",
-    });
-  }, [anchored, loading]);
 
   return (
     <SettingsSection
-      {...sectionTarget(SLACK_APPS_ANCHOR)}
+      {...sectionTarget("slack-apps")}
       titleAs="h3"
       title={t("workspace.slackApps")}
       box={apps.isPending || apps.isError || none}

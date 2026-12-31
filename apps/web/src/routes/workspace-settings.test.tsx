@@ -133,7 +133,7 @@ const openReplace = async (user: Awaited<ReturnType<typeof setupUser>>) =>
   user.click(await screen.findByRole("button", REPLACE));
 
 // Deleting the token lives in the page's danger zone.
-const DELETE_TOKEN = { name: "App Configuration Token 삭제" };
+const DELETE_TOKEN = { name: "앱 생성 토큰 삭제" };
 async function deleteToken(user: Awaited<ReturnType<typeof setupUser>>) {
   const zone = await screen.findByRole("region", { name: "위험 구역" });
   await user.click(within(zone).getByRole("button", DELETE_TOKEN));
@@ -253,10 +253,10 @@ describe("워크스페이스 설정", () => {
       });
       await screen.findByRole("region", { name: "Slack" });
       const named = [
-        "들어가지 않은 공개 채널에서도 찾기",
-        "에이전트 부르기",
-        "연결한 도구 쓰기",
-        "파일 올리기",
+        "공개 채널 검색",
+        "에이전트 호출",
+        "연결 도구 사용",
+        "파일 업로드",
       ].map((name) => screen.getByRole("switch", { name }));
       expect(
         screen
@@ -809,9 +809,7 @@ describe("워크스페이스 설정", () => {
     ).toEqual([{ value: "fake-config-value" }]);
     expect(await screen.findByText("확인됨")).toBeDefined();
     expect(screen.getByRole("button", REPLACE)).toBeDefined();
-    expect(
-      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeDefined();
+    expect(screen.getByRole("region", { name: "에이전트 앱" })).toBeDefined();
     // The start card is gone; focus is on the button that took its place.
     await waitFor(() =>
       expect(
@@ -923,7 +921,7 @@ describe("워크스페이스 설정", () => {
       ).toBe(true),
     );
     // The row only replaces; deleting is not in it.
-    const row = screen.getByRole("region", { name: "Slack 앱을 만드는 토큰" });
+    const row = screen.getByRole("region", { name: "앱 생성 토큰" });
     expect(
       within(row)
         .getAllByRole("button")
@@ -966,7 +964,7 @@ describe("워크스페이스 설정", () => {
       [`GET ${APPS}`]: () => json(200, { items: [LINK_APP] }),
     });
     const section = await screen.findByRole("region", {
-      name: "Slack 앱을 만드는 토큰",
+      name: "앱 생성 토큰",
     });
     expect(
       await within(section).findByText(/^저장된 토큰을 사용할 수 없습니다\./),
@@ -1196,7 +1194,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const area = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
+      name: "앱에 등록할 주소",
     });
     const rows = within(area).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
@@ -1225,7 +1223,7 @@ describe("워크스페이스 설정", () => {
       configurable: true,
       value: { writeText: async (text: string) => void written.push(text) },
     });
-    const region = screen.getByRole("region", { name: "Slack 앱에 넣을 주소" });
+    const region = screen.getByRole("region", { name: "앱에 등록할 주소" });
     const copy = within(region).getAllByRole("button", { name: "복사" });
     expect(copy).toHaveLength(2);
     await user.click(copy[0] as HTMLElement);
@@ -1247,7 +1245,7 @@ describe("워크스페이스 설정", () => {
         }),
     });
     const region = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
+      name: "앱에 등록할 주소",
     });
     expect(
       within(region).getAllByText(/CONSOLE_ORIGIN\)가 설정되지 않아/),
@@ -1268,7 +1266,7 @@ describe("워크스페이스 설정", () => {
         }),
     });
     const region = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
+      name: "앱에 등록할 주소",
     });
     expect(
       within(region).getAllByRole("button", { name: "복사" }),
@@ -1283,7 +1281,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const region = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
+      name: "앱에 등록할 주소",
     });
     const user = await setupUser();
     Object.defineProperty(navigator, "clipboard", {
@@ -1328,7 +1326,7 @@ describe("워크스페이스 설정", () => {
     await deleteToken(user);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    await screen.findByText("App Configuration Token을 삭제했습니다.");
+    await screen.findByText("앱 생성 토큰을 삭제했습니다.");
     // No token and no app: back to the start card, focus on its button.
     expect(await screen.findByText(START)).toBeDefined();
     await waitFor(() =>
@@ -1344,9 +1342,7 @@ describe("워크스페이스 설정", () => {
     });
     const start = await screen.findByRole("region", { name: "Slack" });
     expect(await within(start).findByText(START)).toBeDefined();
-    expect(
-      screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "에이전트 앱" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull();
     expect(
       screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent),
@@ -1383,7 +1379,7 @@ describe("워크스페이스 설정", () => {
       [`GET ${APPS}`]: () => json(200, { items: [LINK_APP] }),
     });
     const section = await screen.findByRole("region", {
-      name: "Slack 앱을 만드는 토큰",
+      name: "앱 생성 토큰",
     });
     expect(await within(section).findByText("등록 안 됨")).toBeDefined();
     expect(section.textContent).toContain("이미 만든 앱은 계속 동작합니다.");
@@ -1392,7 +1388,7 @@ describe("워크스페이스 설정", () => {
     ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
     expect(
-      await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" }),
+      await screen.findByRole("region", { name: "에이전트 앱" }),
     ).toBeDefined();
   });
 
@@ -1403,15 +1399,13 @@ describe("워크스페이스 설정", () => {
         json(200, { ...REGISTERED_TOKEN, state: "needs_reentry" }),
     });
     const section = await screen.findByRole("region", {
-      name: "Slack 앱을 만드는 토큰",
+      name: "앱 생성 토큰",
     });
     expect(await within(section).findByText("재등록 필요")).toBeDefined();
     expect(
       within(section).getByRole("button", { name: "토큰 재등록" }),
     ).toBeDefined();
-    expect(
-      screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "에이전트 앱" })).toBeNull();
     expect(screen.queryByText(START)).toBeNull();
     const zone = screen.getByRole("region", { name: "위험 구역" });
     expect(within(zone).getByRole("button", DELETE_TOKEN)).toBeDefined();
@@ -1437,13 +1431,9 @@ describe("워크스페이스 설정", () => {
     });
     // The token has answered "unset"; the page still waits for the apps.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(
-      screen.getByRole("region", { name: "Slack 앱을 만드는 토큰" }),
-    ).toBeDefined();
+    expect(screen.getByRole("region", { name: "앱 생성 토큰" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "토큰 등록" })).toBeNull();
-    expect(
-      screen.queryByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "에이전트 앱" })).toBeNull();
     expect(screen.queryByText(START)).toBeNull();
     release?.();
     expect(await screen.findByText(START)).toBeDefined();
@@ -1498,9 +1488,7 @@ describe("워크스페이스 설정", () => {
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect(await screen.findByText("확인됨")).toBeDefined();
-    expect(
-      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeDefined();
+    expect(screen.getByRole("region", { name: "에이전트 앱" })).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
   });
 
@@ -1554,12 +1542,10 @@ describe("워크스페이스 설정", () => {
       [`GET ${APPS}`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
     });
     expect(
-      await screen.findByRole("region", { name: "Slack 앱을 만드는 토큰" }),
+      await screen.findByRole("region", { name: "앱 생성 토큰" }),
     ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeDefined();
+    expect(screen.getByRole("region", { name: "에이전트 앱" })).toBeDefined();
   });
 
   test("멤버는 토큰을 읽지 않는다", async () => {
@@ -1570,11 +1556,7 @@ describe("워크스페이스 설정", () => {
     expect(screen.queryByText(START)).toBeNull();
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual([
-      "Slack 채널 읽기",
-      "공개 채널 검색",
-      "다른 조직과 함께 쓰는 채널",
-    ]);
+    ).toEqual(["채널 읽기 범위", "공개 채널 검색", "외부 공유 채널"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);

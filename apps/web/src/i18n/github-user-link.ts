@@ -1,5 +1,5 @@
 export const githubUserLinkKo = {
-  "githubUserLink.title": "멤버 GitHub 계정 연결",
+  "githubUserLink.title": "멤버 계정 연결",
   "githubUserLink.via":
     "{name}의 사용자 인증으로 연결합니다. 연결한 멤버는 commit에 공동 작성자로 들어갑니다.",
   "githubUserLink.choose":
@@ -11,7 +11,7 @@ export const githubUserLinkKo = {
   "githubUserLink.appChosen": "계정 연결에 쓸 App을 바꿨습니다.",
   "githubUserLink.on": "켜짐",
   "githubUserLink.setupNeeded": "설정 필요",
-  "githubUserLink.menu": "멤버 GitHub 계정 연결 메뉴",
+  "githubUserLink.menu": "멤버 계정 연결 메뉴",
   "githubUserLink.enter": "client secret 입력",
   "githubUserLink.replace": "client secret 바꾸기",
   "githubUserLink.callbackView": "callback URL 보기",
@@ -36,7 +36,7 @@ export const githubUserLinkKo = {
 };
 
 export const githubUserLinkEn: Record<keyof typeof githubUserLinkKo, string> = {
-  "githubUserLink.title": "Member GitHub accounts",
+  "githubUserLink.title": "Member accounts",
   "githubUserLink.via":
     "Links through {name}'s user authorization. A linked member is added to commits as a co-author.",
   "githubUserLink.choose":
@@ -48,7 +48,7 @@ export const githubUserLinkEn: Record<keyof typeof githubUserLinkKo, string> = {
   "githubUserLink.appChosen": "Changed the App for account linking.",
   "githubUserLink.on": "On",
   "githubUserLink.setupNeeded": "Needs setup",
-  "githubUserLink.menu": "Member GitHub accounts menu",
+  "githubUserLink.menu": "Member accounts menu",
   "githubUserLink.enter": "Enter client secret",
   "githubUserLink.replace": "Replace client secret",
   "githubUserLink.callbackView": "View callback URL",
@@ -74,7 +74,7 @@ export const githubUserLinkEn: Record<keyof typeof githubUserLinkKo, string> = {
 };
 
 export const githubUserLinkJa: Record<keyof typeof githubUserLinkKo, string> = {
-  "githubUserLink.title": "メンバーの GitHub アカウント連携",
+  "githubUserLink.title": "メンバーのアカウント連携",
   "githubUserLink.via":
     "{name} のユーザー認可で連携します。連携したメンバーは commit に共同作成者として入ります。",
   "githubUserLink.choose":
@@ -86,7 +86,7 @@ export const githubUserLinkJa: Record<keyof typeof githubUserLinkKo, string> = {
   "githubUserLink.appChosen": "アカウント連携に使う App を変更しました。",
   "githubUserLink.on": "有効",
   "githubUserLink.setupNeeded": "設定が必要",
-  "githubUserLink.menu": "メンバーの GitHub アカウント連携のメニュー",
+  "githubUserLink.menu": "メンバーのアカウント連携のメニュー",
   "githubUserLink.enter": "client secret を入力",
   "githubUserLink.replace": "client secret を置き換え",
   "githubUserLink.callbackView": "callback URL を表示",

@@ -212,7 +212,7 @@ export const slackKo = {
   "slack.delete": "앱 삭제",
   "slack.deleteTitle": "Slack 앱 삭제",
   "slack.deleteWarning":
-    "Slack 앱과 저장한 자격을 삭제합니다. 되돌릴 수 없습니다.",
+    "Slack 앱과 저장한 인증 정보를 삭제합니다. 되돌릴 수 없습니다.",
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedStillCleaning":
     "Slack 앱을 삭제했습니다. Slack이 아직 답하지 않아, Slack 쪽 정리는 Werft가 이어서 다시 시도합니다.",
@@ -302,20 +302,20 @@ export const slackKo = {
     "{at}부터 멈춤. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다",
   "slack.agentAccount.resume": "다시 켜기",
   "slack.agentAccount.resumeOf": "{channel}에서 에이전트 계정 다시 켜기",
-  "slack.judgments": "판단 기록",
+  "slack.judgments": "최근 기록",
   "slack.judgments.hint": "채널 글에 답할지 판단한 기록입니다.",
   "slack.judgments.visibleOnly":
     "비공개 채널의 기록은 그 채널에 있는 사람에게만 보이고, 숫자는 내가 볼 수 있는 채널만 센 것입니다.",
   "slack.judgments.hintQuiet":
     "지금은 먼저 제안하지 않습니다. 부르면 그대로 답합니다.",
   "slack.judgments.hintOn":
-    "끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
+    "답하기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
     "판단이 너무 잦거나 드물면 먼저 제안하기 설정이나 에이전트 지침으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
-    "판단 기록은 워크스페이스 오너와 이 에이전트의 관리자만 봅니다.",
-  "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
-  "slack.judgments.empty": "볼 수 있는 판단 기록이 없습니다",
+    "최근 기록은 워크스페이스 오너와 이 에이전트의 관리자만 봅니다.",
+  "slack.judgments.loading": "최근 기록을 불러오는 중입니다",
+  "slack.judgments.empty": "볼 수 있는 기록이 없습니다",
   "slack.judgments.emptyHint":
     "먼저 제안하기를 켜고 듣기를 ‘모든 글’로 두면 생깁니다.",
   "slack.judgments.byChannel": "채널별 판단",
@@ -323,7 +323,7 @@ export const slackKo = {
   "slack.judgments.deferred": "미룸",
   "slack.judgments.unlistenedDropped": "듣기 끔으로 지움(누적)",
   "slack.judgments.unjudgedDropped": "판단 없이 지움(누적)",
-  "slack.judgments.speakRate": "끼어들기 비율",
+  "slack.judgments.speakRate": "답하기 비율",
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",
   "slack.judgments.reasonCount": "{reason} {count}",
@@ -349,8 +349,8 @@ export const slackKo = {
   "slack.judgments.answer.channel_stopped": "채널이 멈춤",
   "slack.judgments.answer.not_started": "시작하지 못함",
   "slack.judgments.message": "Slack 글",
-  "slack.judgments.speak": "끼어들기",
-  "slack.judgments.quiet": "조용히",
+  "slack.judgments.speak": "답하기",
+  "slack.judgments.quiet": "듣기만",
   "slack.judgments.open": "Slack에서 보기",
   "slack.judgments.openOf": "{channel}의 글을 Slack에서 보기",
   "slack.judgments.noSettings":
@@ -398,18 +398,17 @@ export const slackKo = {
   "slack.off": "꺼짐",
   "slack.on": "켜짐",
   "slack.inUseOf": "{channel}에서 사용",
-  "slack.bots": "답할 봇",
-  "slack.botsHint":
-    "고른 봇이 이 에이전트를 직접 @멘션하면 답합니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
+  "slack.bots": "허용한 봇",
+  "slack.botsHint": "선택한 봇이 이 에이전트를 직접 @멘션하면 답합니다.",
   "slack.botsNone": "없음",
   "slack.botsCount": "{count}개",
   "slack.botsEdit": "변경",
-  "slack.botsTitle": "답할 봇 고르기",
+  "slack.botsTitle": "허용할 봇 선택",
   "slack.botsDialogHint":
-    "이 Slack 워크스페이스에 있는 봇만 고를 수 있습니다. 이 Werft의 다른 에이전트 봇은 고를 수 없습니다.",
+    "이 Slack 워크스페이스에 있는 봇만 고를 수 있습니다. 이 Werft의 다른 에이전트 봇은 고를 수 없습니다. 봇이 시작한 턴은 사람이 보낸 턴보다 뒤에 실행 자리를 받습니다. 봇이 연 대화는 개인 연결을 쓰지 않습니다.",
   "slack.botsEmpty": "고를 수 있는 봇이 없습니다.",
   "slack.botsSave": "저장",
-  "slack.botsSaved": "답할 봇을 저장했습니다.",
+  "slack.botsSaved": "허용한 봇을 저장했습니다.",
   "slack.botGone": "Slack에서 사라짐",
   "slack.botUnverified": "확인 안 됨",
   "slack.botsUnverifiedHint":

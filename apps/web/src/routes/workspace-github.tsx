@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
@@ -15,7 +20,6 @@ import {
   ConfirmDialog,
   CopyButton,
   cn,
-  DangerZone,
   DangerZoneRow,
   EmptyState,
   formatTimestamp,
@@ -60,6 +64,10 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { GitHubTileMark } from "../components/brand-marks.tsx";
+import {
+  ConnectionPage,
+  ConnectionParts,
+} from "../components/connection-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -68,7 +76,6 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
   appShortfalls,
@@ -80,7 +87,7 @@ import {
   type Shortfall,
   unapproved,
 } from "./github-permission-table.ts";
-import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import {
   FeatureList,
   featureName,
@@ -107,7 +114,6 @@ import { GitHubWebhookSetting } from "./workspace-github-webhook.tsx";
 import {
   SETTINGS_CARD as CARD,
   type OnOutcome,
-  SECTIONS,
 } from "./workspace-settings.tsx";
 
 const GITHUB_WEB = "https://github.com/";
@@ -137,8 +143,6 @@ function WorkspaceGitHubScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const settings = useGitHubSettings();
   useSetupReturn(setOutcome);
-  const canSetWebhook = useHasPermission("installation.settings.manage");
-  const connected = (settings.data?.connections.length ?? 0) > 0;
   return (
     <>
       <OutcomeLine outcome={outcome} live />
@@ -152,37 +156,7 @@ function WorkspaceGitHubScreen() {
           onRetry={() => void settings.refetch()}
         />
       ) : (
-        <IntegrationSections
-          sections={[
-            ...(connected
-              ? ([
-                  "github-apps",
-                  "github-installations",
-                  "github-repositories",
-                  "github-features",
-                  "github-user-link",
-                ] as const)
-              : []),
-            ...(canSetWebhook ? (["github-webhook"] as const) : []),
-          ]}
-          danger={connected ? "github-danger" : null}
-        >
-          <GitHubCard
-            settings={settings.data}
-            onOutcome={setOutcome}
-            after={
-              connected ? (
-                <>
-                  <FeaturesCard settings={settings} onOutcome={setOutcome} />
-                  <GitHubUserLinkRow
-                    settings={settings}
-                    onOutcome={setOutcome}
-                  />
-                </>
-              ) : null
-            }
-          />
-        </IntegrationSections>
+        <GitHubConnection settings={settings} onOutcome={setOutcome} />
       )}
     </>
   );
@@ -195,9 +169,7 @@ export function WorkspaceGitHubRoute() {
     return <StatusScreen kind="forbidden" />;
   return (
     <Page title={t("menu.github")}>
-      <div className={SECTIONS}>
-        <WorkspaceGitHubScreen />
-      </div>
+      <WorkspaceGitHubScreen />
     </Page>
   );
 }
@@ -263,15 +235,16 @@ function useKeyLines() {
   });
 }
 
-function GitHubCard({
+const APP_SECTION = "github-app";
+
+function GitHubConnection({
   settings,
   onOutcome,
-  after,
 }: {
-  readonly settings: GitHubSettingsResponse;
+  readonly settings: UseQueryResult<GitHubSettingsResponse> & {
+    readonly data: GitHubSettingsResponse;
+  };
   readonly onOutcome: OnOutcome;
-  /** The sections between the card and the danger zone, which ends the page. */
-  readonly after: ReactNode;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -288,9 +261,9 @@ function GitHubCard({
     setAdding(step);
   };
   const [removing, setRemoving] = useState<NamedConnection | null>(null);
-  const cardRef = useRef<HTMLElement>(null);
   const appsHeadingRef = useRef<HTMLHeadingElement>(null);
-  const connections = namedConnections(settings);
+  const appSection = () => document.getElementById(APP_SECTION);
+  const connections = namedConnections(settings.data);
   const accounts = new Set(
     connections.flatMap((connection) =>
       connection.installations.map((installation) => installation.account),
@@ -306,111 +279,168 @@ function GitHubCard({
         queryKey: repositoriesKey(client, workspaceId),
       }),
     ]);
-  const empty = connections.length === 0;
+  const connected = connections.length > 0;
+  const webhook = canSetWebhook ? (
+    <GitHubWebhookSetting onOutcome={onOutcome} />
+  ) : null;
 
   return (
     <>
-      <section
-        {...sectionTarget("github")}
-        ref={cardRef}
-        aria-label="GitHub"
-        className={cn(SECTION_TARGET, SECTIONS)}
-      >
-        <IntegrationHeader
-          icon={GitHubTileMark}
-          title="GitHub"
-          summary={
-            empty
-              ? t("github.card.none")
-              : t("github.card.counts", {
-                  apps: connections.length,
-                  accounts: accounts.size,
-                })
-          }
-          description={t("github.card.hint")}
-        />
-        {empty ? (
-          <EmptyState
-            framed
-            size="sm"
-            title={t("github.empty.title")}
-            description={t("github.empty.hint")}
-            action={
-              <Button
-                type="button"
-                onClick={(event) => add("new", event.currentTarget)}
-              >
-                {t("github.empty.create")}
-              </Button>
+      <ConnectionPage
+        status={
+          <IntegrationHeader
+            icon={GitHubTileMark}
+            title="GitHub"
+            status={
+              !connected ? undefined : connections.some(
+                  ({ key_status }) => key_status === "rejected",
+                ) ? (
+                <StatusText status="failed">
+                  {t("github.apps.state.rejected")}
+                </StatusText>
+              ) : (
+                <StatusText status="done">
+                  {t("github.apps.state.ok")}
+                </StatusText>
+              )
             }
-            secondaryAction={
-              <Button
-                type="button"
-                variant="outline"
-                onClick={(event) => add("existing", event.currentTarget)}
-              >
-                {t("github.add.existing")}
-              </Button>
+            summary={
+              connected
+                ? t("github.card.counts", {
+                    apps: connections.length,
+                    accounts: accounts.size,
+                  })
+                : t("github.card.none")
             }
           />
-        ) : (
-          <>
-            <AppList
-              connections={connections}
-              ceiling={settings.ceiling}
-              headingRef={appsHeadingRef}
-              onAdd={(from) => add("choose", from)}
-              onOutcome={onOutcome}
-              onChanged={refresh}
-            />
-            <Installations connections={connections} onOutcome={onOutcome} />
-            <Repositories
-              connections={connections}
-              onOpen={(from) => {
-                setOpener(from);
-                sheet.setOpen(true);
-              }}
-            />
-          </>
-        )}
-        <AddAppDialog
-          step={adding}
-          onStep={setAdding}
-          blocked={settings.oauth.callback_url === null}
-          opener={opener}
-          onOutcome={onOutcome}
-          onAdded={() => {
-            // The first App replaces the empty state and the button with it.
-            setOpener(cardRef.current);
-            void refresh();
-          }}
-        />
-        <RepositorySheet
-          open={sheet.open}
-          onOpenChange={sheet.setOpen}
-          opener={opener}
-          connections={connections}
-          onOutcome={onOutcome}
-        />
-      </section>
-      {after}
-      {canSetWebhook ? <GitHubWebhookSetting onOutcome={onOutcome} /> : null}
-      {empty ? null : (
-        <DangerZone
-          {...sectionTarget("github-danger")}
-          title={t("workspace.danger")}
-        >
-          {connections.map((connection) => (
-            <DangerZoneRow
-              key={connection.connection_id}
-              title={t("github.apps.removeRow", { name: connection.name })}
-              description={t("github.apps.removeRowHint")}
-              actionLabel={t("github.apps.remove")}
-              onAction={() => setRemoving(connection)}
-            />
-          ))}
-        </DangerZone>
-      )}
+        }
+        target={
+          connected && {
+            id: "github-access",
+            title: "connection.repositories",
+            body: (
+              <ConnectionParts>
+                <Installations
+                  connections={connections}
+                  onOutcome={onOutcome}
+                />
+                <Repositories
+                  connections={connections}
+                  onOpen={(from) => {
+                    setOpener(from);
+                    sheet.setOpen(true);
+                  }}
+                />
+              </ConnectionParts>
+            ),
+          }
+        }
+        features={
+          connected && {
+            id: "github-features",
+            body: (
+              <ConnectionParts>
+                <SettingsSection
+                  titleAs="h3"
+                  title={t("connection.features")}
+                  description={t("github.ceiling.hint")}
+                >
+                  <FeatureList settings={settings} onOutcome={onOutcome} />
+                </SettingsSection>
+                <GitHubUserLinkRow settings={settings} onOutcome={onOutcome} />
+              </ConnectionParts>
+            ),
+          }
+        }
+        app={{
+          id: APP_SECTION,
+          body: (
+            <ConnectionParts>
+              {connected ? (
+                <AppList
+                  connections={connections}
+                  ceiling={settings.data.ceiling}
+                  headingRef={appsHeadingRef}
+                  onAdd={(from) => add("choose", from)}
+                  onOutcome={onOutcome}
+                  onChanged={refresh}
+                />
+              ) : (
+                <>
+                  <EmptyState
+                    framed
+                    size="sm"
+                    title={t("github.empty.title")}
+                    description={t("github.empty.hint")}
+                    action={
+                      <Button
+                        type="button"
+                        onClick={(event) => add("new", event.currentTarget)}
+                      >
+                        {t("github.empty.create")}
+                      </Button>
+                    }
+                    secondaryAction={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={(event) =>
+                          add("existing", event.currentTarget)
+                        }
+                      >
+                        {t("github.add.existing")}
+                      </Button>
+                    }
+                  />
+                  {webhook}
+                </>
+              )}
+            </ConnectionParts>
+          ),
+        }}
+        advanced={
+          connected &&
+          webhook !== null && {
+            id: "github-advanced",
+            parts: [t("github.webhook.title")],
+            ids: ["github-webhook"],
+            body: webhook,
+          }
+        }
+        danger={
+          connected && {
+            id: "github-danger",
+            body: connections.map((connection) => (
+              <DangerZoneRow
+                key={connection.connection_id}
+                title={t("github.apps.removeRow", { name: connection.name })}
+                description={t("github.apps.removeRowHint")}
+                actionLabel={t("github.apps.remove")}
+                onAction={() => setRemoving(connection)}
+              />
+            )),
+          }
+        }
+      />
+      <AddAppDialog
+        step={adding}
+        onStep={setAdding}
+        blocked={settings.data.oauth.callback_url === null}
+        opener={opener}
+        onOutcome={onOutcome}
+        onAdded={() => {
+          // The first App replaces the empty state and the button with it.
+          setOpener(appSection());
+          void refresh();
+        }}
+      />
+      <RepositorySheet
+        open={sheet.open}
+        onOpenChange={sheet.setOpen}
+        opener={opener}
+        connections={connections}
+        onOutcome={onOutcome}
+      />
       <RemoveApp
         connection={removing}
         connections={connections}
@@ -418,9 +448,9 @@ function GitHubCard({
         onOutcome={onOutcome}
         onRemoved={async () => {
           await refresh();
-          // The row and its button are gone; the App list (or, with the
-          // last App gone, the card) takes the focus.
-          (appsHeadingRef.current ?? cardRef.current)?.focus();
+          // The row and its button are gone; the App list (or, with the last
+          // App gone, its section) takes the focus.
+          (appsHeadingRef.current ?? appSection())?.focus();
         }}
       />
     </>
@@ -474,6 +504,7 @@ function AddAccount({
     return (
       <Button
         type="button"
+        variant="outline"
         aria-disabled={start.isPending || undefined}
         once={true}
         onClick={() => {
@@ -552,6 +583,7 @@ function AppList({
         actions={
           <Button
             type="button"
+            variant="outline"
             size="sm"
             aria-haspopup="dialog"
             onClick={(event) => onAdd(event.currentTarget)}
@@ -1388,25 +1420,6 @@ function Repositories({
           </Table>
         </TableContainer>
       )}
-    </SettingsSection>
-  );
-}
-
-function FeaturesCard({
-  settings,
-  onOutcome,
-}: {
-  readonly settings: ReturnType<typeof useGitHubSettings>;
-  readonly onOutcome: OnOutcome;
-}) {
-  const { t } = useI18n();
-  return (
-    <SettingsSection
-      {...sectionTarget("github-features")}
-      title={t("github.ceiling.title")}
-      description={t("github.ceiling.hint")}
-    >
-      <FeatureList settings={settings} onOutcome={onOutcome} />
     </SettingsSection>
   );
 }

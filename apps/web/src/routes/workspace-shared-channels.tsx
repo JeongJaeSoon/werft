@@ -76,6 +76,7 @@ export function SharedChannels({
   return (
     <SettingsSection
       {...sectionTarget("slack-shared")}
+      titleAs="h3"
       title={t("sharedChannels.title")}
       description={
         <>

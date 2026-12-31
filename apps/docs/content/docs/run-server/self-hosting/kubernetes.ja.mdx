@@ -9,7 +9,7 @@ outcome: "公開 chart で運用サーバーを設置します"
 
 ## 作業内容 [#무엇을-하게-되나]
 
-公開 Helm chart で Kubernetes クラスタに運用向け Werft サーバーを設置し、準備状態を確認します。PostgreSQL と永続 S3 互換 bucket は別途用意します。chart が設置できてもセッションデータの復元まで確認できたわけではないため、復元は別に確認します。
+公開 Helm chart で Kubernetes クラスタに運用向け Werft サーバーを設置し、準備状態を確認します。PostgreSQL と永続 S3 互換 bucket は別途用意します。
 
 ## 準備 [#준비물]
 
@@ -21,9 +21,13 @@ outcome: "公開 chart で運用サーバーを設置します"
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
 | 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-NetworkPolicy を強制しない CNI では worker が隔離されません。既定の保護モード `locked` では、bucket が上記の設定と異なると api が起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` を設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選び方は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
+<Callout type="warn" title="ネットワークプラグインが NetworkPolicy を強制するかを先に確認します">
+  強制しない場合、worker は隔離されません。
+</Callout>
 
-chart は PostgreSQL・object store・Secret・Git サーバーを作成しません。worker Pod は scheduler がセッションごとに作ります。公開イメージは `linux/amd64` と `linux/arm64` の両方を含みます。設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは、[chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) で DB と object store までまとめて構築できます。
+bucket が上の設定と違うと、api は起動を拒否します。AWS 以外のストレージを使う場合は `config.aws.endpointUrl` を合わせます。bucket は [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)に従って作ります。
+
+chart は PostgreSQL、object store、Secret、Git サーバーを作りません。本番データのない試験クラスターなら、[chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) で一緒に用意できます。
 
 以下の例は namespace と release 名がどちらも `werft` だとします。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の値に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、コンソールをリモートから開く [アクセス経路](/run-server/self-hosting/access)も準備します。
 
@@ -31,49 +35,27 @@ chart は PostgreSQL・object store・Secret・Git サーバーを作成しま�
 
 ### サービスメッシュ（Istio）があるクラスタ [#service-mesh]
 
-Istio がないクラスタでは何もする必要がなく、下の label も何も起こしません。
+Istio のないクラスターでは、この節を飛ばします。対応する Istio は 1.31 以上です。
 
-sidecar 注入や ambient が有効なクラスタでは、chart と scheduler が下の Pod に `sidecar.istio.io/inject: "false"` と `istio.io/dataplane-mode: none` の label を付け、mesh の外に置きます。Pod の label は namespace の注入設定より優先されるため namespace を直す必要はなく、annotation は使いません。モードごとに読む label が違うため両方必要です。ambient モードは `sidecar.istio.io/inject` を見ないので、`inject: "false"` だけを付けた Pod は ztunnel に入ってしまいます。
+chart は worker、egress proxy、応答サーバー、hook Job、CronJob、イメージ事前取得の Pod を label で mesh の外に置きます。api、scheduler、reconciler、slack、metrics の Pod は namespace の設定に従います。
 
-対応する Istio は 1.31 以上（公式サポート対象の版）です。`istio.io/dataplane-mode: none` は Istio 1.22 から使えます。根拠は 2026-12-20 時点の Istio 公式ドキュメントです: [sidecar 注入の label](https://istio.io/latest/docs/setup/additional-setup/sidecar-injection/)、[サポート対象の版](https://istio.io/latest/docs/releases/supported-releases/)、[ambient から Pod を外す](https://istio.io/latest/docs/ambient/usage/add-workloads/)、[dataplane モードの概要](https://istio.io/latest/docs/overview/dataplane-modes/)、[1.22 の変更点](https://istio.io/latest/news/releases/1.22.x/announcing-1.22/change-notes/)。
+**release namespace を sidecar 注入と ambient の対象から外します。** namespace から `istio-injection`、`istio.io/rev`、`istio.io/dataplane-mode` の label を消します。外さないと chart の NetworkPolicy が mesh の通信を止め、slack Pod が Ready にならないか、api への接続が止まります。外せない場合は、`15012`（sidecar）か `15008`（ambient）のポートだけを開ける NetworkPolicy を追加します。五つの Pod をすべて mesh の中に置く構成にはまだ対応していません。
 
-| Pod | mesh の外に置く理由 |
-| --- | --- |
-| worker | worker NetworkPolicy が sidecar を istiod と DNS から遮断します。注入された sidecar は設定を受け取れず、egress proxy への接続まで切ります。従来型の sidecar は、worker が終わっても Pod を Running のままにします。 |
-| 応答サーバー | 専用の NetworkPolicy（`-conversation-runtime`）が、worker と同じく egress proxy だけを許可し、DNS も遮断します。そのため同じ理由で sidecar は設定を受け取れません。 |
-| 隔離点検 Job | worker と同じ位置から点検する必要があります。sidecar が付くと Job が終わらず、release が失敗します。 |
-| 隔離点検のアドレス受け渡し Job（`worker.namespace.name` を別にしたときだけ） | post-install・post-upgrade の hook です。従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、release も失敗します。 |
-| egress proxy | proxy は worker の外部接続の追跡番号を接続の送信元アドレスに結び付けます。sidecar が付くと全 worker の送信元が 1 つのアドレス（REDIRECT モードの sidecar では `127.0.0.6`）に見え、この保護が弱まります。 |
-| migrate・アップグレード前検査・cut-turn-retry-since の Job、checkpoint-gc・session-archive・session-purge の CronJob | 従来型の sidecar は仕事が終わっても Pod を終わらせないため、hook が deadline で失敗し、設置やアップグレードも失敗します。 |
-| worker イメージの事前取得 | hook ではなく常に動く DaemonSet です。sidecar の `istio-init` が `NET_ADMIN` を要求するため Pod Security に拒否されることがあり、ノードごとに sidecar の資源も付きます。 |
+<Callout type="warn" title="mesh の外の通信は mTLS で暗号化されません">
+  worker → egress proxy → api の接続は平文です。hook Job と CronJob も DB と object store に平文で送ります。
+</Callout>
 
-api・scheduler・reconciler・slack・metrics の Pod にはこの label を付けません。namespace の設定に従います。
+- **DB や object store が mesh の中にあり mTLS が STRICT のとき**: 接続が拒否され、設置とアップグレードが失敗します。そのポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードなら `traffic.sidecar.istio.io/excludeInboundPorts` でそのポートを外します。
+- **観測**: mesh の外の Pod は、Istio のメトリクス、トレース、アクセスログと Kiali のグラフに出ません。
 
-mesh の外の Pod について、運用者が知っておくことは 3 つあります。
+api を mesh の中に置く場合は、次も確認します。
 
-- **可観測性**: mesh の外の Pod（worker、egress proxy、応答サーバー、hook Job、CronJob、イメージの事前取得）は、Istio の telemetry（metrics、trace、access log）にも Kiali のグラフにも表示されません。
-- **通信の暗号化**: worker → egress proxy → api の経路は mesh の mTLS ではなく平文です。すべての Pod 間に mTLS を求めるポリシーがある場合、この経路は例外になります。
-- **DB と object store の mTLS**: mesh の外の hook Job（migrate、アップグレード前検査、cut-turn-retry-since）と CronJob（checkpoint-gc、session-archive、session-purge）は、DB と object store へ平文を送ります。クラスタ内の DB や object store が mesh の中にあり mTLS が STRICT だと、接続が拒否され、設置とアップグレードが失敗します。そのサービスの該当ポートだけを PERMISSIVE にする PeerAuthentication を作るか、sidecar モードならそのポートを inbound の横取りから外します（`traffic.sidecar.istio.io/excludeInboundPorts`）。DB や object store がクラスタの外（マネージドサービス）にある場合は関係ありません。
+- **mTLS STRICT**: egress proxy から api の `3100`、`3200`、`config.tracing.ingestPort`（既定 `4319`）への平文の接続が拒否されます。下の例のように、その三つのポートだけを PERMISSIVE にします。三つのポートは NetworkPolicy が egress proxy からだけ受け付けます。`networkPolicy.worker.allowDirectGateway` を有効にした環境では、`3200` に worker も届きます。
+- **AuthorizationPolicy**: 上のポートを許可するルールに `principals` 条件を付けません。proxy のリクエストには mesh の ID がありません。
+- **DestinationRule**: egress proxy の Service に `ISTIO_MUTUAL` を強制しません。強制すると、api から proxy の `3129` への接続が失敗します。
+- **`outboundTrafficPolicy: REGISTRY_ONLY`**: クラスター外の DB、object store、Slack、OIDC を呼ぶには ServiceEntry が必要です。
 
-release namespace 自体が sidecar 注入や ambient の対象になっていると、chart の NetworkPolicy（既定で有効）が mesh の通信を塞ぎます。Istio 1.31.6 の kind クラスタで確認しました。
-
-- **sidecar モード**: slack Pod の egress ポリシー（`<fullname>-slack-egress`）は DNS（53）、`443`、DB のポートしか開けません。そのため slack Pod の sidecar が istiod の `15012` に届かず、Pod が Ready になりません。
-- **ambient モード**: slack Pod が ztunnel の HBONE ポート `15008` へ出られません。api の NetworkPolicy も `15008` で入ってくる接続を開けないため、mesh の中から api への接続が塞がれます。
-
-release namespace を sidecar 注入と ambient の対象から外すことを勧めます。namespace から注入の label（`istio-injection`、`istio.io/rev`）と `istio.io/dataplane-mode` label を外せばよく、下の api の一覧を見る必要はありません。または、そのポート（`15012`、`15008`）だけを開ける NetworkPolicy を自分で追加します。api、scheduler、reconciler、slack、metrics の 5 つの Pod をすべて mesh の中に置く構成は、まだサポートしていません。
-
-api を mesh の中に置く場合は、次を確認します。
-
-- **mTLS STRICT**: mesh の外にある egress proxy が api の `3100`・`3200`・`config.tracing.ingestPort`（既定 `4319`）へ送る平文の接続が拒否されます。次のどちらかを行います。
-  - その 3 ポートだけを PERMISSIVE にする PeerAuthentication を作ります（下の例）。
-  - release namespace を注入の対象から外します。
-
-  この 3 ポートは NetworkPolicy がすでに egress proxy からしか受けないようにしているため（`networkPolicy.worker.allowDirectGateway` を有効にした設置では `3200` に worker も届きます）、PERMISSIVE にしても他の Pod は届きません。
-- **AuthorizationPolicy**: api に既定拒否のポリシーがある場合、上のポートを許可するルールに `principals` の条件を付けません。proxy の要求には mesh の身元がありません。
-- **DestinationRule**: api 側の DestinationRule が egress proxy の Service に `ISTIO_MUTUAL` を強制すると、api から proxy の `3129` への接続が失敗します。proxy には sidecar がありません。
-- **`outboundTrafficPolicy: REGISTRY_ONLY`**: mesh の中の api・slack・scheduler・reconciler がクラスタの外（DB、object store、Slack、OIDC）を呼ぶには、ServiceEntry が必要です。
-
-PeerAuthentication の例です。`<release>` と `<namespace>` は設置の値に置き換えます。
+`<release>` と `<namespace>` を実際の値に置き換えます。
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -97,11 +79,13 @@ spec:
       mode: PERMISSIVE
 ```
 
-sidecar を生かすために、worker へ istiod や DNS への経路を開く NetworkPolicy を追加しないでください。NetworkPolicy は和集合なので worker の DNS の経路も開き、隔離点検は `reachable` と判定します。
+<Callout type="warn" title="worker に istiod や DNS への経路を開けません">
+  sidecar を動かすために NetworkPolicy を追加すると、worker の DNS の経路も開き、隔離が壊れます。
+</Callout>
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
+## 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
 
 公開 chart のメタデータと固定イメージ一覧を確認します。
 
@@ -111,9 +95,9 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-`images` の下に `controlHost`・`egressProxy` の `digest` と `workers` 一覧（Claude worker を含む）が出る必要があります。これらの値は設置ごとの values に転記しません。書いておくと、次の chart に上げるときに新しい一覧を上書きします。単一の worker イメージだけを使う場合は、values に `images.workers: []` と、その chart の `files/release-images.json` から取得した `images.worker`（repository・digest・runtime）を書き、アップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
+`images` の下に `controlHost`・`egressProxy` の `digest` と `workers` 一覧（Claude worker を含む）が出る必要があります。これらの値は設置ごとの values に転記しません。単一の worker イメージだけを使う場合は、values に `images.workers: []` と、その chart の `files/release-images.json` から取得した `images.worker`（repository・digest・runtime）を書き、アップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
 
-### 2. namespace と Secret [#2-namespace와-secret]
+## 2. namespace と Secret [#2-namespace와-secret]
 
 秘密値がコマンドラインやシェル履歴に残らないよう、キー名をファイル名にした `0700` ディレクトリから Secret を作成します。
 
@@ -125,7 +109,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |
 
-`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化する key で、ないと Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **ワークスペース設定 > 基本 > AI モデル > 接続を追加** から登録します。
+`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化する key で、ないと Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。
 
 ```bash
 kubectl create namespace werft
@@ -134,7 +118,7 @@ kubectl -n werft create secret generic werft --from-file=<secret-dir>
 
 Secret ディレクトリは `0700`、各ファイルは運用者のみ読み取り可能に保ちます。
 
-### 3. 設置ごとの values [#3-설치별-values]
+## 3. 設置ごとの values [#3-설치별-values]
 
 設置ごとの値は `values-<installation>.yaml` 一つに書きます。ほかの設置と重ならない `installationId` と checkpoint bucket を入れ、`images.*` の digest は chart の既定値のままにします。
 
@@ -147,7 +131,7 @@ config:
 
 `config.aws.region` の既定値は `ap-northeast-1` で、別リージョンなら一緒に指定します。モデル接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールで設定し、別の設置のものは **ワークスペース設定 > 基本 > 一般 > 設定の書き出し・取り込み** で移します。provider・リポジトリ・bucket のホストは API がこの設定を見て開くため、別途許可するアドレスはありません。既定値全体は `helm show values` で確認します。
 
-worker Pod 一つが `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です。allocatable 16GiB の単一ノードなら二つほどです。小型ノードは [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照します。設置後の `helm` NOTES にも同じ計算が出ます。
+worker Pod 一つが `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です。allocatable 16GiB の単一ノードなら二つほどです。
 
 コンソールの公開アドレスは同じ values ファイルの `api.extraEnv` に `CONSOLE_ORIGIN`（`scheme://host[:port]`）として指定します。Ingress で開く場合はその Ingress host、そうでない場合は [手順 5](#5-aws-밖-클러스터의-콘솔-접속) の reverse proxy アドレスです。
 
@@ -157,11 +141,11 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がなくても設置とログインはできます。ただし、Slack アプリ作成、Slack・GitHub アカウント連携、GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証は開始できません。Slack イベント URL もこの値から計算するため、イベントをコンソールアドレスで受けるなら https origin を入れます。別の公開入口で受けるなら、オーナーが **ワークスペース設定 > 接続 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドを再実行します。
+この値がないと、Slack アプリの作成、Slack・GitHub アカウントの連携、GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)、MCP OAuth 接続を始められません。Slack のイベントを別の公開アドレスで受ける場合は、オーナーが **ワークスペース設定 > 接続 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。
 
-#### 可用性の設定（任意） [#가용성-설정선택]
+### 可用性の設定（任意） [#가용성-설정선택]
 
-chart は api の HorizontalPodAutoscaler（HPA）、api と egress proxy の PodDisruptionBudget（PDB）、両 Deployment の zone・ノードへの分散を作成できます。既定ではどれもオフで、`values-aws.example.yaml` はすべてオンにします。オンにしたときの既定値は次のとおりです。
+api を自動で増やし、ノードを空けるときに Pod が一度に落ちないようにできます。既定ではすべてオフです。
 
 ```yaml
 api:
@@ -183,19 +167,21 @@ egressProxy:
     enabled: true
 ```
 
-- **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要で、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減ることがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではないため、運用中の api CPU を見て調整します。
-- **api の停止待ち**: api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `55` です。Pod が Service から外れる前に届いた接続を失敗させないための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `55` を下回らないようにします。
-- **DB 接続**: api は `maxReplicas` と DB の `max_connections` から自分のプールの大きさを決めます（[DB 接続の契約](/run-server/self-hosting/reference/database)）。DB が小さくても api Pod 1 個は最大 16 個開くことがあるため、`max_connections` は `maxReplicas` × 16 + 68 以上にします。`maxReplicas: 4` なら 132 です。足りない場合、api は起動時に警告を残します。
-- **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
-- **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置こうとしますが、分散できなくても Pod は起動します（`ScheduleAnyway`）。
+| 値 | 働き | 有効にする前に確認すること |
+| --- | --- | --- |
+| `api.autoscaling` | api の平均 CPU が要求量の 70% を超えると `maxReplicas` まで増やします。`api.replicas` は読みません。 | metrics-server が必要です。初めて有効にするとき、api が一時的に 1 個に減ることがあります。 |
+| `podDisruptionBudget` | ノードを空けるときに一度に落ちる Pod を `maxUnavailable` 個までに抑えます。 | egress proxy の Pod が落ちると、通過中の worker の接続は切れます。 |
+| `topologySpread` | Pod を zone とノードに均等に置きます。 | 分散できなくても Pod は起動します。 |
 
-値が誤っている場合（整数でない、0、`maxReplicas` が `minReplicas` より小さい、HPA をオンにしたのに `api.resources.requests.cpu` がない）は `helm` のレンダーが失敗します。オン・オフを切り替えるには同じ `VERSION` で手順 4 のコマンドを再実行し、次で確認します。
+api を増やす場合は、DB の `max_connections` を `maxReplicas` × 16 + 68 以上にします。`maxReplicas: 4` なら 132 です。`api.terminationGracePeriodSeconds` を自分で決める場合は `55` より下げません。
+
+オン・オフするには、同じ `VERSION` で手順 4 のコマンドをもう一度実行し、確認します。
 
 ```bash
 kubectl -n werft get hpa,pdb
 ```
 
-### 4. 設置と rollout [#4-설치와-rollout]
+## 4. 設置と rollout [#4-설치와-rollout]
 
 DB・S3・Secret・CNI の準備ができたら chart を設置します。
 
@@ -206,19 +192,21 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-migrate Job が先に schema を適用し、api・egress-proxy・reconciler・scheduler・slack が一緒に配備されます。
+新しい設置では、worker を `<release namespace>-workers` という別の namespace に置きます。そのままにすることを勧めます。
 
-新しい設置は worker を `<release namespace>-workers` に分けて置きます。release namespace 1 つに置くには、上のコマンドに `--set worker.namespace.name=werft`（release namespace の名前）を加えます。values ファイルには、ドットでつないだキーではなく、`worker:` の下の `namespace:` の下に `name: werft` として入れ子で書きます。
+<Callout type="warn" title="worker を release namespace に置くと、worker を起動する権限でサーバーのキーを読めます">
+  `worker.namespace.name` に release namespace の名前を入れると、scheduler がその namespace の Secret（master key を含む）と Pod のログを読み、Secret・Pod・PVC を作成・削除できます。別の ServiceAccount（IRSA を含む）で Pod を起動したり、サーバーの Pod のイメージを変えたり削除したり、サーバーへの接続を受けたり、PVC の中身を読んだりもできます。worker ラベルを付けた Pod には、egress proxy と api への経路も開きます。
+</Callout>
+
+worker namespace を分ける場合は、次を確認します。
 
 - `imagePullSecrets` を使う場合は、同じ名前の Secret を worker namespace にも作ります。chart はコピーしません。
-- chart は release namespace の Pod Security Admission ラベルを worker namespace に移して付けます。別の値にするには `worker.namespace.podSecurity` で決めます。自分で作った namespace（`worker.namespace.create: false`）には、ラベルも自分で付けます。
+- chart は release namespace の Pod Security Admission ラベルを移して付けます。別の値にするには `worker.namespace.podSecurity` で決めます。自分で作った namespace（`worker.namespace.create: false`）には、ラベルも自分で付けます。
 - `helm template` で描く GitOps 設置は、`worker.namespace.name` を自分で決めます。空にすると release namespace を使い、pull Secret の確認とラベルの移動も行いません。
 - chart が作った worker namespace は、`helm uninstall` の後も残ります。
-- worker namespace には、scheduler の Role のほかに、隔離確認を助ける hook の Role があります。worker Pod はどの token も持たず、hook の token を持つのは release namespace の hook Pod だけです。
+- 隔離確認を助ける hook の Role もここにあります。その token を持つのは release namespace の hook Pod だけで、worker Pod にはありません。
   - `<fullname>-isolation-handoff`: 同じ名前の ConfigMap 1 つを読んで変更します。Secret と Pod には届きません。
-  - `<fullname>-isolation-vm`（`worker.vm.runtimeClassName` を設定した設置だけ）: Job を作り、隔離確認の Job を読んで削除し、Pod とイベントの一覧と Pod ログを読みます。Job の作成は名前で絞れないため、この namespace に Pod を起動できる権限です。hook が成功すると、Role とそのアカウントは削除されます。
-
-release namespace 1 つに置くと、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりもできます。本体の Pod のイメージを変えたり、その namespace の PVC を削除したり、別の Pod に付けて読み取ったりもできます。release namespace で worker ラベルを付けた Pod にも、egress proxy と api への経路が開きます。
+  - `<fullname>-isolation-vm`（`worker.vm.runtimeClassName` を設定した設置だけ）: Job を作り、隔離確認の Job 2 つを読み、専用 VM の確認 Job を削除します。Pod とイベントの一覧と Pod ログも読みます。Job の作成は名前で絞れないため、この namespace に Pod を起動できる権限です。hook が成功すると、Role とそのアカウントは削除されます。
 
 2. migrate Job と各 Deployment の rollout 完了を確認します。`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変えます。
 
@@ -229,9 +217,9 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment ができた後に worker イメージを変えると、アップグレード検査規則が適用されます。まだセッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)で整理してやり直します。
+初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。まだセッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)で整理してやり直します。
 
-3. 任意: 初回セッションを早く起動するには、worker イメージをノードへ事前に取得しておきます。取得するサイズは約 750 MB、展開後は約 1.9 GB です。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動してイメージを取得し、アップグレード時にも新しいイメージを取得します。
+3. 任意: 最初のセッションを早く起動するには、約 1.9 GB の worker イメージをノードに先に取得しておきます。values に `worker.prePull.enabled: true` を置くと、worker が起動するノードごとに取得し、アップグレード時も新しいイメージを取得します。
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
@@ -245,11 +233,11 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-### 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
+## 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
 
 AWS では [アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。それ以外のクラスタ（k3s、GKE など）では、クラスタの Ingress controller で開くか、Ingress を使わずに port-forward と reverse proxy で開きます。
 
-**Ingress controller で開く。** 環境別 values ファイルで `ingress.className` に controller の IngressClass 名を入れ、コンソールを有効にします。名前は `kubectl get ingressclass` で確認します（k3s の既定は `traefik`）。名前が空の場合、chart は render を拒否します。ALB 以外の controller で確認したのは chart の render までで、実際の controller 経由の接続は試していません。
+**Ingress controller で開く。** 環境別 values ファイルで `ingress.className` に controller の IngressClass 名を入れ、コンソールを有効にします。名前は `kubectl get ingressclass` で確認します（k3s の既定は `traefik`）。名前が空の場合、chart は render を拒否します。
 
 ```yaml
 ingress:
@@ -265,7 +253,7 @@ ingress:
 ```
 
 - 手順 3 の `CONSOLE_ORIGIN` には `https://<console-host>` を設定します。controller は `Host` ヘッダーをそのまま渡す必要があります。
-- イベントストリーム（SSE）が切れないよう、応答の buffering を無効にし、idle timeout を 300 秒以上にします。設定方法は controller ごとに異なり、必要な annotation は `ingress.annotations` に入れます。
+- イベントストリーム（SSE）が切れないよう、応答の buffering を無効にし、idle timeout を 300 秒以上にします。
 - この入口も内部ネットワークからのみ届くようにします。Slack が呼び出す公開入口は [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) に従って別に用意します。
 - worker 用の `/internal` は、この Ingress が指さない `werft-api-internal` の 3200 番だけにあります。適用後、`curl -si -X POST https://<console-host>/internal/worker/x` が `404` になることを確認します。ALB と異なり api が応答するため、`content-type` は `application/json` です。
 
@@ -289,7 +277,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-`--address 127.0.0.1` は loopback だけに開きます。ファイアウォールで公開しません。worker 用の `/internal` は `werft-api-internal` の 3200 番にあるため、この Service からは到達しません。ホストの 3000 番が使用中なら、手前の `3000` と proxy の upstream を一緒に変えます。`Restart=always` は外しません。api Pod が入れ替わると port-forward は `error: lost connection to pod` を残して終了コード 0 で終わるため、`Restart=on-failure` では起動し直しません。再接続まで少なくとも `RestartSec` の 5 秒かかります。
+ポートをファイアウォールで開けません。ホストの 3000 番が使用中なら、前の `3000` と proxy の upstream を一緒に変えます。`Restart=always` は外しません。api Pod が替わると port-forward は終了コード 0 で終わるため、`Restart=on-failure` では再起動しません。
 
 2. unit を有効化し、loopback の `/readyz` が `200` を返すことを確認します。
 
@@ -303,25 +291,19 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` で使います。proxy は `/internal` を拒否し、`Host` ヘッダーを維持し、SSE buffering を無効にします。手順 3 の `CONSOLE_ORIGIN` にこの proxy の https origin を入れます。この proxy は、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストも `400` で遮断します。Bun がバックスラッシュを `/` に変えるため、`/x/..\internal/x` が `/internal/x` に届くことがあります。
+3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` で使います。proxy は `/internal` を拒否し、`Host` ヘッダーを維持し、SSE buffering を無効にします。手順 3 の `CONSOLE_ORIGIN` にこの proxy の https origin を入れます。この proxy は、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストも `400` で遮断します。
 
-### 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
+## 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
 
-worker Pod の分離レベルは「軽量」「標準」「専用VM」の三つで、エージェントの既定は標準です。レベルごとに worker Pod が動く runtime が違います。専用VMは、設置に VM runtime がある場合だけ選べます。
+エージェントが選ぶ[分離レベル](/run-server/self-hosting/explanation/isolation)ごとに、クラスターで準備するものが違います。新しいエージェントの既定は標準なので、gVisor の準備を勧めます。
 
-| レベル | 技術名 | 設置で準備するもの |
-| --- | --- | --- |
-| 軽量 · コンテナ | ノードの既定 runtime（通常は runc）。コンテナ隔離とネットワーク隔離のみ | なし |
-| 標準 · gVisor | gVisor（`runsc`）。プログラムとノードカーネルの間に入るユーザー空間カーネル | ノードに `runsc` と containerd shim、RuntimeClass。`worker.runtimeClassName` |
-| 専用VM · Kata | microVM（Kata Containers）。Pod ごとに VM 一つと専用カーネル | KVM を使えるノードプール、Kata Containers、RuntimeClass。`worker.vm.runtimeClassName` |
+| レベル | runtime | 準備するもの | 値 | 空にした場合 |
+| --- | --- | --- | --- | --- |
+| 軽量 | ノードの既定（たいてい runc） | なし | なし | 該当なし |
+| 標準 | gVisor | ノードの `runsc` と containerd shim、RuntimeClass | `worker.runtimeClassName` | ノードの既定の runtime で動きます |
+| 専用VM | Kata Containers | KVM を使えるノードプール、Kata Containers、RuntimeClass | `worker.vm.runtimeClassName` | gVisor で動き、知らせます。gVisor もなければセッションは待ちます |
 
-標準は、`worker.runtimeClassName` に gVisor の RuntimeClass を書いた設置でだけ gVisor で動きます。空ならノードの既定 runtime で動きます。この値は標準レベルの worker にだけ適用されます。
-
-「軽量」は runtime 名なしで、ノードの既定 runtime で起動します。既定 runtime を runc 以外に変えてあるクラスターでは runc ではありません。
-
-専用VMは `worker.vm.runtimeClassName` の runtime で起動します。この値が空なら `worker.runtimeClassName` の gVisor で起動し、セッション画面とエージェント管理者への Slack DM で知らせます。どちらの値も空なら、そのセッションは順番を待ちます。
-
-1. 先にクラスターを準備します。chart は RuntimeClass を作らず、名前だけを受け取ります。worker が動くノードに gVisor（`runsc`）と containerd shim（`containerd-shim-runsc-v1`）を設置して containerd に `runsc` handler を登録し、その handler を指す RuntimeClass を作ります。GKE Sandbox のような管理型 gVisor ノードプールは両方を備えています。
+chart は RuntimeClass を作らず、名前だけを受け取ります。worker が動くノードに gVisor（`runsc`）と containerd shim（`containerd-shim-runsc-v1`）を設置して containerd に `runsc` handler を登録し、その handler を指す RuntimeClass を作ります。GKE Sandbox のような管理型 gVisor ノードプールは両方を備えています。
 
 ```yaml
 apiVersion: node.k8s.io/v1
@@ -338,9 +320,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした応答サーバーの Pod も、同じ名前で起動します。応答サーバーには専用VMレベルの名前（`worker.vm.runtimeClassName`）を付けません。ほかの chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は新しい設定で作り直されます。
-
-gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。応答サーバーの Pod もこの二つの値で配置されるため、そのノードにも gVisor（`runsc`）が必要です。クラスターにない名前を書くと、worker Pod と応答サーバー Pod が作られず、セッションも会話の turn も処理されません。有効にした後でセッションを一つ実行し、worker Pod の runtime を確認します。
+gVisor ノードに taint を付けた場合は、RuntimeClass の `scheduling` で worker Pod をそのノードに送り、`worker.nodeSelector`・`worker.tolerations` も合わせます。応答サーバーの Pod もこの値で配置され、gVisor で起動します。クラスターにない名前を書くとセッションも会話も処理されないため、有効にした後でセッションを一つ実行し、runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -348,7 +328,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
 ```
 
-3. 専用VMレベルは、`worker.vm.runtimeClassName` に RuntimeClass 名を書きます。KVM を使えるノードプール、Kata Containers、RuntimeClass はクラスター運用者が準備し、RuntimeClass の `scheduling` で worker Pod をそのノードプールへ送ります。クラスターにない名前だと、そのレベルのセッションが始まりません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job がこの runtime でもう一度実行されます（下の確認の手順 3）。名前が間違っているとこの Job が終わらず、設置やアップグレードが失敗することがあります。
+3. 専用VMレベルは、`worker.vm.runtimeClassName` に RuntimeClass 名を書きます。KVM を使えるノードプール、Kata Containers、RuntimeClass はクラスター運用者が準備し、RuntimeClass の `scheduling` で worker Pod をそのノードプールへ送ります。クラスターにない名前だと、そのレベルのセッションが始まりません。
 
 ```yaml
 worker:
@@ -356,134 +336,52 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
-二つの名前には同じ規則があります。
+二つの値には違う名前を書きます。同じ名前や Kubernetes の命名規則に合わない名前では、設置のコマンドが失敗します。
 
-- 前後の空白は取り除き、空または空白だけの値と `null` は未設定として扱います。
-- 名前は Kubernetes のオブジェクト名の規則（小文字・数字・`-`・`.`、253 文字以内）に従う必要があります。大文字や U+FEFF のような見えない文字が混じるとレンダリングが失敗します。
-- 二つの値に同じ名前を書くとレンダリングが失敗します。専用VMレベルだけの隔離がなくなるためです。`worker.vm.runtimeClassName` を空にするか、別の RuntimeClass を書きます。
-- 一方のレベルの名前を変えると、そのレベルの worker だけが作り直されます。
+EKS で gVisor を使うには、ノードに containerd 2.0 以上が必要で、Fargate では使えません。Kata Containers には、ネストした仮想化を有効にしたインスタンスか bare metal（`.metal`）インスタンスが必要です。ネストした仮想化はインスタンスの起動時に有効にします。
 
-EKS では、ノードを次のように準備します。
+有効にする前に、試験クラスターで実際のリポジトリを使ってセッションを一度実行します。実際の `runsc` と Kata Containers の上で worker が動くことはまだ試験しておらず、Werft は使えないツールを知らせません。
 
-- **標準 · gVisor**: ノードに `runsc` と containerd shim を設置し、RuntimeClass を作ります。gVisor のドキュメントは containerd 2.0 以上を求めています。インスタンスの種類は問いませんが、Fargate のようにノードに runtime を設置できない環境では使えません。
-- **専用VM · Kata**: KVM を使えるノードが必要です。ネステッド仮想化を有効にしたインスタンスか、bare metal（`.metal`）インスタンスです。AWS EC2 ユーザーガイドの 2026-12-19 時点の一覧で、ネステッド仮想化を使えるインスタンスは M7i・M7i-flex・M8i・M8id・M8i-flex、C7i・C7i-flex・C8i・C8id・C8i-flex、R7i・R7iz・R8i・R8id・R8i-flex・X8i、I7i・I7ie で、すべて Intel 系です。ネステッド仮想化はインスタンスの起動時に有効にします。性能や遅延に敏感な場合は bare metal を検討します。
-- **確認できていないこと**: EKS のノードグループでネステッド仮想化を有効にする方法、ネステッド仮想化の上での Kata Containers の速度、EKS でそう動かした公式の事例は確認できていません。ノードプールを決める前に、テストクラスターで確認します。
+- **遅くなる作業**: git clone、パッケージのインストール、ビルドのように多くのファイルを開閉する作業が遅くなります。
+- **動かない可能性がある作業**: gVisor は io_uring、eBPF、カーネルモジュールなどの機能をすべてサポートしてはいません。独自の sandbox を使うブラウザーには追加の設定が必要なことがあります。
+- **ネットワーク**: 分離レベルを上げても、NetworkPolicy を強制する CNI は必要です。
 
-既知の制約:
+## 7. user namespace（任意） [#7-user-namespace선택]
 
-- **性能**: 多くのファイルを開閉する処理（git clone・checkout、パッケージ設置、ビルド）とネットワーク処理量は runc より遅く、sandbox ごとにメモリを少し多く使います。gVisor が system call をユーザー空間カーネルで処理するためです。
-- **一部の syscall**: Linux の system call と `/proc`・`/sys` の項目をすべて実装しているわけではありません（例: io_uring、eBPF、カーネルモジュール）。これらに依存するツールは失敗するか、動作が変わります。対応範囲は gVisor 文書の syscall 互換表を参照します。
-- **worker 内のツール**: git、パッケージ設置（npm・pip など）、通常のビルドは遅くなるだけでおおむね動きます。独自の sandbox を使うブラウザーを起動するリポジトリ作業には、追加設定が必要になることがあります。Werft は動かなくなるツールを検知せず知らせもしないため、有効にする前にテストクラスターで実際のリポジトリに対してセッションを一度実行します。
-- **ネットワーク隔離**: gVisor は egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
-- **確認範囲**: この値が worker Pod に `runtimeClassName` として載るところまでは Werft のテストで確認しています。実際の `runsc` や専用VMレベルの runtime（Kata Containers）の上で worker のターンが動くことはまだ実測していないため、有効にした後でセッションを一つ実行して確認します。
+user namespace を有効にすると、コンテナーを抜け出したプロセスもノードで root 権限を得られません。gVisor とは別に有効にし、既定はオフです。
 
-### 7. user namespace（任意） [#7-user-namespace선택]
+1. 有効にする前に次を確認します。一つでも合わないと worker Pod が起動せず、セッションが始まりません。chart もコンソールも事前には知らせません。
+   - **Kubernetes**: 1.30 以上で、`UserNamespacesSupport` のフィーチャーゲートが有効です。
+   - **コンテナーランタイム**: containerd か CRI-O、ノードのカーネル、runc・crun が user namespace をサポートします。
+   - **ボリューム**: workspace PVC とメモリボリュームが idmapped mount をサポートします。
 
-worker Pod 内の root（uid 0）は、既定ではノードの root と同じ uid です。user namespace を有効にするとノード上の権限のない uid に対応づけられ、コンテナを抜け出したプロセスもノードで root 権限を得られません。gVisor とは別に切り替え、既定は無効です。
-
-1. 有効にする前に、クラスターが受け付けるか確認します。一つでも満たさないと、worker Pod は `Pending` のままになるか作成に失敗し、セッションが始まりません。chart もコンソールもこの条件を事前に確認しません。
-   - **Kubernetes のバージョン**: Pod の `hostUsers: false` に対応するバージョン（1.30 以降）で、使っているバージョンで `UserNamespacesSupport` 機能ゲートが有効になっている必要があります。
-   - **コンテナランタイム**: user namespace に対応した containerd または CRI-O です。ノードのカーネルと OCI ランタイム（runc・crun）もそれに合わせます。
-   - **ボリュームの種類**: workspace PVC のボリューム（StorageClass のドライバー）と、`/tmp`・ホームのメモリボリュームが idmapped mount に対応している必要があります。対応していないボリュームはマウントが拒否されます。
-
-2. values ファイルに書き、同じ `VERSION` で手順 4 のコマンドを再実行します。`false` にするか削除すると元に戻ります。値は真偽値の `true`・`false` のみ受け付け、文字列（`"false"`、`"no"`、`--set-string` で渡した値を含む）はレンダリングが失敗します。
+2. values ファイルに書き、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。引用符のない `true` か `false` だけを受け付けます。
 
 ```yaml
 worker:
   userNamespace: true
 ```
 
-この値は、scheduler がセッションごとに作る worker Pod と、分離確認 Job（`werft-isolation-check`）の Pod に `hostUsers: false` として付きます。ほかの chart Pod と pre-pull DaemonSet は変わりません。切り替えると、起動中の worker は作り直されます。有効にする前にテストクラスターで実際のリポジトリに対してセッションを一度実行し、有効にした後にもセッションを一つ実行して、worker Pod が起動することと `hostUsers` が `false` であることを確認します。
+3. セッションを一つ実行し、worker Pod が起動して `hostUsers` が `false` であることを確認します。
 
 ```bash
 kubectl -n werft get pods -l app.kubernetes.io/component=worker \
   -o custom-columns=NAME:.metadata.name,HOST_USERS:.spec.hostUsers
 ```
 
-Docker Compose の設置にはこの値がありません。Docker の user namespace（`userns-remap`）はホストの Docker デーモン全体の設定なので、Werft は切り替えません。必要な場合は Docker の文書に従ってホストで設定しますが、デーモンのすべてのコンテナと既存ボリュームの所有権に影響します。
+オン・オフすると、動いていた worker が作り直されます。EKS・GKE のような実際のクラスターと、gVisor を一緒に有効にした場合はまだ試験していないため、先に試験クラスターで有効にします。この値はネットワークを制限しないため、NetworkPolicy を強制する CNI は必要です。Docker Compose の設置にはこの値がありません。
 
-既知の制約:
+## 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
 
-- **隔離の範囲**: ノード上の権限を下げるだけで、egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
-- **確認範囲**: この値が worker Pod に `hostUsers: false` として載ることは Werft のテストで、その Pod の root がノードの root ではない uid にマップされることは CI の kind（containerd のランタイムは crun）で確認しました。実際の user namespace 上で worker のターンが動くこと、gVisor と併用した場合、EKS や GKE などの実際のクラスターはまだ実測していません。
+**まだ有効にしません。** Docker を使うセッションは、このバージョンでは起動しません。`worker.vm.docker.enabled: true` を入れても、セッションは Docker なしで起動します。
 
-### 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
+<Callout type="warn" title="有効にすると privileged Pod を受け付ける namespace ができ、オフにしても残ります">
+  名前は `<release namespace>-docker` です。すでに有効にした場合は `false` に戻し、中に worker と workspace が残っていないことを確認します。その後、先に namespace を削除し、この namespace の ValidatingAdmissionPolicy と binding を削除します。Helm は三つとも削除しません。
+</Callout>
 
-リポジトリが docker を使うセッションは、そのセッションの Kata VM の中で root の docker デーモンを動かします。docker スロットは privileged ですが、ホストのデバイスは受け取りません。そのセッションのツールが読めるものは [docker セッション](/run-server/self-hosting/explanation/isolation#docker-session)にあります。`worker.vm.docker.enabled: true` はそのセッションが動く場所を用意します。docker セッションを起動する機能はまだないため、今は有効にしてもセッションは docker なしで起動します。
+<a id="docker-gate" />
 
-```yaml
-worker:
-  vm:
-    runtimeClassName: kata-qemu
-    docker:
-      enabled: true
-      image: registry.example.com/docker@sha256:<digest>
-```
-
-docker セッションを起動できるようになるまで、chart は既定のイメージを置きません。有効にするには、`worker.vm.docker.image` に `docker:<版>-dind` イメージを digest で固定して書きます。書かずに有効にすると、アップグレードはクラスターを変える前に止まります。書いたイメージの脆弱性検査とバージョンの更新は運用者が行います。
-
-有効にすると、chart は次のものを作ります。
-
-- **専用の namespace**: `worker.vm.docker.namespace.name` で、空なら `<release namespace>-docker` です。Pod Security Admission のラベルは enforce `privileged`、audit・warn `baseline` です。`namespace.create: false` なら運用者がその namespace を作り、このラベルを付けます。中には scheduler の Role、worker の ServiceAccount、worker の NetworkPolicy があります。NetworkPolicy は egress proxy にだけ出し、`networkPolicy.worker.allowDirectGateway` を有効にしても api への直接の経路は開きません。
-- **拒否ルール二つ（ValidatingAdmissionPolicy）**: 専用 namespace のポリシーは、誰が作っても次の Pod を拒否します。
-  - `worker.vm.runtimeClassName` でない、または指定のない Pod
-  - worker ラベルのない Pod
-  - host の network・PID・IPC・port を使う Pod
-  - PVC・ephemeral・emptyDir と起動スクリプトの ConfigMap 以外のボリュームやデバイスを付けた Pod
-  - cpu・memory・ephemeral-storage 以外のリソース（device plugin のリソースなど）を要求する、または DRA でデバイスを受け取る Pod
-  - ephemeral コンテナのある Pod
-  - `docker` コンテナ以外で privileged の Pod
-  - worker コンテナの制限が外れた Pod
-  - worker ServiceAccount でない、またはトークンをマウントする Pod
-  - `docker` コンテナが `worker.vm.docker.image`（digest で固定）でない Pod
-  - 起動スクリプトを `docker` コンテナ以外が付ける、`docker` コンテナが `/opt/werft-docker` に読み取り専用で丸ごと付けていない、またはそのパスを覆う別の mount がある Pod
-  - `docker` コンテナの command が `["/bin/sh", "/opt/werft-docker/docker-start.sh"]` でない、または args がある Pod
-  - lifecycle hook や probe がある Pod
-  - `docker` コンテナの env が proxy 設定と socket group 以外を含む、または worker コンテナの `DOCKER_HOST` が `docker` コンテナの socket でない Pod
-  - init コンテナが `docker-disk` 一つでない、またはそのコンテナが worker コンテナと違うイメージ、scheduler が決めたものと違う command・args、worker コンテナより広い権限、docker ディスクの大きさ以外の env、`/disk` の docker ディスク以外の mount を持つ、または sidecar である Pod
-
-  worker namespace のポリシーは privileged のコンテナをすべて拒否します。worker が release namespace で動く以前の設置と、worker namespace を release namespace から新しい namespace へ移している間は、新しい namespace でもこのルールは worker ラベルの Pod にだけかかります。
-- **起動スクリプトの ConfigMap**: `docker` コンテナは、`worker.vm.docker.image` で chart のファイル `files/docker-start.sh` を動かします。このスクリプトは、ホストのデバイスが見えるか VM でなければ、dockerd を起動せずに止まります。chart はスクリプトを専用 namespace に immutable な ConfigMap として作り、名前に内容の hash を入れます。スクリプトが変わると名前と拒否ルールも変わり、動いている docker Pod は置き換えられます。scheduler の Role には ConfigMap の権限がありません。
-- **閉じたネットワーク**: `worker.vm.docker.image` にノードから届く registry のアドレスを書きます。`crane copy` のように manifest をそのまま移すツールでミラーに置けば digest は変わりません。
-
-必要なものは三つです。
-
-- kata-deploy で入れた Kata Containers: handler で `privileged_without_host_devices` が有効であること。
-- Kubernetes 1.30 以上
-- NetworkPolicy を強制する CNI
-
-docker セッションの Pod は、worker の分に加えて docker 枠の分を使います。ノードにその分の余裕を残してください。
-
-- **docker 枠**: `worker.vm.docker.memoryMb`(既定 2048)と `cpus`(既定 1)。requests と limits は同じです。
-- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したもので、`storageClass` から取ります(空ならクラスタの既定)。init コンテナ `docker-disk` が worker イメージと worker コンテナの権限でその上に `diskMb` の大きさの XFS イメージファイルを作り、docker コンテナが VM の中でそのファイルを loop で付けます。docker はそのファイルの大きさを超えて使いません。guest カーネルが XFS・loop を付けられなければ、docker コンテナは起動しません。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
-- **docker network の MTU**: docker コンテナは Pod の `eth0` の MTU を読み、dockerd が作るすべての network(既定の bridge、compose が作る network)に同じ値を与えます。Pod の network の MTU が docker の既定値 1500 より小さい場合への備えです。MTU を読めないか数でなければ、docker コンテナは理由(`no_pod_mtu`)を書いて起動しません。compose ファイルの network が `driver_opts` で `com.docker.network.driver.mtu` を指定すれば、その値が優先されます。Pod の MTU より大きく指定した network には、この備えが効きません。
-
-chart は次の場合にレンダリングを拒否します。
-
-- `worker.vm.runtimeClassName` が空。
-- `networkPolicy.enabled: false`。
-- Kubernetes が 1.30 未満。
-- 専用 namespace の名前が release namespace または worker namespace と同じ。
-- `worker.vm.docker.image` が空か、digest で固定されていない。
-- `worker.vm.docker.enabled` が `true` でも `false` でもない（文字列の `"true"` も拒否）。
-- クラスターを読めるのに、その RuntimeClass がない。
-
-無効にするか namespace の名前を変えると、使わなくなった namespace は restricted のラベルに下がり、拒否ルールの下に残ります。このルールはイメージに関係なく `docker` コンテナのある Pod をすべて拒否するので、無効にした後は `worker.vm.docker.image` を空にできます。そこに worker と workspace が残らなくなった後にもう一度アップグレードしても、uninstall の後も、namespace、拒否ルール、binding は残ります。三つとも `helm.sh/resource-policy: keep` が付いているため、Helm は削除しません。すべて消すには、先に namespace を消してからルールを消します。`helm template` のようにクラスターを読めない設置は以前の名前を知らないため、無効にするか名前を変える前にその namespace を空にして削除します。その間はツールの自動復旧を止め、変えた chart を適用した後に再開します。
-
-#### docker セッションの分離の確認 [#docker-gate]
-
-有効にした設置では、このクラスターが docker セッションを隔離するかを scheduler が自分で確認します。docker セッションと同じ形で、セッションの資格情報と作業領域を持たない Pod を専用 namespace に一つ起動し、終わると削除します。確認するのは次の四つです。
-
-- `worker.vm.runtimeClassName` の handler が Kata で、docker 枠がノードと別のカーネルで動く。
-- docker 枠の起動スクリプトがホストのデバイスを見ず、VM の中で動いた。
-- 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。Pod Security などの別のルールが先に拒否すると、この項目は合格になりません。そのルールを緩めて合わせないでください。
-- Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
-
-scheduler は docker の設定が変わるとすぐに、そうでなければ 1 日に 1 回確認します。起動時に、同じ設定で 1 日以内に得た結果があれば確認し直しません。確認のたびに Kata の Pod 一つとディスク（`worker.vm.docker.diskMb`、既定は約 8GiB）を作って消し、空いている Kata ノードがなければノードが新しく起動することがあります。結果を得られない項目が一つでもあれば合格ではなく、合格した結果も 7 日を過ぎると数えません。最後の結果と理由は、コンソールの**ワークスペース設定 > 実行環境 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
-
-VM の中の root がネットワークのどこに届くかを調べる試験は、このバージョンにはまだありません。そのため今は合格する設置がなく、確認の結果にかかわらず docker セッションは起動しません。
-
-- **確認範囲**: 拒否ルールは k3s（Kubernetes 1.37）と Kata で、docker セッションの Pod を一か所ずつ変えてサーバーの dry-run で拒否されることを確かめました。デバイスリソースと DRA の行はまだ実測していません。scheduler の分離の確認は、EKS と IPv6 のクラスターを含め、実際のクラスターでまだ実測していません。VM の中の root が worker の NetworkPolicy の外へ出られないかは CNI とその設定によって異なり、確かめられるまで docker セッションは開きません。
+有効にしている環境では、コンソールの **ワークスペース設定 > 実行環境 > セッションルール** に docker セッションの隔離確認の結果が出ます。今のところ合格する環境はありません。確認のたびに Kata Pod を一つと約 8GiB のディスクを作って削除し、空きノードがなければ新しいノードが起動することがあります。
 
 ## 確認 [#확인]
 
@@ -510,7 +408,7 @@ else
 fi
 ```
 
-この確認は空の設置の準備状態だけを見ます。worker の実行と checkpoint の復元は別に確認し、実際の利用者の経路では [利用者アクセス経路の構成](/run-server/self-hosting/access)の検査も実行します。
+この確認で分かるのは、空の設置の準備状態だけです。worker の実行と checkpoint の復元は、[設置後の点検](/run-server/self-hosting/after-install)と[復元訓練](/run-server/self-hosting/backup-and-restore)で別に確認します。
 
 2. 手順 5 のコンソール proxy で `/readyz` が `200` を返し、`/internal/x` を proxy が拒否することを確認します（`application/json` が返れば api まで届いているため proxy 規則を修正します）。エンコード済みパスや dot segment の検査は [利用者アクセス経路の構成](/run-server/self-hosting/access)に従います。
 
@@ -519,74 +417,49 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job が実行されます。標準の Job `werft-isolation-check` は `worker.runtimeClassName` で動き（値が空ならノードの既定 runtime）、`worker.vm.runtimeClassName` を設定した設置では `-vm` Job `werft-isolation-check-vm` がその runtime でもう一度動きます。二つの Job は runtime 名だけが違い、試験と判定は同じです。
-
-   各 Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations` で起動して次を試し、ログの最終行に判定を残します。最初に、誰も答えない対照アドレス `192.0.2.1:9` へ接続を一つ試みます。インターネットとデータベースへの経路は試しません。
-
-   - api の三つのポート（`3000`・`3100`・`3200`）に届くか。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除きます。
-   - クラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くか。
-   - クラウドのメタデータアドレス（`169.254.169.254`）が応答するか。
-
-   どの判定も設置・アップグレードを止めません。ただし Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
-
-   判定を読むときに知っておくことは次のとおりです。
-   - この Pod はアドレスを知るために worker と違う設定で動きます。worker にはクラスタ resolver がなく（`dnsPolicy: None`）、Service の環境変数を受け取らず（`enableServiceLinks: false`）、egress proxy の名前を `hostAliases` で受け取ります。この Pod はクラスタ resolver と Service の環境変数からアドレスを得ます。そのため DNS の試験は worker の DNS 設定ではなく、アドレスを知った worker がクラスタ DNS に直接届くか（NetworkPolicy がその経路を塞いでいるか）を確かめます。
-   - メタデータアドレスには AWS IMDS のリクエストを二つだけ送ります。`PUT /latest/api/token` に何らかの応答があるか、`GET /latest/meta-data/` が 2xx なら「届いた」と判定します。ログに残るのはステータスコードだけで、トークンや応答の内容は読みません。IMDSv2 を必須にして hop limit を `1` にしたノードは、GET に `401` を返し、PUT の応答は Pod に届かないため合格になります。worker の NetworkPolicy が塞いでいる場合も合格になるため、合格はノードの設定を証明するものではありません。判定の基準は AWS IMDS に合わせたものなので、GCP や Azure など他のクラウドのメタデータについては、合格しても何も分かりません。AWS の IPv6 IMDS エンドポイント（`fd00:ec2::254`）は試しません。
-   - worker namespace（`worker.namespace`。新しい設置は `<release namespace>-workers`）が release namespace と異なると、Job は worker namespace で、そこの worker NetworkPolicy を受けて動きます。そこには release の Service 環境変数がないため、release namespace の hook Job `werft-isolation-handoff` が実行時に Service のアドレス（egress proxy と api の 3 ポート）を worker namespace の ConfigMap `werft-isolation-handoff` に書いて渡します。render はクラスタを読まないので、初回の設置・アップグレード・`helm template`・GitOps のいずれも同じ経路で判定します。アドレスを渡せなかった場合は `unproven` で、ログが `kubectl -n werft logs job/werft-isolation-handoff` を指します。
-   - release namespace に egress を止める NetworkPolicy を別に置いている場合は、hook Pod（`<fullname>-isolation-handoff`）が `kubernetes.default`（API サーバー）に届くようにします。届かないと判定は `unproven` のままになり、設置・アップグレードは失敗しません。
-   - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
-   - hook はアップグレードを最大で約 54 秒延ばします（メタデータアドレスとノードのポートが塞がれている場合です。`imds_open` ではさらに長くなります）。その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
-   - worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で判定を読みます。`-vm` Job は、Job 名だけを `werft-isolation-check-vm` に変えます。
-   - `-vm` Job は、release namespace の hook Job `werft-isolation-vm` が標準の Job を複製して起動し、そのログを helm の出力にも残します。RuntimeClass の handler がノードにない場合は、240 秒を待たずに設置・アップグレードを失敗で終え、helm の出力に `FAIL     the handler of RuntimeClass <名前> is not on node <ノード>` 行が残ります。worker が起動するノードにその runtime を入れるか、`worker.vm.runtimeClassName` を直してから、手順 4 のコマンドを再実行します。別の理由で 240 秒以内に終わらない場合は、`did not finish:` の後に Pod の最後の警告イベントが残ります。この hook Pod も `kubernetes.default`（API サーバー）に届く必要があり、届かないと `unproven` になります。
+3. worker の隔離判定を読みます。設置とアップグレードのたびに確認 Job が動き、ログの最後の行に判定を残します。1 行目は worker namespace を分けた環境（新しい設置）、2 行目は worker が release namespace にある環境のコマンドです。`worker.vm.runtimeClassName` を設定した場合は、`werft-isolation-check-vm` Job のログも見ます。
 
 ```bash
 kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**ワークスペース設定 > 実行環境 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。コンソールの表示は次のように読みます。今回の設置やアップグレードより前に動いた Job と、もう実行しない Job の結果は数えません。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
-
-- **合格**: 今回の設置やアップグレードが実行する Job がすべて終わり、すべて遮断されていた。
-- **不合格**: 一つでも届いた場所がある。
-- **確認できず**: 終わっていない Job がある。
-- **再確認が必要**: 別のバージョンで得た結果である。
-- **未確認**: 一度も確認していない。
+<Callout type="warn" title="判定が悪くても設置は成功で終わります">
+  隔離されていないまま使わないように、判定を自分で読みます。最後の結果は、コンソールの **ワークスペース設定 > 実行環境 > セッションルール** の「分離の確認」にも出ます。**確認できず**は終わっていない Job があるという意味で、**再確認が必要**は別のバージョンで得た結果という意味です。
+</Callout>
 
 <a id="isolation-verdict" />
 
 | 判定 | 意味 | 対応 |
 | --- | --- | --- |
-| `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かず、メタデータアドレスも応答しませんでした | なし |
-| `imds_open` | api と DNS には届きませんでしたが、メタデータアドレスが応答しました。ノードの IMDS 設定が抜けており、NetworkPolicy もこの経路を塞いでいません | ノードで IMDSv2 を必須にし、hop limit を `1` にします。クラスタの CNI がこのアドレスへの egress を塞いでいるかも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行します。他のクラウドでは、そのメタデータアドレスが worker Pod に応答したという意味なので、CNI の egress で塞ぎます |
-| `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
-| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。Pod 内の何か（service mesh sidecar、ztunnel）が誰も答えないアドレス（`192.0.2.1:9`）への接続まで受け付け、届いたかどうかを判別できない場合は `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 行が残る。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます。対照アドレスの行が残った場合は、点検 Pod と worker Pod に `sidecar.istio.io/inject: "false"`・`istio.io/dataplane-mode: none` ラベルがあるか、その namespace の mesh 注入設定を確認します（[サービスメッシュ（Istio）があるクラスタ](#service-mesh)） |
+| `isolated` | egress proxy にだけ届き、api とクラスター DNS には届きませんでした。メタデータのアドレスも応答しませんでした | なし |
+| `imds_open` | クラウドのメタデータのアドレスが応答しました | ノードで IMDSv2 を必須にし、hop limit を `1` にします。CNI がこのアドレスへの egress を止めるかも確認します。ほかのクラウドでは CNI egress で止めます |
+| `reachable` | api か DNS に届きました。worker は隔離されていません | CNI が NetworkPolicy を強制しているか（EKS は VPC CNI network policy agent）、`networkPolicy.enabled` が `true` かを確認します |
+| `unproven` | 判定できません。理由は `UNPROVEN` の行にあります | egress proxy の Pod が ready か確認します。`no Service address was handed over` なら `kubectl -n <release namespace> logs job/werft-isolation-handoff` を見ます。`192.0.2.1:9` が出たら[サービスメッシュ](#service-mesh)の設定を見ます |
 
-4. worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに、[worker ノードの点検](/run-server/self-hosting/after-install#node-check)を行います。IMDS、worker 専用ノードプール、node-local-dns、kubelet の `podPidsLimit` を確認し、egress proxy を経由しない接続を探す方法もそこにあります。
+直した後、同じ `VERSION` で手順 4 のコマンドをもう一度実行すると、Job が再び動きます。この確認は worker ノード一つでだけ動き、メタデータのアドレスは AWS の方式でだけ試します。GCP・Azure では、合格してもメタデータが遮断されているという意味ではありません。
 
-同じユーザーで動くツールからエンジンのメモリを保護するのは worker イメージです。
+Job が 240 秒以内に終わらないと、設置やアップグレードが失敗することがあります。helm の出力に `the handler of RuntimeClass` で始まる行があれば、ノードにその runtime を入れるか、`worker.vm.runtimeClassName` を直します。
+
+4. worker が起動するノードプールごとに [worker ノードの点検](/run-server/self-hosting/after-install#node-check)をします。
 
 ### ノードのポートの行を読む [#node-ports]
 
-手順 3 の隔離確認 Job は、自分が動くノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試みます。ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあるためです。Kubernetes のドキュメントにも、[Pod とその Pod が動くノードとの通信は常に許可される](https://kubernetes.io/docs/concepts/services-networking/network-policies/)と書かれています。
-
-結果は判定行の前にポートごとに 1 行ずつ残り、ノードのアドレスは書きません。この行は判定も Job の終了コードも変えず、設置やアップグレードも止めないため、判定が `isolated` でも別に読んでください。ほかのポートは試しません。EKS ではまだ測定していません。
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |
 | `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
 | `ok       node port <ポート> blocked (no answer)` | 5 秒以内に応答がなかった | なし |
-| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。接続がすぐに失敗した（そのポートで待ち受けるものがない場合も、ネットワークが拒否する場合も同じです）か、試す前に確認が終わったか、確認 Pod がノードのアドレスを受け取れませんでした | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
+| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
 
-Job やその Pod が削除されてログを読めない場合は、手順 4 の `helm upgrade --install` コマンドを同じ `VERSION` でもう一度実行し、上の `logs` コマンドで読みます。Job は設置とアップグレードのたびに作り直されます。
+ログを読めない場合は、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。Job は設置・アップグレードのたびに新しく作られます。
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を見ます。バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
-- **Pod・Job の失敗と CNI 隔離**: Pod と Job のログから Secret キー不足、不正な `installationId`、S3 保護設定エラー、image pull 失敗を切り分けます。NetworkPolicy を強制しない CNI には worker 隔離がありません。fixture chart が render できても、公開 chart の設置まで成功するとは限りません。
-- **api のログに `Egress trace ID refused: it is held to another address` が出る**: worker は chart が作った ClusterIP Service のみを通じて egress proxy に接続させます。proxy は attempt の外部接続の追跡番号（`egress-trace-…`）を worker 開始時の送信元アドレスに紐づけ、別のアドレスからその番号で来たリクエストだけを拒否します。紐づいたアドレスの worker は番号を使い続け、拒否されたリクエストには[許可アドレス](/agents/network-access)が開きません。ログの行には attempt（`attempt_id`）、紐づいたアドレス（`bound_address`）、要求元のアドレス（`asking_address`）が入り、api プロセスごとに同じ attempt と要求元アドレスは 1 度だけ記録します。
-
-  proxy を NodePort や LoadBalancer で公開する場合は `externalTrafficPolicy: Local` のみを使います。`Cluster` だと SNAT で送信元アドレスが変わって worker 自身のリクエストも拒否され、複数の worker が 1 つのアドレスに見えると互いに区別できません。デュアルスタック Service を名前で呼ぶとアドレスファミリが揺れることもありますが、Werft は worker Pod 作成時に proxy 名を単一の ClusterIP に解決して `hostAliases` に書くため、既定の設置では起きません。
-- **ノード再起動後の api 準備遅延**: api は起動時に object store と PostgreSQL の応答を最大 90 秒間待ち、`Waiting for the object store before starting` または `Waiting for the database before starting` を記録します。90 秒以内に応答がなければ `Refusing to start` で終了し、Kubernetes が再起動します。この間 `kubectl rollout status` は再起動前の状態を見て成功で終わることがあるため、[確認](#확인)ブロックで `/readyz` を直接確認します。30 回以内に ready にならなければ、数分後に再実行しながら `kubectl -n werft get pods`（`RESTARTS` 含む）と `kubectl -n werft logs deploy/werft-api` を見ます。
+- **Pod や Job が失敗する**: ログで、Secret のキー漏れ、誤った `installationId`、S3 保護設定のエラー、image pull の失敗を区別します。
+- **api のログに `Egress trace ID refused: it is held to another address` が出る**: worker が、chart の作った ClusterIP Service 以外の経路で egress proxy に届いています。proxy を NodePort・LoadBalancer で公開した場合は `externalTrafficPolicy: Local` だけを使います。`Cluster` では送信元アドレスが変わり、worker 自身のリクエストも拒否されます。
+- **ノードの再起動後に api の起動が遅い**: api は object store と PostgreSQL の応答を最大 90 秒待ち、なければ `Refusing to start` で終わって再起動します。`rollout status` が成功と出ても、[確認](#확인)の `/readyz` を直接見ます。数分後も ready でなければ、`kubectl -n werft get pods` と `kubectl -n werft logs deploy/werft-api` を見ます。
 - **手順 5 のコンソール接続断**: `sudo journalctl -u werft-console.service` でログを確認します。`lost connection to pod` のあとに `Forwarding from 127.0.0.1:3000` が再び出ていれば新しい api Pod に再接続されています。
 
 ## 元に戻す [#되돌리기]
@@ -595,4 +468,7 @@ Job やその Pod が削除されてログを読めない場合は、手順 4 �
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーの作成](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+- [アクセス経路](/run-server/self-hosting/access)
+- [最初のオーナーの作成](/run-server/self-hosting/users-and-keys)
+- [モデル接続](/run-server/self-hosting/model-connections)
+- [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes): バージョンを変えます

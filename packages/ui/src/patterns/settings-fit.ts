@@ -1,14 +1,12 @@
 /*
  * The one column of a settings page (`PageFrame fit="settings"`): its head,
- * tabs, sections, tables and cards are all `--werft-w-settings` wide from the
- * frame's left edge. From 1280px a page's contents list stands to the right of
- * that column, so every settings page leaves it room, with a list or without:
- * going from one to the next moves no edge.
+ * tabs, sections, tables and cards are all `--werft-w-settings` wide. From
+ * 1280px a page's contents list stands to the left of the column, and the
+ * column starts after it. A window too narrow for both takes the width from
+ * the column of a page with a list alone.
  */
-export const FIT =
-  "in-data-[fit=settings]:max-w-(--werft-w-settings) xl:in-data-[fit=settings]:max-w-[min(var(--werft-w-settings),100%-var(--werft-layout-toc-width)-2rem)]";
+export const FIT = "in-data-[fit=settings]:max-w-(--werft-w-settings)";
+/** The page's body: the column, and its contents list beside it. */
+export const FIT_BODY = `${FIT} xl:in-data-[fit=settings]:has-data-[slot=side-nav]:max-w-[calc(var(--werft-w-settings)+var(--werft-layout-toc-width)+2rem)]`;
 /** Which side of the page its contents list stands on, from 1280px. */
-export const TOC_SIDE = "xl:flex-row-reverse";
-/** The page and its list together, the list outside the column. */
-export const FIT_WITH_TOC =
-  "xl:in-data-[fit=settings]:w-[calc(100%+var(--werft-layout-toc-width)+2rem)]";
+export const TOC_SIDE = "xl:flex-row";

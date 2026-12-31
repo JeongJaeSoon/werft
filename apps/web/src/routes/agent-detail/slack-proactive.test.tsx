@@ -786,8 +786,8 @@ describe("A channel shared with another organization", () => {
       agent_account: false,
       ...over,
     });
-  const TOOLS = { name: "연결한 도구 쓰기" };
-  const FILES = { name: "파일 올리기" };
+  const TOOLS = { name: "연결 도구 사용" };
+  const FILES = { name: "파일 업로드" };
   const LOCKED =
     "워크스페이스 설정에서 꺼져 있습니다. 오너만 바꿀 수 있습니다.";
 

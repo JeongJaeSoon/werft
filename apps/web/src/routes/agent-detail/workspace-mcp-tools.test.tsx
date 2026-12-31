@@ -86,7 +86,7 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     });
     const { mcp, user } = await opened();
     expect(mcp.textContent).toContain(
-      "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+      "기본 도구 권한: 읽기 허용·쓰기 차단(새 서버 기본)",
     );
     await user.click(
       within(mcp).getByRole("checkbox", {

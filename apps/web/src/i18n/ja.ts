@@ -299,7 +299,7 @@ export const slackJa = {
   "slack.agentAccount.resume": "再びオンにする",
   "slack.agentAccount.resumeOf":
     "{channel} でエージェントのアカウントを再びオンにする",
-  "slack.judgments": "判断の記録",
+  "slack.judgments": "最近の記録",
   "slack.judgments.hint":
     "チャンネルの投稿に答えるかどうかを判断した記録です。",
   "slack.judgments.visibleOnly":
@@ -307,13 +307,13 @@ export const slackJa = {
   "slack.judgments.hintQuiet":
     "今は先に提案しません。呼ばれればそのまま答えます。",
   "slack.judgments.hintOn":
-    "加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
+    "返信すると判断した投稿には会話ターンが返信します（ターンが返信しないと決めることもあります）。",
   "slack.judgments.knobs":
     "判断が多すぎる・少なすぎるときは、「先に提案する」の設定かエージェントへの指示で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
-    "判断の記録は、ワークスペースオーナーとこのエージェントの管理者だけが見られます。",
-  "slack.judgments.loading": "判断の記録を読み込んでいます",
-  "slack.judgments.empty": "表示できる判断の記録はありません",
+    "最近の記録を見られるのは、ワークスペースオーナーとこのエージェントの管理者だけです。",
+  "slack.judgments.loading": "最近の記録を読み込んでいます",
+  "slack.judgments.empty": "表示できる記録はありません",
   "slack.judgments.emptyHint":
     "「先に提案する」をオンにし、聞く範囲を「すべての投稿」にすると記録ができます。",
   "slack.judgments.byChannel": "チャンネル別の判断",
@@ -321,7 +321,7 @@ export const slackJa = {
   "slack.judgments.deferred": "見送り",
   "slack.judgments.unlistenedDropped": "聞き取り停止で破棄（累計）",
   "slack.judgments.unjudgedDropped": "判断なしで破棄（累計）",
-  "slack.judgments.speakRate": "発言の割合",
+  "slack.judgments.speakRate": "返信の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
   "slack.judgments.reasonCount": "{reason} {count}",
@@ -347,8 +347,8 @@ export const slackJa = {
   "slack.judgments.answer.channel_stopped": "チャンネル停止",
   "slack.judgments.answer.not_started": "開始できず",
   "slack.judgments.message": "Slackのメッセージ",
-  "slack.judgments.speak": "発言する",
-  "slack.judgments.quiet": "黙る",
+  "slack.judgments.speak": "返信する",
+  "slack.judgments.quiet": "聞くだけ",
   "slack.judgments.open": "Slackで表示",
   "slack.judgments.openOf": "{channel}のメッセージをSlackで表示",
   "slack.judgments.noSettings":
@@ -397,18 +397,18 @@ export const slackJa = {
   "slack.off": "オフ",
   "slack.on": "オン",
   "slack.inUseOf": "{channel} で使用",
-  "slack.bots": "応答するボット",
+  "slack.bots": "許可したボット",
   "slack.botsHint":
-    "選んだボットがこのエージェントを直接 @メンションすると応答します。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
+    "選んだボットがこのエージェントを直接 @メンションすると答えます。",
   "slack.botsNone": "なし",
   "slack.botsCount": "{count} 件",
   "slack.botsEdit": "変更",
-  "slack.botsTitle": "応答するボットを選ぶ",
+  "slack.botsTitle": "許可するボットを選択",
   "slack.botsDialogHint":
-    "この Slack ワークスペースのボットだけを選べます。この Werft のほかのエージェントのボットは選べません。",
+    "この Slack ワークスペースのボットだけを選べます。この Werft のほかのエージェントのボットは選べません。ボットが始めたターンは、人が送ったターンの後に実行枠を受け取ります。ボットが始めた会話では個人の接続を使いません。",
   "slack.botsEmpty": "選べるボットがありません。",
   "slack.botsSave": "保存",
-  "slack.botsSaved": "応答するボットを保存しました。",
+  "slack.botsSaved": "許可したボットを保存しました。",
   "slack.botGone": "Slack から削除済み",
   "slack.botUnverified": "未確認",
   "slack.botsUnverifiedHint":

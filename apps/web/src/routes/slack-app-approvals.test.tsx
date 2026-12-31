@@ -716,8 +716,8 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
   });
 
   for (const [token, reason] of [
-    ["needs_reentry", "Slack 앱을 만드는 토큰이 끊겨 승인할 수 없습니다."],
-    ["unset", "Slack 앱을 만드는 토큰이 없어 승인할 수 없습니다."],
+    ["needs_reentry", "앱 생성 토큰이 끊겨 승인할 수 없습니다."],
+    ["unset", "앱 생성 토큰이 없어 승인할 수 없습니다."],
   ] as const)
     test(`with the token ${token} no approval starts: an owner is led to it, an agent's manager is told whom to ask`, async () => {
       const apps = [app("배포 봇")];

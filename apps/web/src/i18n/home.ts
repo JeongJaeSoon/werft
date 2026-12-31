@@ -136,7 +136,7 @@ export const homeKo = {
   "home.day.footer":
     "제안은 채널에 글로 올라오고, 사람이 [시작]을 눌러야 일이 시작됩니다.",
   "home.day.turnOff": "먼저 제안하기 끄기",
-  "home.day.records": "판단 기록 보기",
+  "home.day.records": "최근 기록 보기",
   "home.day.turnedOff":
     "먼저 제안하기를 껐습니다. 에이전트의 Slack 화면에서 다시 켤 수 있습니다.",
 } as const;
@@ -288,7 +288,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.day.footer":
     "A proposal is a post in the channel. Nothing starts until a person presses Start.",
   "home.day.turnOff": "Turn off Propose first",
-  "home.day.records": "View judgment records",
+  "home.day.records": "View recent activity",
   "home.day.turnedOff":
     "Offering first is off. You can turn it back on on the agent's Slack page.",
 };
@@ -440,7 +440,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.day.footer":
     "提案はチャンネルに投稿されます。人が「開始」を押すまで作業は始まりません。",
   "home.day.turnOff": "「先に提案する」をオフにする",
-  "home.day.records": "判断の記録を見る",
+  "home.day.records": "最近の記録を見る",
   "home.day.turnedOff":
     "先に提案するのをオフにしました。エージェントの Slack 画面でまたオンにできます。",
 };
