@@ -431,13 +431,11 @@ export const SESSION_TABLE_ITEM = {
   lost_checkpoint_notices: "lifecycle",
   mcp_account_asks: "asks",
   mcp_connection_waits: "waits",
-  memory_candidates: "agent_memory",
   memory_documents: "agent_memory",
   memory_dropped_paths: "agent_memory",
   memory_harvest_answers: "agent_memory",
   memory_harvest_refusals: "agent_memory",
   memory_mounts: "folders_read",
-  memory_promotions: "agent_memory",
   memory_revisions: "agent_memory",
   // Shown with their message, and put in the workspace for its turn.
   message_files: ["conversation", "workspace"],
@@ -463,6 +461,7 @@ export const SESSION_TABLE_ITEM = {
   session_carried_turns: ["conversation", "sources", "origin"],
   session_cleanups: "lifecycle",
   session_commit_attributions: "places",
+  session_continuations: "origin",
   session_ending_notices: "lifecycle",
   session_endings: "lifecycle",
   session_event_archives: ["conversation", "context"],
@@ -503,7 +502,6 @@ export const SESSION_TABLE_ITEM = {
   worker_credentials: "worker",
   worker_image_refusals: "audit",
   worker_launches: "worker",
-  workers: "worker",
 } as const satisfies Record<
   keyof typeof SESSION_TABLES_ON_PURGE | "idempotency_keys" | "receipts",
   Items

@@ -503,7 +503,6 @@ export function createPostgresWaitReadStore(
         kind: "push_failed",
         waitId: wait.id,
         facts: {
-          branch: target.branch,
           push_failure: "server_updated",
           failure_shape: PUSH_FAILED_SHAPE,
         },

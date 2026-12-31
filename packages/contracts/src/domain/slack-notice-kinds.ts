@@ -175,6 +175,7 @@ export const SLACK_NOTICE_KINDS = {
   taskConnect: own("your_turn"),
   routeConnect: own("your_turn"),
   noRequestRight: own("not_done"),
+  noUseRight: own("not_done"),
   noApproveRight: own("not_done"),
   memberApprovalOnly: own("not_done"),
   lastingChoice: own("not_done"),

@@ -60,6 +60,13 @@ export type ConversationKey =
       agentId: string;
       /** A Werft user id, not a Slack one. */
       personUserId: string;
+    }
+  | {
+      kind: "team";
+      workspaceId: string;
+      agentId: string;
+      /** The team that manages the agent, or did when this was their talk. */
+      managingTeamId: string;
     };
 
 export type Conversation = ConversationKey & { id: ConversationId };

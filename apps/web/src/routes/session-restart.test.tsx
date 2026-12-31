@@ -65,7 +65,6 @@ const wait = (over: Partial<Extract<Item, { type: "wait" }>> = {}): Item => ({
     kind: "pr_checks",
     repository: "acme/api",
     pull_request_number: 491,
-    branch: null,
   },
   ...over,
 });
@@ -152,7 +151,6 @@ describe("세션을 새로 시작한 자리", () => {
       repository: "acme/api",
       pull_request_number: null,
       commit_sha,
-      branch: null,
     };
     renderAt(
       `/sessions/${SESSION_ID}`,

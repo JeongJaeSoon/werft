@@ -63,7 +63,6 @@ export function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
         kind: "pr_checks",
         repository: "hanbit/payments",
         pull_request_number: 491,
-        branch: null,
         url: PULL_URL,
       },
       asked_by: { kind: "user", user_id: USER_ID },

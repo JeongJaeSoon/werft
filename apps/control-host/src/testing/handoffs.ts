@@ -19,6 +19,7 @@ import {
   createPostgresHandoffStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionThreadStore,
   createPostgresSessionUnitOfWork,
   type Database,
   events,
@@ -91,6 +92,7 @@ export function handoffSessions(
     reader: createPostgresSessionReader(db),
     catalog: on,
     releases: sessionReleases(db, on),
+    threads: createPostgresSessionThreadStore(db),
   });
 }
 

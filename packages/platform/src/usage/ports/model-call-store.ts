@@ -1,4 +1,5 @@
 import type {
+  ConversationKind,
   ModelCallEnd,
   ModelCallKind,
   ModelCallResult,
@@ -216,7 +217,7 @@ export type ModelCallNames = {
   sessionTitle: string | null;
   /** Where a channel's call was made; the store does not know its name. */
   channel: { agentId: string; channelId: string } | null;
-  conversationKind: "channel" | "dm" | null;
+  conversationKind: ConversationKind | null;
   executionId: string | null;
   conversationTurnId: string | null;
   /** Null while the call is not settled, or when nothing prices its model. */

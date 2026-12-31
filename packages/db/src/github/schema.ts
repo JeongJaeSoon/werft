@@ -264,10 +264,6 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
   // The repositories agent sessions may reach. Null allows none. `revision`
   // covers it.
   repositoryCeiling: jsonb("repository_ceiling").$type<unknown>(),
-  // contract: nothing reads or writes these two. The release after the first
-  // one to retire them can drop them.
-  pullRequest: jsonb("pull_request").$type<unknown>(),
-  pullRequestRevision: integer("pull_request_revision").notNull().default(0),
   oauthClientSecretSet: boolean("oauth_client_secret_set")
     .notNull()
     .default(false),
@@ -287,7 +283,6 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
     .notNull()
     .defaultNow(),
 });
-retireColumns(githubWorkspaceSettings, "pullRequest", "pullRequestRevision");
 
 /**
  * The connection each catalog repository's work uses, per role. A row is not deleted when its connection is: the
@@ -640,13 +635,9 @@ export const agentGitHubSettings = pgTable(
     agentId: uuid("agent_id").primaryKey(),
     workspaceId: uuid("workspace_id").notNull(),
     repositories: jsonb().$type<string[]>().notNull(),
-    // Retired. v0.6.21 still reads it, and refuses a push where it is on, so
-    // the check below keeps every row at the value that version writes.
-    pushApproval: boolean("push_approval").notNull().default(false),
     features: jsonb().$type<GitHubFeatures>().notNull(),
     actionsAllow: jsonb("actions_allow").$type<unknown[]>().notNull(),
-    // Retired. A save clears what an older one left, for the check below; the
-    // column can go once no running version does that.
+    // Retired: v0.9.0 still clears it at every save.
     startRepositoryId: text("start_repository_id"),
     // `allow` | `ask` | `deny` for a push to an attached repository. Null on
     // a row saved before the column, which reads as `ask`; no column default,
@@ -671,22 +662,12 @@ export const agentGitHubSettings = pgTable(
       sql`jsonb_typeof(${table.repositories}) = 'array'`,
     ),
     check(
-      "agent_github_settings_start_check",
-      sql`${table.startRepositoryId} IS NULL OR ${table.repositories} ? ${table.startRepositoryId}`,
-    ),
-    check(
       "agent_github_settings_push_attached_check",
       sql`${table.pushAttached} IS NULL OR ${table.pushAttached} IN ('allow','ask','deny')`,
     ),
-    // Nothing reads the column any more, so an approval turned on here would
-    // open pushes that it was meant to hold back.
-    check(
-      "agent_github_settings_push_approval_check",
-      sql`NOT ${table.pushApproval}`,
-    ),
   ],
 );
-retireColumns(agentGitHubSettings, "pushApproval", "startRepositoryId");
+retireColumns(agentGitHubSettings, "startRepositoryId");
 
 /** A value in `secret_values`, under the row's own `<kind>:<id>`. */
 export type SettingsCredentialSource = "stored";

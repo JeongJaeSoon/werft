@@ -7,6 +7,7 @@ import {
   normalizeSessionTitle,
   releaseModel,
   type SessionExtension,
+  type SessionId,
   type SpecSource,
   startRepositoryOf,
 } from "@werft-ai/contracts";
@@ -62,8 +63,31 @@ const startHash = (input: {
     input.fork !== undefined
       ? { fork: input.fork.id }
       : input.carry !== undefined
-        ? { ...input.body, carry: input.carry.sessionId }
+        ? {
+            ...input.body,
+            carry: input.carry.thread?.askedOf ?? input.carry.sessionId,
+          }
         : input.body,
+  );
+
+/** `carry.thread`: a thread they see goes on from it already, `sessionId`. */
+export class ThreadContinued extends SessionServiceError {
+  constructor(readonly sessionId: SessionId) {
+    super(
+      "REVISION_CONFLICT",
+      "Another thread goes on from this one already",
+      undefined,
+      { reason_code: "thread_continued" },
+    );
+  }
+}
+
+const talkClosed = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "This conversation takes no new work from you now",
+    undefined,
+    { reason_code: "talk_closed" },
   );
 
 /** Starting a session: the release it pins, who may start it, and on what. */
@@ -186,6 +210,8 @@ export function sessionStart(
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
+        /** As `AcceptSessionInput.talkId`. */
+        talkId?: ConversationId;
         /** As `AcceptSessionInput.closedToGuests`. */
         closedToGuests?: ToldChannels;
         /** As `AcceptSessionInput.foundBySearch`. */
@@ -232,7 +258,7 @@ export function sessionStart(
       }
       if (
         input.task !== undefined &&
-        (input.parentConversationId === undefined ||
+        ((input.parentConversationId ?? input.talkId) === undefined ||
           (input.origin === undefined && input.readBefore === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
@@ -478,6 +504,7 @@ export function sessionStart(
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
+        ...(input.talkId && { talkId: input.talkId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
         ...(input.staysPrivate && { staysPrivate: input.staysPrivate }),
@@ -514,6 +541,10 @@ export function sessionStart(
       if (result.outcome === "carry_refused") {
         throw carryRefused(result.reason, sourceDeleted);
       }
+      if (result.outcome === "continued") {
+        throw new ThreadContinued(result.sessionId);
+      }
+      if (result.outcome === "talk_closed") throw talkClosed();
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers
         // it as a release that is not there, as it does a requester who left.

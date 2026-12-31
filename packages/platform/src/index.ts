@@ -257,6 +257,8 @@ export * from "./conversations/direct-message-writes.ts";
 export * from "./conversations/dm-moves.ts";
 export * from "./conversations/ports/direct-message-read-store.ts";
 export * from "./conversations/ports/dm-talk-read-store.ts";
+export * from "./conversations/ports/team-talk-read-store.ts";
+export * from "./conversations/team-talk.ts";
 export * from "./conversations/ports/thread-post-texts.ts";
 export * from "./conversations/thread-post-texts.ts";
 export * from "./conversations/task-proposal-rules.ts";
@@ -326,7 +328,11 @@ export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
 export * from "./routines/session-routines.ts";
-export type { RoutineLastRun, ToldRoutine } from "./routines/told-routines.ts";
+export type {
+  NamedChannel,
+  RoutineLastRun,
+  ToldRoutine,
+} from "./routines/told-routines.ts";
 export {
   clockNote,
   localDateTimeAt,
@@ -422,6 +428,7 @@ export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
 export * from "./sessions/ports/session-share-store.ts";
+export * from "./sessions/ports/session-threads.ts";
 export * from "./sessions/ports/session-start-channels.ts";
 export {
   channelNameGate,

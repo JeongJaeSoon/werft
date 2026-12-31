@@ -437,6 +437,21 @@ describe("a deletion carried out", () => {
     );
   });
 
+  test("why nothing went along to the next thread is no word of anyone's", async () => {
+    const from = await hidingThread(db, world, thread());
+    const next = await hidingThread(db, world, thread());
+    const goesOn = async (notCarried: string) => {
+      await db.execute(sql`
+        INSERT INTO session_continuations
+          (session_id, from_session_id, not_carried)
+        VALUES (${next.sessionId}::uuid, ${from.sessionId}::uuid, ${notCarried})`);
+    };
+    await expect(goesOn("What someone said")).rejects.toMatchObject({
+      cause: { constraint: "session_continuations_not_carried_check" },
+    });
+    await goesOn("audience");
+  });
+
   test("a session kept for someone to look into is deleted with the rest, and the audit log says so without its words", async () => {
     const settled = await hidingThread(db, world, thread());
     const kept = await hidingThread(db, world, thread());

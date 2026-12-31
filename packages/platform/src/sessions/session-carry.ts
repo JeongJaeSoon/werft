@@ -87,15 +87,11 @@ export function carriedWords(
     );
 }
 
-/** Carrying a session on in a new one: its words go along and nothing else. */
-export function sessionCarry(
-  { reader }: Pick<SessionServiceDeps, "reader">,
-  {
-    listTurns,
-    readEvents,
-  }: Pick<ReturnType<typeof sessionReads>, "listTurns" | "readEvents">,
-  { createSession }: ReturnType<typeof sessionStart>,
-) {
+/** What `carriedWords` is made of, as whoever carries the session on reads it. */
+export function carriedReads({
+  listTurns,
+  readEvents,
+}: Pick<ReturnType<typeof sessionReads>, "listTurns" | "readEvents">) {
   async function turnsOf(actor: Caller, sessionId: string) {
     const turns: TurnSummary[] = [];
     let cursor: string | null | undefined;
@@ -129,6 +125,18 @@ export function sessionCarry(
       if (!page.more || after === undefined) return answers;
     }
   }
+
+  return { turnsOf, answersIn };
+}
+
+/** Carrying a session on in a new one: its words go along and nothing else. */
+export function sessionCarry(
+  { reader }: Pick<SessionServiceDeps, "reader">,
+  reads: ReturnType<typeof sessionReads>,
+  { createSession }: ReturnType<typeof sessionStart>,
+) {
+  const { listTurns } = reads;
+  const { turnsOf, answersIn } = carriedReads(reads);
 
   return {
     async carrySession(

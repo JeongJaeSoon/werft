@@ -9,6 +9,16 @@ A routine does repeated work at set times, such as a report every morning or a w
   A call that needs approval or an answer is [refused at once](/agents/permissions#routine-asks-no-one), and the rest of the work goes on. Allow the tools it always needs in advance.
 </Callout>
 
+## Work for you alone [#own-tasks]
+
+A routine's results go to a channel. For work only you should get, use the **Tasks** tab at the top of your DM with the agent in Slack.
+
+1. Ask in a direct message or a web conversation, for example "every morning at 9, sum up the CI runs that failed yesterday". The agent answers with how to make it in the Tasks tab and the text to paste. It cannot make the task for you.
+2. Make the task as the answer says. When the time comes, Slack posts that text in the DM as you, and the agent answers it just as if you had typed it.
+3. Change and stop it in the Tasks tab too.
+
+If you see no Tasks tab, ask [the assistant](/agents/assistant#routines) or make a routine in a channel. No work starts from messages of someone whose Slack or Werft account is deactivated.
+
 ## Make one in the console [#create]
 
 1. On the agent's **Routines** page, click **New routine**.
@@ -25,7 +35,9 @@ A private channel's routine can be created, edited and turned back on only by pe
 
 ## Make one in words from Slack [#routine-drafts]
 
-Ask in a channel, for example "every weekday at 9, sum up yesterday's failed builds", and the agent posts a draft card in the thread. Check the name, schedule, time zone and task, then click **Start** to turn it on. Whoever clicks owns the routine. No card is posted in DMs or web conversations.
+Ask in a channel, for example "every weekday at 9, sum up yesterday's failed builds", and the agent posts a draft card in the thread. Check the name, schedule, time zone and task, then click **Start** to turn it on. Whoever clicks owns the routine.
+
+In a direct message or a web conversation, the card is posted only when you name a channel, as in "post it in #deploys every day". The agent must be in that channel, and so must you if it is private.
 
 ## Edit a routine and run it now [#routine-edit]
 

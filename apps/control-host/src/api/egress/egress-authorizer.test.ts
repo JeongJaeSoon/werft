@@ -453,10 +453,10 @@ describe("usage reports", () => {
     );
     expect(response.status).toBe(200);
     const rows = await db
-      .select({ firstHeaderMs: schema.providerUsage.firstHeaderMs })
+      .select({ exchangeId: schema.providerUsage.exchangeId })
       .from(schema.providerUsage)
       .where(eq(schema.providerUsage.exchangeId, exchangeId));
-    expect(rows).toEqual([{ firstHeaderMs: null }]);
+    expect(rows).toEqual([{ exchangeId }]);
   });
 });
 

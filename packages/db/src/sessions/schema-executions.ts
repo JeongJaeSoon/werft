@@ -353,6 +353,9 @@ export const executions = pgTable(
   ],
 );
 
+// Nothing reads or sets it; v0.9.0 names it in every INSERT.
+retireColumns(executions, "expiresAt");
+
 // One worker binding to a session: the fenced identity every post-claim
 // write carries (lease_epoch, execution_generation, auth_revision).
 export const attempts = pgTable(
@@ -528,8 +531,6 @@ export const providerUsage = pgTable(
     // nothing (a connection that declared `billing: none`), not because the
     // model has no list price. False in every row from before.
     adminZeroed: boolean("admin_zeroed").notNull().default(false),
-    // Unused: model_calls has it. Kept while an older image names it.
-    firstHeaderMs: integer("first_header_ms"),
     recordedAt: timestamp("recorded_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -547,8 +548,6 @@ export const providerUsage = pgTable(
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],
 );
-
-retireColumns(providerUsage, "firstHeaderMs");
 
 // The one launch registry: a row is the reserved slot, and it carries the
 // hash of the one-time nonce the worker trades for its binding. The row is
@@ -1304,19 +1303,6 @@ export const installationHostAddresses = pgTable(
   (table) => [primaryKey({ columns: [table.host, table.address] })],
 );
 
-// Nothing reads or writes it any more. It stays one release so an API from the
-// release before, still beating during a rolling upgrade, finds the table its
-// heartbeat writes; a later migration drops it.
-export const workers = pgTable("workers", {
-  podId: text("pod_id").primaryKey(),
-  lastSeen: timestamp("last_seen", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  leaseExpiresAt: timestamp("lease_expires_at", {
-    withTimezone: true,
-  }).notNull(),
-});
-
 export type SettingsOrigin = "import" | "console";
 
 /**
@@ -1352,16 +1338,6 @@ export const providerConnections = pgTable(
      * definition does not.
      */
     models: jsonb().$type<string[]>().notNull().default([]),
-    /** Retired: a model has no family any more. */
-    modelFamilies: jsonb("model_families").$type<Record<string, unknown>>(),
-    /**
-     * Unused: the operator's old judgement of the engine's auto mode
-     * classifier over this connection. Kept while an older image names it.
-     */
-    autoMode: text("auto_mode")
-      .$type<"supported" | "unsupported" | "unknown">()
-      .notNull()
-      .default("unknown"),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     disabledBy: uuid("disabled_by").references(() => users.id),
     /**
@@ -1396,10 +1372,6 @@ export const providerConnections = pgTable(
   },
   (table) => [
     check(
-      "provider_connections_auto_mode_check",
-      sql`${table.autoMode} IN ('supported', 'unsupported', 'unknown')`,
-    ),
-    check(
       "provider_connections_network_check",
       sql`${table.network} IN ('public', 'private')`,
     ),
@@ -1416,8 +1388,6 @@ export const providerConnections = pgTable(
     ),
   ],
 );
-
-retireColumns(providerConnections, "autoMode", "modelFamilies");
 
 /**
  * One row per request refused at once because no one may answer it where it

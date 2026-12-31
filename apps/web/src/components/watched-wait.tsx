@@ -567,7 +567,7 @@ export function WaitDetails({
   const byCommit = target.pull_request_number === null && target.commit_sha;
   const name =
     target.pull_request_number === null
-      ? `${target.repository} · ${waitSubject(target) ?? target.branch}`
+      ? [target.repository, waitSubject(target)].filter(Boolean).join(" · ")
       : `${target.repository} #${target.pull_request_number}`;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-3 ps-5 pb-2">

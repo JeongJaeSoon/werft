@@ -1,29 +1,103 @@
 ---
-title: "장애 복구"
-description: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
+title: "문제에서 복구하기"
+description: "멈춘 세션, 막힌 로그인, 새어 나간 마스터 키, 느린 DB를 되살린다"
 pageId: "P18"
 docType: "작업"
 audience: "장애 대응 운영자"
-outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
+outcome: "멈춘 세션, 막힌 로그인, 새어 나간 마스터 키, 느린 DB를 되살린다"
 ---
 
 ## 무엇을 하게 되나
 
-장애 대응 운영자가 복원 실패·시작 실패·결과 불명 등으로 멈춘 세션을 진단해 명시적 복구 결정을 적용하거나, IdP·SSO 장애로 아무도 콘솔에 들어가지 못할 때 비상 로그인·복구 CLI로 로그인 접근을 되찾는다.
+증상에 맞는 단계 하나만 골라 따라 한다. 원인을 모르면 [장애 대응](/run-server/self-hosting/incident-response)부터 본다.
+
+| 증상 | 갈 곳 |
+| --- | --- |
+| 세션이 멈췄거나 계속 기다린다 | [1. 멈춘 세션 복구](#1-멈춘-세션-복구) |
+| 아무도 콘솔에 로그인하지 못한다 | [2. 로그인 복구](#2-로그인-복구-sso-장애) |
+| `PLATFORM_SECRET_KEY`가 새었거나 새었을 수 있다 | [3. 마스터 키 바꾸기](#3-마스터-키-바꾸기) |
+| 화면과 API가 전체적으로 느리다 | [4. 느린 DB 찾기](#slow-database) |
 
 ## 준비물
 
-- **세션 복구**: 세션 상세, worker·scheduler·reconciler 로그, `sessions:recover` 스코프 API key(`abandon`·`start_fresh`는 `sessions:write` 권한 사용자도 가능), 마지막 checkpoint와 외부 도구 효과 확인. 저장소가 회복돼도 `outcome_unknown` turn은 자동 재실행하지 않는다.
-- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 오너 이메일(비밀번호를 만드는 링크 발급 시).
-- **마스터 키 바꾸기**: 백업해 둔 지금 키, api와 slack을 멈출 수 있는 점검 시간, `maintenance` 컨테이너(Compose)나 reconciler Pod(Kubernetes) 실행 권한.
+| 할 일 | 필요한 것 |
+| --- | --- |
+| 세션 복구 | `sessions:recover` 스코프의 API 키. `abandon`과 `start_fresh`는 그 세션을 종료할 수 있는 사람의 `sessions:write`로도 된다 |
+| 로그인 복구 | API 컨테이너에서 명령을 실행할 권한, 비밀번호 링크를 받을 오너의 이메일 |
+| 마스터 키 바꾸기 | 백업해 둔 지금 키, api와 slack을 멈출 점검 시간, `maintenance` 컨테이너(Compose)나 reconciler Pod(Kubernetes)에서 명령을 실행할 권한 |
+| 느린 DB 찾기 | PostgreSQL 운영자 연결과 DB 로그를 볼 권한 |
 
-## 단계
+<a id="단계" />
 
-### 1. 멈춘 세션 복구
+## 1. 멈춘 세션 복구
 
-#### reconciler 1회 진단과 실행
+<Callout type="warn" title="복구 결정은 바깥에 이미 한 일을 되돌리지 않는다">
+  파일 쓰기, push, 외부 호출이 어디까지 됐는지 먼저 확인한다. `close`로 끝낸 세션은 되살릴 수 없다.
+</Callout>
 
-reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 세션 규칙에서 "어긋난 상태: 고치지 않고 기록만 하기"를 켠다. 두 번째 명령은 "어긋난 상태: 고치지 않고 기록만 하기"가 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
+1. 세션 상세의 상태와 `reason`을 아래 표에서 찾아 원인을 고친다.
+2. 멈춘 턴이 바깥에 한 일을 확인한다.
+3. 표에 나온 결정을 [API로 보낸다](#recovery-decision).
+
+### checkpoint 복원 실패·시작 실패·lease 상실
+
+시작하지 못한 세션은 30초, 60초 뒤에 다시 시도하고, 세 번째도 실패하면 `recovery_required`로 멈춘다. 자세한 까닭은 서버 로그에만 있다. `session_id`로 scheduler의 `Launching execution failed`나 api의 `Session could not be started`를 찾는다.
+
+| 상태 / `reason` | 원인 | 조치 |
+| --- | --- | --- |
+| `RESTORE_FAILED` | 저장소나 egress-proxy에 닿지 못했다 | 원인을 고치고 `retry_restore` |
+| `CHECKPOINT_UNAVAILABLE` | 저장된 checkpoint가 없거나, 권한이 없거나, 내용이 맞지 않는다 | 원인을 고치고 `retry_restore` |
+| `incompatible_checkpoint` | 지금 runtime이나 설정이 checkpoint와 맞지 않는다 | runtime과 설정을 되돌리고 `retry_restore`, 또는 `start_fresh`·`close` |
+| `runtime_retired` | 이어서 쓸 이미지를 철회했다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)) | 수정 이미지를 등록하고 `retry_restore`, 또는 `start_fresh`·`close` |
+| `STARTUP_FAILED` | 저장소 URL, branch, 자격이나 proxy 설정이 틀렸다 | 원인을 고치고 `start_fresh` 또는 `close` |
+| `worker_ownership_lost` / `worker_gone` | 메모리 부족이나 노드 소실로 worker가 사라졌다 | 대부분 스스로 이어 간다. 세션이 사람의 다음 말을 기다리면 바깥에 한 일을 확인하고 새 메시지를 보낸다 |
+
+### 복구 결정 보내기 [#recovery-decision]
+
+`expected_revision`에는 세션 상세의 `revision`을 넣는다. `abandon`과 `confirm_completed`에는 `target_turn_id`도 넣는다.
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
+```
+
+| 결정 | 하는 일 |
+| --- | --- |
+| `retry_restore` | 같은 checkpoint에서 다시 시작하고, 기다리던 입력을 처리한다 |
+| `abandon` | 결과를 모르는 턴을 취소로 닫고 세션을 멈춘 상태로 둔다 |
+| `confirm_completed` | 결과를 모르는 턴을 완료로 닫는다. 그 턴까지 담은 checkpoint와 `evidence_ref`가 있어야 한다 |
+| `start_fresh` | 앞 대화를 기억하지 않는 새 엔진 세션으로 이어 간다 |
+| `close` | 세션을 영구히 끝낸다 |
+
+`abandon`이나 `confirm_completed` 뒤 응답의 `result.resumable`이 `true`면 재개하고, `false`면 `start_fresh`나 `close`를 보낸다.
+
+### interrupt 뒤 결과를 알 수 없는 turn
+
+`outcome_unknown` 턴은 저절로 다시 실행되지 않는다. 믿을 checkpoint가 있으면 세션이 [거기서 이어 가거나 사람의 다음 말을 기다리므로](/sessions/lifecycle#turn-states) 결정이 필요 없다. 세션이 `recovery_required`로 멈췄을 때만 `abandon`, `confirm_completed`, `start_fresh`, `close` 가운데 하나를 보낸다. `409 RECOVERY_REQUIRED`가 오면 앞 worker가 아직 정리되는 중이므로 잠시 뒤 다시 보낸다.
+
+### 서버에 빈 곳을 기다리는 세션
+
+Kubernetes에 worker를 띄울 노드가 없으면 세션은 실패하지 않고 `wait_reason: waiting_for_capacity`로 기다리며, 자리가 나면 스스로 시작한다. scheduler 로그 `Execution waiting for capacity; no node has room`의 `fields.unschedulable_reason`에서 모자란 자원을 보고 [노드를 늘린다](/run-server/self-hosting/capacity). 자원이 남는데도 같은 세션이 계속 기다리면 PVC의 zone과 바인딩 상태를 확인한다.
+
+### API key 없이 세션 내리기
+
+쉬는 worker가 자리를 잡고 있어 세션을 내려야 하면, 세션 id를 찾은 뒤 워크스페이스 오너가 로그인해서 내린다. 서버에서 세션을 내리는 명령은 없다.
+
+```bash
+docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
+kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+- **콘솔 세션 목록에 보이는 세션**: 줄 끝의 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 이어 갈 수 없다.
+- **목록에 보이지 않는 세션**: 세션 id로 [실행 권한을 회수](/run-server/self-hosting/incident-response#2-실행-권한-회수)한다.
+- **`recovery_required` 세션**: 결정 `close`를 보낸다.
+
+### reconciler 1회 진단과 실행
+
+DB의 상태와 실제 컨테이너가 어긋난 것 같을 때 쓴다. 첫 명령은 고칠 것을 보여 주기만 한다. 결과를 검토한 뒤 두 번째 명령으로 고친다. 콘솔의 세션 규칙에서 **어긋난 상태: 고치지 않고 기록만 하기**를 켜 두면 고치지 않는다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -34,9 +108,7 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-최근 결과는 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그에서 본다. reconciler는 Docker socket 없이 DB에 epoch fence와 `desired_state = terminated`만 기록하며, 실제 컨테이너 제거는 scheduler가 맡는다.
-
-#### scheduler 상태 읽기 [#scheduler-status]
+### scheduler 상태 읽기 [#scheduler-status]
 
 새 세션이 시작하지 않거나 대기열이 줄지 않으면 `scheduler --health`와 `/tmp/scheduler-status.json`, scheduler 로그를 본다. pass의 종료 코드는 아래와 같다.
 
@@ -44,89 +116,17 @@ docker exec "$RECONCILER_CONTAINER" \
 | --- | --- | --- |
 | `0` | 끝남 | 없음 |
 | `75` | 다른 pass가 도는 중이라 건너뜀 | 되풀이되어 health가 실패하면 scheduler가 둘 떠 있는지 본다 |
-| `76` | 끝났지만 시작에 거듭 실패한 세션이 있음 | 아래 표에서 그 세션의 `reason`을 찾는다 |
+| `76` | 끝났지만 시작에 거듭 실패한 세션이 있음 | [위 표](#checkpoint-복원-실패시작-실패lease-상실)에서 그 세션의 `reason`을 찾는다 |
 | `77` | api가 [지운 내용을 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다림 | api 로그에서 진행을 본다 |
 | `1` | 실패 | 로그의 오류를 고친다 |
 
 scheduler를 멈춰도 도는 worker는 끝나지 않는다.
 
-#### checkpoint 복원 실패·시작 실패·lease 상실
+## 2. 로그인 복구 (SSO 장애)
 
-worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30초, 60초 backoff 뒤 재시도하고, 3번째 실패에서 세션을 `recovery_required`로 멈춘다(`RESTORE_FAILED` 또는 `STARTUP_FAILED`, 이벤트 `checkpoint_restore_failed`·`startup_failed`).
+[프라이머리 오너](/members#primary-owner)가 비밀번호를 알면 콘솔 `/login`의 **비상 로그인**으로 들어가, **워크스페이스 설정 > 관리 > 로그인**에서 망가진 공급자를 끄거나 고친다. 그럴 수 없을 때만 API 컨테이너에서 아래 명령을 쓴다.
 
-콘솔, API, Slack에는 시작하지 못한 까닭의 종류와 정해진 문장만 나온다. Docker나 Kubernetes, worker가 준 자세한 글은 서버 로그에만 있다. `session_id`로 찾으며, 띄우지 못한 것은 scheduler의 `Launching execution failed`·`Launch failed as many times as the limit allows`(`launch_attempts`가 시도 번호), 그 밖은 api의 `Session could not be started`(`attempt_id`)를 본다.
-
-| 상태 / `reason` | 원인 | 조치 |
-| --- | --- | --- |
-| `RESTORE_FAILED` (일시 장애 후 3회 실패) | 저장소·egress-proxy 일시 장애가 시작 예산(3600초, 1초~30초 재시도)을 넘김 | 외부 원인 수정 후 `retry_restore` |
-| `incompatible_checkpoint` | 현재 runtime·설정이 checkpoint와 호환 불가(1회 만에 멈춤) | 호환 runtime 복원 후 `retry_restore`, 또는 `start_fresh`·`close` |
-| `runtime_retired` | 복원 가능한 이미지가 철회됨([설정 레퍼런스](/run-server/self-hosting/reference/configuration)) | 수정 이미지 등록 후 `retry_restore`, 또는 `start_fresh`·`close` |
-| `STARTUP_FAILED` | 저장소 URL·branch·자격 또는 proxy 설정 오류 | 원인 수정 후 `start_fresh` 또는 `close` |
-| `worker_ownership_lost` / `worker_gone` | lease 상실(exit 75), OOM·노드 소실 등으로 worker 종료 | 밖에 닿은 흔적이 없는 turn은 30초·60초 뒤, 처음을 합쳐 3번까지 스스로 다시 돎(세션 `queued`). 흔적이 있거나 3번째도 끊기면 세션이 `idle`로 돌아가 마지막 checkpoint에서 이어 감. push처럼 바깥에 한 일을 확인하지 못하면 사람의 다음 말을 기다림(`continues_from_save.waits`). 외부 효과 확인 후 이어서 하기 또는 새 메시지 |
-
-일시 장애가 아닌 404/`NoSuchKey`, 401·403, checksum 불일치는 `CHECKPOINT_UNAVAILABLE`로 분류되며 `worker.checkpoint.restore_refused` 로그를 남긴다. 원인을 고친 뒤 `retry_restore`를 보내면 실패 횟수가 0으로 초기화되고 대기 입력이 다시 처리된다. 일시정지에서 재개하다 실패해 멈춘 세션도 같다. 되살리기나 재개 실패로 멈춘 세션이 아니면 `409 REQUEST_STALE`이다.
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
-```
-
-제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(평소 `30`초, api가 예고하고 멈춘 직후에는 `75`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
-
-#### 서버에 빈 곳을 기다리는 세션
-
-Kubernetes가 worker Pod를 배치할 노드를 찾지 못하면(`PodScheduled=False`, `Unschedulable`) 세션은 실패하지 않고 `wait_reason: waiting_for_capacity`로 대기하며 `werft_sessions_waiting_for_capacity` 지표가 오른다. scheduler 로그 `Execution waiting for capacity; no node has room`의 `fields.unschedulable_reason`에서 부족 자원을 확인한다.
-
-대기 중인 launch는 15분까지 실행 자리를 유지하다 배치되지 못하면 Pod를 내리고 자리를 돌려준다(`wait_reason: waiting_after_slot_return`, PVC·checkpoint 보존). 그 뒤 15분 동안 다른 세션의 idle worker를 내리지 않으므로 배치 불가 상태가 계속되면 30분 주기로 재시도한다. `werft_sessions_waiting_for_capacity`가 15분 넘게 0보다 크면 알람이 울리게 두고([지표 수집](/run-server/self-hosting/collect-metrics)), 같은 세션이 반복되면 PVC의 zone·바인딩 상태와 노드 여유를 점검한다.
-
-#### interrupt 뒤 결과를 알 수 없는 turn
-
-interrupt가 `interrupted`로 끝나려면 engine 종료 응답(5초 grace)과 checkpoint 커밋(캡처 예산 30000ms)이 모두 필요하다. 하나라도 실패하면 turn이 `outcome_unknown` (`interrupt_checkpoint_unavailable` 또는 `interrupt_unanswered`)이 된다. 믿을 checkpoint가 있으면 세션은 [거기서 이어 가거나, 바깥에 한 일을 확인하지 못해 사람의 다음 말을 기다린다](/sessions/lifecycle#turn-states)(세션 상세의 `continues_from_save`). 이때는 아래 결정이 필요 없다. 그 밖에는 `recovery_required`로 멈춘다.
-
-1. scheduler가 이전 worker 부재를 확인할 때까지 기다린다(확인 전 `abandon`·`confirm_completed`는 `409 RECOVERY_REQUIRED`, `close`는 즉시 수락).
-2. 해당 turn이 수행한 파일 쓰기·push·외부 호출을 확인한다(되돌려지지 않음).
-3. `recovery-decisions`로 결정을 보낸다.
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"abandon","expected_revision":<revision>,"reason":"interrupt had no confirmed effect","target_turn_id":"<turn_id>"}'
-```
-
-| 결정 | 하는 일 |
-| --- | --- |
-| `abandon` | turn을 `cancelled`로 닫고 세션을 `stopped`로 전환 |
-| `confirm_completed` | 해당 turn까지 덮는 커밋 checkpoint가 있을 때만 수락(`evidence_ref` 필수) |
-| `start_fresh` | 이전 context 없이 새 engine 세션으로 이어감(`CONTEXT_GAP` 또는 첫 turn 중단 시) |
-| `close` | 세션을 영구 종료(되돌릴 수 없음) |
-
-`abandon`·`confirm_completed` 뒤 응답의 `result.resumable`이 `true`면 resume하고, `false`(`CONTEXT_GAP`)면 `start_fresh`나 `close`를 선택한다. stopped 세션의 workspace volume이 회수 claim 중이면 resume이 `503 BACKEND_UNAVAILABLE`(retryable)을 반환하므로 회수 뒤 재시도한다([저장소와 상한](/run-server/self-hosting/reference/storage)).
-
-#### API key 없이 세션 내리기
-
-쉬는 worker가 노드 자리를 잡고 있는 등 API key 없이 세션을 내려야 하면, `werft.session-id` label로 세션 id를 찾은 뒤 워크스페이스 오너가 로그인해서 내린다. 서버에서 세션을 내리는 명령은 없다.
-
-```bash
-docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
-kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
-```
-
-- **콘솔 세션 목록에 보이는 열린 세션**: 줄 끝의 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 다시 이어 갈 수 없다.
-- **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/incident-response#2-실행-권한-회수)한다.
-- **`recovery_required` 세션**: 위 복구 결정 `close`를 쓴다.
-
-오너가 로그인하지 못하면 아래 2의 로그인 복구부터 한다.
-
-### 2. 로그인 복구 (SSO 장애)
-
-[프라이머리 오너](/members#primary-owner)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **워크스페이스 설정 > 관리 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
-
-1. 현재 로그인 상태(`password_login`, `emergency_login`, `providers`)를 조회한다. `emergency_login`의 `email`은 비밀번호 로그인을 닫은 동안 비밀번호로 들어올 사람이고, `ready`는 그 사람이 지금 들어올 수 있는지다.
+1. 지금 상태를 본다. `emergency_login`의 `email`은 비상 로그인을 할 수 있는 사람이고, `ready`는 지금 들어올 수 있는지다.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -138,7 +138,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
-2. 문제가 있는 공급자를 끄거나 비밀번호 로그인을 연다(Kubernetes도 위와 같이 `kubectl exec`로 실행). 켜진 공급자를 모두 끄면 같은 트랜잭션에서 비밀번호 로그인도 자동으로 열린다(`password_login_opened: true`). 다른 공급자가 남아 있으면 `enable-password`를 추가로 실행한다.
+2. 망가진 공급자를 끄거나 비밀번호 로그인을 연다. 아래에서 맞는 줄 하나만 실행한다. 켜진 공급자를 모두 끄면 비밀번호 로그인도 함께 열린다. Kubernetes에서는 위처럼 `kubectl exec`로 실행한다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
@@ -146,19 +146,21 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. 비밀번호를 만드는 링크를 활성 오너에게 준다(가장 오래된 활성 멤버십이 오너인 계정 대상). 비밀번호를 아는 오너가 없을 때와, Google처럼 [다시 로그인한 것을 확인해 주지 않는 서비스](/run-server/self-hosting/reference/sso-providers#reauth)로만 로그인하는 오너가 본인 확인에 쓸 비밀번호를 만들 때 쓴다.
+3. 비밀번호를 아는 오너가 없으면 활성 오너에게 비밀번호를 만드는 링크를 준다. Google처럼 [다시 로그인한 것을 확인해 주지 않는 서비스](/run-server/self-hosting/reference/sso-providers#reauth)로만 로그인하는 오너의 비밀번호도 이렇게 만든다.
 
-**만들기 전에, 요청한 사람이 정말 그 오너인지 다른 방법으로 확인한다.** 알고 있던 번호로 전화하는 것이 한 예다. 링크를 가진 사람은 누구나 그 오너의 비밀번호를 정할 수 있다. 링크는 그 오너에게만 보내고 로그나 티켓에 남기지 않는다.
+<Callout type="warn" title="링크를 가진 사람은 누구나 그 오너의 비밀번호를 정할 수 있다">
+  만들기 전에, 요청한 사람이 정말 그 오너인지 알고 있던 번호로 전화하는 것처럼 다른 방법으로 확인한다. 링크는 그 오너에게만 보내고 로그나 티켓에 남기지 않는다.
+</Callout>
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-출력의 `link`가 여는 주소다. 60분 동안 한 번만 쓸 수 있고, 같은 오너에게 새로 만들면 앞의 링크는 못 쓰게 된다. `link`가 `/password`로 시작하면 api에 `CONSOLE_ORIGIN`이 없는 것이므로 앞에 콘솔 주소를 붙인다.
+출력의 `link`는 60분 동안 한 번만 쓸 수 있다. 같은 오너에게 새로 만들면 앞의 링크는 못 쓴다. `link`가 `/password`로 시작하면 앞에 콘솔 주소를 붙인다.
 
-비밀번호 로그인을 닫은 동안에는 이 명령으로만 비밀번호를 만든다. 프라이머리 오너는 그 비밀번호로 비상 로그인을 한다. 다른 오너는 그 비밀번호로 본인 확인만 하고 로그인은 할 수 없다. [로그인이 막힌](/members#slack-deactivated) 다른 오너에게는 만들지 않고 종료 코드 4로 끝난다. 다른 오너가 먼저 멤버 화면에서 막은 것을 푼다.
+비밀번호 로그인을 닫은 동안에는 프라이머리 오너만 그 비밀번호로 로그인한다. 다른 오너는 본인 확인에만 쓴다.
 
-4. 그 오너가 링크를 열어 12자 이상 새 비밀번호를 만든다. 만들면 모든 기기에서 로그아웃되고 로그인 화면으로 간다. 누가 프라이머리 오너인지는 바뀌지 않는다. 콘솔을 열 수 없으면 출력의 `token`으로 API를 부른다.
+4. 그 오너가 링크를 열어 12자 이상 새 비밀번호를 만든다. 만들면 모든 기기에서 로그아웃된다. 콘솔을 열 수 없으면 출력의 `token`으로 API를 부른다.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -168,11 +170,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 오너를 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+5. 프라이머리 오너가 로그인해 공급자 설정을 고치고, 테스트 로그인을 통과하면 다시 켠다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
-#### 프라이머리 오너가 사라졌을 때
+### 프라이머리 오너가 사라졌을 때
 
-[프라이머리 오너](/members#primary-owner)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남는다. 다만 앞 사람이 [Slack 계정이 비활성화되어 로그인이 막힌 사람](/members#slack-deactivated)이고 로그인할 수 있는 다른 오너가 있으면 약 1분 뒤 비활성화된다. 대상이 아직 오너가 아니면 먼저 오너로 만든다. (`bootstrap-owner`는 살아 있는 오너가 없을 때 첫 오너를 만드는 명령이고, 이 명령과 다르다.)
+프라이머리 오너가 퇴사했거나 로그인할 수 없으면 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남으므로, 떠난 사람이면 멤버 화면에서 비활성화한다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -183,18 +185,19 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 오너가 없으면(없는 주소, 멤버, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 비밀번호 로그인이 닫혀 있는데 그 사람에게 비밀번호가 없으면, 비밀번호를 만드는 링크를 함께 출력한다. 위 4번처럼 그 링크로 비밀번호를 만들면 비상 로그인이 옮겨지고, 그 전까지는 앞 사람이 비밀번호로 들어올 수 있다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
+`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 종료 코드 `3`이면 그 주소의 살아 있는 오너가 없어 아무것도 바뀌지 않았다. 비밀번호 링크가 함께 나오면 그 사람이 위 4번처럼 비밀번호를 만든다. **그 전까지는 앞 사람이 비상 로그인으로 들어올 수 있다.** 지정은 감사 기록에 남는다.
 
-### 3. 마스터 키 바꾸기
+## 3. 마스터 키 바꾸기
 
-`PLATFORM_SECRET_KEY`가 새었거나 새었을 수 있으면 새 키로 바꾼다. `master-key-rewrap.ts`가 옛 키로 봉인된 DB의 값을 새 키로 다시 싼다. 대상은 저장한 연동 비밀(`secret_values`), 설치 CA의 개인 키(`egress_cas`), 대화 큐에 선 turn(`conversation_turn_queue`)이다. 키 판 번호는 바뀌지 않는다.
+옛 키로 봉인한 DB의 값(연동 비밀, 설치 CA의 개인 키, 차례를 기다리는 대화)을 새 키로 다시 싼 뒤, 설치의 키를 바꾼다.
 
-키를 바꾸면 다음도 다시 시작된다. 이미 로그인한 콘솔 세션은 키와 상관없어 그대로 남는다.
+<Callout type="warn" title="순서를 지키지 않으면 저장한 비밀을 잃는다">
+  api나 slack이 떠 있는 채로 다시 싸면 그 사이에 쓴 값을 잃는다. 종료 코드가 0이 아닐 때 설치의 키를 바꾸면 다시 싸지 못한 값을 읽지 못한다.
+</Callout>
 
-- 진행 중이던 SSO 로그인과 Slack·GitHub 계정 연결은 처음부터 다시 해야 한다.
-- 로그인 실패 횟수 창이 새로 시작된다.
+키를 바꿔도 이미 로그인한 콘솔 세션은 끊기지 않는다. 진행 중이던 SSO 로그인과 Slack·GitHub 계정 연결은 처음부터 다시 한다.
 
-1. **api와 slack이 멈췄는지 확인한다.** 명령이 도는 동안 옛 키를 가진 api나 slack이 값을 쓰면 그 값을 잃는다. 먼저 백업을 받고(`scripts/test-ops.sh backup`), api와 slack을 멈춘 뒤 둘 다 떠 있지 않은지 본다.
+1. 백업을 받고(`scripts/test-ops.sh backup`), api와 slack을 멈춘 뒤 둘 다 떠 있지 않은지 확인한다.
 
 ```bash
 docker stop '<api-container>' '<slack-container>'
@@ -207,9 +210,9 @@ kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
 kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
 ```
 
-`slack.enabled: false`인 설치는 slack을 빼고 api만 멈춘다. api의 HorizontalPodAutoscaler는 replica가 0인 Deployment를 다시 늘리지 않는다.
+`slack.enabled: false`인 설치는 slack을 빼고 api만 멈춘다.
 
-2. 옛 키와 새 키를 각각 파일 하나(64자 hex, 끝 줄바꿈 하나 허용)로 준비한다. 키는 명령 줄 인자로 받지 않는다. 옛 키는 백업해 둔 지금 키다.
+2. 새 키를 만들고, 옛 키와 새 키를 각각 파일 하나(64자 hex)로 준비한다. 옛 키는 백업해 둔 지금 키다.
 
 ```bash
 (umask 077; openssl rand -hex 32 > new-master-key)
@@ -234,35 +237,13 @@ kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/c
 kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
 ```
 
-stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(다시 싼 수)·`already_new`(이미 새 키)·`skipped`(건너뜀), `skipped_turn_ids`, `stopped`가 담긴다. 키, 키 파일 경로, 값은 찍지 않는다. **이 줄을 사고 기록에 남긴다.**
-
-- 행마다 트랜잭션 하나로 쓰고, 새 키로 이미 열리는 행은 건너뛴다. 중간에 끊겼으면 같은 명령을 다시 돌리면 남은 행부터 이어진다.
-- 저장한 비밀이나 CA 키 가운데 옛 키로도 새 키로도 열리지 않는 행이 있으면 그 자리에서 멈추고 종료 코드 1을 낸다. `stopped`에 표 이름과 행 id만 나온다. 그 앞의 행은 새 키, 뒤의 행은 옛 키로 남는다. 그때는 이 순서로 고친다.
-  1. [되돌리기](#되돌리기)처럼 옛 키와 새 키를 바꿔 같은 명령을 돌린다. 앞 행이 옛 키로 돌아가고, 같은 고장 난 행에서 종료 코드 1로 멈춘다.
-  2. 이제 모든 행이 옛 키이므로 api와 slack을 옛 키로 띄운다.
-  3. 콘솔이나 API로 고장 난 행을 고친다.
-     - 저장한 연동 비밀이면 다시 넣거나 지운다.
-     - CA 키면 콘솔 **TLS 검사 인증서** 칸([허용 주소](/agents/network-access))의 **지금 바로 교체**로 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. **지금 바로 교체**를 한 번 더 해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
-     - Slack 앱 비밀이면 앱 종류에 따라 이렇게 고친다.
-       - 직접 만든(`manual`) 앱: 비밀을 다시 넣는 화면은 준비 중이다. 그때까지는 예외로 오너 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다.
-       - 플랫폼이 만든 앱: API는 비밀 쓰기를 `403 server_managed_secret`으로 거부한다. 봇 토큰이 고장 났으면 에이전트의 Slack 화면에서 앱을 다시 설치한다(설치가 봇 토큰을 새로 쓴다). 서명 비밀이나 클라이언트 비밀이 고장 났으면 콘솔에서 앱을 지우고 다시 만든 뒤 다시 설치한다.
-       - 플랫폼 앱의 봇 토큰과 서명 비밀 또는 클라이언트 비밀이 함께 고장 나도 지우기는 끝난다. 지우기는 열지 못한 봇 토큰을 다른 비밀과 함께 열지 않은 채 버리므로 앱이 `deleting`에 남지 않는다. 그 봇 토큰은 Slack에서 철회되지 않았으니 Slack 앱 설정(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회한 뒤, 콘솔에서 앱을 다시 만들고 다시 설치한다.
-  4. api와 slack을 다시 멈춘다(바깥 목록 1단계, "api와 slack이 멈췄는지 확인한다"처럼 떠 있지 않은지 본다).
-  5. 다시 싸기를 처음부터 돌린다.
-- 다시 싸지 못한 저장 연동 비밀(`secret_values`)과 설치 CA의 개인 키는 새 키로 읽지 못한다. 위처럼 그 행에서 멈췄다면 뒤 행은 옛 키로 남아 있으므로, 원인을 고쳐 다시 돌려 종료 코드 0이 나오기 전에는 설치의 키를 바꾸지 않는다.
-- 대화 큐의 turn이 두 키 어느 것으로도 열리지 않으면 건너뛰고 수와 turn id만 적는다. 키를 바꾸기 전에도 열 수 없던 turn이라 api도 그 turn을 맡지 않고 실행 없이 끝낸다. 다시 싼 turn은 새 키로 열리고, 아래처럼 끝나지 않았으면 api를 다시 띄운 뒤 차례로 실행된다.
-- 키를 바꾸는 동안 api를 멈추면, 다음 turn은 실행되지 않고 끝날 수 있다. 그런 turn은 다시 보낸다. 건너뛴 turn 말고는 api를 멈춘 시간이 아래 각 기한보다 길었는지에 달렸다.
-  - 두 키 어느 것으로도 열리지 않아 건너뛴 turn(`skipped_turn_ids`)
-  - 쓸 수 있는 기한(칼럼 `usable_until`)이 지난 turn
-  - 가져갈 기한이 지나 `not_taken`으로 끝난 turn. 사람이 보낸 turn은 2분(런타임이 있으면 마지막으로 있던 때부터 다시 센다), overheard·operator·follow-up·routine turn은 30초를 기다린다.
-  - 실행 중이던 turn이 lease가 끝나 `lease_expired`로 끝난 경우
-- 끝에서 모든 행이 새 키로 열리는지 다시 확인한다(건너뛴 큐 turn은 빼고). 열리지 않는 행이 있으면 `stopped.reason`이 `does_not_open_with_new_key`이고 종료 코드는 1이다. 대개 api나 slack이 떠 있었던 것이다.
+JSON 한 줄이 나온다. 키나 값은 들어 있지 않으므로 사고 기록에 남긴다. 중간에 끊겼으면 같은 명령을 다시 돌린다.
 
 | `master-key-rewrap.ts` 종료 코드 | 뜻 |
 | --- | --- |
-| 0 | 모든 행이 새 키로 열림 |
-| 1 | 열리지 않는 행에서 멈춤, 또는 예상치 못한 오류(DB 연결 등) |
-| 2 | 사용법 오류, 키 파일을 읽지 못함·형식이 틀림, 두 키가 같음, 또는 `DATABASE_URL` 누락 |
+| 0 | 모든 값이 새 키로 열린다. 다음 단계로 간다 |
+| 1 | 열리지 않는 값에서 멈췄거나 DB 연결 같은 오류가 났다. [아래처럼 고친다](#rewrap-stopped) |
+| 2 | 인자나 키 파일이 틀렸거나, 두 키가 같거나, `DATABASE_URL`이 없다 |
 
 4. 종료 코드 0을 본 뒤에만 설치의 `PLATFORM_SECRET_KEY`를 새 키로 바꾸고 api와 slack을 다시 띄운다. Compose는 env 파일(또는 `PLATFORM_SECRET_KEY_FILE`이 가리키는 파일)을 고친 뒤 `scripts/test-ops.sh start`를 실행한다. Kubernetes는 Secret `werft`의 `PLATFORM_SECRET_KEY`를 바꾼 뒤(External Secrets를 쓰면 원본 저장소에서) 1단계에서 적어 둔 수로 되돌린다.
 
@@ -271,13 +252,69 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. 콘솔에서 연동(Slack 앱, GitHub App, 모델 연결)이 그대로 쓰이는지 확인한다. 나머지 큐 turn은 새 키로 열려 차례로 답한다. 3단계에 적은, 실행되지 않고 끝난 turn은 답하지 않으니 다시 보낸다. 그다음 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 함께 따로 보관한다.
+5. 콘솔에서 Slack 앱, GitHub App, 모델 연결이 그대로 쓰이는지 확인한다. api를 멈춘 동안 2분 넘게 기다린 메시지는 실행되지 않고 끝나므로 다시 보낸다.
+6. 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 따로 보관한다.
+
+### 종료 코드 1로 멈췄을 때 [#rewrap-stopped]
+
+`stopped`에 표 이름과 행 id가 나온다. 그 앞의 값은 새 키로, 뒤의 값은 옛 키로 봉인된 상태다. `stopped.reason`이 `does_not_open_with_new_key`면 대개 api나 slack이 떠 있던 것이므로 멈추고 다시 돌린다. 그 밖에는 이 차례로 고친다.
+
+1. `--old-key-file`에 새 키, `--new-key-file`에 옛 키를 주어 같은 명령을 돌린다. 같은 행에서 다시 종료 코드 1로 멈추면 모든 값이 옛 키로 돌아온 것이다.
+2. api와 slack을 옛 키로 띄우고, 고장 난 값을 아래 표대로 고친다.
+3. api와 slack을 다시 멈추고 다시 싸기를 처음부터 돌린다.
+
+| 고장 난 값 | 고치는 법 |
+| --- | --- |
+| 연동 비밀 | 콘솔에서 다시 넣거나 지운다 |
+| 설치 CA의 키 | [허용 주소](/agents/network-access)의 **TLS 검사 인증서**에서 **지금 바로 교체**를 누른다. 고장 난 행이 `next`면 한 번 더 누른다 |
+| 직접 만든 Slack 앱의 비밀 | 오너의 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다 |
+| Werft가 만든 Slack 앱의 봇 토큰 | 에이전트의 Slack 화면에서 앱을 다시 설치한다 |
+| Werft가 만든 Slack 앱의 서명 비밀이나 클라이언트 비밀 | 콘솔에서 앱을 지우고 다시 만들어 설치한다. 봇 토큰도 함께 고장 났으면 그 토큰은 Slack 앱 설정(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회한다 |
+
+## 4. 느린 DB 찾기 [#slow-database]
+
+연결이 꽉 찼는지, 느린 문장이 있는지, 잠금을 기다리는지를 차례로 본다.
+
+1. 역할별 연결 수를 [연결 예산](/run-server/self-hosting/reference/database)과 비교한다. Compose에서는 `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`로 DB에 접속한다.
+
+```sql
+SELECT application_name, state, count(*)
+  FROM pg_stat_activity
+ WHERE application_name LIKE 'werft:%'
+ GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+2. DB 로그에서 느린 문장(`duration:`)과 1초 넘게 잠금을 기다린 문장(`still waiting`)을 찾는다. RDS는 CloudWatch Logs의 `postgresql` 로그에서 같은 낱말로 찾는다.
+
+```bash
+DB_CONTAINER='<this-installation-postgres-container-id>'
+docker logs "$DB_CONTAINER" 2>&1 | grep -E 'duration:|still waiting'
+```
+
+3. 문장별 누적 시간을 본다. 처음 한 번 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`를 실행한다. 확장을 만들 권한(RDS는 `rds_superuser`)이 필요하다.
+
+```sql
+SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       round(total_exec_time::numeric) AS total_ms, left(query, 120)
+  FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+```
+
+4. 운영자 클라이언트에 열어 둔 `BEGIN` 트랜잭션이 잠금을 쥐고 있지 않은지 확인한다.
+
+Compose의 DB는 아래 설정을 이미 켜고 시작한다. 직접 운영하는 DB에는 이 값을 넣는다.
+
+| 파라미터 | 값 |
+| --- | --- |
+| `log_min_duration_statement` | `500` (ms). Compose에서는 `POSTGRES_LOG_MIN_DURATION_STATEMENT`로 바꾸고, `-1`이면 끈다 |
+| `log_lock_waits` | `on` |
+| `shared_preload_libraries` | 기존 값에 `pg_stat_statements`를 더한다. DB를 다시 시작해야 적용된다 |
 
 ## 확인
 
-- **세션 복구**: 결정 receipt 상태와 세션 `revision`·`admission_state`·`resumable`을 확인하고, 재개 후 새 turn이 checkpoint context를 이어받았는지 별도로 확인한다.
-- **로그인 복구**: `login-recovery.ts status`로 `password_login`, `emergency_login.ready`, 공급자 `enabled`를 확인한다. CLI 변경은 DB `receipts` 테이블(`operator_cli`)에 기록된다.
-- **마스터 키 바꾸기**: `master-key-rewrap.ts`의 JSON 줄에서 `done`이 `true`, `stopped`가 `null`인지, `tables`에 `egress_cas`·`secret_values`·`conversation_turn_queue` 세 표가 모두 있는지 본다. `conversation_turn_queue`의 `skipped`가 0이 아니면 `skipped_turn_ids`의 turn은 키를 바꾸기 전에도 열 수 없던 것이므로 사고 기록에 함께 남긴다.
+- **세션 복구**: 재개한 뒤 새 턴이 앞 대화를 이어받았는지 확인한다.
+- **로그인 복구**: `login-recovery.ts status`에서 `password_login`, `emergency_login.ready`, 공급자의 `enabled`를 본다. 명령으로 바꾼 일은 DB의 `receipts` 표에 `operator_cli`로 남는다.
+- **마스터 키 바꾸기**: 출력의 `done`이 `true`이고 `stopped`가 `null`인지 본다. `skipped_turn_ids`의 턴은 전에도 열 수 없던 것이니 사고 기록에 함께 남긴다.
+- **느린 DB**: 조치한 뒤 연결 수가 예산 안이고 `duration:`과 `still waiting`이 줄었는지 본다.
 
 | `login-recovery.ts` 종료 코드 | 뜻 |
 | --- | --- |
@@ -291,21 +328,25 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 | 증상 | 원인과 조치 |
 | --- | --- |
-| `incompatible_checkpoint` 재시도 실패 | runtime·설정을 되돌리지 않고 재시도함. 호환 runtime 복원 후 `retry_restore` 또는 `start_fresh` |
-| `reset-password` 종료 코드 3 | 해당 이메일의 활성 오너(가장 오래된 활성 멤버십 기준)가 없음. **멤버** 화면에서 확인 |
-| `reset-password` 종료 코드 4 | 그 오너의 로그인이 막혀 있음. 다른 오너가 **멤버** 화면에서 막은 것을 푼 뒤 다시 실행 |
-| 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
-| 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 오너 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
-| 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
-| 이전 버전으로 되돌린 뒤 scheduler 로그에 `IsolationContractError` | 새 버전이 띄운 worker가 남아 있음. 다시 새 버전으로 올리거나 그 컨테이너를 직접 지운다 |
-| 설정을 바꾼 뒤 옛 worker가 오래 남음 | 도는 턴이 끝나기를 기다리는 중. 로그의 `session_id`로 세션이 멈췄는지 확인한 뒤 [terminate](/sessions/lifecycle#terminate)한다. 돌던 턴은 `outcome_unknown`이 된다 |
+| `incompatible_checkpoint`가 다시 실패 | runtime과 설정을 되돌리지 않고 다시 시도했다. 되돌린 뒤 `retry_restore`를 보내거나 `start_fresh`를 보낸다 |
+| 복구 결정이 `409 REQUEST_STALE` | 세션이 이미 다른 상태가 됐다. 세션 상세를 다시 읽는다 |
+| 이전 버전으로 되돌린 뒤 scheduler 로그에 `IsolationContractError` | 새 버전이 띄운 worker가 남아 있다. 다시 새 버전으로 올리거나 그 컨테이너를 직접 지운다 |
+| 설정을 바꾼 뒤 옛 worker가 오래 남는다 | 도는 턴이 끝나기를 기다린다. 로그의 `session_id`로 세션이 멈췄는지 확인한 뒤 [terminate](/sessions/lifecycle#terminate)한다. 돌던 턴은 `outcome_unknown`이 된다 |
+| `reset-password` 종료 코드 3 | 그 이메일의 활성 오너가 없다. **멤버** 화면에서 확인한다 |
+| `reset-password` 종료 코드 4 | 그 오너의 로그인이 막혀 있다. 다른 오너가 **멤버** 화면에서 막은 것을 푼 뒤 다시 실행한다 |
+| 공급자를 껐는데 비밀번호로 로그인할 수 없다 | 다른 공급자가 켜져 있다. `enable-password`를 실행한다 |
+| 재설정 링크가 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인이 닫혔거나 링크를 준 사람이나 받은 사람의 오너 권한이 바뀌었다. `login-recovery.ts reset-password`로 새로 만든다 |
+| 로그인이 거듭 실패한 뒤 `429` | 실패 횟수 제한에 걸렸다. 잠시 뒤 다시 한다 |
 
 ## 되돌리기
 
-- **세션 복구**: 외부 파일 쓰기·push·호출은 복구 결정으로 되돌아가지 않고 `close`도 되돌릴 수 없다. 원인을 고치기 전에 반복 결정으로 덮지 않는다.
-- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 링크는 60분 뒤 자동 만료된다. 잘못 보냈으면 같은 오너에게 새로 만들어 앞의 링크를 못 쓰게 한다.
-- **마스터 키 바꾸기**: `PLATFORM_SECRET_KEY`를 바꾸기 전에는 api와 slack을 옛 키로 다시 띄우지 않는다. 이미 다시 싼 행은 새 키로만 열린다. 되돌리기를 끝낸 뒤에는 옛 키로 띄워도 된다. 옛 키로 되돌리려면 `--old-key-file`에 새 키, `--new-key-file`에 옛 키를 주어 같은 명령을 돌린다. 두 키 어느 것으로도 열리지 않는 행이 있으면 되돌리기도 같은 행에서 종료 코드 1로 멈춘다.
+- **세션 복구**: 되돌릴 수 없다. 원인을 고치기 전에 결정을 되풀이해 보내지 않는다.
+- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켠다. 설정을 바꿨으면 테스트 로그인을 통과한 뒤 켠다. 링크를 잘못 보냈으면 같은 오너에게 새로 만들어 앞의 링크를 못 쓰게 한다.
+- **마스터 키 바꾸기**: 다시 싼 값은 새 키로만 열리므로, 옛 키로 api와 slack을 띄우기 전에 두 키 파일을 바꿔 같은 명령을 돌린다.
+- **느린 DB**: 바꾼 로그 파라미터를 되돌린다. `pg_stat_statements` 확장과 운영 데이터는 지우지 않는다.
 
 ## 다음에 읽을 곳
 
-[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인](/run-server/self-hosting/sso), [SSO 공급자별 값](/run-server/self-hosting/reference/sso-providers).
+- [장애 대응](/run-server/self-hosting/incident-response)
+- [백업과 복원](/run-server/self-hosting/backup-and-restore)
+- [SSO 로그인](/run-server/self-hosting/sso)

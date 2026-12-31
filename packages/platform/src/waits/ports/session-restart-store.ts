@@ -24,7 +24,6 @@ export type RestartedItem = {
         pullRequestNumber: number | null;
         /** The commit whose checks it waited for. */
         commitSha: string | null;
-        branch: string | null;
       };
     }
   | { type: "follow_up" }
