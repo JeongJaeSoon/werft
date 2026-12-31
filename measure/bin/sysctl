@@ -1,0 +1,7 @@
+#!/bin/sh
+# The load tool asks by macOS's names. The load average plays no part here.
+case "$2" in
+  hw.ncpu) nproc ;;
+  vm.loadavg) echo "{ 0.00 0.00 0.00 }" ;;
+  *) exit 1 ;;
+esac

@@ -23,6 +23,9 @@ for b in $BUILDS; do
   for _ in $(seq 60); do pg "$n" -c "SELECT 1" >/dev/null 2>&1 && break; sleep 1; done
   pg "$n" -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
   sleep 15
+  mkdir -p "$RUNNER_TEMP/try-$n/workers"
+  timeout 4 python3 -I "$here/sample.py" "$RUNNER_TEMP/try-$n" "${P[$n]}" || true
+  grep -q "postgres" "$RUNNER_TEMP/try-$n/cpu.csv" || { echo "the sampler sees no container"; exit 1; }
   docker pause $(stack "$n") >/dev/null
   docker image ls --format '{{.Repository}} {{.Size}}' | sort -u | tee "$R/images-$n.txt"
   docker image inspect "werft-worker:${P[$n]}" --format '{{len .RootFS.Layers}} layers'
@@ -45,8 +48,9 @@ for round in $(seq "$ROUNDS"); do
       set +x
       . "$RUNNER_TEMP/$n-stack/vars.sh"
       export WORKER_IDLE_TIMEOUT_SEC=120 FAKE_MESSAGES_LATENCY=lognormal:1100:4100
+      export PATH="$here/bin:$PATH"
       bun run scripts/seat-load/main.ts --scenario "$RUNNER_TEMP/scene.json" --out "$D/result.json"
-    ) >"$D/tool.log" 2>&1 || tail -30 "$D/tool.log"
+    ) >"$D/tool.log" 2>&1 || { tail -30 "$D/tool.log"; [ "$round" != 1 ] || exit 1; }
     kill "$sampler" || true
     wait "$sampler" || true
     pg "$n" -c "COPY (SELECT r.rolname, s.calls, round(s.total_plan_time::numeric,1) plan_ms, round(s.total_exec_time::numeric,1) exec_ms, s.plans, length(s.query) len, left(regexp_replace(s.query, '\s+', ' ', 'g'), 300) q FROM pg_stat_statements s JOIN pg_roles r ON r.oid = s.userid ORDER BY s.total_plan_time + s.total_exec_time DESC) TO STDOUT WITH CSV HEADER" >"$D/statements.csv"
