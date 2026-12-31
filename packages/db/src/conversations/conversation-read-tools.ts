@@ -764,7 +764,9 @@ export function createPostgresConversationReadToolStore(
       const rows = rowsOf(
         await db.execute(sql`
           SELECT 1 FROM conversation_turns ct
-          JOIN LATERAL (SELECT before.* FROM conversation_turns before
+          JOIN LATERAL (SELECT before.stop_asked_session_ids, before.decision,
+              before.given_up_at, before.ended_at
+            FROM conversation_turns before
             WHERE before.topic_id = ct.topic_id
               AND before.workspace_id = ct.workspace_id
               AND before.agent_id = ct.agent_id
