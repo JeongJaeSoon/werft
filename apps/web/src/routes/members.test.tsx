@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   type MemberRow,
   type MemberView,
@@ -190,6 +197,10 @@ const pendingInvite = {
 };
 
 describe("멤버 화면", () => {
+  // The screen adds the year to a date outside this one.
+  beforeEach(() => setSystemTime(new Date("2026-12-20T09:00:00.000Z")));
+  afterEach(() => setSystemTime());
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     for (const view of [owner, teammate, gone])
       expect(memberViewSchema.safeParse(view).success).toBe(true);
