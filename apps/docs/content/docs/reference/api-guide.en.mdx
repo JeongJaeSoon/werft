@@ -507,7 +507,9 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 - An open permission request or question holds `close` until it is answered.
 - To push the result, ask the agent before you close the session ([section 10](#10-what-a-session-pushed-and-its-pull-requests)). A push goes out only while a turn runs.
 
-## 7. Recovery decisions for outcome_unknown and RECOVERY_REQUIRED [#recovery]
+<a id="recovery" />
+
+## 7. Recovery decisions for outcome_unknown and RECOVERY_REQUIRED
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 

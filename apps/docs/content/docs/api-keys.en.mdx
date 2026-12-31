@@ -34,6 +34,8 @@ To open a pull request, use the key that created the session with `sessions:writ
 
 ## 1. Issue an API key [#issue-an-api-key]
 
+To issue a key:
+
 1. Create the key under **My account › Personal API keys**. A workspace owner or that agent's manager creates an agent key in the console or with `POST /v1/api-keys`.
 2. Pick only the scopes the work needs. Running sessions takes `sessions:read`, `sessions:write` and `sessions:control`.
 3. Set the expiry. Left empty, the key ends after 90 days; you can extend it up to the [maximum lifetime](#credential-lifetimes).

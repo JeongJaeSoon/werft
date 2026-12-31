@@ -2375,11 +2375,6 @@
         "6-interrupt-pauseresume-terminate와-receipt-확인",
         "6-interrupt-pauseresume-terminate-and-checking-the-receipt",
         "6-interruptpauseresumeterminate-と-receipt-の確認"
-      ],
-      "/reference/api-guide#recovery": [
-        "7-outcome_unknownrecovery_required-복구-결정",
-        "7-recovery-decisions-for-outcome_unknown-and-recovery_required",
-        "7-outcome_unknown-と-recovery_required-の復旧判断"
       ]
     }
   },

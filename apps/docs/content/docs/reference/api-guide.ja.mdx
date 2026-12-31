@@ -507,7 +507,9 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 - 答えを待つ権限リクエストや質問があると、`close` は答えが来るまで待ちます。
 - 結果を push するには、閉じる前にエージェントに頼みます（[10 節](#10-セッションが-push-したものと-pr)）。push はターンが動いている間だけ送られます。
 
-## 7. outcome_unknown と RECOVERY_REQUIRED の復旧判断 [#recovery]
+<a id="recovery" />
+
+## 7. outcome_unknown と RECOVERY_REQUIRED の復旧判断
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
