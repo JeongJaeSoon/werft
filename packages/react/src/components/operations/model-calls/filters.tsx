@@ -34,7 +34,6 @@ import {
   ConnectionDot,
   colorOf,
   LINK_BUTTON,
-  ModelMark,
   PIECE_COLOR,
   ResultMark,
   useCallsMessages,
@@ -249,7 +248,7 @@ function FacetMark({
         <ResultMark result={option.value as CallPicks["result"][number]} />
       );
     case "model":
-      return <ModelMark />;
+      return <ModelMark model={option.value} />;
     case "agent":
       return <AgentMark id={option.value} label={option.label} />;
     case "work":

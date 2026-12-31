@@ -2,6 +2,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import type { AgentListItem } from "@werft-ai/contracts";
 import {
   Badge,
+  ModelMark,
   TOUCH_CLASS,
   Tooltip,
   TooltipContent,
@@ -56,7 +57,14 @@ export function AgentNow({ agent }: { readonly agent: AgentListItem }) {
 /** The model it runs, or the one its draft names before it is published. */
 export function AgentModel({ agent }: { readonly agent: AgentListItem }) {
   const model = agent.summary?.settings_model ?? agent.summary?.draft_model;
-  return model ? <Badge variant="mono">{model}</Badge> : <Dash />;
+  return model ? (
+    <Badge variant="mono">
+      <ModelMark model={model} />
+      {model}
+    </Badge>
+  ) : (
+    <Dash />
+  );
 }
 
 /** The day the agent's settings last changed; a draft never published has none. */

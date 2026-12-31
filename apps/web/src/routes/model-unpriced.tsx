@@ -11,7 +11,6 @@ import {
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
-  Code,
   Field,
   FieldDescription,
   FieldError,
@@ -32,6 +31,7 @@ import { Fragment, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
 import { useRole } from "../auth/guard.tsx";
 import { settingsChanged } from "../components/agent-settings-conflict.tsx";
+import { ModelId } from "../components/model-id.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
@@ -156,7 +156,7 @@ export function UnpricedModels({
                       />
                     }
                   >
-                    <Code className="wrap-anywhere">{row.entry.model}</Code>
+                    <ModelId model={row.entry.model} />
                   </TableCell>
                   <TableCell>
                     <Text as="span" variant="meta" truncate>

@@ -30,6 +30,7 @@ import {
 import { useId, useState } from "react";
 import { useRole } from "../auth/guard.tsx";
 import { settingsChanged } from "../components/agent-settings-conflict.tsx";
+import { ModelId } from "../components/model-id.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import {
   SavedNow,
@@ -448,7 +449,7 @@ function ModelBillingField({
     <div className="flex flex-col gap-3">
       <Field>
         <FieldLabel>
-          <Code className="wrap-anywhere">{entry.model}</Code>
+          <ModelId model={entry.model} />
         </FieldLabel>
         <NativeSelect
           value={value}

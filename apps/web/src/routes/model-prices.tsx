@@ -36,6 +36,7 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { ModelId } from "../components/model-id.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
@@ -241,9 +242,7 @@ export function ModelPrices() {
                             })}
                             onClick={() => setPicked(price)}
                           >
-                            <Code className="min-w-0 [overflow-wrap:anywhere]">
-                              {price.model}
-                            </Code>
+                            <ModelId model={price.model} />
                             {price.operator_connection === null ? null : (
                               <Badge>{t("settings.prices.operator")}</Badge>
                             )}
