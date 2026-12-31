@@ -145,6 +145,7 @@
       "status": 200,
       "json": {
         "counts": {"queued":0,"running":1,"needs_input":4,"idle":14,"failed":18,"stopped":275,"cut_off":0},
+        "states": {"ended":290,"ending":0,"stopping":0,"stopped":0,"resuming":0,"needs_approval":2,"needs_input":2,"needs_look":3,"cut_off":0,"background":0,"idle":14,"queued":0,"running":1},
         "total": 312
       }
     },

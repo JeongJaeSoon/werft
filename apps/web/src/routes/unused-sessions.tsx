@@ -92,7 +92,7 @@ const known = (
 ): MessageKey | undefined =>
   Object.hasOwn(table, value) ? table[value] : undefined;
 
-export const causeText = (t: Translate, { cause }: UnusedSession) =>
+const causeText = (t: Translate, { cause }: UnusedSession) =>
   t(
     known(CAUSES, cause ?? "unused") ??
       ("unusedSessions.cause.unknown" as const),
