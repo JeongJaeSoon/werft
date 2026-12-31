@@ -3,6 +3,7 @@ import {
   type BootstrapClaimResponse,
   IMAGE_PACKAGES_FILE,
   isGoogleDriveMcp,
+  isGoogleMcp,
   mcpPartsOf,
   OPTIONAL_MCP_PARTS,
   type RuntimeConfig,
@@ -65,6 +66,7 @@ import {
   packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  temporaryDirectory,
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
@@ -471,6 +473,7 @@ export function runtimeStart(
         : { memoryDirectory: launch.memoryDirectory }),
       ...(launch.hideAsk === undefined ? {} : { hideAsk: launch.hideAsk }),
       readableDirectories: [turnFilesDirectory(config.runtime.home)],
+      tmpDir: temporaryDirectory(config.runtime.home),
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
@@ -609,6 +612,8 @@ function mcpServersOf(
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),
     ...(s.trusted === undefined ? {} : { trusted: s.trusted }),
+    ...(s.asks === undefined ? {} : { asks: s.asks }),
+    ...(isGoogleMcp(s.endpoint) ? { confirms: true } : {}),
   }));
 }
 

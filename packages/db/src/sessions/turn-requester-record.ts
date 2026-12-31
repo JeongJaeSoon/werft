@@ -28,12 +28,21 @@ export async function turnRequesterRecord(
     ...usageRecord(by.usage, by.requester),
     requesterAuth: auth && { ...auth, ...(undoes && { undoes }) },
   };
-  return wokenBy === undefined || wokenBy.method === "handoff_turn"
-    ? { actorId: actor?.userId ?? null, ...asked }
-    : {
-        actorId: null,
-        requesterKind: "agent",
-        requesterId: by.agentId,
-        requesterAuth: { ...wokenBy, root: requesterRootOf(asked) },
-      };
+  if (wokenBy === undefined || wokenBy.method === "handoff_turn") {
+    return { actorId: actor?.userId ?? null, ...asked };
+  }
+  const own = {
+    actorId: null,
+    requesterKind: "agent",
+    requesterId: by.agentId,
+  };
+  if (wokenBy.method === "person_routine") {
+    const { asked_on: requesterAuth, ...woken } = wokenBy;
+    const root = requesterRootOf({ ...asked, requesterAuth });
+    return { ...own, requesterAuth: { ...woken, root } };
+  }
+  return {
+    ...own,
+    requesterAuth: { ...wokenBy, root: requesterRootOf(asked) },
+  };
 }

@@ -415,8 +415,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
-  /** A line of Werft's own in a kind that is otherwise the agent's words. */
-  look?: "notice" | undefined;
+  /**
+   * A line of Werft's own in a kind that is otherwise the agent's words, or
+   * the agent's own in a kind that is otherwise Werft's.
+   */
+  look?: SurfaceOutboxLook | undefined;
   /** The agent's own question, in a kind whose other cards are Werft's. */
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
@@ -1036,6 +1039,8 @@ export type SurfaceCardRendered =
   | CardChoice
   // A wait's line while an emergency stop holds the wait: it may open again.
   | "waitStopped"
+  // The same while it goes with a person's next words.
+  | "waitForWords"
   | "allowed"
   | "allowedSession"
   | "denied"

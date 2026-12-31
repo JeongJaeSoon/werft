@@ -7,9 +7,10 @@ import { STORED_OWNER_KINDS } from "../../catalog/index.ts";
  * Token), one Slack app of it (that app's signing secret, client secret
  * and bot token) or its GitHub App (the private key); or an installation
  * settings row (a connection's, repository's or MCP server's stored
- * credential), a login provider (its client secret) or where the server's
- * monitoring data goes, kept under the default workspace for the table's
- * foreign key but never the workspace's to read or remove.
+ * credential), a login provider (its client secret), where the server's
+ * monitoring data goes or the digests of web addresses (their key), kept
+ * under the default workspace for the table's foreign key but never the
+ * workspace's to read or remove.
  */
 export type SecretOwner =
   | { kind: "workspace" }
@@ -24,6 +25,7 @@ const INSTALLATION_OWNER_KINDS = [
   ...STORED_OWNER_KINDS,
   "login_provider",
   "monitoring",
+  "web_addresses",
 ] as const;
 type InstallationOwnerKind = (typeof INSTALLATION_OWNER_KINDS)[number];
 

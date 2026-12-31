@@ -19,6 +19,8 @@ export type StoredPayload =
       remember_offer?: PendingRememberRule[];
       /** Auto mode refused the call; listed as it is. */
       classifier?: unknown;
+      /** Allowed only where all of its input is shown; listed as it is. */
+      read_whole?: true;
       classifier_limit?: unknown;
       /** An MCP server asked about the call (`mcpConfirmOf`). */
       confirm?: unknown;
@@ -72,7 +74,9 @@ export function publicPendingRequest(row: {
     tool: payload.tool,
     input: payload.input,
     ...(classifier === undefined ? {} : { classifier }),
+    ...(payload.read_whole === true ? { read_whole: true as const } : {}),
     ...(limit === undefined ? {} : { classifier_limit: limit }),
+
     ...(confirm === undefined ? {} : { confirm: mcpConfirmViewOf(confirm) }),
     ...(offer !== undefined && lasts ? { session_allow: offer } : {}),
   };

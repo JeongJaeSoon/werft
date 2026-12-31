@@ -228,6 +228,17 @@ beforeEach(async () => {
       channels: {
         sharing: { sharingOf: async () => null },
       },
+      webPages: {
+        readsFor: async () => false,
+        read: async () => ({ outcome: "unavailable" }),
+      },
+      ownRoutines: {
+        availableTo: async () => false,
+        list: async () => [],
+        draft: async () => ({ outcome: "not_asked" }),
+        reschedule: async () => ({ outcome: "not_asked" }),
+        pause: async () => ({ outcome: "not_asked" }),
+      },
     },
   ).concat(
     wireAgentStatus({
@@ -1519,7 +1530,11 @@ describe("the built-in werft MCP server on stored rows", () => {
           name !== "needs_connection" &&
           // Nor has it Google Drive.
           name !== "document_place" &&
-          name !== WERFT_CODE_CHANNEL_TOOL,
+          name !== WERFT_CODE_CHANNEL_TOOL &&
+          // The assistant's alone.
+          !name.startsWith("read_web_page") &&
+          !name.endsWith("_routine") &&
+          name !== "list_routines",
       ),
     );
     const called = await relay(

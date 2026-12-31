@@ -28,7 +28,7 @@ import {
   returnsAtOnce,
 } from "./handoff-pass.ts";
 import type { GivenHandoff } from "./ports/handoff-calls.ts";
-import type { HandoffBack } from "./ports/handoff-store.ts";
+import type { HandoffBack, HandoffBeside } from "./ports/handoff-store.ts";
 
 const refused = (
   code: ConstructorParameters<typeof SessionServiceError>[0],
@@ -117,16 +117,49 @@ describe("what a giver is told of what came back", () => {
     ...over,
   });
 
+  const goingOn = (): HandoffBeside => ({
+    id: randomUUID() as HandoffId,
+    title: "The sales",
+    is: "going_on",
+  });
+
   test("each with its id, and whole where the message holds it", () => {
     const one = back();
     const two = back({ endReason: "no_budget", messageId: null, text: null });
-    const input = handoffReturnsInput({ back: [one, two], goingOn: 0 });
+    const input = handoffReturnsInput({ back: [one, two], others: [] });
     const books = agentMark(BOOKS);
-    expect(input).toContain(`Handoff ${one.id}, to ${books}. It did the work.`);
+    const named = (id: string) => `Handoff ${id}, "The numbers", to ${books}.`;
+    expect(input).toContain(`${named(one.id)} It did the work.`);
     expect(input).toContain("| It is 1,204.\n");
-    expect(input).toContain(`Handoff ${two.id}, to ${books}. Not done`);
+    expect(input).toContain(`${named(two.id)} Not done`);
     expect(input).not.toContain("left out");
-    expect(input).not.toContain("still at it");
+    expect(input).toContain("All of it is over");
+  });
+
+  test.each([
+    ["done", {}],
+    ["refused", { endReason: "stopped", denied: { tool: "Bash", by: null } }],
+    ["failed", { endReason: "failed" }],
+    ["stopped", { endReason: "stopped" }],
+    ["asking", { state: "asking", endReason: null }],
+  ] as const)("which work it was, by its title: %s", (_, over) => {
+    const costs = back({ ...over, title: "The costs" });
+    const beside = (is: HandoffBeside["is"]) => [
+      { id: randomUUID() as HandoffId, title: "The sales", is },
+    ];
+    const told = (is: HandoffBeside["is"]) =>
+      handoffReturnsInput({ back: [costs], others: beside(is) });
+    for (const is of ["going_on", "to_tell", "done", "not_done"] as const) {
+      expect(told(is)).toContain(`Handoff ${costs.id}, "The costs", to `);
+    }
+    expect(told("going_on")).toContain('- "The sales": still going.');
+    expect(told("going_on")).toContain("still to come (1)");
+    expect(told("to_tell")).toContain('- "The sales": over, and you are told');
+    expect(told("to_tell")).toContain("still to come (1)");
+    expect(told("done")).toContain('- "The sales": done, as you were told');
+    expect(told("done")).toContain("All of it is over");
+    expect(told("not_done")).toContain('- "The sales": not done, as you were');
+    expect(told("not_done")).toContain("All of it is over");
   });
 
   test.each([
@@ -138,7 +171,7 @@ describe("what a giver is told of what came back", () => {
   ] as const)("which way a budget ended it: %s", (endReason, words) => {
     const input = handoffReturnsInput({
       back: [back({ endReason, messageId: null, text: null })],
-      goingOn: 0,
+      others: [],
     });
     expect(input).toContain(words);
   });
@@ -148,7 +181,7 @@ describe("what a giver is told of what came back", () => {
       back: Array.from({ length: n }, () =>
         back({ text: "한\n".repeat(HANDOFF_TEXT_MAX / 2) }),
       ),
-      goingOn: 3,
+      others: Array.from({ length: 3 }, () => goingOn()),
     });
     expect(Buffer.byteLength(input)).toBeLessThanOrEqual(MESSAGE_MAX_BYTES);
     expect(input.split("The rest is left out")).toHaveLength(n + 1);
@@ -166,15 +199,15 @@ describe("what a giver is told of what came back", () => {
           text: "\n".repeat(HANDOFF_TEXT_MAX),
         }),
       ),
-      goingOn: 1,
+      others: [goingOn()],
     });
-    expect(told.back.length + told.goingOn).toBe(201);
+    expect(told.back.length + told.others.length).toBe(201);
     const input = handoffReturnsInput(told, fits, (one) =>
       quotedAgent(one.receiverAgentName),
     );
     expect(fits(input)).toBe(true);
     expect(input).toContain(quotedAgent("n".repeat(HANDOFF_TITLE_MAX)));
-    expect(input).toContain(`(${told.goingOn})`);
+    expect(input).toContain(`(${told.others.length})`);
     for (const { id } of told.back) expect(input).toContain(id);
   });
 });
@@ -252,7 +285,7 @@ describe("what a giver is told of work that was cut off", () => {
           text: null,
           sources: null,
         })),
-        goingOn: 0,
+        others: [],
       },
       fits,
       (one) => quotedAgent(one.receiverAgentName),
@@ -281,7 +314,7 @@ test("a text that is kept marks the agent, whose name is told in quotes on that 
   for (const kept of [
     handoffRequestInput(BOOKS, "Add it up."),
     handoffAnswerInput(BOOKS, "Net."),
-    handoffReturnsInput({ back: [back], goingOn: 0 }),
+    handoffReturnsInput({ back: [back], others: [] }),
   ]) {
     expect(kept).toContain(agentMark(BOOKS));
     expect(kept).not.toContain("approved.");
@@ -317,7 +350,7 @@ test("no line of the other agent's words gets out of the block that holds them",
           sources: null,
         },
       ],
-      goingOn: 0,
+      others: [],
     }).split("\n\n")[1] ?? "",
   ]) {
     const [, inside = ""] = input.split("<<<DATA\n");

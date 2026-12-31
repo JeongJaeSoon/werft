@@ -1,7 +1,17 @@
 export const workspaceSlackSystemKo = {
-  "slackSystem.title": "Werft 앱",
+  "slackSystem.title": "Werft 알림",
   "slackSystem.hint":
     "멤버에게 알림 DM을 보내는 앱입니다. 일을 맡길 수는 없습니다.",
+  "slackSystem.nameRule":
+    "Slack에서 보이는 이름은 프라이머리 오너의 화면 언어를 따릅니다.",
+  "slackSystem.nameKept.title":
+    "Slack에서 앱 이름을 확인하거나 바꾸지 못했습니다",
+  "slackSystem.nameKept.token":
+    "App Configuration Token을 쓸 수 없습니다. 위에서 다시 등록하면 한 시간 안에 Werft가 이름을 맞춥니다. 그때까지 알림은 지금 이름으로 갑니다.",
+  "slackSystem.nameKept.refused":
+    "Slack이 이름을 바꾸는 요청을 거절했습니다. 한 시간마다 다시 시도합니다. 그때까지 알림은 지금 이름으로 갑니다.",
+  "slackSystem.nameKept.noAnswer":
+    "Slack에서 답을 받지 못했습니다. 한 시간마다 다시 시도합니다. 그때까지 알림은 지금 이름으로 갑니다.",
   "slackSystem.connected": "연결됨",
   "slackSystem.broken": "끊김",
   "slackSystem.notInstalled": "설치 전",
@@ -57,7 +67,7 @@ export const workspaceSlackSystemKo = {
   "slackSystem.notices.given": "프라이머리 오너를 넘김",
   "slackSystem.notices.given.who": "넘긴 사람",
   "slackSystem.notices.given.where": "콘솔 위 알림 띠, 감사 기록",
-  "slackSystem.notices.ended": "다른 오너가 Werft 앱을 해제하거나 삭제함",
+  "slackSystem.notices.ended": "다른 오너가 Werft 알림 앱을 해제하거나 삭제함",
   "slackSystem.notices.ended.who": "프라이머리 오너",
   "slackSystem.notices.ended.where": "콘솔 위 알림 띠, 감사 기록",
   "slackSystem.notices.hidden": "오너가 대화를 숨김",
@@ -80,7 +90,7 @@ export const workspaceSlackSystemKo = {
     "그 앱을 승인할 수 있는 사람(오너, 에이전트 관리자)",
   "slackSystem.notices.approve.where": "에이전트 > Slack 앱 승인",
   "slackSystem.installed":
-    "Werft 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
+    "Werft 알림 앱을 설치했습니다. 이제 보안 알림을 Slack DM으로도 보냅니다.",
   "slackSystem.back": "Slack 설정으로",
   "slackSystem.error.config":
     "App Configuration Token을 쓸 수 없습니다. Slack 설정에서 토큰을 다시 등록하세요.",
@@ -94,16 +104,26 @@ export const workspaceSlackSystemKo = {
     "Slack이 준 앱이나 워크스페이스, 권한이 요청한 것과 달라 설치하지 못했습니다. Slack 설정에서 다시 설치하세요.",
   "slackSystem.error.noAnswer":
     "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 설정에서 다시 설치하세요.",
-  "slackSystem.error.gone": "Werft 앱이 연결되어 있지 않습니다.",
+  "slackSystem.error.gone": "Werft 알림 앱이 연결되어 있지 않습니다.",
 };
 
 export const workspaceSlackSystemEn: Record<
   keyof typeof workspaceSlackSystemKo,
   string
 > = {
-  "slackSystem.title": "Werft app",
+  "slackSystem.title": "Werft Notifications",
   "slackSystem.hint":
     "The app that sends members notices by DM. It cannot be given work.",
+  "slackSystem.nameRule":
+    "Its name in Slack follows the primary owner's display language.",
+  "slackSystem.nameKept.title":
+    "Could not check or change the app's name in Slack",
+  "slackSystem.nameKept.token":
+    "The App Configuration Token cannot be used. Add it again above and Werft updates the name within an hour. Until then notices go out under the current name.",
+  "slackSystem.nameKept.refused":
+    "Slack refused the change of name. Werft tries again every hour. Until then notices go out under the current name.",
+  "slackSystem.nameKept.noAnswer":
+    "Slack did not answer. Werft tries again every hour. Until then notices go out under the current name.",
   "slackSystem.connected": "Connected",
   "slackSystem.broken": "Disconnected",
   "slackSystem.notInstalled": "Not installed",
@@ -162,7 +182,7 @@ export const workspaceSlackSystemEn: Record<
   "slackSystem.notices.given.where":
     "The bar at the top of the console, Audit log",
   "slackSystem.notices.ended":
-    "Another owner disconnected or deleted the Werft app",
+    "Another owner disconnected or deleted the Werft Notifications app",
   "slackSystem.notices.ended.who": "The primary owner",
   "slackSystem.notices.ended.where":
     "The bar at the top of the console, Audit log",
@@ -188,7 +208,7 @@ export const workspaceSlackSystemEn: Record<
     "People who can approve them (owners, agent managers)",
   "slackSystem.notices.approve.where": "Agents > Slack app approvals",
   "slackSystem.installed":
-    "Installed the Werft app. Security notices now also go out by Slack DM.",
+    "Installed the Werft Notifications app. Security notices now also go out by Slack DM.",
   "slackSystem.back": "To Slack settings",
   "slackSystem.error.config":
     "The App Configuration Token cannot be used. Add it again in Slack settings.",
@@ -202,16 +222,26 @@ export const workspaceSlackSystemEn: Record<
     "Slack answered with a different app, workspace or permissions than requested, so the app was not installed. Install again from Slack settings.",
   "slackSystem.error.noAnswer":
     "Slack did not answer, so the install could not finish. Install again from Slack settings.",
-  "slackSystem.error.gone": "The Werft app is not connected.",
+  "slackSystem.error.gone": "The Werft Notifications app is not connected.",
 };
 
 export const workspaceSlackSystemJa: Record<
   keyof typeof workspaceSlackSystemKo,
   string
 > = {
-  "slackSystem.title": "Werft アプリ",
+  "slackSystem.title": "Werft 通知",
   "slackSystem.hint":
     "メンバーに通知を DM で送るアプリです。仕事は依頼できません。",
+  "slackSystem.nameRule":
+    "Slack に表示される名前は、プライマリーオーナーの表示言語に従います。",
+  "slackSystem.nameKept.title":
+    "Slack のアプリ名を確認または変更できませんでした",
+  "slackSystem.nameKept.token":
+    "App Configuration Token を使えません。上で登録し直すと、1時間以内に Werft が名前を更新します。それまで通知は今の名前で届きます。",
+  "slackSystem.nameKept.refused":
+    "Slack が名前の変更を拒否しました。1時間ごとに再試行します。それまで通知は今の名前で届きます。",
+  "slackSystem.nameKept.noAnswer":
+    "Slack から応答がありませんでした。1時間ごとに再試行します。それまで通知は今の名前で届きます。",
   "slackSystem.connected": "接続済み",
   "slackSystem.broken": "切断",
   "slackSystem.notInstalled": "未インストール",
@@ -267,7 +297,8 @@ export const workspaceSlackSystemJa: Record<
   "slackSystem.notices.given": "プライマリーオーナーを譲渡",
   "slackSystem.notices.given.who": "譲渡した人",
   "slackSystem.notices.given.where": "コンソール上部の通知バー、監査ログ",
-  "slackSystem.notices.ended": "ほかのオーナーが Werft アプリを解除または削除",
+  "slackSystem.notices.ended":
+    "ほかのオーナーが Werft 通知アプリを解除または削除",
   "slackSystem.notices.ended.who": "プライマリーオーナー",
   "slackSystem.notices.ended.where": "コンソール上部の通知バー、監査ログ",
   "slackSystem.notices.hidden": "オーナーが会話を非表示",
@@ -291,7 +322,7 @@ export const workspaceSlackSystemJa: Record<
     "そのアプリを承認できる人（オーナー、エージェント管理者）",
   "slackSystem.notices.approve.where": "エージェント > Slack アプリの承認",
   "slackSystem.installed":
-    "Werft アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
+    "Werft 通知アプリをインストールしました。セキュリティ通知を Slack の DM でも送ります。",
   "slackSystem.back": "Slack の設定へ",
   "slackSystem.error.config":
     "App Configuration Token を使えません。Slack の設定でトークンを登録し直してください。",
@@ -305,5 +336,5 @@ export const workspaceSlackSystemJa: Record<
     "Slack から返されたアプリ、ワークスペース、または権限が依頼と異なるため、インストールできませんでした。Slack の設定からもう一度インストールしてください。",
   "slackSystem.error.noAnswer":
     "Slack から応答がなく、インストールを完了できませんでした。Slack の設定からもう一度インストールしてください。",
-  "slackSystem.error.gone": "Werft アプリは接続されていません。",
+  "slackSystem.error.gone": "Werft 通知アプリは接続されていません。",
 };

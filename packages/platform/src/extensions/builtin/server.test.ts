@@ -171,14 +171,15 @@ describe("the built-in werft MCP server's handshake", () => {
     expect((await ask("ping")).result).toEqual({});
   });
 
-  test("the instructions say when to use it first and to check status when unsure, and name no tool", () => {
+  test("the instructions say when to use it first and to check status when unsure, and name no tool but the one that reads the guides", () => {
     // The criteria the owner approved, in the instructions' own words.
     for (const said of [
       "what this agent is connected to in Werft",
-      "what this agent may or may not do here",
+      "what it may or may not do here",
       "how to set something up or change a setting in Werft",
-      "Use this server first",
-      "check this agent's status on this server first",
+      "Use it first, before general knowledge",
+      "When it is unclear whether a question is about Werft, check the status first",
+      "translate none yourself",
       "never returns a secret value",
       "The first line alone says whom you ask",
       "ask the same question again in the same words",
@@ -186,8 +187,10 @@ describe("the built-in werft MCP server's handshake", () => {
     ]) {
       expect(WERFT_MCP_INSTRUCTIONS).toContain(said);
     }
-    // No `snake_case` or `mcp__` name: a tool is found by its description.
-    expect(WERFT_MCP_INSTRUCTIONS).not.toMatch(/mcp__|\b[a-z]+_[a-z_]+\b/);
+    // No other `snake_case` or `mcp__` name: a tool is found by its description.
+    expect(WERFT_MCP_INSTRUCTIONS.match(/mcp__|\b[a-z]+_[a-z_]+\b/g)).toEqual([
+      "read_skill",
+    ]);
   });
 
   test("its capabilities follow what its parts serve", async () => {

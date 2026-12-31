@@ -670,7 +670,7 @@ describe("claimFingerprint", () => {
     );
   });
 
-  test("platform and trusted reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
+  test("platform, trusted and asks reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
     const tools = [
       "Read",
       "mcp__github__open_pull_request",
@@ -708,10 +708,15 @@ describe("claimFingerprint", () => {
       }),
     ]);
     const plain = profileOf({});
-    expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(
-      "trusted",
-    );
+    const asking = profileOf({ asks: ["mcp__github__submit_review"] });
+    expect(asking.bundle.mcpServers[0]?.asks).toEqual([
+      "mcp__github__submit_review",
+    ]);
+    for (const mark of ["trusted", "asks", "confirms"]) {
+      expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(mark);
+    }
     expect(claude.fingerprint(marked)).toEqual(claude.fingerprint(plain));
+    expect(claude.fingerprint(asking)).toEqual(claude.fingerprint(plain));
     // The parts come from the address registered, not from the name.
     const drive = profileOf({
       name: "files",
@@ -728,6 +733,7 @@ describe("claimFingerprint", () => {
             optionalTools: OPTIONAL_MCP_PARTS.slides,
           },
         ],
+        confirms: true,
         fileInstead: true,
       }),
     ]);
@@ -766,6 +772,12 @@ describe("the claim's runtime config", () => {
     expect(
       "memoryDirectory" in runtimeStart(config, claude, launch()).config,
     ).toBe(false);
+  });
+
+  test("runtimeStart gives the session a TMPDIR where what is built can run", () => {
+    expect(runtimeStart(config, claude, launch()).config.tmpDir).toBe(
+      join(config.runtime.home, ".cache/tmp"),
+    );
   });
 
   test("runtimeStart passes on how the session's person asks for a hide", () => {

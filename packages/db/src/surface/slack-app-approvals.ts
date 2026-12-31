@@ -89,7 +89,13 @@ export function createPostgresSlackAppApprovalStore(
             eq(agents.id, slackApps.agentId),
           ),
         )
-        .leftJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+        .leftJoin(
+          memberTeams,
+          and(
+            eq(memberTeams.id, agents.managingTeamId),
+            eq(agents.kind, "agent"),
+          ),
+        )
         .leftJoin(starter, eq(starter.id, slackApps.approvalStartedBy))
         .leftJoin(approver, eq(approver.id, slackApps.approvedBy))
         .where(

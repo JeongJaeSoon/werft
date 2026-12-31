@@ -65,6 +65,18 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       slack_late: z.literal(true).optional(),
     })
     .strict(),
+  /** A run of the person's own routine with the assistant began this thread. */
+  z
+    .object({
+      kind: z.literal("routine"),
+      id: z.guid(),
+      topic_id: conversationTopicIdSchema,
+      session_id: sessionIdSchema,
+      sent_at: timestampSchema,
+      /** Null once the routine is deleted. */
+      name: z.string().nullable(),
+    })
+    .strict(),
   /** What a thread's work asked the person for, answering such a message. */
   z
     .object({

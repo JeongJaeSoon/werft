@@ -15,7 +15,7 @@ export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";
-export { spendCallApproval } from "./approval-spends.ts";
+export { allowGiverOf, spendCallApproval } from "./approval-spends.ts";
 export {
   type ArchivedObject,
   type ArchivedObjectSource,
@@ -25,6 +25,7 @@ export {
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";
+export { directKeysOf } from "./asked-places.ts";
 export {
   askedSlackScopes,
   lockAskedSlackScopes,
@@ -39,6 +40,8 @@ export {
   workStopped,
 } from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { isAssistantSession } from "./assistant-session.ts";
+export { spendAssistantWrite } from "./assistant-writes.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,
@@ -50,6 +53,7 @@ export {
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  runningTurnAskedInPersonBy,
   type TurnRef,
   turnAskersOf,
   turnRequesterKindOf,
@@ -464,6 +468,7 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export {
+  type DeletedSource,
   endSourceDeletedSession,
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
@@ -632,6 +637,8 @@ export {
 } from "./update-work.ts";
 export {
   lastTurnStatus,
+  personRoutineBudgetRefused,
+  personRoutineTurnStatuses,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
@@ -645,6 +652,20 @@ export {
   type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
+export {
+  keepingWebAddressKey,
+  keepWebAddressKey,
+  type WebAddressBox,
+} from "./web-address-key.ts";
+export {
+  assistantsPerson,
+  createPostgresAssistantWebAddresses,
+  dropDeletedWebAddresses,
+  dropWebAddressesOfTopics,
+  dropWebReadsOfSession,
+  keepPersonsAddresses,
+} from "./web-addresses.ts";
+export { createPostgresWebReadStore, keepWebReadRefusal } from "./web-read.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";
 export {

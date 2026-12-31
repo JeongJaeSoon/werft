@@ -3,9 +3,11 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import type { PersonRoutinePassDeps } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
 import {
   answersTalk,
+  floorTopicOf,
   threadInSlack,
   threadOfSession,
   threadUnderPost,
@@ -117,13 +119,63 @@ export async function threadsOfPost(
  * it: all the work says is told there, its first answer too. Nothing for a
  * thread that is in no Slack thread, or whose Slack thread has other work.
  */
-async function linkThreadWork(
+const linkThreadWork = (
   tx: Database,
   work: {
     turnId: ConversationTurnId;
     topicId: ConversationTopicId;
     sessionId: string;
   },
+): Promise<void> =>
+  linkInSlack(tx, work, {
+    openedBy: sql`${turnOpener(work.turnId)}`,
+    asker: sql`(SELECT q.release_id, q.requester_id::uuid AS user_id,
+        q.ended_at AS since
+      FROM conversation_turns q WHERE q.id = ${work.turnId}::uuid
+        AND q.release_id IS NOT NULL AND q.ended_at IS NOT NULL)`,
+  });
+
+/**
+ * Makes the session of a person's routine's run a new thread of their DM: the
+ * Slack thread under the run's line where it has one, told all the run says
+ * from `since` on.
+ */
+export async function threadOfRoutineRun(
+  db: Database,
+  run: Parameters<PersonRoutinePassDeps["thread"]>[0],
+): Promise<void> {
+  const floorTopicId = await floorTopicOf(db, run.conversationId);
+  await db.transaction(async (tx) => {
+    const topicId = await threadOfSession(tx, floorTopicId, run.sessionId);
+    if (run.post === null) return;
+    const inSlack = await threadInSlack(
+      tx,
+      {
+        topic_id: topicId,
+        floor_topic_id: floorTopicId,
+        session_id: run.sessionId,
+      },
+      run.post,
+    );
+    await linkInSlack(
+      tx,
+      { topicId: inSlack, sessionId: run.sessionId },
+      {
+        openedBy: sql`${run.post.ts}`,
+        asker: sql`(SELECT s.agent_release_id AS release_id,
+            ${run.userId}::uuid AS user_id,
+            ${new Date(run.since).toISOString()}::timestamptz AS since
+          FROM sessions s WHERE s.id = ${run.sessionId}::uuid)`,
+      },
+    );
+  });
+}
+
+/** `asker`: one row of a `release_id`, a `user_id` and `since` when. */
+async function linkInSlack(
+  tx: Database,
+  work: { topicId: ConversationTopicId; sessionId: string },
+  by: { openedBy: SQL; asker: SQL },
 ): Promise<void> {
   const [install] = rowsOf<{ id: string }>(
     await tx.execute(sql`
@@ -142,17 +194,15 @@ async function linkThreadWork(
     INSERT INTO session_links (id, workspace_id, owner_id, session_id,
       installation_id, surface_binding_id, surface_ref, channel_id, thread_id,
       opened_by_ts, agent_id, release_id, created_by, created_at)
-    SELECT gen_random_uuid(), t.workspace_id, t.workspace_id::text,
+    SELECT gen_random_uuid(), th.workspace_id, th.workspace_id::text,
       ${work.sessionId}::uuid, ${install.id}::uuid, b.id,
       th.slack_channel_id || ':' || th.slack_thread_ts, th.slack_channel_id,
-      th.slack_thread_ts, ${turnOpener(work.turnId)}, t.agent_id, t.release_id,
-      t.requester_id::uuid, t.ended_at
-    FROM conversation_turns t
+      th.slack_thread_ts, ${by.openedBy}, th.agent_id, asker.release_id,
+      asker.user_id, asker.since
+    FROM ${by.asker} asker
     JOIN conversation_topics th ON th.id = ${work.topicId}::uuid
     JOIN surface_bindings b ON b.installation_id = ${install.id}::uuid
-      AND b.agent_id = t.agent_id AND b.surface_kind = 'dm'
+      AND b.agent_id = th.agent_id AND b.surface_kind = 'dm'
       AND b.status = 'ready' AND b.revoked_at IS NULL
-    WHERE t.id = ${work.turnId}::uuid AND t.release_id IS NOT NULL
-      AND t.ended_at IS NOT NULL
     ON CONFLICT DO NOTHING`);
 }

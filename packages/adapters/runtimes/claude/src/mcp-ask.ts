@@ -42,6 +42,11 @@ export type McpAskAnswer = { choice: string } | { refused: AgentError };
 
 export type McpAskHost = {
   ask(ask: McpAsk): Promise<McpAskAnswer>;
+  /**
+   * Whether a person allowed this very call before it goes out, as a tool of
+   * `asks` needs. Yes once: in a run nobody answers in, never.
+   */
+  takeAllowed?: ((toolUseId: string) => boolean) | undefined;
   /** What the server writes its question in. */
   language?: string;
 };

@@ -85,6 +85,8 @@ export async function mcpConfirmToStore(
     server: confirm.server,
   });
   if (state === null || !state.available || state.url === null) return null;
+  // A file is shown by its path, and the assistant's person reads all of it.
+  if (state.ofAssistant === true && confirm.contents.length > 0) return null;
   const used = await usedMcpConnection(state, deps);
   if (used === null) return null;
   return {

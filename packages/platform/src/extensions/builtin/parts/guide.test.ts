@@ -6,13 +6,19 @@ import {
   checkSkillVersion,
   plainTextHostExtractor,
 } from "../../skills/skill-checks.ts";
-import { WERFT_FIRST_RULE, WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
+import { WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
 import { createWerftMcpServer } from "../server.ts";
-import { guidePart, WERFT_SKILL_ENTRY, WERFT_SKILL_URI } from "./guide.ts";
+import {
+  guidePart,
+  readSkillTool,
+  WERFT_SKILL_ENTRY,
+  WERFT_SKILL_URI,
+} from "./guide.ts";
 import {
   GUIDE_TEXTS,
   GUIDE_TOPICS,
   guideFile,
+  TURN_GUIDE_TOPICS,
   WERFT_SKILL,
   WERFT_SKILL_NAME,
 } from "./guide-texts.ts";
@@ -50,32 +56,37 @@ function frontmatterOf(text: string): Record<string, unknown> {
 }
 
 describe("the guide part of the built-in werft server", () => {
-  test("the criteria are the instructions' first line, short enough for a Codex model to see before it searches", () => {
-    expect(WERFT_MCP_INSTRUCTIONS.split("\n")[0]).toBe(WERFT_FIRST_RULE);
-    // Codex 0.167.0 shows a deferred server's first line cut at about 247
-    // characters (werft-mcp-slots.integration.test.ts in its adapter).
-    expect(WERFT_FIRST_RULE.length).toBeLessThanOrEqual(240);
-    for (const said of [
-      "use it first",
-      "before general knowledge",
-      "what this agent is connected to in Werft",
-      "what it may do here",
-      "check its status here first",
-    ]) {
-      expect(WERFT_FIRST_RULE).toContain(said);
+  test("a conversation's turn is offered no guide to the machine of a work session, and refused one it names", async () => {
+    const tool = readSkillTool<null>();
+    const ofSession = GUIDE_TOPICS.filter(
+      (topic) => !TURN_GUIDE_TOPICS.includes(topic),
+    );
+    expect(ofSession).toEqual([
+      "cjk-fonts",
+      "excel-files",
+      "package-installs",
+      "github-pushes",
+    ]);
+    const index = await tool.call({}, null);
+    for (const topic of ofSession) {
+      // What a session is told to read, before it tries for itself.
+      expect(WERFT_MCP_INSTRUCTIONS).toContain(`\`${topic}\``);
+      expect(JSON.stringify([tool.inputSchema, index])).not.toContain(topic);
+      expect((await tool.call({ topic }, null)).isError).toBe(true);
     }
   });
 
-  test("serves its usage guide as a read-only tool whose description carries the criteria", async () => {
+  test("serves its usage guide as a read-only tool the engine has from its first request", async () => {
     const server = ask();
     const tools = (await server("tools/list")).result?.tools as {
       name: string;
-      description: string;
       annotations: unknown;
+      _meta: unknown;
     }[];
     expect(tools.map((tool) => tool.name)).toEqual(["read_skill"]);
     const [tool] = tools;
     expect(tool?.annotations).toEqual({ readOnlyHint: true });
+    expect(tool?._meta).toEqual({ "anthropic/alwaysLoad": true });
     const read = async (args: Record<string, unknown>) =>
       (await server("tools/call", { name: "read_skill", arguments: args }))
         .result as { isError?: boolean; content: { text: string }[] };

@@ -6,6 +6,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { ownTurn, sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { replyKeyOf } from "./conversation-replies.ts";
 import { ASK_MINUTES } from "./handed-posts.ts";
@@ -33,6 +34,9 @@ export type SlackEmojiAgent = {
   /** Its open work is what the thread is bound to. */
   bound: boolean;
 };
+
+/** An answer a message has: whose, and which post of its channel. */
+export type SlackPostAnswer = { by: "self" | "other"; ts: string | null };
 
 type Post = {
   workspaceId: string;
@@ -148,38 +152,98 @@ export function createPostgresSlackEmojiStore(db: Database) {
     },
 
     /**
-     * Who has answered the message in its thread with no one asking: the agent
-     * itself or another. `sending`: such an answer is on its way to Slack now.
-     * Read once the ask is claimed, as no other such answer goes from then on.
+     * The last answer the message has in its channel, asked for or not: the
+     * agent's own or another's. `sending`: one is on its way to Slack now. Work
+     * that failed, was stopped or still goes on has none. Read once the ask
+     * `ts` is claimed, as no answer no one asked for goes from then on.
      */
     async answeredBy(
-      input: Post & { postTs: string; agentId: string },
-    ): Promise<"self" | "other" | "sending" | null> {
-      const rows = rowsOf<{ self: boolean; sending: boolean }>(
+      input: Post & { postTs: string; ts: string; agentId: string },
+    ): Promise<SlackPostAnswer | "sending" | null> {
+      const rows = rowsOf<{
+        self: boolean;
+        sending: boolean;
+        slack_ts: string | null;
+      }>(
         await db.execute(sql`
+          WITH asked AS (
+            SELECT e.agent_id, e.conversation_turn_id, e.ts,
+              ${askedSession(sql`i.id`)} AS session_id
+            FROM conversation_engagements e
+            JOIN slack_apps sa ON sa.agent_id = e.agent_id
+            JOIN slack_installations i ON i.app_id = sa.app_id
+              AND i.team_id = e.team_id
+            WHERE e.workspace_id = ${input.workspaceId}::uuid
+              AND e.team_id = ${input.teamId}
+              AND e.channel_id = ${input.channelId}
+              AND e.ts <> ${input.ts}
+              AND e.ts IN (SELECT ${input.postTs}::text UNION ALL
+                SELECT x.ts FROM slack_emoji_asks x
+                WHERE x.workspace_id = ${input.workspaceId}::uuid
+                  AND x.team_id = ${input.teamId}
+                  AND x.channel_id = ${input.channelId}
+                  AND x.post_ts = ${input.postTs})
+          ), answers AS (
+            SELECT o.id FROM (
+              SELECT j.turn_id FROM agents a
+              JOIN conversation_judgments j ON j.agent_id = a.id
+                AND j.slack_team_id = ${input.teamId}
+                AND j.slack_channel_id = ${input.channelId}
+                AND j.target_ts = ${input.postTs} AND j.turn_id IS NOT NULL
+              WHERE a.workspace_id = ${input.workspaceId}::uuid
+              UNION
+              SELECT conversation_turn_id FROM asked
+              WHERE conversation_turn_id IS NOT NULL
+            ) said
+            JOIN slack_outbox o ON o.dedupe_key = ${replyKeyOf(sql`said.turn_id`)}
+            WHERE NOT ${topicIdHidden(sql`(SELECT t.topic_id
+              FROM conversation_turns t WHERE t.id = said.turn_id)`)}
+            UNION
+            SELECT answer.id FROM asked
+            CROSS JOIN LATERAL (
+              SELECT coalesce((SELECT t.sequence FROM turns t
+                WHERE t.session_id = asked.session_id
+                  AND t.slack_message->>'ts' = asked.ts
+                ORDER BY t.sequence LIMIT 1), 1) AS sequence) first
+            -- The last turn of what the message asked for: the one before
+            -- another message asked for more.
+            CROSS JOIN LATERAL (
+              SELECT t.sequence, t.status FROM turns t
+              WHERE t.session_id = asked.session_id
+                AND ${ownTurn(sql.raw("t"))}
+                AND t.sequence >= first.sequence
+                AND t.sequence < coalesce((SELECT min(later.sequence)
+                  FROM turns later WHERE later.session_id = asked.session_id
+                    AND later.sequence > first.sequence
+                    AND later.slack_message IS NOT NULL), 2147483647)
+              ORDER BY t.sequence DESC LIMIT 1) last
+            CROSS JOIN LATERAL (
+              SELECT o.id FROM slack_outbox o
+              WHERE o.session_id = asked.session_id AND o.kind = 'reply'
+                AND o.sources_turn BETWEEN first.sequence AND last.sequence
+                AND o.status IN ('sent', 'sending')
+              ORDER BY o.seq DESC LIMIT 1) answer
+            WHERE last.status = 'completed'
+              AND NOT ${sessionCleanedUp(sql`asked.session_id`)}
+          )
           SELECT o.agent_id = ${input.agentId}::uuid AS self,
-            o.status = 'sending' AND o.lease_expires_at > now() AS sending
-          FROM agents a
-          JOIN conversation_judgments j ON j.agent_id = a.id
-            AND j.slack_team_id = ${input.teamId}
-            AND j.slack_channel_id = ${input.channelId}
-            AND j.target_ts = ${input.postTs} AND j.turn_id IS NOT NULL
-          JOIN slack_outbox o
-            ON o.dedupe_key = ${replyKeyOf(sql`j.turn_id`)}
-          WHERE a.workspace_id = ${input.workspaceId}::uuid
+            o.status = 'sending' AS sending, o.slack_ts
+          FROM answers JOIN slack_outbox o ON o.id = answers.id
+          WHERE o.channel_id = ${input.channelId}
             AND (o.status = 'sent'
               OR (o.status = 'sending' AND o.lease_expires_at > now()))
             AND NOT EXISTS (
               SELECT 1 FROM deleted_sources d
-              WHERE d.workspace_id = a.workspace_id
-                AND d.team_id = j.slack_team_id
+              WHERE d.workspace_id = ${input.workspaceId}::uuid
+                AND d.team_id = ${input.teamId}
                 AND d.channel_id = o.channel_id AND d.ts = o.slack_ts)
-            AND NOT ${topicIdHidden(sql`(SELECT t.topic_id
-              FROM conversation_turns t WHERE t.id = j.turn_id)`)}`),
+          ORDER BY o.slack_ts::numeric DESC NULLS LAST`),
       );
-      if (rows.length === 0) return null;
       if (rows.some((row) => row.sending)) return "sending";
-      return rows.some((row) => row.self) ? "self" : "other";
+      const [last] = rows;
+      return last === undefined
+        ? null
+        : { by: last.self ? "self" : "other", ts: last.slack_ts };
     },
 
     /**

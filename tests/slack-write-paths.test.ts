@@ -40,6 +40,9 @@ test("each outbox row that names no session is one of these", () => {
     // To the requester alone.
     [`${db}/action-notices.ts`]: 1,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
+    // Why an answer to the conversation's question was not read, and nothing
+    // of a session.
+    [`${db}/answer-notices.ts`]: 1,
     // What the conversation itself says, not a session.
     [`${db}/channel-introduction-turns.ts`]: 2,
     [`${db}/conversation-proposals.ts`]: 1,
@@ -54,6 +57,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/look-around-posts.ts`]: 2,
     [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 1,
+    // The name of a person's own routine, to that person alone.
+    [`${db}/person-routine-lines.ts`]: 1,
+    // To that person alone, and names no draft.
+    [`${db}/assistant-deletions.ts`]: 1,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 4,
     // What a person asked for in the thread itself, or pressed there.

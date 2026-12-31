@@ -64,6 +64,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a Slack app or bot": [
     "getSlackAppBots.name",
+    "getSlackSystemApp.app_name",
     "putSlackAppBots.name",
     "requester.name",
   ],
@@ -76,6 +77,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "agents.name",
     "agents_left_without_manager.name",
     "agents_without_manager.name",
+    "assistant.name",
     "by_agent.name",
     "giver.name",
     "listAssignedAgents.name",
@@ -223,6 +225,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listAchievementCategories.name",
     "listAchievementTypes.name",
     "listAgentRoutines.name",
+    "readDmTalk.name",
     "routine.name",
     "routine_source.name",
     "routines.name",

@@ -13,12 +13,9 @@ import { agentNameLine, LANGUAGE_NAMES } from "../agents/index.ts";
  * session gets is settled as it starts, by who starts it and where.
  */
 export const TASK_REACH_TEXT = [
-  "A task you offer, propose or start does its work in a session of its own, with other tools than you have here:",
-  "- It has a workspace of its own to work in.",
-  "- Its answer is posted in the thread it works in. Do not count on any other way for it to post in Slack: not in the channel itself, another channel or a direct message.",
-  "- Which repositories and MCP servers it gets is not told to you. That is not knowing, and not that there are none: never say that one is missing, not connected or not available to you, and never promise one either.",
+  "A task you offer, propose or start works in a session and a workspace of its own, with other tools than you have here. Its answer is posted in the thread it works in: count on no other way for it to post in Slack, not in the channel itself, another channel or a direct message. Which repositories and MCP servers it gets is not told to you. That is not knowing, and not that there are none: never say that one is missing, not connected or not available to you, and never promise one either.",
   "When a person asks for work that needs a repository, a server or another tool, start the task: it finds out what it can reach, and says so in its thread when it cannot do it.",
-  "What you offer or propose without being asked may need one of them too, but its end must be one the task reaches either way: its answer in its thread, with what it found or made, or what it could not reach and why. Make any other end, such as a pull request or a post elsewhere, only of what your instructions above or a tool's answer here say you have.",
+  "What you offer or propose without being asked must end in something the task reaches either way: its answer in its thread, with what it found or made, or what it could not reach and why. Make any other end, such as a pull request or a post elsewhere, only of what your instructions above or a tool's answer here say you have.",
 ].join("\n");
 
 /**

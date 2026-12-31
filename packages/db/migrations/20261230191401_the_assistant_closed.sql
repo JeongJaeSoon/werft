@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD CONSTRAINT "agents_assistant_closed_check" CHECK ("agents"."kind" <> 'assistant' OR (NOT "agents"."github_enabled" AND NOT "agents"."packages_enabled" AND "agents"."docker_policy" = 'blocked'));

@@ -129,6 +129,48 @@ export const SLACK_FEATURES = {
   },
 } as const satisfies Readonly<Record<SlackFeatureId, SlackFeature>>;
 
+/** The setting that is on for the app of the workspace's assistant. */
+export const SLACK_ASSISTANT_SETTING = "assistant";
+
+/**
+ * What the assistant's app is asked to hold in place of `SLACK_FEATURES`: it
+ * talks with each person in their DM and neither reads nor joins a channel.
+ * `users:read` tells it who is a guest.
+ */
+export const SLACK_ASSISTANT_FEATURES = {
+  base: {
+    scopes: [
+      "assistant:write",
+      "chat:write",
+      "chat:write.customize",
+      "im:history",
+      "users:read",
+    ],
+    events: [
+      "message.im",
+      "app_home_opened",
+      "agent_session_stopped",
+      "user_change",
+      "team_join",
+      "app_uninstalled",
+      "tokens_revoked",
+    ],
+    required: true,
+  },
+  reactions: SLACK_FEATURES.reactions,
+  direct_messages: SLACK_FEATURES.direct_messages,
+  files: SLACK_FEATURES.files,
+  send_files: SLACK_FEATURES.send_files,
+} as const satisfies Readonly<Partial<Record<SlackFeatureId, SlackFeature>>>;
+
+/** The features the app may be asked for. */
+export const slackFeaturesOf = (
+  app: Pick<SlackAppGrant, "featureSettings">,
+): SlackFeatureCatalog =>
+  app.featureSettings?.includes(SLACK_ASSISTANT_SETTING)
+    ? SLACK_ASSISTANT_FEATURES
+    : SLACK_FEATURES;
+
 /** What decides an agent app's features: its grant and its agent's settings. */
 export interface SlackAppGrant {
   /** The scopes Slack granted the bot token; null or absent while not known. */
@@ -169,7 +211,7 @@ export function slackPermissionsOf(
  */
 export function slackAppPermissions(
   app: SlackAppGrant,
-  catalog: SlackFeatureCatalog = SLACK_FEATURES,
+  catalog: SlackFeatureCatalog = slackFeaturesOf(app),
 ): SlackAppPermissions {
   return slackPermissionsOf(
     (feature) =>
@@ -185,7 +227,7 @@ export function slackAppPermissions(
  */
 export function missingSlackFeatures(
   app: SlackAppGrant,
-  catalog: SlackFeatureCatalog = SLACK_FEATURES,
+  catalog: SlackFeatureCatalog = slackFeaturesOf(app),
 ): { feature: SlackFeatureId; scopes: string[] }[] {
   const granted = app.botScopes;
   if (granted == null) return [];

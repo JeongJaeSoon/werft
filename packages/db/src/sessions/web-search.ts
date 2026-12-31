@@ -3,6 +3,7 @@ import type { WebSearchState } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, workspaces } from "../schema.ts";
+import { isAssistantSession } from "./assistant-session.ts";
 import type { SessionRow } from "./fence.ts";
 import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 
@@ -50,8 +51,14 @@ export async function readWebSearchOfSession(
 export async function builtinToolsOf(
   tx: Database,
   session: SessionRow,
-): Promise<{ skipWebFetchPreflight: boolean; webSearchOff: boolean }> {
+): Promise<{
+  skipWebFetchPreflight: boolean;
+  webFetchOff: boolean;
+  webSearchOff: boolean;
+}> {
   return {
+    // Its worker reaches no address: it reads pages through Werft's own tool.
+    webFetchOff: await isAssistantSession(tx, session.id),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     webSearchOff: !(await readWebSearchOfSession(tx, session.id)).on,
   };

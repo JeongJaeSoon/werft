@@ -230,6 +230,7 @@ describe("standingOf", () => {
     scope: "private",
     agentKey: false,
     personless: false,
+    assistant: false,
     workspaceAdmin: false,
     named: false,
     usageTeams: [],

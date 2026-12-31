@@ -194,9 +194,9 @@ is_compose_scenes_path() {
   esac
 }
 # web-e2e and web-snapshots: the screens' own files and the scenes. Not all
-# they are built from: neither the core paths nor packages/client, contracts
-# and core are here. A break from there is found by daily-suites.yml or the
-# release's own push, not by the pull request.
+# they are built from: neither the core paths nor packages/client, contracts,
+# core and system are here. A break from there is found by daily-suites.yml or
+# the release's own push, not by the pull request.
 is_web_path() {
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \

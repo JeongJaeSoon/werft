@@ -153,7 +153,7 @@ if (missing.length > 0) throw new Error("the list leaves out " + missing.join(",
 console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object.keys(list.system).length} Debian, ${list.commands.length} commands, ${list.python_modules.length} Python modules, ${read.text.length} bytes, digest ${read.digest}`);
 '
 
-# What a session is told of Excel (SESSION_TOOLS in repository-instructions.ts):
+# What a session is told of Excel (`excel-files` in guide-texts.ts):
 # XlsxWriter keeps the value handed to it beside the formula, writes 0 without
 # one and nothing for an empty string, openpyxl drops every value it saves, and
 # both keep a text that starts with `=` as text when told to.

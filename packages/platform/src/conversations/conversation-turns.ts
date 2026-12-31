@@ -1245,6 +1245,7 @@ export function createConversationRuntimeTurns(deps: {
       channel_read_tools: channelReadTools,
       tasks_read_files: tasksReadFiles,
       draft_unclear_tasks: draftUnclearTasks,
+      reply_calls_asker: replyCallsAsker,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1279,6 +1280,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takes("draft_unclear_tasks") && draftUnclearTasks !== undefined
         ? { draft_unclear_tasks: draftUnclearTasks }
+        : {}),
+      ...(takes("reply_calls_asker") && replyCallsAsker !== undefined
+        ? { reply_calls_asker: replyCallsAsker }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

@@ -7,6 +7,7 @@ import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-security/package-age.ts";
 import { AGED_REGISTRIES } from "./package-security/package-age-registries.ts";
 import type { EgressPurpose } from "./purposes.ts";
+import { WEB_READ_PATH } from "./web-read.ts";
 
 export type CredentialRoute = {
   purpose: EgressPurpose;
@@ -150,6 +151,11 @@ export function routeOf(
   if (pathname === JUDGMENT_PATH) {
     return method === "POST" && search === ""
       ? { purpose: "judgment", path: "/v1/decisions", search }
+      : null;
+  }
+  if (pathname === WEB_READ_PATH) {
+    return method === "GET" && search === ""
+      ? { purpose: "web_read", path: "", search }
       : null;
   }
   if (pathname.startsWith("/provider/")) {

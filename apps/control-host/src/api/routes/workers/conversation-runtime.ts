@@ -296,15 +296,17 @@ export function registerConversationRuntimeRoutes(
         // what its arguments may be is the conversations contract's, read
         // from the same body and refused the same way before anything is
         // served.
-        ...("args" in body
-          ? await parseJsonBody(
-              context,
-              z.union([
-                conversationRepositoryReadSchema,
-                conversationChannelReadSchema,
-              ]),
-            )
-          : { tool: body.tool }),
+        ...(!("args" in body)
+          ? { tool: body.tool }
+          : body.tool === "read_thread"
+            ? { tool: body.tool, args: body.args }
+            : await parseJsonBody(
+                context,
+                z.union([
+                  conversationRepositoryReadSchema,
+                  conversationChannelReadSchema,
+                ]),
+              )),
       });
       switch (answered.outcome) {
         case "read":

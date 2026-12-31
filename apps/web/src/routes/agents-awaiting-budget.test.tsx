@@ -75,7 +75,9 @@ describe("월 예산이 0인 에이전트: 관리 목록", () => {
       "예산 0 (1)",
     ]);
     await screen.findByRole("table");
-    expect(names()).toEqual(["배포 지기", "정산 도우미"]);
+    await waitFor(() =>
+      expect(names()).toEqual(["비서", "배포 지기", "정산 도우미"]),
+    );
 
     const user = await setupUser();
     await user.selectOptions(picker, "0");

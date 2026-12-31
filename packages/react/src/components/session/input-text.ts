@@ -18,6 +18,12 @@ export const readWhole = (tool: string): boolean =>
   tool === MERGE_PULL_REQUEST_TOOL ||
   writesToAgent(tool);
 
+/** Whether the request's input lies open from the start (`readWhole`). */
+export const opensWhole = (request: {
+  readonly tool: string;
+  readonly read_whole?: true | undefined;
+}): boolean => request.read_whole === true || readWhole(request.tool);
+
 /**
  * A tool's input as the reader sees it: indented JSON, else its string; or
  * `asWritten`, its line breaks kept.
