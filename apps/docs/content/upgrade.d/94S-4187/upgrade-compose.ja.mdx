@@ -1,0 +1,13 @@
+#### Slack 会話スイッチの古いアドレスと使わない応答フィールドを削除するリリース [#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스]
+
+前の版で新しい名前に変えたアドレスと、もう入れる値がない応答フィールドを API から削除します。**Werft API を直接呼ぶプログラムがあれば、上げる前に次の表を見て直してください。** 新しいアドレスは `v0.8.0` から応答するので、先に切り替えてもかまいません。コンソールと Slack だけを使う場合は、行うことはありません。
+
+| どこ | 削除したもの | 代わりに使うもの |
+| --- | --- | --- |
+| Slack 会話スイッチのアドレス | `/v1/agents/{id}/slack/notice`、`/v1/agents/{id}/slack/notice/rollout`（今後は `404`） | `/v1/agents/{id}/slack/conversation`、`/v1/agents/{id}/slack/conversation/rollout` |
+| エージェント | `audience_limited`（常に `true` でした） | なし。セッションの共有範囲（`GET /v1/sessions/{id}/share`）の `audience_limited` はそのままです |
+| `GET /v1/watches` と `GET /v1/sessions/{id}/restarts` の `target` | `branch` | `repository`、`pull_request_number`、`commit_sha` |
+
+- `branch` は、PR が開かれなかった push を待つ古い待機にだけ値がありました。そのような待機が残っていれば、コンソールの **見守り中** に、ブランチ名なしで、リポジトリと待っている内容で表示されます。
+- 開いたままのコンソールは、上げた後に再読み込みしてください。
+- `v0.8.0` まで戻せます。

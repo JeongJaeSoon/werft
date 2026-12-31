@@ -68,7 +68,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // The text, sealed, goes with its mark.
   edited_sources: "team_id channel_id ts edited_nonce edited_ciphertext",
   judgment_batches: "slack_team_id slack_channel_id release_id state",
-  judgment_buffer_overflows: "slack_team_id slack_channel_id",
   judgment_channel_tallies: "slack_team_id slack_channel_id",
   mention_thread_statuses: "team_id channel_id thread_ts",
   slack_held_files: "team_id channel_id ts file_id -name",
@@ -85,8 +84,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // `says` is one of the fixed lines of a notice, by the name in `tells`.
   slack_post_removals: "channel_id ts tells says",
   slack_request_marks: "team_id channel_id ts ask_ts shown placed",
-  slack_thread_bot_turns:
-    "team_id channel_id thread_ts counted_turns human_ts stop_turn",
   slack_thread_status: "sent_status disabled_reason",
 
   // Its sessions. The branch is the one a session began on.
@@ -133,7 +130,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   tool_descriptions: "name description",
   worker_image_refusals:
     "image assumed_engine assumed_sdk_version assumed_cli_version claimed execution_id",
-  workers: "pod_id",
 
   // What they handed to another agent, and what the two wrote.
   agent_handoffs:
@@ -152,14 +148,12 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "owner_id agent_release_id url repository_id external_id state check_error +metadata",
 
   // Memory: its files stay, and what was not taken into one goes.
-  memory_candidate_releases: "released_body_sha256",
   memory_documents: "session_owner_id +path",
   memory_dropped_paths: "-path handed_attempt_id",
   memory_folders: "key slack_team_id channel_id",
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
-  memory_promotions: "source_body_sha256 released_body_sha256",
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",
 
@@ -217,7 +211,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // The platform's own work.
   applied_deletion_records: "record_id",
   auth_attempt_windows: "key",
-  bootstrap_token_uses: "token_hash",
   checkpoint_output_totals: "scope",
   deletion_replay: "served_by written_in",
   idempotency_keys: "principal operation resource key payload_hash",
@@ -257,16 +250,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
-  agent_pull_request_settings: "template template_name",
   agent_releases:
-    "id card_sha256 runtime_config_snapshot effective_tools policy_pins note repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
+    "id card_sha256 runtime_config_snapshot effective_tools policy_pins repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
   agent_routine_digests: "starts_at ends_at time_zone",
   // The names of what a change of team cut, all set on other screens.
   agent_team_changes: "record",
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids model_migration_failure emergency_stop_reason character_kind character_color",
+    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",
@@ -304,7 +296,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_deliveries: "event repository",
   github_webhook_mismatches: "hours",
   github_webhook_settings: "public_url",
-  github_workspace_settings: "ceiling repository_ceiling pull_request",
+  github_workspace_settings: "ceiling repository_ceiling",
   held_address_notices: "address told_as",
   invites: "email token_hash",
   key_custody: "key_ref work_key next_key_ref next_work_key",
@@ -325,7 +317,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memberships: "disabled_via blocked_via",
   password_resets: "token_hash",
   provider_connections:
-    "id definition credential_source replaces_auth models model_families carried_auth billing_overrides",
+    "id definition credential_source replaces_auth models carried_auth billing_overrides",
   repository_configs:
     "repository_id branch reason head_commit good_commit good_config",
   retired_catalog_mcp: "name url credential_ref",

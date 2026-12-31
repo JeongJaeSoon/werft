@@ -95,7 +95,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 <a id="runtime-버전의-공통-준비" />
 ## Pre-upgrade gates [#실행-전-게이트]
 
-- **Rollback and upgrade floors**: for releases after `v0.6.21`, both the upgrade floor and the rollback floor are `v0.6.21` ([The release that puts the migrations into one file](#migration-기록을-파일-하나로-합친-릴리스)). From `v0.6.20` or earlier, upgrade to `v0.6.21` first. Crossing below a floor requires restoring the pre-upgrade database backup.
+- **Upgrade floor**: `v0.6.21`. From `v0.6.20` or earlier, upgrade to `v0.6.21` first ([The release that puts the migrations into one file](#migration-기록을-파일-하나로-합친-릴리스)).
+- **Rollback floor**: `v0.8.0` for releases after `v0.9.0`, and `v0.6.21` for releases up to `v0.9.0`. **If you upgrade straight from `v0.7.0` or `v0.6.21` to a release after `v0.9.0`, you cannot roll back to the release you ran**, because the upgrade drops columns that release reads. The only way back to a release before the floor is to restore the database from the backup you took before the upgrade. Where a section by release below says you can roll back, it means from the release of that section.
 - **Staging verification**: on a test installation with new control-host + previous worker, confirm turn `1` completes → remove worker → turn `2` completes from checkpoint with no `400 BAD_REQUEST` on worker API requests.
 - **Newly stored settings**: after you store a new setting key or GitHub permission switch, do not roll back to a release that does not know it.
 

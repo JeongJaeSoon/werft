@@ -185,7 +185,6 @@ export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
-export { sessionEventArchiveColumns } from "./live-columns.ts";
 export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,

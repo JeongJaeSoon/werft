@@ -214,9 +214,6 @@ async function writeSettings(
     .update(agentGitHubSettings)
     .set({
       ...next,
-      // Read by nothing. A row can still hold one, and the table refuses a
-      // list without it.
-      startRepositoryId: null,
       revision: sql`${agentGitHubSettings.revision} + 1`,
       updatedBy: input.userId,
       updatedAt: sql`now()`,

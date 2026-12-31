@@ -65,7 +65,6 @@ import {
   bytea,
   type PersonKind,
   receiptStatus,
-  retireColumns,
   sessionStatus,
   sqlList,
 } from "../schema-shared.ts";
@@ -886,20 +885,6 @@ export const sessionEventArchives = pgTable(
     lastOccurredAt: timestamp("last_occurred_at", {
       withTimezone: true,
     }).notNull(),
-    // Unused, with activityThrough. Kept while an older image names them.
-    activity: jsonb()
-      .notNull()
-      .default({
-        last: null,
-        tool_count: 0,
-        error_count: 0,
-        subagent_count: 0,
-        current_tool: null,
-        window: { events: 0, complete: false, since: null },
-      }),
-    activityThrough: bigint("activity_through", { mode: "number" })
-      .notNull()
-      .default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -912,8 +897,6 @@ export const sessionEventArchives = pgTable(
     ),
   ],
 );
-
-retireColumns(sessionEventArchives, "activity", "activityThrough");
 
 /**
  * One row per tool call, projected from the tool_use and tool_result events by

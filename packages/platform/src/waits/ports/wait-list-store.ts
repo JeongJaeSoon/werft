@@ -50,8 +50,6 @@ export type WaitListed = {
     pullRequestNumber: number | null;
     /** The commit whose checks it waits for; null for one of a number alone. */
     commitSha: string | null;
-    /** The branch of the push an earlier version's wait hangs on; null for none. */
-    branch: string | null;
     url: string | null;
   };
   askedBy: { kind: "user" | "slack_user"; id: string };

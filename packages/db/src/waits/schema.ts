@@ -34,6 +34,7 @@ import {
   sessions,
 } from "../schema.ts";
 import {
+  retireColumns,
   STORED_WAIT_KIND_VALUES,
   type StoredWaitKind,
   sqlList,
@@ -80,9 +81,8 @@ export const agentWaits = pgTable(
     pullRequestNumber: integer("pull_request_number"),
     // The commit whose checks it waits for; null for one armed before that.
     commitSha: text("commit_sha"),
-    // The session's own push a wait of an earlier version waits on first, and
-    // the branch it goes to. Nothing writes them any more, and only the branch
-    // is read, to show such a wait by it.
+    // Retired: the session's own push a wait of an earlier version waits on
+    // first, and the branch it goes to. v0.9.0 still reads the branch.
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
@@ -306,3 +306,4 @@ export const agentWaits = pgTable(
     ),
   ],
 );
+retireColumns(agentWaits, "pushIntentId", "pushBranch");

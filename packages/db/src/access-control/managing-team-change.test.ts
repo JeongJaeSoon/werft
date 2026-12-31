@@ -488,7 +488,6 @@ describe("what a change of managing team takes along", () => {
     expect(github).toMatchObject({
       features: { ...FEATURES, issues: true },
       actionsAllow: [{ repository_id: c.repositories[0], workflow: "ci.yml" }],
-      startRepositoryId: null,
       pushAttached: "deny",
       updatedBy: idOf(w.admin),
     });
