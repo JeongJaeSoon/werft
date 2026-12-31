@@ -88,7 +88,7 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
   - an additional repository cannot be fetched again, or the previous worker started on the volume left behind without restoring a checkpoint
   - the session was given a [warm seat](/run-server/self-hosting/capacity#데운-자리선택), or first starts on its own volume again after one
 - **Resume during reclamation**: the scheduler first records a claim (`workspace_reclaim_id`) in the database; a resume or parked answer arriving meanwhile gets `503 BACKEND_UNAVAILABLE` (`retryable: true`).
-- **After changing the size**: when a volume's byte-size label differs from the new setting, `WorkspaceQuotaError` blocks the replacement and the running worker stays ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+- **After changing the size**: when a volume's byte-size label differs from the new setting, `WorkspaceQuotaError` blocks the replacement and the running worker stays ([Migrate workspaces](/run-server/self-hosting/single-server#1-기존-workspace-이전)).
 
 ## Shared object-store protection [#공통-object-store-보호]
 

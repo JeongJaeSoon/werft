@@ -10,7 +10,7 @@ outcome: "Check connection budgets and timeouts for each role"
 <a id="계약" />
 ## Contract
 
-Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Find what makes the database slow](/run-server/self-hosting/diagnose-database).
+Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Find what makes the database slow](/run-server/self-hosting/recover#slow-database).
 
 <a id="앱이-db에-붙는-role" />
 ## The role the apps connect as
@@ -80,7 +80,7 @@ log_error_verbosity = 'terse'
 log_line_prefix = '%m [%p] %u@%d '
 ```
 
-`write` covers statements that write rows. Add `read` to record reads as well; it adds many lines. A PostgreSQL error whose first `ERROR` line quotes an input value (a malformed value, for example) still appears with the values above. To leave those out too, add `log_min_messages = 'log'`; then `ERROR` lines are no longer written to the server log. If `shared_preload_libraries` is already in use, append with a comma. The `log_min_duration_statement` that [diagnosing database latency](/run-server/self-hosting/diagnose-database) asks you to turn on writes the SQL of slow statements to the log, so it is off here. Logs from other extensions (`auto_explain` and the like) are not covered by these values.
+`write` covers statements that write rows. Add `read` to record reads as well; it adds many lines. A PostgreSQL error whose first `ERROR` line quotes an input value (a malformed value, for example) still appears with the values above. To leave those out too, add `log_min_messages = 'log'`; then `ERROR` lines are no longer written to the server log. If `shared_preload_libraries` is already in use, append with a comma. The `log_min_duration_statement` that [diagnosing database latency](/run-server/self-hosting/recover#slow-database) asks you to turn on writes the SQL of slow statements to the log, so it is off here. Logs from other extensions (`auto_explain` and the like) are not covered by these values.
 
 ## Connections by role
 

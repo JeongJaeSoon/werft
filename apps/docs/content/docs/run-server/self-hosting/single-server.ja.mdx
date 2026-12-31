@@ -9,9 +9,9 @@ outcome: "永続 S3 を使うサーバーの ready 応答を確認します"
 
 ## 作業内容 [#무엇을-하게-되나]
 
-Linux サーバー一台に、公開イメージを digest で固定して Docker Compose で設置し、`/readyz` と `/docs` の応答を確認します。既定では、[GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) で Latest と表示された `v*` リリースのバンドルを取得し、checkout なしで設置します（[リリースバンドルを取得する](#릴리스-번들로-받기)）。
+Linux サーバー一台に Docker Compose で Werft を設置します。[GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) の最新リリースのバンドルを使えば、リポジトリを checkout する必要はありません。
 
-永続 AWS S3 のみに対応します。ほかの S3 互換 endpoint や高可用性が必要な場合は [Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。
+checkpoint を置く AWS S3 が必要です。ほかの S3 互換ストレージを使うか、サーバーが複数台必要なら、[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。
 
 ## 準備 [#준비물]
 
@@ -29,28 +29,33 @@ Linux サーバー一台に、公開イメージを digest で固定して Docke
 | object store | 永続 AWS S3 bucket（カスタム endpoint 非対応） |
 | 外部ネットワーク | `ghcr.io`・Docker Hub（ログイン不要 pull）、`api.anthropic.com`、`github.com` |
 
-`preflight` は Docker データルートの quota を直接検査し、満たさない場合は停止します。ext4 サーバーは先に [XFS ディスクの準備](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)を、S3 は [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)を完了します。コンソールをリモートから開く [アクセス経路](/run-server/self-hosting/access)も決めておきます。同じホストに複数設置する場合は、設置ごとに project・設置 id・秘密ファイル・状態ディレクトリを分けます。
+設置の前に三つを済ませます。
 
-設置ソースは二つあります。既定は `v*` GitHub Release に添付されたバンドル（`werft-test-ops-<tag>.tar.gz`）で、checkout とホスト Bun は不要です。`main-<12>` タグを設置する場合や、下の作業を行う場合はリポジトリ checkout を使います。どちらでも取得したディレクトリの compose ファイルと `scripts/test-ops.sh` を使い、イメージはビルドしません。
+- サーバーが ext4 なら [XFS ディスクを準備します](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)。Docker のデータルートに quota がなければ設置が止まります。
+- [checkpoint bucket を準備します](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)。
+- コンソールをリモートから開く[アクセス経路](/run-server/self-hosting/access)を決めます。
 
-バンドルは `upgrade`・`backup`・`reseed`・`restore-drill` を拒否し、リポジトリの `infra/` にのみある `compose.fake-model.yml` と `compose.mock-slack.yml` を含みません。アップグレード・バックアップ・復元訓練や、fake モデル・mock Slack での試験は、そのリリースの `source_commit` を checkout したリポジトリとホスト Bun で行います。env ファイルと状態ディレクトリはそのまま使います（[単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)）。
+取得の方法は二つです。
+
+| 方法 | 使うとき |
+| --- | --- |
+| リリースのバンドル（既定） | `v*` リリースを設置するとき。ホストに Bun は要りません |
+| リポジトリの checkout | `main-<12>` タグを設置するとき。[アップグレード](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)、バックアップ、復元訓練にも使います。バンドルで設置していても、そのときはそのリリースの `source_commit` を checkout し、env ファイルと状態ディレクトリはそのまま使います |
 
 ## 手順 [#단계]
 
 ### 1. バージョンとソースの固定 [#1-버전과-소스-고정]
 
-既定の設置対象は [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases) の Latest リリースです。下のコマンドでタグを取得するか、希望の `v*` タグを `TAG` に直接指定します。
+最新リリースのタグを読みます。ほかの `v*` リリースを設置するなら、`TAG` に直接入れます。
 
 ```bash
 TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/latest | jq -er .tag_name)"
 echo "$TAG"
 ```
 
-`v` で始まるタグが出力される必要があります。空行なら一緒に表示された `curl` エラーを確認して再実行するか、`TAG` を直接指定します。
-
 #### リリースバンドルを取得する [#릴리스-번들로-받기]
 
-`TAG` を設定したシェルでバンドルを取得し、チェックサムを検証します。
+`TAG` を決めたシェルで、バンドルを取得して展開します。
 
 ```bash
 BASE="https://github.com/JeongJaeSoon/werft/releases/download/$TAG"
@@ -63,11 +68,11 @@ tar -xzf "werft-test-ops-$TAG.tar.gz"
 cd "werft-test-ops-$TAG"
 ```
 
-`sha256sum` が `OK` を出力する必要があります。sha256 はダウンロード中の破損だけを検出し、配布元は証明しないため、上記の GitHub Release URL から取得したファイルのみを使います。以降の手順の `infra/` と `scripts/` はこのディレクトリ基準です。
+`sha256sum` が `OK` を出力する必要があります。この値は取得中に壊れたかどうかだけを示し、出どころは証明しないため、上のアドレスから取得したファイルだけを使います。以降のコマンドはこのディレクトリで実行します。
 
 #### リポジトリ checkout で取得する [#저장소-checkout으로-받기]
 
-`main-<12>` のようにバンドルのない公開タグや、リポジトリ checkout で設置する場合は、バンドルのブロックの代わりに次の二つのブロックを実行します。二つのプレースホルダーは [配布パッケージ契約](/run-server/self-hosting/reference/packages)で確認した実際のタグとそのソース commit に置き換えます（イメージの main タグは Git タグではありません）。
+バンドルの代わりに次の二つのブロックを実行します。タグとそのソース commit は[配布パッケージ契約](/run-server/self-hosting/reference/packages)で確認します。
 
 ```bash
 TAG='<published-image-tag>'
@@ -77,7 +82,7 @@ for app in control-host worker egress-proxy; do
 done
 ```
 
-三つのイメージの digest がすべて出力されたらリポジトリを checkout して依存関係をインストールします。checkout をクリーンに保つため、release ファイルはリポジトリ外に保存します。
+三つのイメージの digest がすべて出たら、リポジトリを checkout します。
 
 ```bash
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -88,16 +93,20 @@ bun install --frozen-lockfile
 
 ### 2. 秘密情報と設定文書 [#2-비밀과-설정-문서]
 
-秘密値はリポジトリ外の `/etc/werft/test-ops.env` だけに置きます。`scripts/test-ops.sh init-config` がサンプルファイルからこのファイルを `0600` 権限で作り、ランダムな秘密値と引数の値を設定します。既存のファイルは上書きしません。以降のコマンドは、group・other に開いた env ファイルを拒否します。
+シークレットの値は `/etc/werft/test-ops.env` だけに置きます。`init-config` がこのファイルを `0600` の権限で作り、ランダムなシークレットを入れます。すでにあるファイルは上書きしません。
 
-1. 設定ディレクトリと状態ディレクトリを運用者所有で作成します。
+<Callout type="warn" title="PLATFORM_SECRET_KEY を失うと、保存した資格情報を読めません">
+  作った後、この値を DB のバックアップとは別の場所に安全にバックアップします。
+</Callout>
+
+1. 設定ディレクトリと状態ディレクトリを作ります。
 
 ```bash
 sudo install -d -m 755 -o "$USER" /etc/werft
 sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
 ```
 
-2. S3 API 認証情報をシェル履歴に残らないよう `read -rs` で読み込み、`init-config` に渡します。
+2. S3 の資格情報を読み込んで `init-config` に渡します。こう読むと、シェルの履歴に残りません。
 
 ```bash
 read -rs -p 'AWS_ACCESS_KEY_ID: ' AWS_ACCESS_KEY_ID; echo
@@ -115,16 +124,14 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 | `--console-origin` | 必須。`CONSOLE_ORIGIN`（`https://host[:port]`、パス・末尾 `/` なし） |
 | `--aws-region`, `--s3-bucket` | S3 必須。`AWS_REGION`、`S3_BUCKET` |
 | `--installation-id` | 任意（既定 `test-ops`、`local` 不可、配備後変更不可） |
-| `--settings-document` | 任意（既定 `/etc/werft/settings.json`） |
+| `--settings-document` | 任意。`PLATFORM_SETTINGS_DOCUMENT`（既定 `/etc/werft/settings.json`） |
 | `--api-port`, `--postgres-port` | 任意（`TEST_OPS_API_PORT`、`TEST_OPS_POSTGRES_PORT`） |
 
-`--console-origin` はブラウザでコンソールを開く origin です。SSH tunnel 経由の場合は `http://127.0.0.1:<tunnel-port>` のように指定します。`http` は `127.0.0.1`・`localhost`・`[::1]` でのみ使えます。この値がないと、コンソールで GitHub App と [SSO ログイン](/run-server/self-hosting/sso)プロバイダーを作成できず、Slack アカウント連携とイベント URL の計算もできません。
+`--console-origin` は、ブラウザーでコンソールを開くアドレスです。SSH tunnel で開くなら `http://127.0.0.1:<tunnel-port>` を入れます。`http` は `127.0.0.1`、`localhost`、`[::1]` だけで使えます。この値がないと GitHub App と [SSO ログイン](/run-server/self-hosting/sso)を作れず、Slack アカウントの連携とイベント URL も動きません。
 
-`init-config` は `POSTGRES_PASSWORD` と `POSTGRES_APP_PASSWORD`（各 32 文字 hex）、`EGRESS_AUTHORIZER_TOKEN`（48 文字 hex）、`PLATFORM_SECRET_KEY`（64 文字 hex）をランダムに設定し、`EXECUTION_WORKSPACE_QUOTA=on` はそのまま残します。`--aws-region` と `--s3-bucket` を渡すと、`AWS_REGION` と `S3_BUCKET`、環境に置いた AWS key を書き込みます。S3 への経路は API がこの値で開くため、許可するアドレスには入れません。
+設置した後にこのアドレスやポートを変えるには、env ファイルを直して `scripts/test-ops.sh start` を実行します。データはそのまま残ります。
 
-`CONSOLE_ORIGIN` とポートは初回の `deploy` 前に決めます。設置後に変更するには、env ファイルを編集して `scripts/test-ops.sh start` で同じ release を再適用します。バンドルでも checkout でも同じで、`upgrade` は不要です。`start` は変更値を受ける api・scheduler・reconciler・slack・maintenance とその依存サービスのコンテナだけを作り直し、volume と記録済み release はそのまま残します。`start: done` が出れば完了です。
-
-env ファイルを自分で書く場合は、`infra/test-ops.env.example` を `/etc/werft/test-ops.env` へコピーし、運用者所有の `0600` にして次の値を記入します。秘密値をコマンドラインやログに出力しません。
+`init-config` を使わずに自分で作るなら、`infra/test-ops.env.example` を `/etc/werft/test-ops.env` にコピーし、運用者の所有で `0600` にします。下のシークレットを作って入れ、bucket と AWS の資格情報も埋めます。シークレットの値をコマンドラインやログに出力しません。
 
 | 変数 | 値 |
 | --- | --- |
@@ -134,35 +141,27 @@ env ファイルを自分で書く場合は、`infra/test-ops.env.example` を `
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `CONSOLE_ORIGIN` | `--console-origin` と同じ値（サンプルにないため手動追加） |
 | `EXECUTION_INSTALLATION_ID` | 同一 Docker ホスト内で重複しない id（配備後変更不可） |
-| `PLATFORM_SETTINGS_DOCUMENT` | `/etc/werft/settings.json` |
-| `EXECUTION_WORKSPACE_QUOTA` | `on` |
-| `AWS_REGION`, `S3_BUCKET` | 準備した AWS bucket のリージョンと名前 |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | bucket 最小権限の API 認証情報 |
 
-`EGRESS_AUTHORIZER_TOKEN` か `POSTGRES_APP_PASSWORD` が `infra/compose.core.yml` に書かれたローカルスタック用の既定値だと、api は起動を拒否します。ログには変えるべき変数と新しい値を作るコマンドだけを書き、値は書きません。DB 所有者のパスワード `POSTGRES_PASSWORD` が空か、そのファイルの既定値だと、migrate は何も変えずに止まります。例外は `INSTALLATION_PROFILE=test` の試験スタックだけです。すでに動いている設置では、[DB の中のパスワードを先に変える手順](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스)に従います。
+リポジトリに書かれたローカルスタック用の既定値のままだと、起動を拒否します。すでに動いている設置では、[DB の中のパスワードを先に変えます](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스)。`PLATFORM_SECRET_KEY_FILE` は併用しません。モデルのキーは設置した後にコンソールで入れるので、`ANTHROPIC_API_KEY` は空のままにします。
 
-`PLATFORM_SECRET_KEY` を失うと保存済み認証情報を読めなくなるため、別途安全にバックアップします。ファイルパスの変数 `PLATFORM_SECRET_KEY_FILE` は併用しません（両方に異なる値があると api と slack が起動しません）。モデルキーは設置後にコンソールのモデル接続で登録するため、`ANTHROPIC_API_KEY` は空のままにします。
-
-ホストポートが既に使用中の場合は、`init-config` のポート引数または env ファイルの次の変数で変更します。すべてのポートは `127.0.0.1` にのみ開きます。
+ポートがすでに使われていれば、下の変数で変えます。すべてのポートは `127.0.0.1` だけに開きます。
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
 | `TEST_OPS_API_PORT` | `3000` | API・Webコンソールのホストポート（1〜65535） |
 | `TEST_OPS_POSTGRES_PORT` | `5432` | PostgreSQL のホストポート（1〜65535） |
-| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 試験設置](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험)のホストポート（1〜65535、S3 設置では無視） |
+| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack の試験設置](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험)だけで使います。変えると object が消えるので、`backup --stop` でバックアップしてから変え、`reseed` します |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | `deploy`・`upgrade`・`status` が `/readyz` を確認する URL（`scheme://host[:port]`、プロキシ前面でのみ指定） |
 
-`preflight` は範囲外ポート、サービス間のポート重複、形式不正な URL を拒否します。ポート変更後は `scripts/test-ops.sh start` で再適用し、トンネルや `curl` のポートも合わせます。ただし `TEST_OPS_LOCALSTACK_PORT` を変えると LocalStack コンテナが作り直されて object が消えるため、`preflight` が止めます。どうしても変える場合は `scripts/test-ops.sh backup --stop` でバックアップし、env ファイルを変更してから、そのバックアップで `reseed` を実行します。
+env ファイルを別の場所に置くなら、スクリプトを呼ぶたびに `TEST_OPS_ENV_FILE` にパスを入れます。シェルで `export` した `S3_BUCKET` のような値は使われないので、env ファイルに書きます。
 
-env ファイルを別のパスに置く場合は、スクリプトを実行するたびに `TEST_OPS_ENV_FILE` でパスを渡します。`S3_BUCKET` などの値はシェルで `export` しても使われないため、env ファイルに書いて `scripts/test-ops.sh start` で反映します。スクリプトは compose を `env -i` で起動し、`PATH`・`HOME`・設定済みの `DOCKER_HOST`・`DOCKER_CONTEXT`・`DOCKER_CONFIG`・`DOCKER_CERT_PATH`・`DOCKER_TLS_VERIFY` と release イメージ変数（`API_IMAGE`・`WORKER_IMAGE`・`EGRESS_PROXY_IMAGE`、worker runtime 値）だけを渡すためです。
-
-3. 設定文書 `/etc/werft/settings.json` を作成します。migrate コンテナが読むため権限は `0644` にします。
+3. 設定文書 `/etc/werft/settings.json` を作ります。ここにはシークレットを入れません。
 
 ```bash
 sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 ```
 
-次の JSON のリポジトリ URL を実際の公開リポジトリに置き換えます。この文書は、初回の `deploy` が空の設置へ一度だけ取り込みます。その後は編集しても読み直されないため、変更はコンソールで行います。
+エージェントが作業するリポジトリを下のように書きます。この文書は最初の `deploy` だけが読むので、その後はコンソールで変えます。
 
 ```json
 {
@@ -178,22 +177,18 @@ sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 }
 ```
 
-設定文書には秘密情報を入れません。`"auth": { "kind": "github_app" }` のないリポジトリ項目が一つでもあると、`preflight` が文書全体を拒否します。非公開リポジトリは [手順 2 の CONSOLE_ORIGIN](#2-비밀과-설정-문서) を設定したあと、コンソールで GitHub App をインストールして接続します（[GitHub](/integrations/github)）。
+すべてのリポジトリに `"auth": { "kind": "github_app" }` が必要です。非公開リポジトリは、設置した後にコンソールで [GitHub App](/integrations/github) を接続します。
 
 ### 3. release 入力の作成 [#3-release-입력-생성]
 
-`TAG` を保持したシェルで、取得ディレクトリ外の `DEPLOYMENT_DIR` に `release.json` を作成します。
-
-リリースバンドルから取得した場合はバンドルディレクトリで次を実行します。バンドルの `release-manifest.json` に設定文書の digest を加えて release ファイルを作るため、イメージ digest を別途照会する必要はありません。
+バンドルで取得したなら、バンドルのディレクトリで実行します。
 
 ```bash
 DEPLOYMENT_DIR=/var/lib/werft/test-ops
 scripts/test-ops.sh manifest release-manifest.json /etc/werft/settings.json > "$DEPLOYMENT_DIR/release.json"
 ```
 
-手順 4 と `setup-link` も同じバンドルディレクトリで実行します。バンドルの `preflight` と `deploy` は、release ファイルの commit やイメージがバンドルと異なると拒否します。
-
-リポジトリ checkout から取得した場合は上のコマンドの代わりに checkout ディレクトリで次を実行し、三つのイメージ digest がすべて空でないことを確認します。
+checkout で取得したなら、代わりに checkout のディレクトリで下を実行し、三つのイメージの digest がすべて入っているか確認します。
 
 ```bash
 DEPLOYMENT_DIR=/var/lib/werft/test-ops
@@ -212,32 +207,30 @@ jq -n \
 
 ### 4. S3 を明示して検査・設置 [#4-s3를-명시해-검사설치]
 
-1. `preflight` で bucket の保護設定、scratch version の書き込み/hold/読み込み/解除/削除、workspace quota を検証してから `deploy` で設置します。
+1. `preflight` で bucket の保護設定とディスクの quota を検査し、合格したら設置します。
 
 ```bash
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh preflight "$DEPLOYMENT_DIR/release.json"
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.json"
 ```
 
-scheduler が `deploy` 時に quota をもう一度確認し、全サービスが healthy になると完了です。object store 方式は初回 `deploy` 後に変更できません。
+すべてのサービスが healthy になると終わります。object store の種類は最初の `deploy` の後では変えられません。
 
-2. 最初のオーナーを作成する一回限りの設定リンクをファイルに発行します。出力ファイルには `DEPLOYMENT_DIR` 内のまだない名前を選びます。バンドルディレクトリ内は `SHA256SUMS` 検証のため拒否されます。ファイルは `0600` 権限で作成され、画面にはパスと有効期限だけが表示されます。
+2. 最初のオーナーを作るリンクをファイルで受け取ります。ファイル名は `DEPLOYMENT_DIR` の中でまだないものを選びます。
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-ファイル内の `accept_url`（なければコンソールアドレスの後ろに `accept_path`）を開き、指定したメールでオーナーを作成します。ブラウザがない環境の手順とファイル形式は [最初のオーナーの作成](/run-server/self-hosting/users-and-keys)を参照してください。リンクは一度だけ使え、24 時間で失効します。紛失・失効した場合は新しいファイル名で再発行し、前のリンクは無効になります。オーナーがすでにいる場合はリンクを作らず終了コード 1 で終了します。
+ファイルの中の `accept_url` を開いてオーナーを作ります。`accept_url` がなければ、コンソールのアドレスの後ろに `accept_path` を付けます。リンクは 24 時間以内に一度だけ使え、発行し直すと前のリンクは無効になります。ブラウザーがなければ[最初のオーナーを作る](/run-server/self-hosting/users-and-keys)を見ます。
 
-3. 応答サーバーも一緒に起動します。Slack のメンションと DM にすぐ応答するプロセスで、設定とコマンドでは conversation runtime と呼びます。外すには `deploy`・`upgrade`・`start` に `--no-conversation-runtime` を付け、戻すには `upgrade` か `start` に `--conversation-runtime` を付けます。選んだ内容は以後の `start` と `upgrade` にも適用されます。ランタイムが原因で `upgrade` が止まった場合は、同じ manifest の `upgrade` を `--no-conversation-runtime` を付けて再実行すると完了します。
+3. Slack のメンションと DM にすぐ答える応答サーバーも一緒に起動します。コンテナごとにメモリを `2560m` 使います。メモリが足りずに外すなら下のように実行し、再びオンにするなら `--conversation-runtime` を付けます。
 
 ```bash
 scripts/test-ops.sh start --no-conversation-runtime
 ```
 
-ランタイムはコンテナごとにメモリを `2560m` 使います。`preflight` はサーバーのメモリとランタイムの分を一行で表示し、足りなければ警告しますが、設置は拒否しません。シークレットはランタイムが api に登録して受け取るため、env ファイルに入れる値はありません。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認します。release の worker イメージが Claude 用でない場合は、ランタイムだけを外し、理由を一行残します。
-
-ランタイムを外したあとは、エージェントを [応答サーバーを外した環境](/integrations/slack-use#no-response-server) の方法で `off` に下げると、セッションを開いて答えます。ランタイムがあるうちに下げたエージェントは自動でまた上がります。下げるエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探します。
+外した後は、エージェントを[応答サーバーを外した設置](/integrations/slack-use#no-response-server)のとおりに変えないと答えません。
 
 ## 確認 [#확인]
 
@@ -247,11 +240,70 @@ curl --max-time 10 -fsS -w '\n%{http_code}\n' http://127.0.0.1:3000/readyz
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/docs
 ```
 
-`status` で各サービスが healthy で、`/readyz` が本文と `200` を、`/docs` が `200` を返す必要があります。PostgreSQL は loopback にのみ公開され、Docker TCP socket は外部から到達できない状態である必要があります。
+すべてのサービスが healthy で、`/readyz` と `/docs` が `200` を返せば完了です。PostgreSQL と Docker socket に外から届かないことも確認します。
+
+## Docker ホストの整備 [#docker-host]
+
+設置を終えたサーバーで、必要なときだけ行います。
+
+### 既存 workspace の移行 [#1-기존-workspace-이전]
+
+以前の quota 設定で作ったセッションの作業フォルダーを、今の設定の volume に移します。
+
+<Callout type="warn" title="移行に成功すると、元の volume を削除します">
+  内容が同じか照合してから削除します。xattr と ACL は照合しないので、必要なら先にバックアップします。失敗すると、元の volume はそのまま残ります。
+</Callout>
+
+1. セッションを一時停止し、そのセッションのコンテナが停止中のものも含めて一つもないことを確認します。終了したセッションは移せません。
+2. コピーに使うイメージを取得します。別のイメージを使うなら `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で決めます。
+
+```bash
+docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+```
+
+3. scheduler のコンテナで移行コマンドを実行します。
+
+```bash
+SCHEDULER_CONTAINER='<this-installation-scheduler-container-id>'
+docker exec "$SCHEDULER_CONTAINER" \
+  bun run apps/control-host/src/scheduler/migrate-workspace.ts <session-id>
+```
+
+4. セッションを再開し、作業ファイルがそのままか確認します。
+
+失敗したら、ログにある原因を直して同じコマンドをもう一度実行します。最初からコピーし直します。元の名前の volume が作り直されているという理由で拒否されたら、残ったコピーが唯一のデータかもしれないので、自分で比べてから片付けます。
+
+### worker ネットワークのアドレスプールを広げる [#2-worker-네트워크-주소-풀-확장]
+
+worker 一つが Docker ネットワークを一つ使います。Docker の既定のアドレスプールはネットワーク 30 個に届かず、同じサーバーのほかのプロジェクトと分け合います。scheduler のログに `Execution waiting for room; nothing was built` が出たら、プールを広げます。
+
+1. `/etc/docker/daemon.json` をバックアップし、LAN と VPN に重ならない範囲を入れます。下の値ならネットワーク 256 個です。
+
+```json
+{ "default-address-pools": [{ "base": "10.210.0.0/16", "size": 24 }] }
+```
+
+2. Docker daemon を再起動します。すでに作られたネットワークのアドレスは変わりません。
+3. proxy が正常で、新しい worker ネットワークが新しい範囲から作られるか確認します。
+
+```bash
+PROXY_CONTAINER='<this-installation-egress-proxy-container-id>'
+INSTALLATION_ID='<this-installation-id>'
+docker exec "$PROXY_CONTAINER" bun run /app/src/healthcheck.ts
+docker network ls --filter label=werft.worker-network=true \
+  --filter "label=werft.installation=$INSTALLATION_ID" \
+  --format '{{.Name}} {{.Labels}}'
+```
+
+元に戻すには、バックアップした `daemon.json` を入れて daemon を再起動します。
+
+### worker コンテナを止めるとき [#stop-worker]
+
+`docker stop` や `docker restart` で止めると、worker は進行中のターンを最大 100 秒待って保存してから終わります。`docker stop -t` で 120 秒より短くすると、ターンが途中で切れます。
 
 ## よくある問題 [#자주-막히는-곳]
 
-- **初回の `deploy` が失敗してコンテナが残った**: `current.json` がないため `stop` は使えません。失敗ログで原因（quota・ネットワーク・Secret など）を確認し、今回の設置の project 名で次のとおり停止します（`-v` は付けません）。原因を直してから同じ release ファイルで `deploy` を再実行します。すでに成功した設置を再起動するときは `start` を使います。
+- **最初の `deploy` が失敗してコンテナだけが残った**: ログにある原因を直し、この設置の project 名で下のように片付けてから、`deploy` をもう一度実行します。`-v` は付けません。
 
 ```bash
 PROJECT='<this-installation-project>'
@@ -259,9 +311,11 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 
-- **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres（uid 999）と migrate（uid 1000）がファイルを読めません。制限の強い umask（`077`、`027`）で取得したディレクトリや、読み取り権限のない設定文書が原因です。checkout・バンドルディレクトリに `chmod -R o+rX`、設定文書に `chmod o+r` を実行するか、umask `022` で取得し直します。すでに動いていた設置でも、`upgrade`・`start` 時にこの検査で止まることがあります。
-- **quota・bucket・env・digest エラー**: quota は [XFS ディスクの準備](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)、bucket 保護・権限は [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)、env ファイル権限は [手順 2](#2-비밀과-설정-문서)、settings digest 不一致は [手順 3](#3-release-입력-생성)を参照します。初回 `deploy` が失敗した場合は、正常な配備の状態ファイルがあると仮定しません。
-- **リポジトリ `auth` 欠落または `conflicts` 競合**: リポジトリ項目に `"auth": {"kind": "github_app"}` がない場合、`preflight`・`deploy`・`upgrade` はイメージ取得前に拒否し、コンテナも `pending.json` も作りません。文書を直したら release ファイルの `settings_digest` も再計算します。DB に同じ id の行があって `conflicts` で拒否される場合は、文書からその項目を削除するか新しい id を付けます。この競合で `upgrade` が `pending.json` を残して止まった場合は、修正した release ファイルで `pending.json` を上書きしてから再実行します。
+- **`path(s) the containers mount cannot be read by the user their container runs as`**: コンテナがファイルを読めません。取得したディレクトリに `chmod -R o+rX`、設定文書に `chmod o+r` を実行します。
+- **quota のエラー**: [XFS ディスクの準備](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)を確認します。
+- **bucket の保護・権限のエラー**: [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)を確認します。
+- **settings digest の不一致**: 設定文書を直したなら、[手順 3](#3-release-입력-생성) をやり直します。
+- **`conflicts` で拒否される**: DB に同じ id のリポジトリがすでにあります。設定文書からその項目を消すか新しい id を付け、手順 3 をやり直します。`upgrade` が `pending.json` を残して止まったなら、新しい release ファイルで上書きして、もう一度実行します。
 
 ```bash
 cp "$DEPLOYMENT_DIR/release.json" "$DEPLOYMENT_DIR/pending.json"
@@ -270,7 +324,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 元に戻す [#되돌리기]
 
-正常な設置は [Compose の停止・再起動・削除](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)でデータを保ちながら管理します。初回 `deploy` が失敗した場合は、まず原因とその project が作ったリソースを確認します。reset や volume 削除を既定の後処理にせず、必要なデータがないことを確認した場合だけ削除手順に従います。
+最初の `deploy` が失敗したなら、上の方法でコンテナだけを片付けます。設置を止めたり削除したりするには、[サーバーの停止と削除](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)に従います。reset と volume の削除は、データを元に戻せない形で消します。
 
 ## 次に読む [#다음에-읽을-곳]
 

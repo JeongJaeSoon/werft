@@ -88,7 +88,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
   - 追加リポジトリを再び取得できなかったとき、前の worker が残った volume で checkpoint を復元せずに起動したあと
   - [ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)を受け取ったときと、そのあと自分の volume で初めて再び起動するとき
 - **回収中の resume**: scheduler は回収前に DB で claim（`workspace_reclaim_id`）を取り、その間の resume と parked 回答は `503 BACKEND_UNAVAILABLE`（`retryable: true`）で拒否します。
-- **容量を変えたあと**: volume のバイト容量ラベルが新しい設定と異なると、`WorkspaceQuotaError` で交換を止めて今の worker を残します（[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)）。
+- **容量を変えたあと**: volume のバイト容量ラベルが新しい設定と異なると、`WorkspaceQuotaError` で交換を止めて今の worker を残します（[既存 workspace の移行](/run-server/self-hosting/single-server#1-기존-workspace-이전)）。
 
 ## 共通 object store 保護 [#공통-object-store-보호]
 

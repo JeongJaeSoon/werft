@@ -9,7 +9,7 @@ outcome: "역할별 연결 예산과 timeout을 확인한다"
 
 ## 계약
 
-PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [느린 DB 찾기](/run-server/self-hosting/diagnose-database)을 따른다.
+PostgreSQL 16을 사용한다. 연결 포화·느린 문장·잠금 조사는 [느린 DB 찾기](/run-server/self-hosting/recover#slow-database)을 따른다.
 
 ## 앱이 DB에 붙는 role
 
@@ -77,7 +77,7 @@ log_error_verbosity = 'terse'
 log_line_prefix = '%m [%p] %u@%d '
 ```
 
-`write`는 행을 쓰는 문장이다. 읽기까지 남기려면 `read`를 더하는데 줄이 크게 는다. `ERROR` 줄의 첫 문장에 입력값을 인용하는 PostgreSQL 오류(예: 형식이 틀린 값)는 위 값으로도 남는다. 그것까지 빼려면 `log_min_messages = 'log'`를 더한다. 대신 `ERROR` 줄이 서버 로그에 남지 않는다. 이미 쓰는 `shared_preload_libraries`가 있으면 쉼표로 더하고, [DB 지연 진단](/run-server/self-hosting/diagnose-database)이 켜라는 `log_min_duration_statement`는 느린 문장의 SQL을 로그에 싣으므로 여기서는 끈다. 다른 확장(`auto_explain` 등)이 남기는 로그는 이 값이 다루지 않는다.
+`write`는 행을 쓰는 문장이다. 읽기까지 남기려면 `read`를 더하는데 줄이 크게 는다. `ERROR` 줄의 첫 문장에 입력값을 인용하는 PostgreSQL 오류(예: 형식이 틀린 값)는 위 값으로도 남는다. 그것까지 빼려면 `log_min_messages = 'log'`를 더한다. 대신 `ERROR` 줄이 서버 로그에 남지 않는다. 이미 쓰는 `shared_preload_libraries`가 있으면 쉼표로 더하고, [DB 지연 진단](/run-server/self-hosting/recover#slow-database)이 켜라는 `log_min_duration_statement`는 느린 문장의 SQL을 로그에 싣으므로 여기서는 끈다. 다른 확장(`auto_explain` 등)이 남기는 로그는 이 값이 다루지 않는다.
 
 ## 역할별 연결 수
 

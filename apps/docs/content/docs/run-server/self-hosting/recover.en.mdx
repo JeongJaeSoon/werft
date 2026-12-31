@@ -1,29 +1,103 @@
 ---
-title: "Recovery"
-description: "Recover stalled sessions with explicit decisions or regain owner access after an SSO outage"
+title: "Recover from problems"
+description: "Bring back stalled sessions, blocked sign-in, a leaked master key, and a slow database"
 pageId: "P18"
 docType: "Task"
 audience: "Incident recovery operators"
-outcome: "Recover stalled sessions or regain owner access after an SSO or sign-in outage"
+outcome: "Bring back stalled sessions, blocked sign-in, a leaked master key, and a slow database"
 ---
 
 ## What you will do [#무엇을-하게-되나]
 
-Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the emergency login or recovery CLI when an IdP or SSO outage locks everyone out.
+Pick the one step that matches the symptom. If you do not know the cause, start with [incident response](/run-server/self-hosting/incident-response).
+
+| Symptom | Go to |
+| --- | --- |
+| A session has stopped or keeps waiting | [1. Recover stalled sessions](#1-멈춘-세션-복구) |
+| Nobody can sign in to the console | [2. Recover sign-in](#2-로그인-복구-sso-장애) |
+| `PLATFORM_SECRET_KEY` leaked or may have leaked | [3. Change the master key](#3-마스터-키-바꾸기) |
+| Screens and the API are slow everywhere | [4. Find what slows the database](#slow-database) |
 
 ## Before you begin [#준비물]
 
-- **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
-- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target owner email if making a link to create a password.
-- **Changing the master key**: The current key you backed up, a maintenance window in which the api and slack can be stopped, and permission to exec into the `maintenance` container (Compose) or the reconciler Pod (Kubernetes).
+| Task | What you need |
+| --- | --- |
+| Recover a session | An API key with the `sessions:recover` scope. `abandon` and `start_fresh` also work with `sessions:write` from someone who may end that session |
+| Recover sign-in | Permission to run commands in the API container, and the email of the owner who gets the password link |
+| Change the master key | The current key you backed up, a maintenance window to stop the api and slack, and permission to run commands in the `maintenance` container (Compose) or the reconciler Pod (Kubernetes) |
+| Find what slows the database | A PostgreSQL operator connection and permission to read the database logs |
 
 ## Steps [#단계]
 
 ### 1. Recover stalled sessions [#1-멈춘-세션-복구]
 
+<Callout type="warn" title="A recovery decision does not undo what was already done outside">
+  First check how far file writes, pushes, and external calls got. A session ended with `close` cannot be brought back.
+</Callout>
+
+1. Find the state and `reason` from the session's details in the table below, and fix the cause.
+2. Check what the stalled turn did outside.
+3. [Send the decision](#recovery-decision) in the table through the API.
+
+#### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
+
+A session that could not start is tried again after 30 seconds and 60 seconds, and stops in `recovery_required` if the third try fails too. The details are only in the server logs. Search by `session_id` for `Launching execution failed` in the scheduler or `Session could not be started` in the api.
+
+| State / `reason` | Cause | What to do |
+| --- | --- | --- |
+| `RESTORE_FAILED` | The storage or egress-proxy could not be reached | Fix the cause, then `retry_restore` |
+| `CHECKPOINT_UNAVAILABLE` | The saved checkpoint is missing, not permitted, or does not match its contents | Fix the cause, then `retry_restore` |
+| `incompatible_checkpoint` | The current runtime or settings do not fit the checkpoint | Put the runtime and settings back, then `retry_restore`; or `start_fresh` or `close` |
+| `runtime_retired` | The image it would continue on was withdrawn ([configuration reference](/run-server/self-hosting/reference/configuration)) | Register a fixed image, then `retry_restore`; or `start_fresh` or `close` |
+| `STARTUP_FAILED` | The repository URL, branch, credentials, or proxy settings are wrong | Fix the cause, then `start_fresh` or `close` |
+| `worker_ownership_lost` / `worker_gone` | The worker disappeared, for example out of memory or with its node | Most go on by themselves. If the session waits for a person's next message, check what was done outside and send a new message |
+
+#### Send a recovery decision [#recovery-decision]
+
+Put the `revision` from the session's details in `expected_revision`. For `abandon` and `confirm_completed`, add `target_turn_id` too.
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
+```
+
+| Decision | What it does |
+| --- | --- |
+| `retry_restore` | Starts again from the same checkpoint and handles the input that was waiting |
+| `abandon` | Closes the turn with an unknown outcome as cancelled and leaves the session stopped |
+| `confirm_completed` | Closes the turn with an unknown outcome as completed. It needs a checkpoint that covers the turn, and `evidence_ref` |
+| `start_fresh` | Goes on in a new engine session that does not remember the earlier conversation |
+| `close` | Ends the session for good |
+
+After `abandon` or `confirm_completed`, resume the session if `result.resumable` in the response is `true`. If it is `false`, send `start_fresh` or `close`.
+
+#### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
+
+An `outcome_unknown` turn never runs again by itself. With a checkpoint to trust, the session [goes on from there or waits for a person's next message](/sessions/lifecycle#turn-states), and needs no decision. Only when the session stopped in `recovery_required`, send one of `abandon`, `confirm_completed`, `start_fresh`, and `close`. On `409 RECOVERY_REQUIRED`, the earlier worker is still being cleaned up, so send it again a little later.
+
+#### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
+
+When Kubernetes has no node for the worker, the session does not fail. It waits with `wait_reason: waiting_for_capacity` and starts by itself once there is room. See which resource is short in `fields.unschedulable_reason` of the scheduler log `Execution waiting for capacity; no node has room`, then [add nodes](/run-server/self-hosting/capacity). If the same session keeps waiting although resources are free, check the zone and binding state of its PVC.
+
+#### Close a session without an API key [#api-key-없이-세션-내리기]
+
+When a session has to go because its idle worker holds room, find the session id, then have a workspace owner sign in and end it. No command on the server ends a session.
+
+```bash
+docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
+kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+- **A session in the console's session list**: press **Owner stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot continue the session.
+- **A session the list does not show**: [revoke its execution grant](/run-server/self-hosting/incident-response#2-실행-권한-회수) by its session id.
+- **A `recovery_required` session**: send the decision `close`.
+
 #### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "State repair: log without fixing" in the console's session rules. With "State repair: log without fixing" off, the second command changes the database: run it only after reviewing the first command's results.
+Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log without fixing** is on in the console's session rules.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -34,85 +108,11 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-Check recent results in `/tmp/reconciler-status.json` and `Reconciler pass completed` / `Reconciler pass failed` logs. The reconciler has no Docker socket; it writes epoch fences and `desired_state = terminated` in the DB, while the scheduler removes containers.
-
-#### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
-
-If a worker exits before reporting ready or requesting input, the scheduler retries after 30s and 60s, then stops the session in `recovery_required` on the 3rd failure (`RESTORE_FAILED` or `STARTUP_FAILED`, events `checkpoint_restore_failed` / `startup_failed`).
-
-The console, the API and Slack say only which kind of failure kept the work from starting, in a fixed sentence. What Docker, Kubernetes or the worker said is in the server log alone. Find it by `session_id`: for a launch that failed, the scheduler's `Launching execution failed` and `Launch failed as many times as the limit allows` (`launch_attempts` is the attempt number); for the rest, the api's `Session could not be started` (`attempt_id`).
-
-| State / `reason` | Cause | Action |
-| --- | --- | --- |
-| `RESTORE_FAILED` (3 failures after transient outage) | Storage or egress-proxy outage exceeded the startup budget (3600s, 1s–30s backoff) | Fix external cause, then send `retry_restore` |
-| `incompatible_checkpoint` | Current runtime/config cannot restore the checkpoint (stops after 1 failure) | Restore compatible runtime and `retry_restore`, or choose `start_fresh` / `close` |
-| `runtime_retired` | The only compatible worker image was retired ([Configuration reference](/run-server/self-hosting/reference/configuration)) | Register a patched image and `retry_restore`, or choose `start_fresh` / `close` |
-| `STARTUP_FAILED` | Repository URL/branch/credentials or proxy configuration error | Fix root cause, then send `start_fresh` or `close` |
-| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | A turn with no trace of reaching outside runs again by itself after 30 s, then 60 s, up to 3 runs in all (session `queued`). With a trace, or once the third run is cut off too, the session returns to `idle` and goes on from its last checkpoint. When what it did outside, such as a push, could not be confirmed, it waits for a person's next message (`continues_from_save.waits`). Verify external effects, then resume or send a new message |
-
-Non-transient 404/`NoSuchKey`, 401/403, or checksum mismatches map to `CHECKPOINT_UNAVAILABLE` and log `worker.checkpoint.restore_refused`. After fixing the cause, `retry_restore` resets the failure count to 0 and re-signals queued input. The same goes for a session that stopped because its resume from a pause failed. A session that neither failed restores nor a failed resume stopped returns `409 REQUEST_STALE`.
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
-```
-
-Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to the lease length (`30` seconds normally, `75` seconds just after the api stopped with notice) for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
-
-#### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
-
-When Kubernetes cannot schedule a worker Pod (`PodScheduled=False`, `Unschedulable`), the session does not fail; it waits with `wait_reason: waiting_for_capacity` and increments `werft_sessions_waiting_for_capacity`. Inspect `fields.unschedulable_reason` in scheduler log `Execution waiting for capacity; no node has room`.
-
-A waiting launch holds its execution slot for up to 15 minutes before deleting the Pod and returning the slot (`wait_reason: waiting_after_slot_return`, preserving PVC and checkpoints). For the next 15 minutes it does not evict idle workers from other sessions, retrying every 30 minutes if still unschedulable. Alert when `werft_sessions_waiting_for_capacity` stays above 0 for over 15 minutes ([Collect metrics](/run-server/self-hosting/collect-metrics)), and check PVC zone binding and node capacity if the same session repeats.
-
-#### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
-
-An interrupt settles as `interrupted` only with both an engine terminal response (5s grace) and a committed checkpoint (30000ms capture budget). Missing either leaves the turn `outcome_unknown` (`interrupt_checkpoint_unavailable` or `interrupt_unanswered`). With a checkpoint it can trust, the session [goes on from there, or waits for a person's next message when what the turn did outside could not be confirmed](/sessions/lifecycle#turn-states) (`continues_from_save` in the session detail), and needs none of the decisions below. Any other session stops in `recovery_required`.
-
-1. Wait until the scheduler confirms the previous worker is gone (`abandon` and `confirm_completed` return `409 RECOVERY_REQUIRED` before that; `close` is accepted immediately).
-2. Inspect any file writes, pushes, or external tool calls made by that turn (they are not rolled back).
-3. Submit a decision to `recovery-decisions`.
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"abandon","expected_revision":<revision>,"reason":"interrupt had no confirmed effect","target_turn_id":"<turn_id>"}'
-```
-
-| Decision | Effect |
-| --- | --- |
-| `abandon` | Closes the turn as `cancelled` and moves the session to `stopped` |
-| `confirm_completed` | Accepted only if a committed checkpoint covers that turn (`evidence_ref` required) |
-| `start_fresh` | Continues with a new engine session without prior context (for `CONTEXT_GAP` or failed first turn) |
-| `close` | Permanently closes the session (irreversible) |
-
-After `abandon` or `confirm_completed`, resume if `result.resumable` is `true`, or choose `start_fresh` / `close` if `false` (`CONTEXT_GAP`). If a stopped workspace volume is mid-reclamation, resume returns `503 BACKEND_UNAVAILABLE` (retryable); retry after reclamation finishes ([Storage and limits](/run-server/self-hosting/reference/storage)).
-
-#### Close a session without an API key [#api-key-없이-세션-내리기]
-
-When you must bring a session down without an API key (for example, an idle worker holding node capacity), find the session ID via the `werft.session-id` label, and have a workspace owner bring it down from their sign-in. No command on the server does it.
-
-```bash
-docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
-kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
-```
-
-- **An open session in the console's session list**: press **Owner stop** at the end of its row and enter a reason. A running turn ends as failed, and the requester cannot resume the session.
-- **A session the list does not show** (outside your share scope, or in a private channel): [revoke its execution grant](/run-server/self-hosting/incident-response#2-실행-권한-회수) by its session id.
-- **A `recovery_required` session**: use the `close` recovery decision above.
-
-If no owner can sign in, start with the sign-in recovery in step 2 below.
-
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the [primary owner](/members#primary-owner) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
+If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Settings > Organization > Login**. Only when that is not possible, use the commands below in the API container.
 
-1. Inspect the current sign-in state (`password_login`, `emergency_login`, `providers`). In `emergency_login`, `email` is who signs in with a password while password sign-in is closed, and `ready` is whether they can right now.
+1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether they can come in now.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -124,7 +124,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
-2. Disable broken providers or re-open password sign-in (run via `kubectl exec` on Kubernetes). Disabling the last enabled provider automatically opens password sign-in in the same transaction (`password_login_opened: true`); if another provider remains enabled, run `enable-password` as well.
+2. Turn off the broken provider or open password sign-in. Run only the line that fits. Turning off every provider also opens password sign-in. On Kubernetes, run it through `kubectl exec` as above.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
@@ -132,19 +132,21 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. Give an active owner (whose oldest active membership is owner) a link to create a password. Use it when no owner knows a password, and when an owner who signs in only with [a service that does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), such as Google, needs a password to confirm it is them.
+3. If no owner knows a password, give an active owner a link to create one. Use it too for an owner who signs in only with [a service that does not confirm signing in again](/run-server/self-hosting/reference/sso-providers#reauth), such as Google.
 
-**Before you make the link, check some other way that the person asking is that owner.** Calling a number you already have is one example. Anyone who has the link can set that owner's password. Send it to that owner only, and keep it out of logs and tickets.
+<Callout type="warn" title="Anyone who has the link can set that owner's password">
+  Before you make it, check some other way, such as calling a number you already have, that the person asking is that owner. Send the link to that owner only, and keep it out of logs and tickets.
+</Callout>
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-The `link` in the output is the address to open. It works once, for 60 minutes, and a new link for the same owner replaces it. If `link` starts with `/password`, the api has no `CONSOLE_ORIGIN`, so put the console's address in front of it.
+The `link` in the output works once, for 60 minutes. A new link for the same owner replaces it. If `link` starts with `/password`, put the console's address in front of it.
 
-While password sign-in is closed, passwords are created only with this command. The primary owner uses theirs for the emergency login. Another owner uses theirs only to confirm it is them and cannot sign in with it. For another owner whose [login is blocked](/members#slack-deactivated), the command makes no link and exits 4. Another owner has to lift the block on the Members screen first.
+While password sign-in is closed, only the primary owner signs in with that password. Other owners use theirs only to confirm it is them.
 
-4. That owner opens the link and creates a password of at least 12 characters. This logs them out on every device and takes them to the login screen. Who the primary owner is does not change. If the console cannot be opened, call the API with the `token` in the output.
+4. That owner opens the link and creates a new password of 12 characters or more. This signs them out on every device. If the console cannot be opened, call the API with the `token` from the output.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -154,11 +156,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another owner with the command below. To close password sign-in again, follow [SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+5. The primary owner signs in, fixes the provider settings, and turns the provider on again once a test sign-in passes. To close password sign-in again, follow [SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
 #### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
-If the [primary owner](/members#primary-owner) has left or cannot sign in, the operator names another active workspace owner as primary owner. The previous one stays a workspace owner, unless [their login is blocked because their Slack account was deactivated](/members#slack-deactivated): then they are disabled about a minute later, as long as another owner can sign in. If the person is not an owner yet, make them one first. This is not `bootstrap-owner`, which creates the first owner when no active owner exists.
+If the primary owner has left or cannot sign in, name another active workspace owner as the primary owner. The previous one stays a workspace owner, so disable them on the Members screen if they have left.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -169,18 +171,19 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active owner has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. When password sign-in is closed and the person has no password, the command also prints a link to create one. Creating a password with it, as in step 4 above, moves the emergency login to them; until then the previous person can still sign in with a password. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
+`set` means the person was named, and `unchanged` means they already were. Exit code `3` means no active owner has that address and nothing changed. If a password link is printed too, that person creates a password as in step 4. **Until then, the previous person can still come in with the emergency login.** The change is in the audit records.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
-Change `PLATFORM_SECRET_KEY` when it leaked or may have leaked. `master-key-rewrap.ts` seals again under the new key what the old key sealed in the database: stored integration secrets (`secret_values`), the installation CA's private keys (`egress_cas`), and turns waiting in the conversation queue (`conversation_turn_queue`). The key version does not change.
+Seal the values in the database again under the new key (integration secrets, the installation CA's private keys, and conversations waiting their turn), then change the installation's key.
 
-Changing the key also starts these over. Console sessions already signed in do not depend on the key and stay.
+<Callout type="warn" title="Out of order, you lose stored secrets">
+  If the api or slack is running while you reseal, what it writes meanwhile is lost. If you change the installation's key when the exit code is not 0, the values not resealed cannot be read.
+</Callout>
 
-- An SSO sign-in or a Slack or GitHub account link in progress has to start again.
-- The sign-in failure windows start again.
+Changing the key does not end console sessions that are already signed in. An SSO sign-in or a Slack or GitHub account link in progress starts over.
 
-1. **Confirm the api and slack are stopped.** An api or slack holding the old key that writes while the command runs loses what it wrote. Take a backup first (`scripts/test-ops.sh backup`), stop the api and slack, and check neither is running.
+1. Take a backup (`scripts/test-ops.sh backup`), stop the api and slack, and check that neither is running.
 
 ```bash
 docker stop '<api-container>' '<slack-container>'
@@ -193,9 +196,9 @@ kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
 kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
 ```
 
-On an installation with `slack.enabled: false`, leave slack out and stop the api alone. The api's HorizontalPodAutoscaler does not scale a Deployment at 0 replicas back up.
+On an installation with `slack.enabled: false`, leave slack out and stop the api alone.
 
-2. Put the old key and the new key each in a file of its own (64 hex characters, one trailing newline allowed). Keys are never taken as command-line arguments. The old key is the current key you backed up.
+2. Make the new key, and put the old key and the new key each in a file of its own (64 hex characters). The old key is the current key you backed up.
 
 ```bash
 (umask 077; openssl rand -hex 32 > new-master-key)
@@ -220,35 +223,13 @@ kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/c
 kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
 ```
 
-stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `already_new` and `skipped`, `skipped_turn_ids`, and `stopped`. No key, key file path or value is printed. **Keep this line in the incident record.**
-
-- Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
-- At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Fix it in this order:
-  1. Run the same command with the two keys swapped, as in [Roll back](#되돌리기). The rows before go back to the old key, and it stops at the same broken row with exit code 1.
-  2. Every row is now under the old key, so start the api and slack with the old key.
-  3. Fix the broken row in the console or through the API.
-     - For a stored integration secret, enter it again or delete it.
-     - For a CA key, issue a new CA with **Replace now** under **Certificate for inspecting HTTPS** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Replace now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
-     - For a Slack app's secrets, fix them by the kind of app:
-       - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner sign-in session.
-       - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again there, and install it again.
-       - If a platform app's bot token and its signing secret or client secret are broken together, the delete still finishes. It discards the bot token it cannot open along with the other secrets, so the app does not stay in `deleting`. Slack has not revoked that bot token, so revoke it yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps), then create the app again in the console and install it again.
-  4. Stop the api and slack again (check neither is running, as in step 1 of the outer list, "Confirm the api and slack are stopped").
-  5. Run the rewrap again from the start.
-- Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
-- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and, unless it ended as below, runs in order once the api is back.
-- While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
-  - A turn skipped because neither key opens it (`skipped_turn_ids`)
-  - A turn past the time it can be used (column `usable_until`)
-  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 2 minutes, counted again from the last time a runtime was there; an overheard, operator, follow-up or routine turn waits 30 seconds.
-  - A turn that was running and ended `lease_expired` when its lease ran out
-- At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
+It prints one line of JSON. It holds no key or value, so keep it in the incident record. If the command was cut off, run it again.
 
 | `master-key-rewrap.ts` exit code | Meaning |
 | --- | --- |
-| 0 | Every row opens under the new key |
-| 1 | Stopped at a row that does not open, or an unexpected error (database connection, etc.) |
-| 2 | Usage error, a key file that cannot be read or holds no valid key, the same key twice, or missing `DATABASE_URL` |
+| 0 | Every value opens with the new key. Go to the next step |
+| 1 | It stopped at a value that does not open, or hit an error such as the database connection. [Fix it as below](#rewrap-stopped) |
+| 2 | An argument or key file is wrong, both keys are the same, or `DATABASE_URL` is missing |
 
 4. Only after exit code 0, change the installation's `PLATFORM_SECRET_KEY` to the new key and start the api and slack again. On Compose, edit the env file (or the file `PLATFORM_SECRET_KEY_FILE` names) and run `scripts/test-ops.sh start`. On Kubernetes, change `PLATFORM_SECRET_KEY` in the Secret `werft` (at its source if you use External Secrets), then scale back to the counts noted in step 1.
 
@@ -257,13 +238,69 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. In the console, check the integrations (Slack app, GitHub App, model connections) still work. The other queue turns open under the new key and get their answers in order. The turns listed in step 3 that ended without running are not answered; send them again. Then delete the old and new key files. Keep the new key apart, with the database backup.
+5. In the console, check that the Slack app, GitHub App, and model connections still work. Messages that waited more than 2 minutes while the api was stopped end without running, so send them again.
+6. Delete the old and new key files. Keep the new key apart from the database backup.
+
+#### When it stopped with exit code 1 [#rewrap-stopped]
+
+`stopped` names the table and row id. Values before it are sealed under the new key and values after it under the old one. If `stopped.reason` is `does_not_open_with_new_key`, the api or slack was usually still running, so stop them and run it again. Otherwise fix it in this order.
+
+1. Run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. When it stops at the same row with exit code 1 again, every value is back under the old key.
+2. Start the api and slack with the old key, and fix the broken value as in the table below.
+3. Stop the api and slack again, and run the reseal from the start.
+
+| Broken value | How to fix it |
+| --- | --- |
+| Integration secret | Enter it again in the console, or delete it |
+| Installation CA key | Press **Replace now** under **Certificate for inspecting HTTPS** in [allowed addresses](/agents/network-access). If the broken row is `next`, press it once more |
+| Secret of a Slack app you made yourself | Call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner's sign-in session |
+| Bot token of a Slack app Werft made | Install the app again from the agent's Slack screen |
+| Signing secret or client secret of a Slack app Werft made | Delete the app in the console, create it again, and install it. If the bot token is broken too, revoke that token yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps) |
+
+### 4. Find what slows the database [#slow-database]
+
+Check in order whether connections are full, whether statements are slow, and whether they wait for locks.
+
+1. Compare connections per role with the [connection budget](/run-server/self-hosting/reference/database). On Compose, connect to the database with `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>`.
+
+```sql
+SELECT application_name, state, count(*)
+  FROM pg_stat_activity
+ WHERE application_name LIKE 'werft:%'
+ GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+2. Search the database log for slow statements (`duration:`) and statements that waited more than 1 second for a lock (`still waiting`). On RDS, search the `postgresql` log in CloudWatch Logs for the same words.
+
+```bash
+DB_CONTAINER='<this-installation-postgres-container-id>'
+docker logs "$DB_CONTAINER" 2>&1 | grep -E 'duration:|still waiting'
+```
+
+3. See the total time per statement. Run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once first. It needs the privilege to create extensions (`rds_superuser` on RDS).
+
+```sql
+SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       round(total_exec_time::numeric) AS total_ms, left(query, 120)
+  FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+```
+
+4. Check that no `BEGIN` transaction left open in an operator client is holding a lock.
+
+The Compose database starts with these settings on. Put them in a database you run yourself.
+
+| Parameter | Value |
+| --- | --- |
+| `log_min_duration_statement` | `500` (ms). On Compose, change it with `POSTGRES_LOG_MIN_DURATION_STATEMENT`; `-1` turns it off |
+| `log_lock_waits` | `on` |
+| `shared_preload_libraries` | Add `pg_stat_statements` to the existing value. It takes effect after the database restarts |
 
 ## Verify [#확인]
 
-- **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
-- **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_login.ready`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
-- **Changing the master key**: In the JSON line from `master-key-rewrap.ts`, check `done` is `true`, `stopped` is `null`, and `tables` has all three tables: `egress_cas`, `secret_values` and `conversation_turn_queue`. If `skipped` for `conversation_turn_queue` is not 0, the turns in `skipped_turn_ids` could not be opened before the change either; put them in the incident record too.
+- **Session recovery**: after resuming, check that a new turn carries on the earlier conversation.
+- **Sign-in recovery**: in `login-recovery.ts status`, check `password_login`, `emergency_login.ready`, and `enabled` for each provider. What the commands changed is in the database's `receipts` table as `operator_cli`.
+- **Master key**: check that `done` is `true` and `stopped` is `null` in the output. The turns in `skipped_turn_ids` could not be opened before either; keep them in the incident record too.
+- **Slow database**: after your fix, check that connections are within the budget and that `duration:` and `still waiting` appear less.
 
 | `login-recovery.ts` exit code | Meaning |
 | --- | --- |
@@ -277,19 +314,21 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 | Symptom | Cause and action |
 | --- | --- |
-| `incompatible_checkpoint` retry fails again | Retried without restoring compatible runtime/config. Restore runtime then `retry_restore`, or use `start_fresh` |
-| `reset-password` exits 3 | No active owner (by oldest active membership) matches that email. Check **Members** |
-| `reset-password` exits 4 | That owner's login is blocked. Have another owner lift the block on the **Members** screen, then run the command again |
-| Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
-| Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient owner status changed. Use `login-recovery.ts reset-password` |
-| Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |
+| `incompatible_checkpoint` fails again | It was retried without putting the runtime and settings back. Put them back and send `retry_restore`, or send `start_fresh` |
+| A recovery decision returns `409 REQUEST_STALE` | The session is already in another state. Read its details again |
+| `reset-password` exits 3 | No active owner has that email. Check the **Members** screen |
+| `reset-password` exits 4 | That owner's login is blocked. Have another owner lift the block on the **Members** screen, then run it again |
+| Password sign-in does not work after turning off the provider | Another provider is still on. Run `enable-password` |
+| A reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed, or the person who gave or got the link is no longer an owner. Make a new one with `login-recovery.ts reset-password` |
+| `429` after repeated sign-in failures | The limit on failures was reached. Try again a little later |
 
 ## Roll back [#되돌리기]
 
-- **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
-- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. An unused link expires after 60 minutes. If you sent it to the wrong person, make a new one for the same owner, which cancels the earlier link.
-- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. Once going back has finished, you may start them with the old key. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
+- **Session recovery**: it cannot be undone. Do not send decisions again and again before fixing the cause.
+- **Sign-in recovery**: a provider turned off without changing its settings can be turned on again in the console right away. If you changed them, turn it on after a test sign-in passes. If you sent a link to the wrong person, make a new one for the same owner, which cancels the earlier link.
+- **Master key**: resealed values open only with the new key. Before you start the api and slack with the old key, run the same command with the two key files swapped.
+- **Slow database**: put back the log parameters you changed. Do not delete the `pg_stat_statements` extension or operational data.
 
 ## Next steps [#다음에-읽을-곳]
 
-[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO sign-in](/run-server/self-hosting/sso), [SSO provider values](/run-server/self-hosting/reference/sso-providers).
+[Incident response](/run-server/self-hosting/incident-response), [Backup and restore](/run-server/self-hosting/backup-and-restore), [SSO sign-in](/run-server/self-hosting/sso)

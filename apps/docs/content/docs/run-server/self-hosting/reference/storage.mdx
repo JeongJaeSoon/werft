@@ -88,7 +88,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
   - 추가 저장소를 다시 받지 못했을 때, 앞 worker가 남긴 volume에서 checkpoint를 복원하지 않고 시작한 worker 뒤
   - [데운 자리](/run-server/self-hosting/capacity#데운-자리선택)를 받았을 때와 그 뒤 자기 volume에서 처음 다시 뜰 때
 - **회수 중의 resume**: scheduler는 회수 전에 DB에 claim(`workspace_reclaim_id`)을 잡고, 그동안의 resume과 parked 응답은 `503 BACKEND_UNAVAILABLE`(`retryable: true`)로 거절한다.
-- **용량을 바꾼 뒤**: volume의 바이트 용량 label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 둔다([기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+- **용량을 바꾼 뒤**: volume의 바이트 용량 label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 둔다([기존 workspace 이전](/run-server/self-hosting/single-server#1-기존-workspace-이전)).
 
 ## 공통 object store 보호
 

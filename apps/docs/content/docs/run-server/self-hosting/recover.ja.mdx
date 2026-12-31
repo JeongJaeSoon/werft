@@ -1,29 +1,103 @@
 ---
-title: "障害復旧"
-description: "停止したセッションを復旧するか、SSO・ログイン障害時に管理アクセスを取り戻す"
+title: "問題から復旧する"
+description: "止まったセッション、入れないログイン、漏れたマスターキー、遅い DB を元に戻します"
 pageId: "P18"
 docType: "作業"
 audience: "障害対応運用者"
-outcome: "停止したセッションを復旧するか、SSO・ログイン障害から管理アクセスを取り戻す"
+outcome: "止まったセッション、入れないログイン、漏れたマスターキー、遅い DB を元に戻す"
 ---
 
 ## 作業内容 [#무엇을-하게-되나]
 
-障害対応運用者が、復元失敗・起動失敗・結果不明などで止まったセッションを診断して明示的な復旧決定を適用するか、IdP・SSO 障害で誰もコンソールに入れないときに緊急ログインや復旧 CLI でログインアクセスを取り戻します。
+症状に合う手順を一つだけ選んで進めます。原因が分からなければ、[障害対応](/run-server/self-hosting/incident-response)から見ます。
+
+| 症状 | 見る場所 |
+| --- | --- |
+| セッションが止まった、または待ち続けている | [1. 止まったセッションの復旧](#1-멈춘-세션-복구) |
+| 誰もコンソールにログインできない | [2. ログインの復旧](#2-로그인-복구-sso-장애) |
+| `PLATFORM_SECRET_KEY` が漏れた、または漏れたおそれがある | [3. マスターキーを変える](#3-마스터-키-바꾸기) |
+| 画面と API が全体的に遅い | [4. 遅い DB を調べる](#slow-database) |
 
 ## 準備 [#준비물]
 
-- **セッション復旧**: セッション詳細、worker・scheduler・reconciler のログ、`sessions:recover` スコープの API key（`abandon`・`start_fresh` は `sessions:write` 権限のユーザーも実行可能）、最新 checkpoint と外部ツールの副作用確認。ストレージ復旧後も `outcome_unknown` turn は自動再実行されません。
-- **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象オーナーのメールアドレス（パスワードを作成するリンクの発行時）。
-- **マスターキーの変更**: バックアップしてある現在のキー、api と slack を止められるメンテナンス時間、`maintenance` コンテナ（Compose）または reconciler Pod（Kubernetes）でのコマンド実行権限。
+| 作業 | 必要なもの |
+| --- | --- |
+| セッションの復旧 | `sessions:recover` スコープの API キー。`abandon` と `start_fresh` は、そのセッションを終了できる人の `sessions:write` でもできます |
+| ログインの復旧 | API コンテナでコマンドを実行する権限、パスワードのリンクを受け取るオーナーのメールアドレス |
+| マスターキーの変更 | バックアップしてある今のキー、api と slack を止めるメンテナンス時間、`maintenance` コンテナ（Compose）か reconciler Pod（Kubernetes）でコマンドを実行する権限 |
+| 遅い DB の調査 | PostgreSQL の運用者接続と DB ログを見る権限 |
 
 ## 手順 [#단계]
 
-### 1. 停止したセッションの復旧 [#1-멈춘-세션-복구]
+### 1. 止まったセッションの復旧 [#1-멈춘-세션-복구]
 
-#### reconciler の 1 回診断と実行 [#reconciler-1회-진단과-실행]
+<Callout type="warn" title="復旧の決定は、外ですでに行ったことを元に戻しません">
+  ファイルの書き込み、push、外部の呼び出しがどこまで進んだかを先に確認します。`close` で終えたセッションは元に戻せません。
+</Callout>
 
-reconciler の対象だけを先に見るには、`--dry-run` を付けて直接一度実行します。繰り返しの reconciler も止めるには、コンソールのセッションルールで「状態の修復: 直さず記録だけする」をオンにします。2 つ目のコマンドは「状態の修復: 直さず記録だけする」がオフなら実際に DB を変更するため、最初の結果を確認した後にのみ実行します。
+1. セッション詳細の状態と `reason` を下の表で探し、原因を直します。
+2. 止まったターンが外で行ったことを確認します。
+3. 表にある決定を [API で送ります](#recovery-decision)。
+
+#### checkpoint の復元失敗・起動失敗・lease の喪失 [#checkpoint-복원-실패시작-실패lease-상실]
+
+起動できなかったセッションは 30 秒後と 60 秒後に再試行し、三回目も失敗すると `recovery_required` で止まります。詳しい理由はサーバーのログにだけあります。`session_id` で、scheduler の `Launching execution failed` か api の `Session could not be started` を探します。
+
+| 状態 / `reason` | 原因 | 対処 |
+| --- | --- | --- |
+| `RESTORE_FAILED` | ストレージか egress-proxy に届かなかった | 原因を直して `retry_restore` |
+| `CHECKPOINT_UNAVAILABLE` | 保存した checkpoint がない、権限がない、または内容が合わない | 原因を直して `retry_restore` |
+| `incompatible_checkpoint` | 今の runtime か設定が checkpoint と合わない | runtime と設定を戻して `retry_restore`、または `start_fresh`・`close` |
+| `runtime_retired` | 続きに使うイメージを撤回した（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正したイメージを登録して `retry_restore`、または `start_fresh`・`close` |
+| `STARTUP_FAILED` | リポジトリの URL、branch、資格情報か proxy の設定が違う | 原因を直して `start_fresh` か `close` |
+| `worker_ownership_lost` / `worker_gone` | メモリ不足やノードの消失で worker がなくなった | ほとんどは自動で続きます。セッションが人の次のメッセージを待っていれば、外で行ったことを確認して新しいメッセージを送ります |
+
+#### 復旧の決定を送る [#recovery-decision]
+
+`expected_revision` にはセッション詳細の `revision` を入れます。`abandon` と `confirm_completed` には `target_turn_id` も入れます。
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
+```
+
+| 決定 | すること |
+| --- | --- |
+| `retry_restore` | 同じ checkpoint からやり直し、待っていた入力を処理します |
+| `abandon` | 結果が分からないターンを取り消しとして閉じ、セッションを停止した状態にします |
+| `confirm_completed` | 結果が分からないターンを完了として閉じます。そのターンまで含む checkpoint と `evidence_ref` が必要です |
+| `start_fresh` | 前の会話を覚えていない新しいエンジンのセッションで続けます |
+| `close` | セッションを完全に終えます |
+
+`abandon` か `confirm_completed` の後、応答の `result.resumable` が `true` なら再開し、`false` なら `start_fresh` か `close` を送ります。
+
+#### interrupt の後に結果が分からないターン [#interrupt-뒤-결과를-알-수-없는-turn]
+
+`outcome_unknown` のターンは自動では再実行されません。信頼できる checkpoint があれば、セッションは[そこから続くか、人の次のメッセージを待つ](/sessions/lifecycle#turn-states)ので、決定は要りません。セッションが `recovery_required` で止まったときだけ、`abandon`、`confirm_completed`、`start_fresh`、`close` のどれかを送ります。`409 RECOVERY_REQUIRED` が返ったら、前の worker の片付けが終わっていないので、少し後で送り直します。
+
+#### サーバーの空きを待つセッション [#서버에-빈-곳을-기다리는-세션]
+
+Kubernetes に worker を起動できるノードがなければ、セッションは失敗せず `wait_reason: waiting_for_capacity` で待ち、空きができると自動で始まります。scheduler のログ `Execution waiting for capacity; no node has room` の `fields.unschedulable_reason` で足りないリソースを見て、[ノードを増やします](/run-server/self-hosting/capacity)。リソースが余っているのに同じセッションが待ち続けるなら、PVC の zone とバインドの状態を確認します。
+
+#### API キーなしでセッションを終える [#api-key-없이-세션-내리기]
+
+休んでいる worker が場所を取っていてセッションを終える必要があれば、セッション ID を調べ、ワークスペースオーナーがログインして終えます。サーバーでセッションを終えるコマンドはありません。
+
+```bash
+docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
+kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+- **コンソールのセッション一覧に出るセッション**: 行の末尾の**オーナーによる終了**を押し、理由を書きます。動いていたターンは失敗で終わり、依頼者はそのセッションを続けられません。
+- **一覧に出ないセッション**: セッション ID で[実行権限を取り消します](/run-server/self-hosting/incident-response#2-실행-권한-회수)。
+- **`recovery_required` のセッション**: 決定 `close` を送ります。
+
+#### reconciler の 1 回だけの診断と実行 [#reconciler-1회-진단과-실행]
+
+DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 直さず記録だけする**をオンにしていると直しません。
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -34,85 +108,11 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-直近の結果は `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず DB に epoch fence と `desired_state = terminated` を書くのみで、コンテナ削除は scheduler が行います。
-
-#### checkpoint 復元失敗・起動失敗・lease 喪失 [#checkpoint-복원-실패시작-실패lease-상실]
-
-worker が ready 報告前または入力要求前に終了すると、scheduler は 30 秒・60 秒の backoff 後に再試行し、3 回目の失敗でセッションを `recovery_required` にして止めます（`RESTORE_FAILED` または `STARTUP_FAILED`、イベント `checkpoint_restore_failed`・`startup_failed`）。
-
-コンソール、API、Slack には、開始できなかった原因の種類と決まった文だけが表示されます。Docker や Kubernetes、worker が返した詳しい内容はサーバーログにだけ残ります。`session_id` で探し、起動できなかったものは scheduler の `Launching execution failed`・`Launch failed as many times as the limit allows`（`launch_attempts` が試行番号）、それ以外は api の `Session could not be started`（`attempt_id`）を見ます。
-
-| 状態 / `reason` | 原因 | 対応 |
-| --- | --- | --- |
-| `RESTORE_FAILED`（一時障害後の 3 回失敗） | ストレージ・egress-proxy の一時障害が起動予算（3600 秒、1 秒〜30 秒再試行）を超過 | 外部原因を直してから `retry_restore` |
-| `incompatible_checkpoint` | 現在の runtime・設定が checkpoint と非互換（1 回で停止） | 互換 runtime に戻して `retry_restore`、または `start_fresh`・`close` |
-| `runtime_retired` | 復元可能なイメージが撤回済み（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正イメージを登録して `retry_restore`、または `start_fresh`・`close` |
-| `STARTUP_FAILED` | リポジトリ URL・branch・資格情報または proxy 設定ミス | 原因を直してから `start_fresh` または `close` |
-| `worker_ownership_lost` / `worker_gone` | lease 喪失（exit 75）、OOM・ノード消失などで worker 終了 | 外に届いた痕跡のないターンは 30 秒・60 秒後に最初を含め 3 回まで自動でやり直す（セッション `queued`）。痕跡があるか 3 回目も途切れるとセッションは `idle` に戻り、最後の checkpoint から続ける。push のように外で行ったことを確認できなければ、人の次のメッセージを待つ（`continues_from_save.waits`）。外部効果を確認し続行または新規メッセージ |
-
-一時障害ではない 404/`NoSuchKey`、401・403、checksum 不一致は `CHECKPOINT_UNAVAILABLE` となり `worker.checkpoint.restore_refused` ログを残します。原因解消後に `retry_restore` を送ると失敗回数が 0 に戻り待機入力が再開されます。一時停止からの再開に失敗して止まったセッションも同じです。復元や再開の失敗で止まったセッションでなければ `409 REQUEST_STALE` になります。
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
-```
-
-制御ホスト（`API_IMAGE`）を先に上げてから `WORKER_IMAGE` を入れ替えることで、新 worker フィールドが旧 API に拒否されるのを防ぎます（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。worker の lease が有効な間、scheduler は最大 lease の長さ（通常 `30` 秒、api が予告して止まった直後は `75` 秒）まで満了を待ちます。terminate・close・権限回収・未解決 interrupt の途中で worker が消えた場合、turn は `outcome_unknown` になります。
-
-#### サーバーの空きを待つセッション [#서버에-빈-곳을-기다리는-세션]
-
-Kubernetes が worker Pod を配置できるノードを見つけられない場合（`PodScheduled=False`、`Unschedulable`）、セッションは失敗せず `wait_reason: waiting_for_capacity` で待機し `werft_sessions_waiting_for_capacity` が増加します。scheduler ログ `Execution waiting for capacity; no node has room` の `fields.unschedulable_reason` で不足リソースを確認します。
-
-待機中の launch は最大 15 分間実行スロットを保持し、配置できなければ Pod を削除してスロットを返却します（`wait_reason: waiting_after_slot_return`、PVC・checkpoint は保持）。その後 15 分間は他セッションの idle worker を落とさないため、配置不可が続くと 30 分周期で再試行します。`werft_sessions_waiting_for_capacity` が 15 分超 0 より大きい場合にアラートを鳴らし（[指標収集](/run-server/self-hosting/collect-metrics)）、同じセッションで繰り返す場合は PVC の zone・バインド状態とノード余力を確認します。
-
-#### interrupt 後に結果を確定できない turn [#interrupt-뒤-결과를-알-수-없는-turn]
-
-interrupt が `interrupted` として完了するには、engine 終了応答（5 秒 grace）と checkpoint コミット（キャプチャ予算 30000ms）の両方が必要です。いずれかが欠けると turn は `outcome_unknown`（`interrupt_checkpoint_unavailable` または `interrupt_unanswered`）となります。信頼できる checkpoint があれば、セッションは[そこから続けるか、外で行ったことを確認できず人の次のメッセージを待ちます](/sessions/lifecycle#turn-states)（セッション詳細の `continues_from_save`）。このときは下の判断は要りません。それ以外は `recovery_required` で止まります。
-
-1. scheduler が前 worker の不在を確認するまで待ちます（確認前の `abandon`・`confirm_completed` は `409 RECOVERY_REQUIRED`、`close` は即時受理）。
-2. その turn が行ったファイル書き込み・push・外部呼び出しを確認します（巻き戻されません）。
-3. `recovery-decisions` で決定を送ります。
-
-```sh
-# KEY: an API key with the sessions:recover scope
-curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
-  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
-  -H 'Content-Type: application/json' \
-  -d '{"decision":"abandon","expected_revision":<revision>,"reason":"interrupt had no confirmed effect","target_turn_id":"<turn_id>"}'
-```
-
-| 決定 | 動作 |
-| --- | --- |
-| `abandon` | turn を `cancelled` として閉じセッションを `stopped` に遷移 |
-| `confirm_completed` | 該当 turn まで含むコミット済み checkpoint がある場合のみ受理（`evidence_ref` 必須） |
-| `start_fresh` | 以前の文脈を引き継がず新 engine セッションで継続（`CONTEXT_GAP` または初回 turn 中断時） |
-| `close` | セッションを恒久終了（元に戻せない） |
-
-`abandon`・`confirm_completed` の後、応答の `result.resumable` が `true` なら resume し、`false`（`CONTEXT_GAP`）なら `start_fresh` か `close` を選びます。stopped セッションの workspace volume が回収 claim 中の場合は resume が `503 BACKEND_UNAVAILABLE`（retryable）を返すため回収後に再試行します（[ストレージと上限](/run-server/self-hosting/reference/storage)）。
-
-#### API key なしでセッションを閉じる [#api-key-없이-세션-내리기]
-
-idle worker がノード枠を占有しているなど API key なしでセッションを落とす必要がある場合、`werft.session-id` label からセッション ID を確認し、ワークスペースオーナーがログインして落とします。サーバーでセッションを落とすコマンドはありません。
-
-```bash
-docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
-kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
-```
-
-- **コンソールのセッション一覧に表示される開いたセッション**: 行の末尾の **オーナーによる終了** を押して理由を入力します。動いていた turn は失敗で終わり、依頼者はそのセッションを再開できません。
-- **一覧に表示されないセッション**（共有範囲外、または非公開チャンネルのセッション）: セッション ID で [実行権限を取り消します](/run-server/self-hosting/incident-response#2-실행-권한-회수)。
-- **`recovery_required` のセッション**: 上の復旧決定 `close` を使います。
-
-オーナーがログインできない場合は、下の手順 2 のログイン復旧から行います。
-
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
+[プライマリーオーナー](/members#primary-owner)がパスワードを知っていれば、コンソールの `/login` の**緊急ログイン**で入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーをオフにするか直します。それができないときだけ、API コンテナで下のコマンドを使います。
 
-1. 現在のログイン状態（`password_login`、`emergency_login`、`providers`）を確認します。`emergency_login` の `email` はパスワードログインを閉じている間にパスワードで入る人、`ready` はその人が今入れるかどうかです。
+1. 今の状態を見ます。`emergency_login` の `email` は緊急ログインができる人で、`ready` は今入れるかどうかです。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -124,7 +124,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/cli/login-recovery.ts status
 ```
 
-2. 問題のあるプロバイダーをオフにするかパスワードログインを開きます（Kubernetes でも同様に `kubectl exec` で実行）。有効なプロバイダーをすべてオフにすると同一トランザクションでパスワードログインも自動で開きます（`password_login_opened: true`）。他プロバイダーが有効なままなら `enable-password` も実行します。
+2. 壊れたプロバイダーをオフにするか、パスワードログインを開きます。下の合う行を一つだけ実行します。有効なプロバイダーをすべてオフにすると、パスワードログインも一緒に開きます。Kubernetes では上のように `kubectl exec` で実行します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
@@ -132,19 +132,21 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. 有効なオーナー（最古の有効メンバーシップがオーナーのアカウント）に、パスワードを作成するリンクを渡します。パスワードを知るオーナーがいないときと、Google のように[再ログインを確認しないサービス](/run-server/self-hosting/reference/sso-providers#reauth)だけでログインするオーナーが、本人確認に使うパスワードを作成するときに使います。
+3. パスワードを知るオーナーがいなければ、有効なオーナーにパスワードを作るリンクを渡します。Google のように[再ログインを確認しないサービス](/run-server/self-hosting/reference/sso-providers#reauth)だけでログインするオーナーのパスワードも、こうして作ります。
 
-**リンクを作る前に、依頼した人が本当にそのオーナーかを別の方法で確認します。** 以前から知っている番号に電話するのが一例です。リンクを持つ人は、誰でもそのオーナーのパスワードを設定できます。リンクはそのオーナーだけに送り、ログやチケットに残しません。
+<Callout type="warn" title="リンクを持つ人は、誰でもそのオーナーのパスワードを決められます">
+  作る前に、依頼した人が本当にそのオーナーかを、以前から知っている番号に電話するなど別の方法で確認します。リンクはそのオーナーだけに送り、ログやチケットに残しません。
+</Callout>
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-出力の `link` が開くアドレスです。60 分間、1 回だけ使えます。同じオーナーに新しく作ると、前のリンクは使えなくなります。`link` が `/password` で始まるときは api に `CONSOLE_ORIGIN` がないので、前にコンソールのアドレスを付けます。
+出力の `link` は 60 分間、一度だけ使えます。同じオーナーに新しく作ると、前のリンクは使えません。`link` が `/password` で始まるときは、前にコンソールのアドレスを付けます。
 
-パスワードログインを閉じている間、パスワードはこのコマンドでのみ作成します。プライマリーオーナーは、そのパスワードで緊急ログインをします。ほかのオーナーは、そのパスワードを本人確認にだけ使い、ログインには使えません。[ログインが止まっている](/members#slack-deactivated)ほかのオーナーにはリンクを作らず、終了コード 4 で終わります。先に別のオーナーがメンバー画面で停止を解除します。
+パスワードログインを閉じている間は、プライマリーオーナーだけがそのパスワードでログインします。ほかのオーナーは本人確認にだけ使います。
 
-4. そのオーナーがリンクを開き、12 文字以上の新しいパスワードを作成します。作成すると、すべての端末からログアウトされ、ログイン画面に移ります。誰がプライマリーオーナーかは変わりません。コンソールを開けない場合は、出力の `token` で API を呼びます。
+4. そのオーナーがリンクを開き、12 文字以上の新しいパスワードを作ります。作ると、すべてのデバイスからログアウトされます。コンソールを開けなければ、出力の `token` で API を呼びます。
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -154,11 +156,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。プロバイダーの修正と再有効化は プライマリーオーナー だけができます。プライマリーオーナー がログインできない場合は、下のコマンドで別のオーナーを指定します。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
+5. プライマリーオーナーがログインしてプロバイダーの設定を直し、テストログインに合格したら再びオンにします。パスワードログインを再び閉じるには、[SSO ログイン](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)に従います。
 
 #### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
-[プライマリーオーナー](/members#primary-owner) が退職した場合やログインできない場合は、運用者が有効な別のワークスペースオーナーを プライマリーオーナー に指定します。前の人はワークスペースオーナーのままです。ただし、前の人が [Slack アカウントの無効化でログインが止まっている人](/members#slack-deactivated)で、ログインできる別のオーナーがいれば、約 1 分後に無効になります。対象がまだオーナーでなければ、先にオーナーにします。これは、有効なオーナーがいないときに最初のオーナーを作る `bootstrap-owner` とは別のコマンドです。
+プライマリーオーナーが退職したかログインできなければ、有効な別のワークスペースオーナーをプライマリーオーナーに指定します。前の人はワークスペースオーナーのまま残るので、離れた人ならメンバー画面で無効にします。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -169,18 +171,19 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-出力は `set`、すでにその人なら `unchanged` です。そのアドレスの有効なオーナーがいない場合（存在しないアドレス、メンバー、無効）は何も変えず、終了コード `3` で終わります。パスワードログインが閉じていて、その人にパスワードがなければ、パスワードを作成するリンクも出力します。上の 4 のようにそのリンクでパスワードを作成すると緊急ログインが移り、それまでは前の人がパスワードで入れます。監査記録に `set_primary_owner`（`via: operator_cli`）の receipt が残り、コンテナログに `primary_owner_set` の行が一つ残ります。
+`set` なら指定され、`unchanged` ならすでにその人です。終了コード `3` なら、そのアドレスの有効なオーナーがいないため何も変わっていません。パスワードのリンクも一緒に出たら、その人が上の 4 番のようにパスワードを作ります。**それまでは、前の人が緊急ログインで入れます。** 指定は監査記録に残ります。
 
 ### 3. マスターキーを変える [#3-마스터-키-바꾸기]
 
-`PLATFORM_SECRET_KEY` が漏れた、または漏れたおそれがあるときは新しいキーに変えます。`master-key-rewrap.ts` は、古いキーで封じた DB の値を新しいキーで封じ直します。対象は保存した連携シークレット（`secret_values`）、設置 CA の秘密鍵（`egress_cas`）、会話キューに並んだ turn（`conversation_turn_queue`）です。キーの版番号は変わりません。
+古いキーで封じた DB の値（連携のシークレット、設置 CA の秘密鍵、順番を待つ会話）を新しいキーで封じ直してから、設置のキーを変えます。
 
-キーを変えると次もやり直しになります。すでにログインしているコンソールのセッションはキーに関係なく、そのまま残ります。
+<Callout type="warn" title="順序を守らないと、保存したシークレットを失います">
+  api か slack が動いたまま封じ直すと、その間に書いた値を失います。終了コードが 0 でないときに設置のキーを変えると、封じ直せなかった値を読めません。
+</Callout>
 
-- 進行中の SSO ログインと Slack・GitHub のアカウント連携は最初からやり直しです。
-- ログイン失敗回数の窓が新しく始まります。
+キーを変えても、すでにログインしているコンソールのセッションは切れません。進行中の SSO ログインと Slack・GitHub のアカウント連携は最初からやり直します。
 
-1. **api と slack が止まっていることを確認します。** コマンドの実行中に古いキーを持つ api や slack が値を書くと、その値は失われます。先にバックアップを取り（`scripts/test-ops.sh backup`）、api と slack を止めて、どちらも動いていないことを確かめます。
+1. バックアップを取り（`scripts/test-ops.sh backup`）、api と slack を止めて、どちらも動いていないことを確認します。
 
 ```bash
 docker stop '<api-container>' '<slack-container>'
@@ -193,9 +196,9 @@ kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
 kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
 ```
 
-`slack.enabled: false` の設置では slack を除き、api だけを止めます。api の HorizontalPodAutoscaler は replica が 0 の Deployment を増やし直しません。
+`slack.enabled: false` の設置では slack を除き、api だけを止めます。
 
-2. 古いキーと新しいキーをそれぞれ 1 つのファイル（64 文字の hex、末尾の改行 1 つまで可）に用意します。キーをコマンドライン引数で受け取ることはありません。古いキーはバックアップしてある現在のキーです。
+2. 新しいキーを作り、古いキーと新しいキーをそれぞれ一つのファイル（64 文字の hex）に用意します。古いキーは、バックアップしてある今のキーです。
 
 ```bash
 (umask 077; openssl rand -hex 32 > new-master-key)
@@ -220,35 +223,13 @@ kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/c
 kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
 ```
 
-stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの `rewrapped`（封じ直した数）・`already_new`（すでに新しいキー）・`skipped`（飛ばした数）、`skipped_turn_ids`、`stopped` が入ります。キー、キーファイルのパス、値は出しません。**この行をインシデント記録に残します。**
-
-- 行ごとに 1 つのトランザクションで書き、新しいキーですでに開ける行は飛ばします。途中で切れたら同じコマンドをもう一度実行すれば、残りの行から続きます。
-- 保存したシークレットや CA キーのうち、古いキーでも新しいキーでも開けない行があると、その場で止まり終了コード 1 を返します。`stopped` には表名と行 id だけが出ます。それより前の行は新しいキー、後の行は古いキーのままです。そのときは次の順で直します。
-  1. [元に戻す](#되돌리기) のとおり、古いキーと新しいキーを入れ替えて同じコマンドを実行します。前の行が古いキーに戻り、同じ壊れた行で終了コード 1 で止まります。
-  2. これですべての行が古いキーなので、api と slack を古いキーで起動します。
-  3. コンソールか API で壊れた行を直します。
-     - 保存した連携シークレットなら入れ直すか消します。
-     - CA キーなら コンソールの **HTTPS 検査用の証明書** 欄（[許可するアドレス](/agents/network-access)）の **今すぐ入れ替える** で発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。**今すぐ入れ替える** をもう一度押すと、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
-     - Slack アプリのシークレットなら、アプリの種類で直し方が違います。
-       - 手で作った（`manual`）アプリ: シークレットを入れ直す画面は準備中です。それまでは例外として、オーナーのログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます。
-       - プラットフォームが作ったアプリ: API はシークレットの書き込みを `403 server_managed_secret` で拒みます。ボットトークンが壊れているなら、エージェントの Slack 画面でアプリをもう一度インストールします（インストールがボットトークンを新しく書きます）。署名シークレットやクライアントシークレットが壊れているなら、コンソールでアプリを削除して作り直し、もう一度インストールします。
-       - プラットフォームアプリのボットトークンと、署名シークレットまたはクライアントシークレットが一緒に壊れていても、削除は終わります。削除は開けなかったボットトークンを他のシークレットと一緒に開かないまま捨てるので、アプリが `deleting` に残ることはありません。そのボットトークンは Slack で取り消されていないため、Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消してから、コンソールでアプリを作り直し、もう一度インストールします。
-  4. api と slack をもう一度止めます（外側の一覧の手順 1「api と slack が止まっていることを確認します」のとおり動いていないことを確かめます）。
-  5. 封じ直しを最初から実行します。
-- 封じ直せなかった保存済み連携シークレット（`secret_values`）と設置 CA の秘密鍵は、新しいキーでは読めません。上のようにその行で止まったなら、それより後の行は古いキーのままなので、原因を直してもう一度実行し終了コード 0 になるまで設置のキーは変えません。
-- 会話キューの turn がどちらのキーでも開けないときは飛ばし、数と turn id だけを書きます。キーを変える前から開けなかった turn なので、api もその turn を実行せずに終わらせます。封じ直した turn は新しいキーで開け、下のように終わっていなければ、api を起動し直した後に順に実行されます。
-- キーを変える間に api を止めると、次の turn は実行されずに終わることがあります。そうした turn は送り直します。飛ばした turn 以外は、api を止めた時間が下のそれぞれの期限より長かったかどうかで決まります。
-  - どちらのキーでも開けず飛ばした turn（`skipped_turn_ids`）
-  - 使える期限（カラム `usable_until`）が過ぎた turn
-  - 取る期限が過ぎて `not_taken` で終わった turn。人が送った turn は 2 分(runtime がいれば最後にいた時点から数え直します)、overheard・operator・follow-up・routine の turn は 30 秒待ちます。
-  - 実行中だった turn が lease の終わりで `lease_expired` として終わった場合
-- 最後に、すべての行が新しいキーで開けるかをもう一度確かめます（飛ばしたキューの turn は除く）。開けない行があれば `stopped.reason` は `does_not_open_with_new_key`、終了コードは 1 です。たいていは api か slack が動いていました。
+JSON が 1 行出ます。キーや値は入っていないので、インシデントの記録に残します。途中で切れたら、同じコマンドをもう一度実行します。
 
 | `master-key-rewrap.ts` 終了コード | 意味 |
 | --- | --- |
-| 0 | すべての行が新しいキーで開ける |
-| 1 | 開けない行で停止、または予期しないエラー（DB 接続など） |
-| 2 | 使い方の誤り、キーファイルが読めない・形式が違う、2 つのキーが同じ、または `DATABASE_URL` がない |
+| 0 | すべての値が新しいキーで開きます。次の手順に進みます |
+| 1 | 開けない値で止まったか、DB 接続などのエラーが出ました。[下のように直します](#rewrap-stopped) |
+| 2 | 引数かキーファイルが違う、二つのキーが同じ、または `DATABASE_URL` がありません |
 
 4. 終了コード 0 を確認した後でだけ、設置の `PLATFORM_SECRET_KEY` を新しいキーに変え、api と slack を起動し直します。Compose では env ファイル（または `PLATFORM_SECRET_KEY_FILE` が指すファイル）を直してから `scripts/test-ops.sh start` を実行します。Kubernetes では Secret `werft` の `PLATFORM_SECRET_KEY` を変えて（External Secrets を使う場合は元のストアで）から、手順 1 で控えた数に戻します。
 
@@ -257,13 +238,69 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. コンソールで連携（Slack アプリ、GitHub App、モデル接続）がそのまま使えることを確かめます。残りのキューの turn は新しいキーで開けて順に答えます。手順 3 に書いた、実行されずに終わった turn は答えないので、送り直します。その後、古いキーと新しいキーのファイルを消します。新しいキーは DB バックアップと一緒に別に保管します。
+5. コンソールで、Slack アプリ、GitHub App、モデル接続がそのまま使えることを確認します。api を止めている間に 2 分を超えて待ったメッセージは、実行されずに終わるので送り直します。
+6. 古いキーと新しいキーのファイルを消します。新しいキーは DB のバックアップと分けて保管します。
+
+#### 終了コード 1 で止まったとき [#rewrap-stopped]
+
+`stopped` に表の名前と行の ID が出ます。それより前の値は新しいキー、後の値は古いキーで封じられています。`stopped.reason` が `does_not_open_with_new_key` なら、たいていは api か slack が動いていたので、止めてからもう一度実行します。それ以外は次の順に直します。
+
+1. `--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して、同じコマンドを実行します。同じ行でまた終了コード 1 で止まれば、すべての値が古いキーに戻っています。
+2. api と slack を古いキーで起動し、壊れた値を下の表のとおりに直します。
+3. api と slack をもう一度止め、封じ直しを最初から実行します。
+
+| 壊れた値 | 直し方 |
+| --- | --- |
+| 連携のシークレット | コンソールで入れ直すか削除します |
+| 設置 CA のキー | [許可するアドレス](/agents/network-access)の **HTTPS 検査用の証明書**で**今すぐ入れ替える**を押します。壊れた行が `next` ならもう一度押します |
+| 自分で作った Slack アプリのシークレット | オーナーのログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます |
+| Werft が作った Slack アプリのボットトークン | エージェントの Slack 画面でアプリをもう一度インストールします |
+| Werft が作った Slack アプリの署名シークレットかクライアントシークレット | コンソールでアプリを削除し、作り直してインストールします。ボットトークンも一緒に壊れていれば、そのトークンは Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消します |
+
+### 4. 遅い DB を調べる [#slow-database]
+
+接続がいっぱいか、遅い文があるか、ロックを待っているかを順に見ます。
+
+1. ロール別の接続数を[接続の予算](/run-server/self-hosting/reference/database)と比べます。Compose では `docker exec -it <this-installation-postgres-container-id> psql -U <configured-user> -d <configured-database>` で DB に接続します。
+
+```sql
+SELECT application_name, state, count(*)
+  FROM pg_stat_activity
+ WHERE application_name LIKE 'werft:%'
+ GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+2. DB のログから、遅い文（`duration:`）と、1 秒を超えてロックを待った文（`still waiting`）を探します。RDS では CloudWatch Logs の `postgresql` ログを同じ言葉で探します。
+
+```bash
+DB_CONTAINER='<this-installation-postgres-container-id>'
+docker logs "$DB_CONTAINER" 2>&1 | grep -E 'duration:|still waiting'
+```
+
+3. 文ごとの累積時間を見ます。最初に一度だけ `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` を実行します。拡張を作る権限（RDS では `rds_superuser`）が必要です。
+
+```sql
+SELECT calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       round(total_exec_time::numeric) AS total_ms, left(query, 120)
+  FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+```
+
+4. 運用者のクライアントで開いたままの `BEGIN` トランザクションが、ロックを握っていないか確認します。
+
+Compose の DB は、次の設定を最初からオンにして起動します。自分で運用する DB にはこの値を入れます。
+
+| パラメータ | 値 |
+| --- | --- |
+| `log_min_duration_statement` | `500` (ms)。Compose では `POSTGRES_LOG_MIN_DURATION_STATEMENT` で変え、`-1` ならオフです |
+| `log_lock_waits` | `on` |
+| `shared_preload_libraries` | 今の値に `pg_stat_statements` を加えます。DB を再起動すると適用されます |
 
 ## 確認 [#확인]
 
-- **セッション復旧**: 決定 receipt の状態とセッションの `revision`・`admission_state`・`resumable` を確認し、再開後の新 turn が checkpoint の文脈を引き継いだかを別途確認します。
-- **ログイン復旧**: `login-recovery.ts status` を再実行して `password_login`、`emergency_login.ready`、プロバイダーの `enabled` を確認します。CLI の変更は DB `receipts` テーブル（`operator_cli`）に記録されます。
-- **マスターキーの変更**: `master-key-rewrap.ts` の JSON 行で `done` が `true`、`stopped` が `null` であること、`tables` に `egress_cas`・`secret_values`・`conversation_turn_queue` の 3 つの表がそろっていることを確認します。`conversation_turn_queue` の `skipped` が 0 でなければ、`skipped_turn_ids` の turn はキーを変える前から開けなかったものなので、事故記録に一緒に残します。
+- **セッションの復旧**: 再開した後、新しいターンが前の会話を引き継いだか確認します。
+- **ログインの復旧**: `login-recovery.ts status` で `password_login`、`emergency_login.ready`、プロバイダーの `enabled` を見ます。コマンドで変えたことは、DB の `receipts` テーブルに `operator_cli` として残ります。
+- **マスターキーの変更**: 出力の `done` が `true` で `stopped` が `null` か見ます。`skipped_turn_ids` のターンは前から開けなかったものなので、インシデントの記録に一緒に残します。
+- **遅い DB**: 対処の後、接続数が予算の内側にあり、`duration:` と `still waiting` が減ったか見ます。
 
 | `login-recovery.ts` 終了コード | 意味 |
 | --- | --- |
@@ -277,19 +314,21 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 | 症状 | 原因と対応 |
 | --- | --- |
-| `incompatible_checkpoint` の再試行が再び失敗 | 互換 runtime・設定へ戻さず再試行した。互換 runtime を戻して `retry_restore`、または `start_fresh` |
-| `reset-password` が終了コード 3 | 該当メールの有効なオーナー（最古の有効メンバーシップ基準）がいない。**メンバー**画面で確認 |
-| `reset-password` が終了コード 4 | そのオーナーのログインが止まっている。別のオーナーが**メンバー**画面で停止を解除してから、もう一度実行 |
-| プロバイダーをオフにしてもパスワードログイン不可 | 他のプロバイダーが有効なまま閉じている。`enable-password` を実行 |
-| リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者のオーナー権限が変わり失効。`login-recovery.ts reset-password` を使用 |
-| ログイン連続失敗後に `429` | パスワードログイン失敗レート制限に到達。しばらく待って再試行 |
+| `incompatible_checkpoint` がまた失敗する | runtime と設定を戻さずに再試行しました。戻してから `retry_restore` を送るか、`start_fresh` を送ります |
+| 復旧の決定が `409 REQUEST_STALE` | セッションがすでに別の状態になりました。セッション詳細を読み直します |
+| `reset-password` が終了コード 3 | そのメールアドレスの有効なオーナーがいません。**メンバー**画面で確認します |
+| `reset-password` が終了コード 4 | そのオーナーのログインが止まっています。別のオーナーが**メンバー**画面で解除してから、もう一度実行します |
+| プロバイダーをオフにしてもパスワードでログインできない | 別のプロバイダーがオンのままです。`enable-password` を実行します |
+| リセットのリンクが `409` か `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか、リンクを渡した人か受け取った人のオーナー権限が変わりました。`login-recovery.ts reset-password` で作り直します |
+| ログインの失敗が続いた後に `429` | 失敗回数の制限にかかりました。少し後でやり直します |
 
 ## 元に戻す [#되돌리기]
 
-- **セッション復旧**: 外部ファイル書き込み・push・呼び出しは復旧決定で戻らず、`close` も元に戻せません。原因を直す前に決定を繰り返して上書きしないでください。
-- **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用のリンクは 60 分で自動失効します。誤って送った場合は、同じオーナーに新しく作って前のリンクを無効にします。
-- **マスターキーの変更**: `PLATFORM_SECRET_KEY` を変える前に、api と slack を古いキーで起動し直してはいけません。封じ直した行は新しいキーでしか開けません。元に戻す実行を終えた後は、古いキーで起動してかまいません。古いキーに戻すには、`--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して同じコマンドを実行します。どちらのキーでも開けない行があれば、戻す実行も同じ行で終了コード 1 で止まります。
+- **セッションの復旧**: 元に戻せません。原因を直す前に、決定を繰り返し送らないでください。
+- **ログインの復旧**: 設定を変えずにオフにしたプロバイダーは、コンソールですぐに再びオンにします。設定を変えたなら、テストログインに合格してからオンにします。リンクを誤って送ったら、同じオーナーに新しく作って前のリンクを使えなくします。
+- **マスターキーの変更**: 封じ直した値は新しいキーでしか開きません。古いキーで api と slack を起動する前に、二つのキーファイルを入れ替えて同じコマンドを実行します。
+- **遅い DB**: 変えたログのパラメータを元に戻します。`pg_stat_statements` 拡張と運用データは削除しません。
 
 ## 次に読む [#다음에-읽을-곳]
 
-[ストレージと上限](/run-server/self-hosting/reference/storage)、[アップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、[SSO ログイン設定](/run-server/self-hosting/sso)、[SSO プロバイダー別の値と理由コード](/run-server/self-hosting/reference/sso-providers)。
+[障害対応](/run-server/self-hosting/incident-response)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)、[SSO ログイン](/run-server/self-hosting/sso)

@@ -10,7 +10,7 @@ outcome: "役割ごとの接続数とtimeoutを確認します"
 <a id="계약" />
 ## 契約
 
-PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
+PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/recover#slow-database)を参照してください。
 
 <a id="앱이-db에-붙는-role" />
 ## アプリが接続する role
@@ -80,7 +80,7 @@ log_error_verbosity = 'terse'
 log_line_prefix = '%m [%p] %u@%d '
 ```
 
-`write` は行を書き込む文です。読み取りも残すには `read` を足しますが、行が大きく増えます。`ERROR` 行の最初の文に入力値を引用する PostgreSQL のエラー（形式が誤った値など）は、上の値でも残ります。それも除くには `log_min_messages = 'log'` を足します。その代わり `ERROR` 行はサーバーログに残りません。`shared_preload_libraries` をすでに使っている場合はカンマで足します。[DB 遅延の診断](/run-server/self-hosting/diagnose-database) で有効にする `log_min_duration_statement` は遅い文の SQL をログに載せるため、ここでは無効にします。ほかの拡張（`auto_explain` など）が出すログは、この値の対象外です。
+`write` は行を書き込む文です。読み取りも残すには `read` を足しますが、行が大きく増えます。`ERROR` 行の最初の文に入力値を引用する PostgreSQL のエラー（形式が誤った値など）は、上の値でも残ります。それも除くには `log_min_messages = 'log'` を足します。その代わり `ERROR` 行はサーバーログに残りません。`shared_preload_libraries` をすでに使っている場合はカンマで足します。[DB 遅延の診断](/run-server/self-hosting/recover#slow-database) で有効にする `log_min_duration_statement` は遅い文の SQL をログに載せるため、ここでは無効にします。ほかの拡張（`auto_explain` など）が出すログは、この値の対象外です。
 
 ## 役割ごとの接続数
 
