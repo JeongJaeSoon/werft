@@ -143,6 +143,9 @@ export const GITHUB_REFUSAL_VALUES = [
   // A comment on GitHub asked for the turn, and its writer may not do this:
   // no write access to the repository, no linked account or no such agent.
   "mention_not_permitted",
+  // A comment on GitHub asked for the turn, and `answer_comment` alone
+  // comments in it.
+  "answers_comment_only",
 ] as const;
 export const githubRefusalSchema = z.enum(GITHUB_REFUSAL_VALUES);
 
@@ -161,6 +164,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "not_own_pull_request",
   "agent_deleted",
   "mention_not_permitted",
+  "answers_comment_only",
 ]);
 
 export function githubRefusalStatus(reason: unknown): 403 | 409 {

@@ -202,6 +202,8 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
     "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
   mention_not_permitted:
     "Whoever wrote the comment on GitHub may not have this done: it takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer, and do not try again",
+  answers_comment_only:
+    "A comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it",
 };
 
 export const githubRefusalMessage = (reason: GitHubRefusal): string =>

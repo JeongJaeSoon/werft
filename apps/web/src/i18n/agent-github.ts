@@ -206,6 +206,8 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
   "agentGitHub.refusal.mention_not_permitted":
     "GitHub 댓글을 쓴 사람에게 권한이 없음",
+  "agentGitHub.refusal.answers_comment_only":
+    "GitHub에서 불려 일할 때는 부른 댓글에만 답함",
   "agentGitHub.refusal.session_stopped": "정지된 세션",
   "agentGitHub.refusalNext.ambiguous_app":
     "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
@@ -425,6 +427,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.agent_deleted": "Agent deleted",
   "agentGitHub.refusal.mention_not_permitted":
     "The GitHub commenter does not have permission",
+  "agentGitHub.refusal.answers_comment_only":
+    "Called on GitHub, the agent answers only the comment that called it",
   "agentGitHub.refusal.session_stopped": "Session stopped",
   "agentGitHub.refusalNext.ambiguous_app":
     "Choose the App that handles this repository under {menu.workspaceSettings} > {menu.group.connections} > {menu.github} > Manage repositories",
@@ -643,6 +647,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
   "agentGitHub.refusal.mention_not_permitted":
     "GitHub のコメントを書いた人に権限がありません",
+  "agentGitHub.refusal.answers_comment_only":
+    "GitHub で呼ばれて作業するときは、呼んだコメントにだけ答えます",
   "agentGitHub.refusal.session_stopped": "停止中のセッション",
   "agentGitHub.refusalNext.ambiguous_app":
     "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > リポジトリを管理 で、このリポジトリを担当する App を選んでください",

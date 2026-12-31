@@ -113,6 +113,7 @@ const GITHUB_REFUSAL_BY: Record<
   not_own_pull_request: "platform",
   agent_deleted: "platform",
   mention_not_permitted: "platform",
+  answers_comment_only: "platform",
 };
 
 /** GitHub for a reason that is none of the gate's: it was asked. */
