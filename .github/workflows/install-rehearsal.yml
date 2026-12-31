@@ -136,7 +136,7 @@ jobs:
         name: Build the bundle and its images from the checkout
         env:
           BUNDLE_REGISTRY: rehearsal-registry
-          REGISTRY_IMAGE: public.ecr.aws/docker/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
         run: tests/test-ops-runtime/bundle.sh "$TAG" "$RUNNER_TEMP/bundle"
       - if: needs.release.result == 'success'
@@ -289,13 +289,11 @@ jobs:
           CLUSTER_NAME: rehearsal
           STATE_DIR: ${{ runner.temp }}/kind
           KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          REGISTRY_IMAGE: public.ecr.aws/docker/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
           BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
-          CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          CI_LOCALSTACK_IMAGE: public.ecr.aws/localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
         # up.sh ends with /readyz and /docs answering 200 through the api.
         run: |
-          CHART_PACKAGE="$(ls "$RUNNER_TEMP"/chart/werft-*.tgz)" deploy/kind/up.sh
+          CHART_PACKAGE="$(ls "$RUNNER_TEMP"/chart/werft-*.tgz)" KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/up.sh
       # up.sh does not wait for it.
       - name: The conversation runtime is ready
         env:

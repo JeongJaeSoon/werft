@@ -1,12 +1,11 @@
 # CI-only overlay: the `e2e` and `quickstart` jobs pull every third-party image
-# of the compose stack from its publisher's other registry, or from the CI
-# mirror (ci-image-mirror.yml) where there is none, instead of
+# of the compose stack from the CI mirror (ci-image-mirror.yml) instead of
 # Docker Hub, by the very digests infra/compose.core.yml,
 # infra/compose.local.yml and the app Dockerfiles pin; the stack itself is
 # unchanged. `e2e` passes it to tests/e2e/run.sh as E2E_COMPOSE_OVERRIDE,
 # `quickstart` through COMPOSE_FILE so that docs/quickstart.md runs as written.
-# tests/ci-images.test.ts holds every reference here to the compose file and its
-# list of images.
+# tests/ci-images.test.ts holds every reference here to the compose file and the
+# mirror list.
 x-mirror-build-args: &mirror-build-args
   BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
   # The Dockerfiles' `# syntax=docker/dockerfile:1.7`, which BuildKit would
@@ -15,11 +14,11 @@ x-mirror-build-args: &mirror-build-args
 
 services:
   postgres:
-    image: public.ecr.aws/docker/library/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+    image: ghcr.io/jeongjaesoon/werft-ci/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
   localstack:
-    image: ghcr.io/chrislusf/seaweedfs@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    image: ghcr.io/jeongjaesoon/werft-ci/seaweedfs@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
   local-s3-init:
-    image: public.ecr.aws/localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+    image: ghcr.io/jeongjaesoon/werft-ci/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
   fake-messages:
     image: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
   fake-mcp:

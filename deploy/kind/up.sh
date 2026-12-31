@@ -62,10 +62,9 @@
 #
 # CI pulls nothing from Docker Hub:
 #   KIND_NODE_IMAGE, REGISTRY_IMAGE  the node and registry images
-#   CI_POSTGRES_IMAGE                the stand-ins' Postgres and LocalStack from
-#   CI_LOCALSTACK_IMAGE              another registry, by the same digest
-#   BUN_IMAGE, BUILDKIT_SYNTAX       build args of the app images; BUN_IMAGE
-#                                    also runs the fake model
+#   KIND_IMAGE_MIRROR                prefix the stand-ins' images are pulled
+#                                    from instead, by the same digest
+#   BUN_IMAGE, BUILDKIT_SYNTAX       build args of the app images
 # and reads main's image build cache (.github/actions/image-cache):
 #   IMAGE_CACHE_ARCH                 arch of the images.yml cache scopes
 #   APT_UPGRADE_KEY                  the day's key images.yml builds with
@@ -143,21 +142,20 @@ if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$
   echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
   exit 1
 fi
-# They go into a sed replacement below.
-for image in "${CI_POSTGRES_IMAGE:-}" "${CI_LOCALSTACK_IMAGE:-}" "${BUN_IMAGE:-}"; do
-  if ! [[ "$image" =~ ^[A-Za-z0-9._/:@-]*$ ]]; then
-    echo "not an image reference: '${image}'" >&2
-    exit 1
-  fi
-done
+# It goes into a sed replacement below.
+if ! [[ "${KIND_IMAGE_MIRROR:-}" =~ ^[a-z0-9./:-]*$ ]]; then
+  echo "KIND_IMAGE_MIRROR must be a registry path, not '${KIND_IMAGE_MIRROR}'" >&2
+  exit 1
+fi
 
-# The manifest with each stand-in image that was named replaced.
+# The manifest with each image moved to the mirror: `<path>/<name>:<tag>@<digest>`
+# becomes `$KIND_IMAGE_MIRROR/<name>@<digest>`, the mirror's naming.
 manifest() {
-  sed -E \
-    -e "s#^( *image: )(postgres:[^ ]+)#\1${CI_POSTGRES_IMAGE:-\2}#" \
-    -e "s#^( *image: )(localstack/localstack:[^ ]+)#\1${CI_LOCALSTACK_IMAGE:-\2}#" \
-    -e "s#^( *image: )(oven/bun:[^ ]+)#\1${BUN_IMAGE:-\2}#" \
-    "$1"
+  if [ -n "${KIND_IMAGE_MIRROR:-}" ]; then
+    sed -E "s#^( *image: )([^ ]*/)?([a-z0-9-]+):[^@ ]+@#\\1${KIND_IMAGE_MIRROR}/\\3@#" "$1"
+  else
+    cat "$1"
+  fi
 }
 
 if [ "$CLUSTER_PROVIDER" = kind ]; then

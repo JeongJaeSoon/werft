@@ -830,11 +830,9 @@ jobs:
           CLUSTER_NAME: chart-check
           STATE_DIR: ${{ runner.temp }}/kind
           KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          REGISTRY_IMAGE: public.ecr.aws/docker/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
-          CI_POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          CI_LOCALSTACK_IMAGE: public.ecr.aws/localstack/localstack@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
         run: |
-          CHART_PACKAGE="$(ls "$PWD"/chart-out/werft-*.tgz)" deploy/kind/up.sh
+          CHART_PACKAGE="$(ls "$PWD"/chart-out/werft-*.tgz)" KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/up.sh
       - if: failure()
         name: Why the install stopped
         env:
