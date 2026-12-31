@@ -255,13 +255,29 @@ export type RuntimeBindings = {
 export type InstructionPart = { text: string };
 
 /** A remote MCP server, reached through the egress proxy with the attempt's token. */
+/** Another server one registered server stands for. */
+export type McpServerPart = {
+  /** The egress proxy's route for it. */
+  url: string;
+  /**
+   * The names of its tools, where the others go on without it: asked only
+   * for a run that exposes one of them, and not waited for long.
+   */
+  optionalTools?: readonly string[];
+};
+
 export type PlatformMcpServer = {
   name: string;
   /** What the server is for the fingerprint: its release binding. */
   binding: string;
   url: string;
-  /** Its routes to the other servers it stands for; their tools are its own. */
-  parts?: readonly string[];
+  /** The other servers it stands for; their tools are its own. */
+  parts?: readonly McpServerPart[];
+  /**
+   * What its calls make can be handed over as a file, so a call nobody was
+   * there to confirm leaves that way open.
+   */
+  fileInstead?: boolean;
   token: string;
   /**
    * The tool allowlist; the run exposes only this server's share of it, and

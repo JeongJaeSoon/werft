@@ -14,8 +14,8 @@ import {
 import { stillWriter } from "./workspace-mcp-writer.ts";
 
 /**
- * The folder a connection keeps once it is signed in again as `email`: none
- * when that is known to be another account, which may not see the folder.
+ * The folder a connection keeps once it is signed in again as `email`: only
+ * where that is known to be the same account, as another may not see it.
  */
 export function folderKept(
   connection: Parameters<typeof accountOf>[0] &
@@ -23,9 +23,7 @@ export function folderKept(
   email: string | null,
 ) {
   const before = accountOf(connection)?.email ?? null;
-  return before !== null && email !== null && before !== email
-    ? null
-    : connection.defaultFolder;
+  return before !== null && before === email ? connection.defaultFolder : null;
 }
 
 export const defaultFolderWrites = (

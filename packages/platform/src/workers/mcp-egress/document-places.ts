@@ -1,6 +1,7 @@
-import { isGoogleDriveMcp, type McpFolder } from "@werft-ai/contracts";
+import { isGoogleDriveMcp } from "@werft-ai/contracts";
 import type { SessionToolsGate } from "../../access-control/index.ts";
 import {
+  type DefaultFolderNow,
   type DocumentAccount,
   type DocumentPlaceReader,
   documentPlaceOf,
@@ -31,7 +32,7 @@ export function createDocumentPlaces(
       workspaceId: string,
       serverId: string,
       subject: WorkspaceMcpSubject,
-    ): Promise<McpFolder | null>;
+    ): Promise<DefaultFolderNow | null>;
   },
 ): DocumentPlaceReader {
   const serverOf = async (sessionId: string) =>
@@ -105,6 +106,7 @@ export function createDocumentPlaces(
         used === null ||
         used.owner === "user" ||
         asked === "file" ||
+        asked === "folder" ||
         (asked === "not_said" && !everyoneReads)
           ? null
           : await deps.folderOf(
@@ -114,6 +116,7 @@ export function createDocumentPlaces(
             );
       return {
         server,
+        named: !shared,
         place: documentPlaceOf({
           asked,
           everyoneReads,

@@ -1,7 +1,10 @@
 import type { McpFolder } from "@werft-ai/contracts";
 
-/** What the person said of where a spreadsheet, document or slides go. */
-export const DOCUMENT_ASKS = ["google", "file", "not_said"] as const;
+/**
+ * What the person said of where a spreadsheet, document or slides go.
+ * `folder`: one of their choice, by its name or its link.
+ */
+export const DOCUMENT_ASKS = ["folder", "google", "file", "not_said"] as const;
 export type DocumentAsk = (typeof DOCUMENT_ASKS)[number];
 
 /** Whose account the work would be done with, and who signs it in. */
@@ -25,19 +28,27 @@ export type DocumentFileReason =
   | "no_folder"
   | { signInAgain: DocumentAccountOwner };
 
+/** An account's default folder as Google describes it now. */
+export type DefaultFolderNow = {
+  folder: McpFolder;
+  /** Whether someone of another company can open it; null when not known. */
+  outside: boolean | null;
+};
+
 export type DocumentPlace =
   | { in: "file"; why: DocumentFileReason }
-  | { in: "folder"; folder: McpFolder }
+  | ({ in: "folder" } & DefaultFolderNow)
+  | { in: "named_folder"; unattended: boolean }
   | { in: "own_drive" }
   | { in: "ask_folder" };
 
 /**
  * Where a new spreadsheet, document or slides go. What the person says wins
- * wherever they say it. Unsaid, it goes to Google only where everyone of the
- * company may read the answer and a folder is set for it: a private channel's
- * or a direct message's work never lands in a folder others can open by
- * itself. An account that has to be signed in to again is never exchanged for
- * another one.
+ * wherever they say it, and a folder they name wins over the default one.
+ * Unsaid, it goes to Google only where everyone of the company may read the
+ * answer and a folder is set for it: a private channel's or a direct message's
+ * work never lands in a folder others can open by itself. An account that has
+ * to be signed in to again is never exchanged for another one.
  */
 export function documentPlaceOf(facts: {
   asked: DocumentAsk;
@@ -47,7 +58,7 @@ export function documentPlaceOf(facts: {
   unattended: boolean;
   account: DocumentAccount;
   /** The account's default folder; null for none, as a person's always is. */
-  folder: McpFolder | null;
+  folder: DefaultFolderNow | null;
 }): DocumentPlace {
   const { asked, account, folder } = facts;
   const file = (why: DocumentFileReason): DocumentPlace => ({
@@ -64,11 +75,14 @@ export function documentPlaceOf(facts: {
     return file({ signInAgain: account.owner });
   }
   if (!account.makes) return file("tool_off");
+  if (asked === "folder") {
+    return { in: "named_folder", unattended: facts.unattended };
+  }
   if (account.owner === "person") return { in: "own_drive" };
   if (folder === null) {
     return facts.unattended ? file("no_folder") : { in: "ask_folder" };
   }
-  return folder.writable === false
+  return folder.folder.writable === false
     ? file("folder_closed")
-    : { in: "folder", folder };
+    : { in: "folder", ...folder };
 }

@@ -155,7 +155,8 @@ console.log(`image packages: ${Object.keys(list.python).length} Python, ${Object
 
 # What a session is told of Excel (SESSION_TOOLS in repository-instructions.ts):
 # XlsxWriter keeps the value handed to it beside the formula, writes 0 without
-# one and nothing for an empty string, and openpyxl drops every value it saves.
+# one and nothing for an empty string, openpyxl drops every value it saves, and
+# both keep a text that starts with `=` as text when told to.
 excel_values_probe='
 import openpyxl, xlsxwriter
 made, saved = "/tmp/made.xlsx", "/tmp/saved.xlsx"
@@ -172,6 +173,16 @@ seen = (read(made), read(made, data_only=True), read(saved), read(saved, data_on
 print("excel formulas and values:", seen)
 formulas = ["=2*3"] * 3
 assert seen == (formulas, [6, 0, None], formulas, [None] * 3)
+book = xlsxwriter.Workbook(made)
+book.add_worksheet().write_string("A1", "=2*3")
+book.close()
+book = openpyxl.load_workbook(made)
+book.active["A2"] = "=2*3"
+book.active["A2"].data_type = "s"
+book.save(saved)
+kinds = [row[0].data_type for row in openpyxl.load_workbook(saved).active["A1:A2"]]
+print("excel text that starts as a formula does:", kinds)
+assert kinds == ["s", "s"]
 '
 
 # What the worker makes of files the image's own libraries write, before a

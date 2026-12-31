@@ -24,6 +24,7 @@ async function relayTo(
   handle: (request: Request) => Promise<Response>,
   tools: string[],
   answer?: (ask: McpAsk) => Promise<McpAskAnswer> | McpAskAnswer,
+  fileInstead = false,
 ) {
   const sent: Sent[] = [];
   const server = serveFakeMcp(async (request) => {
@@ -41,6 +42,7 @@ async function relayTo(
     url: `${server.url}/mcp`,
     token: randomUUID(),
     tools: tools.map((tool) => `mcp__drive__${tool}`),
+    fileInstead,
   });
   const asks: McpAsk[] = [];
   if (answer !== undefined) {
@@ -73,12 +75,14 @@ async function relayTo(
 
 function google(
   answer?: (ask: McpAsk) => Promise<McpAskAnswer> | McpAskAnswer,
+  fileInstead = false,
 ) {
   const fake = createFakeGoogleMcp({ accepts: () => true });
   return relayTo(
     (request) => fake.handle("drive", request),
     ["create_file", "trash_file", "list_recent_files"],
     answer,
+    fileInstead,
   ).then((relay) => ({ ...relay, fake }));
 }
 
@@ -154,18 +158,33 @@ describe("a server that asks before it runs a call", () => {
     expect(fake.files.size).toBe(0);
   });
 
-  test("where nobody is there to ask, another way stays open: no person said no", async () => {
-    const { call, fake } = await google(() => ({
-      refused: agentError("ROUTINE_ASKS_NO_ONE", {
-        fill: { rule: "Finish the rest." },
-      }),
-    }));
-    const text = JSON.stringify(
-      (await call("create_file", { title: "a" })).content,
+  test.each([true, false])(
+    "where nobody is there to ask, only a server whose work can be a file (%p) leaves another way open",
+    async (fileInstead) => {
+      const { call, fake } = await google(
+        () => ({
+          refused: agentError("ROUTINE_ASKS_NO_ONE", {
+            fill: { rule: "Finish the rest." },
+          }),
+        }),
+        fileInstead,
+      );
+      const text = JSON.stringify(
+        (await call("create_file", { title: "a" })).content,
+      );
+      expect(text).toContain("No person decided it");
+      expect(text.includes("another way")).toBe(!fileInstead);
+      expect(fake.files.size).toBe(0);
+    },
+  );
+
+  test("a person's no stands with a server whose work can be a file", async () => {
+    const { call } = await google(
+      () => ({ refused: agentError("REQUEST_DENIED", { fill: { how: "" } }) }),
+      true,
     );
-    expect(text).toContain("No person decided it");
-    expect(text).not.toContain("another way");
-    expect(fake.files.size).toBe(0);
+    const { content } = await call("create_file", { title: "a" });
+    expect(JSON.stringify(content)).toContain("another way");
   });
 
   test("a call the engine gives no id for is asked of nobody", async () => {

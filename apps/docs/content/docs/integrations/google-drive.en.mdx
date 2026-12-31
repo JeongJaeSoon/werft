@@ -80,8 +80,9 @@ When you ask for a table or slides, where you ask decides whether the agent hand
 | A channel shared with another company, a private channel, or a 1:1 conversation | As a file |
 | Anywhere, "as Excel" or "as a file" | As a file |
 | Anywhere, "in Google Sheets" or "in Google Slides" | In Google. In a 1:1 conversation with your own Google account connected, it goes to your Drive. Elsewhere it goes to the default folder. With no folder set, the agent asks where to make it |
+| Anywhere, naming a Google Drive folder or giving its link | In that folder, even with a default folder set. If the agent does not find it, it asks which one, and a routine hands over a file |
 
-- The answer has a summary, a small table, a button that opens the file, and who can see it. Google is asked who can see it at that moment. If that cannot be read, the answer says so.
+- The answer has a summary, a small table, a button that opens the file, and who can see it. Google is asked who can see it at that moment. If that cannot be read, the answer says so. In a channel shared with another company, it gives only kinds and numbers, with no name of a folder, company or group.
 - Ask for a change in the same thread, and the agent reads the same file first and changes only the cells that need it. Cells people edited in between stay.
 - Say "give me the Excel file", and the agent downloads the sheet as it is then. Later changes to the sheet do not reach that file.
 - An Excel file you send is turned into a Google sheet only when you ask.
@@ -96,7 +97,7 @@ Each account has one. None is set at first.
 | Workspace | Workspace owner | **Default folder** under **Settings › Connections & tools › MCP servers › Google Drive** |
 | Agent | Agent manager, workspace owner | **Google Drive** on the agent's **MCP servers** page |
 
-**Pick a folder** lists the folders where the account can make new files, with who can see each. You decide who can see a folder by sharing it in Google Drive, and Werft keeps no list of its own. Everything asked for in public channels collects here, so pick a folder that people in your company may see. Disconnecting the account or changing to another one clears the folder.
+**Pick a folder** lists the folders where the account can make new files, with who can see each. You decide who can see a folder by sharing it in Google Drive, and Werft keeps no list of its own. Everything asked for in public channels collects here, so pick a folder that people in your company may see. Disconnecting the account clears the folder. Connecting again keeps it only when Werft can tell that it is the same account. When the account you sign in with owns no file, that cannot be told, so pick the folder again.
 
 ## Send and receive files
 

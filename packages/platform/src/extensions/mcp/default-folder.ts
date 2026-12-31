@@ -2,7 +2,6 @@ import {
   isGoogleDriveMcp,
   type McpAccountFolders,
   type McpDefaultFolder,
-  type McpFolder,
   type McpFolderList,
   type PutMcpDefaultFolderRequest,
   type PutMcpDefaultFolderResponse,
@@ -14,6 +13,7 @@ import type {
   WorkspaceMcpSubject,
 } from "../ports/workspace-mcp-store.ts";
 import { type createMcpAccountSteps, tokenOf } from "./account-steps.ts";
+import type { DefaultFolderNow } from "./document-place.ts";
 import { googleFolder, googleFolderChoices } from "./google-drive.ts";
 import {
   CONNECTION_CHANGED,
@@ -39,13 +39,20 @@ type Deps = Pick<
   };
 
 /** The folder an account keeps, while Google says nothing of it. */
-const unread = ({ id, name }: { id: string; name: string }): McpFolder => ({
+const unread = ({
   id,
   name,
-  shared_drive: null,
-  writable: null,
-  readers: null,
+}: {
+  id: string;
+  name: string;
+}): DefaultFolderNow => ({
+  folder: { id, name, shared_drive: null, writable: null, readers: null },
+  outside: null,
 });
+
+/** Its person's address; a service account's tells nothing of the company. */
+const emailOf = ({ connection: { account } }: WorkspaceMcpServerRecord) =>
+  account === null || account.service ? null : account.email;
 
 /**
  * The folders of a connected Google Drive account, and the one its new files
@@ -73,7 +80,7 @@ export function createFolderMethods(deps: Deps) {
   async function described(
     record: WorkspaceMcpServerRecord,
     subject: WorkspaceMcpSubject,
-  ): Promise<McpFolder | null> {
+  ): Promise<DefaultFolderNow | null> {
     const kept = record.connection.defaultFolder;
     if (kept === null || !isGoogleDriveMcp(record.url)) return null;
     let token: string | null = null;
@@ -94,6 +101,7 @@ export function createFolderMethods(deps: Deps) {
             url: record.url,
             token,
             id: kept.id,
+            email: emailOf(record),
             now: now(),
           });
     return found ?? unread(kept);
@@ -117,7 +125,7 @@ export function createFolderMethods(deps: Deps) {
     { subject }: Writer,
   ): Promise<McpDefaultFolder> {
     const record = await existingChecked(caller, serverId, subject);
-    return { folder: await described(record, subject) };
+    return { folder: (await described(record, subject))?.folder ?? null };
   }
 
   async function put(
@@ -130,10 +138,15 @@ export function createFolderMethods(deps: Deps) {
     }: PutMcpDefaultFolderRequest,
   ): Promise<PutMcpDefaultFolderResponse> {
     const { record, asked } = await connected(caller, serverId, subject);
-    const folder =
+    const found =
       id === null
         ? null
-        : await googleFolder(deps.remoteFor(record), { ...asked, id });
+        : await googleFolder(deps.remoteFor(record), {
+            ...asked,
+            id,
+            email: emailOf(record),
+          });
+    const folder = found?.folder ?? null;
     if (id !== null && folder === null) {
       throw refused(
         "folder_unread",
@@ -212,7 +225,7 @@ export function createFolderMethods(deps: Deps) {
       workspaceId: string,
       serverId: string,
       subject: WorkspaceMcpSubject,
-    ): Promise<McpFolder | null> {
+    ): Promise<DefaultFolderNow | null> {
       const record = await store.get(workspaceId, serverId, subject);
       return record === null ? null : described(record, subject);
     },

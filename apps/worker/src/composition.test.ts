@@ -7,6 +7,7 @@ import {
   type BootstrapClaimRequest,
   CONVERSATION_TOOL_SERVER,
   GOOGLE_DRIVE_MCP,
+  OPTIONAL_MCP_PARTS,
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
@@ -720,14 +721,19 @@ describe("claimFingerprint", () => {
       expect.objectContaining({
         url: "http://egress-proxy:3129/mcp/files",
         parts: [
-          "http://egress-proxy:3129/mcp/files/docs",
-          "http://egress-proxy:3129/mcp/files/sheets",
-          "http://egress-proxy:3129/mcp/files/slides",
+          { url: "http://egress-proxy:3129/mcp/files/docs" },
+          { url: "http://egress-proxy:3129/mcp/files/sheets" },
+          {
+            url: "http://egress-proxy:3129/mcp/files/slides",
+            optionalTools: OPTIONAL_MCP_PARTS.slides,
+          },
         ],
+        fileInstead: true,
       }),
     ]);
     const named = profileOf({ name: GOOGLE_DRIVE_MCP.name });
     expect(named.bundle.mcpServers[0]?.parts).toBeUndefined();
+    expect(named.bundle.mcpServers[0]?.fileInstead).toBeUndefined();
   });
 });
 

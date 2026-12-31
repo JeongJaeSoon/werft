@@ -1228,6 +1228,38 @@ describe("Google Drive's accounts", () => {
     expect(await w.keptId()).toBeNull();
   });
 
+  test("the folder stays only where the account is known to be the same", async () => {
+    const [bot, other] = ["bot@example.com", "other@example.com"];
+    for (const [owners, after, kept] of [
+      [[], other, false],
+      [[bot], other, false],
+      [[other], other, false],
+      [[bot, other], other, false],
+      // It owns no file, so Google does not say whose it is.
+      [[], bot, false],
+      [[bot], bot, true],
+    ] as const) {
+      const w = await foldersWorld();
+      for (const owner of owners) {
+        w.google.put({
+          title: "Notes",
+          mimeType: "text/plain",
+          bytes: new Uint8Array(),
+          owner,
+        });
+      }
+      await w.signIn(bot);
+      const folderId = w.folder("Sales");
+      await w.put(folderId, null);
+      await w.signIn(after);
+      expect([owners, after, (await w.keptId()) === folderId]).toEqual([
+        owners,
+        after,
+        kept,
+      ]);
+    }
+  });
+
   test("an account kept for a connection since replaced says nothing", async () => {
     const w = await world();
     await w.service.putServiceAccount(w.admin, w.id, {

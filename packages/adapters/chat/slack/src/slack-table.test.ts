@@ -119,10 +119,11 @@ describe("slackReplyBlocks", () => {
     expect(shown.map((block) => block.type)).toEqual([
       "section",
       "table",
+      "section",
       "actions",
       "section",
     ]);
-    expect(shown[2]?.elements).toEqual([
+    expect(shown[3]?.elements).toEqual([
       expect.objectContaining({
         type: "button",
         url,
@@ -147,6 +148,37 @@ describe("slackReplyBlocks", () => {
       ),
     ).toBeNull();
     expect(markdownToSlackMrkdwn(text("a", url))).toContain(url);
+  });
+
+  test("each Google file of an answer keeps the name it was linked by, over its button", () => {
+    const line = (label: string) =>
+      `[${label}](https://docs.google.com/spreadsheets/d/${crypto.randomUUID()}/edit)`;
+    const shown = (labels: string[]) =>
+      (
+        slackReplyBlocks({
+          text: `지난달 시트입니다.\n\n${labels.map(line).join("\n")}`,
+          locale: "ko",
+        }) as { type: string; text?: { text: string } }[]
+      ).map(({ type, text }) => text?.text.trim().split("\n").at(-1) ?? type);
+    expect(shown(["1월 매출", "급여 (비공개)", "Google Sheets plan"])).toEqual([
+      "1월 매출",
+      "actions",
+      "급여 (비공개)",
+      "actions",
+      "Google Sheets plan",
+      "actions",
+    ]);
+    // A label that only says to open it would be said twice.
+    for (const label of [
+      "구글 시트 열기",
+      "Google 스프레드시트에서 열기",
+      "Google Sheets에서 열기",
+      "Open in Google Sheets",
+      "Google スプレッドシートで開く",
+      "Google スプレッドシートを開く",
+    ]) {
+      expect(shown([label])).toEqual(["지난달 시트입니다.", "actions"]);
+    }
   });
 
   test("is null over the table limit, so the text carries the row list", () => {

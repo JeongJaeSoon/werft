@@ -133,7 +133,8 @@ function outboxEscaper(
 
 /**
  * The reply as Slack blocks when it holds a table that fits a table block,
- * charts or a link to a Google file on a line of its own, which is a button:
+ * charts or a link to a Google file on a line of its own, which is a button
+ * under what the link was called:
  * the text around them in sections, each of them, then the link. Null
  * when the reply has none or too many blocks; the plain text then carries
  * each table as one line per row.

@@ -6,6 +6,7 @@ import {
   type McpFolderList,
   type McpFolderReaders,
 } from "@werft-ai/contracts";
+import type { DefaultFolderNow } from "./document-place.ts";
 import {
   callTool,
   toolCaller,
@@ -73,32 +74,76 @@ export async function googleDriveFolders(
   };
 }
 
+/** The entries of a permission list that let someone in; null when not whole. */
+function entriesOf(
+  { permissions, nextPageToken }: Record<string, unknown>,
+  now: Date,
+): Record<string, unknown>[] | null {
+  if (!Array.isArray(permissions) || textOf(nextPageToken) !== null) {
+    return null;
+  }
+  if (!permissions.every(isRecord)) return null;
+  return permissions.filter((entry) => {
+    // Opens a published copy, or the name alone.
+    if (textOf(entry.view) !== null) return false;
+    const until = textOf(entry.expirationTime);
+    return until === null || !(Date.parse(until) <= now.getTime());
+  });
+}
+
+/** Where anyone may have an address, so one of it tells no company. */
+const PUBLIC_MAIL = new Set(["gmail.com", "googlemail.com"]);
+const SERVICE_ACCOUNTS = ".gserviceaccount.com";
+
+/**
+ * Whether a permission list lets in someone of another company than `email`,
+ * the account's own address, is of. Null when that cannot be told: the
+ * account's company is not known, or an entry has no address.
+ */
+export function outsidersOf(
+  list: Record<string, unknown>,
+  now: Date,
+  email: string | null,
+): boolean | null {
+  const domainOf = (address: string | null) =>
+    address?.split("@").at(-1)?.toLowerCase() ?? null;
+  const own = domainOf(email);
+  const entries = entriesOf(list, now);
+  if (own === null || PUBLIC_MAIL.has(own) || entries === null) return null;
+  const outside = entries
+    .filter(({ type }) => type !== "anyone")
+    .map((entry) => {
+      const domain = domainOf(
+        textOf(
+          entry.type === "domain" ? entry.displayName : entry.emailAddress,
+        ),
+      );
+      return domain === null
+        ? null
+        : domain !== own && !domain.endsWith(SERVICE_ACCOUNTS);
+    });
+  if (outside.includes(true)) return true;
+  return outside.length === 0 || outside.includes(null) ? null : false;
+}
+
 /**
  * Who a permission list lets in. Null when it does not say so whole: an entry
  * of a kind not known, a page more, or no entry at all, as someone always has
  * access. What is null is told as not read, never as nobody or anybody.
  */
 export function readersOf(
-  { permissions, nextPageToken }: Record<string, unknown>,
+  list: Record<string, unknown>,
   now: Date,
 ): McpFolderReaders | null {
-  if (!Array.isArray(permissions) || textOf(nextPageToken) !== null) {
-    return null;
-  }
+  const entries = entriesOf(list, now);
+  if (entries === null || entries.length === 0) return null;
   const readers = {
     anyone: false,
     domains: new Set<string>(),
     groups: new Set<string>(),
     people: 0,
   };
-  let read = 0;
-  for (const entry of permissions) {
-    if (!isRecord(entry)) return null;
-    // Opens a published copy, or the name alone.
-    if (textOf(entry.view) !== null) continue;
-    const until = textOf(entry.expirationTime);
-    if (until !== null && Date.parse(until) <= now.getTime()) continue;
-    read += 1;
+  for (const entry of entries) {
     const name = textOf(entry.displayName) ?? textOf(entry.emailAddress);
     if (entry.type === "anyone") readers.anyone = true;
     else if (entry.type === "user") readers.people += 1;
@@ -107,7 +152,6 @@ export function readersOf(
     else if (entry.type === "group" && name !== null) readers.groups.add(name);
     else return null;
   }
-  if (read === 0) return null;
   return {
     ...readers,
     domains: [...readers.domains],
@@ -125,10 +169,8 @@ async function answered<T>(ask: () => Promise<T>): Promise<T | null> {
   }
 }
 
-const readersFrom = (call: Call, fileId: string, now: Date) =>
-  answered(async () =>
-    readersOf(await call("get_file_permissions", { fileId }), now),
-  );
+const permissionsFrom = (call: Call, fileId: string) =>
+  answered(() => call("get_file_permissions", { fileId }));
 
 /** Whether a new file can go in a folder as Google describes it. */
 const takesFiles = (file: Record<string, unknown>) =>
@@ -171,10 +213,8 @@ export async function googleFolderChoices(
   const folders = await Promise.all(
     files.filter(takesFiles).map(async (file) => {
       const id = textOf(file.id);
-      return folderFrom(
-        file,
-        id === null ? null : await readersFrom(call, id, asked.now),
-      );
+      const list = id === null ? null : await permissionsFrom(call, id);
+      return folderFrom(file, list && readersOf(list, asked.now));
     }),
   );
   return { folders: folders.flat(), more };
@@ -186,17 +226,21 @@ export async function googleFolderChoices(
  */
 export async function googleFolder(
   deps: WorkspaceMcpRemoteDeps,
-  asked: Asked & { id: string; now: Date },
-): Promise<McpFolder | null> {
-  const { id: fileId, now } = asked;
+  asked: Asked & { id: string; now: Date; email: string | null },
+): Promise<DefaultFolderNow | null> {
+  const { id: fileId, now, email } = asked;
   return answered(async () => {
     const call = await toolCaller(deps, asked);
-    const [file, readers] = await Promise.all([
+    const [file, list] = await Promise.all([
       call("get_file_metadata", { fileId, excludeContentSnippets: true }),
-      readersFrom(call, fileId, now),
+      permissionsFrom(call, fileId),
     ]);
-    return file.mimeType === GOOGLE_FOLDER_TYPE
-      ? (folderFrom(file, readers)[0] ?? null)
-      : null;
+    const [folder] =
+      file.mimeType === GOOGLE_FOLDER_TYPE
+        ? folderFrom(file, list && readersOf(list, now))
+        : [];
+    return folder === undefined
+      ? null
+      : { folder, outside: list && outsidersOf(list, now, email) };
   });
 }

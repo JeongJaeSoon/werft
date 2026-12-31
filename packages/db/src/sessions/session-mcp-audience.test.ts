@@ -317,11 +317,14 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
     store: createPostgresWorkspaceMcpEgressStore(db),
     tools: async () => ({ refused: null, shared: false }),
     folderOf: async (_workspace, server, subject) => ({
-      id: `${server === serverId ? "" : "another "}${subject.kind}`,
-      name: "Sales",
-      shared_drive: true,
-      writable: true,
-      readers: null,
+      folder: {
+        id: `${server === serverId ? "" : "another "}${subject.kind}`,
+        name: "Sales",
+        shared_drive: true,
+        writable: true,
+        readers: null,
+      },
+      outside: null,
     }),
   });
   const place = async () =>

@@ -194,10 +194,7 @@ function confirmOf(
   return parsed.success ? parsed.data : null;
 }
 
-/**
- * Beside a no that stands: calling again would put it to a person again. Not
- * where nobody was there to say one: another way is open then.
- */
+/** Beside a no that stands: calling again would put it to a person again. */
 const AFTER_NO =
   "Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
 
@@ -205,10 +202,15 @@ const NOBODY_THERE = agentError("ROUTINE_ASKS_NO_ONE", {
   fill: { rule: "" },
 }).code;
 
-const told = (refused: AgentError) =>
+/**
+ * `fileInstead`: the server's own words say to hand over a file where nobody
+ * was there to answer, which is no way around a person's no.
+ */
+const told = (refused: AgentError, fileInstead: boolean) =>
   [
     agentErrorJson(refused),
-    ...(refused.next === "stop" && refused.code !== NOBODY_THERE
+    ...(refused.next === "stop" &&
+    !(fileInstead && refused.code === NOBODY_THERE)
       ? [AFTER_NO]
       : []),
   ].map((text) => ({ type: "text" as const, text }));
@@ -219,7 +221,12 @@ const told = (refused: AgentError) =>
  * choose is declined, never left open or picked for them.
  */
 export async function callThatAsks(
-  server: { name: string; url: string; token: string },
+  server: {
+    name: string;
+    url: string;
+    token: string;
+    fileInstead?: boolean | undefined;
+  },
   call: {
     toolUseId: string | undefined;
     engineTool: string;
@@ -296,7 +303,9 @@ export async function callThatAsks(
         settled.isError === true || settled.resultType === "input_required",
       content: [
         ...(Array.isArray(content) ? content : []),
-        ...("refused" in answer ? told(answer.refused) : []),
+        ...("refused" in answer
+          ? told(answer.refused, server.fileInstead === true)
+          : []),
       ],
     };
   }

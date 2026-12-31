@@ -327,8 +327,12 @@ type Lifted = LiftedTable | { google: GoogleFileLink };
 
 /** A line that is a link to a file of Google's and nothing else. */
 const GOOGLE_FILE_LINE = new RegExp(
-  `^\\[[^\\]]+\\]\\((https://docs\\.google\\.com/(${GOOGLE_FILE_KINDS.join("|")})/d/[A-Za-z0-9_-]+(?:[/?#][A-Za-z0-9_\\-./?=&#%]*)?)\\)$`,
+  `^\\[([^\\]]+)\\]\\((https://docs\\.google\\.com/(${GOOGLE_FILE_KINDS.join("|")})/d/[A-Za-z0-9_-]+(?:[/?#][A-Za-z0-9_\\-./?=&#%]*)?)\\)$`,
 );
+
+/** A label that says to open it in Google and nothing of which file it is. */
+const OPENS_ONLY =
+  /^(?:open (?:it |this )?(?:in|with) )?(?:google|구글) ?(?:sheets?|slides?|docs?|시트|스프레드시트|슬라이드|프레젠테이션|문서|スプレッドシート|シート|スライド|ドキュメント)(?:(?:에서|로|で)? ?(?:열기|보기|開く|見る)|を開く)?$/i;
 
 function fitsTableBlock(rows: readonly string[][]): boolean {
   const columns = rows[0]?.length ?? 0;
@@ -422,11 +426,14 @@ function convertLines(
 
     const google = lifted === null ? null : GOOGLE_FILE_LINE.exec(line.trim());
     if (lifted !== null && google !== null) {
-      const [, url, kind] = google as unknown as [
+      const [, label, url, kind] = google as unknown as [
+        string,
         string,
         string,
         GoogleFileLink["kind"],
       ];
+      // The button is in Werft's words, so which file it opens stays above it.
+      if (!OPENS_ONLY.test(label.trim())) output.push(label);
       lifted.push({ google: { kind, url } });
       output.push(`${TABLE_OPEN}${lifted.length - 1}${TABLE_CLOSE}`);
       indents = [];

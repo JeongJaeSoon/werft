@@ -244,6 +244,7 @@ function mcpConfig(
           name: s.name,
           url: s.url,
           ...(s.parts === undefined ? {} : { parts: s.parts }),
+          ...(s.fileInstead === true ? { fileInstead: true } : {}),
           token: s.token,
           tools: exposedMcpTools(s),
           ...(s.platform === true

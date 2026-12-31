@@ -30,6 +30,7 @@ import {
 } from "@werft-ai/contracts/agent-error";
 import {
   builtinWerft,
+  type McpServerPart,
   messageOf,
   withinHandshakeWait,
 } from "@werft-ai/runtime-core";
@@ -82,6 +83,34 @@ async function withinRelayWait<T>(
   }
 }
 
+/** How long past the others a part they go on without is waited for. */
+const OPTIONAL_PART_WAIT_MS = 1_000;
+
+/**
+ * What an optional part lists, or nothing when it takes longer than `needed`
+ * and a moment more; `late` then tells the engine to list again once it came.
+ */
+async function listedSoonAfter(
+  needed: Promise<unknown>,
+  listing: Promise<Tool[]>,
+  late: (tools: Tool[]) => void,
+): Promise<Tool[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = needed.then(
+    () =>
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), OPTIONAL_PART_WAIT_MS);
+      }),
+  );
+  const listed = await Promise.race([listing, waited]);
+  clearTimeout(timer);
+  if (listed !== null) return listed;
+  void listing.then((tools) => {
+    if (tools.length > 0) late(tools);
+  });
+  return [];
+}
+
 type Upstream = { client: Client; transport: Transport };
 
 const listedDescriptions = new WeakMap<McpServer, Map<string, string>>();
@@ -129,8 +158,10 @@ export type RemoteMcpServer = {
   name: string;
   /** The egress proxy's route for this server. */
   url: string;
-  /** Its routes to the other servers it stands for, their tools under its name. */
-  parts?: readonly string[];
+  /** The other servers it stands for, their tools under its name. */
+  parts?: readonly McpServerPart[];
+  /** See `PlatformMcpServer`. */
+  fileInstead?: boolean;
   /** The attempt's egress token for that route. */
   token: string;
   /** The `mcp__<name>__<tool>` names the run exposes. */
@@ -217,7 +248,13 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
   };
   const platform = server.platform === true;
   const files = platform ? undefined : server.files;
+  const parts = (server.parts ?? []).filter(
+    ({ optionalTools }) =>
+      optionalTools?.some((name) => pinned.has(name)) ?? true,
+  );
   const listed = new Map<string, Tool>();
+  /** What a part listed too late, by its address, for the next listing. */
+  const came = new Map<string, Tool[]>();
   /** Which of `parts` listed a tool; any other is at `url`. */
   const partOf = new Map<string, string>();
   // The addresses whose first call was refused for a client nobody can ask.
@@ -232,7 +269,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       // engine only what the server itself has.
       capabilities: platform
         ? { tools: {}, ...(resources ? { resources: {} } : {}), prompts: {} }
-        : { tools: {} },
+        : { tools: parts.length > 0 ? { listChanged: true } : {} },
     },
   );
   relay.server.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
@@ -246,18 +283,35 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       }
       throw error;
     }
-    const parts = server.parts ?? [];
+    // One that does not answer takes its own tools away and no others.
+    const asked = parts.map(
+      async ({ url }) =>
+        came.get(url) ??
+        pinnedToolsAt(url, extra.signal).catch((): Tool[] => []),
+    );
+    const own = pinnedToolsAt(server.url, extra.signal);
+    const needed = Promise.all([
+      own,
+      ...asked.filter((_, index) => !parts[index]?.optionalTools),
+    ]);
     const [tools, ...others] = await Promise.all([
-      pinnedToolsAt(server.url, extra.signal),
-      // One that does not answer takes its own tools away and no others.
-      ...parts.map((url) => pinnedToolsAt(url, extra.signal).catch(() => [])),
+      own,
+      ...parts.map(({ url, optionalTools }, index) => {
+        const listing = asked[index] as Promise<Tool[]>;
+        return optionalTools === undefined
+          ? listing
+          : listedSoonAfter(needed, listing, (late) => {
+              came.set(url, late);
+              relay.sendToolListChanged();
+            });
+      }),
     ]);
     partOf.clear();
     for (const [index, more] of others.entries()) {
       for (const tool of more) {
         if (tools.some(({ name }) => name === tool.name)) continue;
         tools.push(tool);
-        partOf.set(tool.name, parts[index] as string);
+        partOf.set(tool.name, (parts[index] as McpServerPart).url);
       }
     }
     listedDescriptions.set(
@@ -290,7 +344,12 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         const url = partOf.get(name) ?? server.url;
         const asking = (to: McpAskHost) =>
           callThatAsks(
-            { name: server.name, url, token: server.token },
+            {
+              name: server.name,
+              url,
+              token: server.token,
+              fileInstead: server.fileInstead,
+            },
             {
               toolUseId: toolUseIdOf(request.params._meta),
               engineTool: `${prefix}${name}`,
