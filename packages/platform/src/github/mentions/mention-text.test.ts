@@ -53,6 +53,65 @@ test("what GitHub shows nobody is not among what is read", () => {
   expect(read).toBe("Looks fine.\n\n[docs](https://e.example) [image]\nok");
 });
 
+test("what opens and never ends hides nothing after it", () => {
+  for (const said of [
+    "<p hidden>",
+    "<p hidden",
+    "![words](a.png\n)",
+    "![words]\n",
+    '[docs](https://e.example "title)',
+    "a ``` b ``",
+  ]) {
+    expect(calls(`${said} @harbor-werft fix it`)).toBe(true);
+  }
+});
+
+test("what is hidden ends where it is closed, one after another", () => {
+  expect(
+    visibleText(
+      "<p hidden>one</P >1<b hidden>two</b>2<p>3</p>`a` ``b ` c`` <img src=a> ![d](e)4",
+    ),
+  ).toBe("12<p>3</p>`a` ``b ` c`` [image] [image]4");
+  expect(
+    visibleText("[a](b 'c') [d](e \"f\") [g](h) [i](j k) [l](m 'n\" )"),
+  ).toBe("[a](b) [d](e) [g](h) [i](j k) [l](m 'n\" )");
+});
+
+// As long as GitHub lets one be. Read in a few milliseconds; the time allowed
+// is for a slow machine, and is far below what a search from every place took.
+describe("a text made to be slow to read", () => {
+  const LONGEST = 65_536;
+  const filled = (part: string) =>
+    part.repeat(Math.ceil(LONGEST / part.length)).slice(0, LONGEST - 1);
+
+  test.each([
+    ["hidden elements never closed", "<a hidden "],
+    ["hidden elements closed as another", "<a hidden></b>"],
+    ["spaces", " "],
+    ["blank lines", "\n \n"],
+    ["images never closed", "!["],
+    ["images whose target never ends", "![a](b"],
+    ["image tags never closed", "<img "],
+    ["links never closed", "](a"],
+    ["links with a title never closed", '](a "'],
+    ["backticks of every length", "` `` ``` ```` "],
+    ["quotes in HTML never closed", "<pre"],
+    ["comments never closed", "<!-"],
+    ["list marks", "- "],
+    ["calls", "@harbor-werft "],
+    ["calls that name", "@harbor-werft/a"],
+    ["stops", "!."],
+  ])("%s", (_, part) => {
+    const body = `${filled(part)}x`;
+    const from = performance.now();
+    callsApp(body, SLUG);
+    namedAgent(body, SLUG, [{ name: "Docs" }]);
+    localeOf(body);
+    asksToStop(body);
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+});
+
 describe("the agent it names", () => {
   const agents = ["Review", "Review Bot", "리뷰봇", "Docs"].map((name) => ({
     name,

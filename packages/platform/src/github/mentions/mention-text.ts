@@ -5,30 +5,181 @@ import { isStopRequest } from "../../surface/index.ts";
 // show, a comment in the HTML or the name of a link's target, is dropped: an
 // instruction nobody can see was not given by the person who seems to.
 
+//
+// Anyone may write 65,536 characters here, so each step reads the text a set
+// number of times whatever it says. A pattern that opens in many places and
+// looks for its end from each would not: `nextOf` finds the ends of those.
+
+/**
+ * The first match at or after a place, for places that only go up: what was
+ * found is kept until a place is past it.
+ */
+function nextOf(
+  text: string,
+  pattern: RegExp,
+): (from: number) => number | null {
+  let at: number | null = -1;
+  return (from) => {
+    if (at !== null && at < from) {
+      pattern.lastIndex = from;
+      at = pattern.exec(text)?.index ?? null;
+    }
+    return at;
+  };
+}
+
+type Span = { from: number; to: number };
+
+/** The text with `instead` for each span that opens after the one before. */
+function without(
+  text: string,
+  opens: RegExp,
+  spanOf: (open: RegExpExecArray) => Span | null,
+  instead: string,
+): string {
+  let kept = "";
+  let read = 0;
+  for (const open of text.matchAll(opens)) {
+    if (open.index < read) continue;
+    const span = spanOf(open);
+    if (span === null) continue;
+    kept += text.slice(read, span.from) + instead;
+    read = span.to;
+  }
+  return kept + text.slice(read);
+}
+
 const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
 /** `[//]: # (words)`, which GitHub shows nothing of. */
 const LINK_DEFINITION = /^ {0,3}\[[^\]\n]+\]:[^\n]*$/gm;
-const HIDDEN_ATTRIBUTE =
-  /<([a-z][a-z0-9]*)\b[^>]*\bhidden\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-/** What an image or a link says only on a mouse, or to a machine. */
-const IMAGE = /!\[[^\]\n]*\]\([^)\n]*\)|<img\b[^>]*>/gi;
-const LINK_TITLE = /(\]\([^\s)]+)\s+(?:"[^"\n]*"|'[^'\n]*')\)/g;
 // Zero-width, bidirectional and tag characters, which read as nothing.
 const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
+/** `<p hidden>words</p>`. */
+function withoutHidden(text: string): string {
+  const closings = new Map<string, { spans: Span[]; next: number }>();
+  for (const closing of text.matchAll(/<\/([a-z][a-z0-9]*)\s*>/gi)) {
+    const name = (closing[1] ?? "").toLowerCase();
+    const of = closings.get(name) ?? { spans: [], next: 0 };
+    of.spans.push({
+      from: closing.index,
+      to: closing.index + closing[0].length,
+    });
+    closings.set(name, of);
+  }
+  const nextEnd = nextOf(text, />/g);
+  const nextHidden = nextOf(text, /\bhidden\b/gi);
+  return without(
+    text,
+    /<([a-z][a-z0-9]*)\b/gi,
+    (open) => {
+      const named = open.index + open[0].length;
+      const end = nextEnd(named);
+      const hidden = nextHidden(named);
+      if (end === null || hidden === null || hidden > end) return null;
+      const of = closings.get((open[1] ?? "").toLowerCase());
+      if (of === undefined) return null;
+      while ((of.spans[of.next]?.from ?? end) < end) of.next += 1;
+      const closing = of.spans[of.next];
+      return closing === undefined
+        ? null
+        : { from: open.index, to: closing.to };
+    },
+    "",
+  );
+}
+
+/** What an image says only to a machine: `![words](url)` and `<img …>`. */
+function withoutImages(text: string): string {
+  const nextTagEnd = nextOf(text, />/g);
+  const nextWordsEnd = nextOf(text, /[\]\n]/g);
+  const nextTargetEnd = nextOf(text, /[)\n]/g);
+  return without(
+    text,
+    /!\[|<img\b/gi,
+    (open) => {
+      const from = open.index;
+      const inside = from + open[0].length;
+      if (open[0] !== "![") {
+        const end = nextTagEnd(inside);
+        return end === null ? null : { from, to: end + 1 };
+      }
+      const words = nextWordsEnd(inside);
+      if (words === null || !text.startsWith("](", words)) return null;
+      const target = nextTargetEnd(words + 2);
+      return target === null || text[target] !== ")"
+        ? null
+        : { from, to: target + 1 };
+    },
+    "[image]",
+  );
+}
+
+/** What a link says only on a mouse: `[words](url "title")`. */
+function withoutLinkTitles(text: string): string {
+  const nextUrlEnd = nextOf(text, /[\s)]/g);
+  const nextWord = nextOf(text, /\S/g);
+  const nextQuoteEnd = {
+    '"': nextOf(text, /["\n]/g),
+    "'": nextOf(text, /['\n]/g),
+  };
+  return without(
+    text,
+    /\]\(/g,
+    (open) => {
+      const url = open.index + open[0].length;
+      const from = nextUrlEnd(url);
+      if (from === null || from === url || text[from] === ")") return null;
+      const title = nextWord(from);
+      const quote = title === null ? undefined : text[title];
+      if (title === null || (quote !== '"' && quote !== "'")) return null;
+      const end = nextQuoteEnd[quote](title + 1);
+      return end === null || !text.startsWith(`${quote})`, end)
+        ? null
+        : { from, to: end + 1 };
+    },
+    "",
+  );
+}
+
+/** `` `code` ``, which ends at the next run of as many backticks. */
+function withoutCodeSpans(text: string): string {
+  const runs = [...text.matchAll(/`+/g)];
+  const endOf = new Map<number, number>();
+  const next = new Map<number, number>();
+  for (const run of runs.reverse()) {
+    const { length } = run[0];
+    const closing = next.get(length);
+    if (closing !== undefined) endOf.set(run.index, closing + length);
+    next.set(length, run.index);
+  }
+  return without(
+    text,
+    /`+/g,
+    ({ index: from }) => {
+      const to = endOf.get(from);
+      return to === undefined ? null : { from, to };
+    },
+    " ",
+  );
+}
+
 /** The text as GitHub shows it, near enough: nothing unseen is in it. */
-export const visibleText = (markdown: string): string =>
-  markdown
-    .replace(HTML_COMMENT, "")
-    .replace(HIDDEN_ATTRIBUTE, "")
-    .replace(LINK_DEFINITION, "")
-    .replace(IMAGE, "[image]")
-    .replace(LINK_TITLE, "$1)")
-    .replace(INVISIBLE, "")
-    .replace(/[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    // Not the first line's indent, which may make it code.
-    .replace(/^\n+|\s+$/g, "");
+export function visibleText(markdown: string): string {
+  const shown = withoutHidden(markdown.replace(HTML_COMMENT, "")).replace(
+    LINK_DEFINITION,
+    "",
+  );
+  return (
+    withoutLinkTitles(withoutImages(shown))
+      .replace(INVISIBLE, "")
+      .replace(/(?<![ \t])[ \t]+$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      // Not the first line's indent, which may make it code.
+      .replace(/^\n+/, "")
+      .trimEnd()
+  );
+}
 
 /**
  * The visible text without what is not its writer speaking: quotes, a line
@@ -57,10 +208,10 @@ export function ownWords(visible: string): string {
     quoted &&= line.trim() !== "";
     if (!quoted && !/^(?: {4}|\t)/.test(line)) kept.push(line);
   }
-  return kept
-    .join("\n")
-    .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, " ")
-    .replace(/<(blockquote|pre|code)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ");
+  return withoutCodeSpans(kept.join("\n")).replace(
+    /<(blockquote|pre|code)\b[\s\S]*?(?:<\/\1\s*>|$)/gi,
+    " ",
+  );
 }
 
 /** Where the App is called: its login is `<slug>[bot]`. */
@@ -91,11 +242,11 @@ export function namedAgent<Agent extends { name: string }>(
   const own = ownWords(visibleText(markdown));
   const calls = [...own.matchAll(callsOf(slug))];
   const plain = own.replace(callsOf(slug), " ").trim();
+  const slashed = /[ \t]*\/(?=\S)/y;
   for (const call of calls) {
-    const after = own.slice(call.index + call[0].length);
-    const slash = /^[ \t]*\/(?=\S)/.exec(after);
-    if (slash === null) continue;
-    const said = after.slice(slash[0].length);
+    slashed.lastIndex = call.index + call[0].length;
+    if (!slashed.test(own)) continue;
+    const said = own.slice(slashed.lastIndex);
     const fits = (name: string) => {
       const folded = said.slice(0, name.length);
       return (
