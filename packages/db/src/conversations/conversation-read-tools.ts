@@ -796,6 +796,7 @@ export function createPostgresConversationReadToolStore(
       return rows.length > 0;
     },
 
+    // Kept with no foreign key: the ids are compared, never followed.
     async keepStopAsked(turnId, sessionId) {
       const kept = rowsOf(
         await db.execute(sql`
