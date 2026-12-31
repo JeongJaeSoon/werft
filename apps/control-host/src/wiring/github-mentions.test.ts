@@ -298,6 +298,18 @@ describe("a pull request a session has", () => {
     );
   });
 
+  test("a writer who loses the repository while the model is asked has it do nothing", async () => {
+    const sessionId = await held();
+    const writer = await world.writer();
+    world.judges(() => {
+      world.github.permissions.set(writer.id, "read");
+      return routes(true);
+    });
+    world.github.comments(PULL, writer, `${CALL} fix it`);
+    expect(await world.look()).toMatchObject({ outcome: "not_writer" });
+    expect(await world.turnsOf(sessionId)).toHaveLength(1);
+  });
+
   test("once the first asker may not use the agent, nobody's comment has it work", async () => {
     const sessionId = await held();
     world.judges(routes());
