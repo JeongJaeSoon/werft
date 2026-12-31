@@ -392,6 +392,23 @@ test("[보안] one its person may ask for no more is not told", async () => {
   expect((await at.takes())?.message).toBe("go on with it");
 });
 
+test("one the platform went on with from an earlier turn is not told: nobody asked in its words", async () => {
+  const at = await thread();
+  await at.says("make the table", { from: "API" });
+  await at.stops["while it waited"]("API");
+  await db
+    .update(schema.turns)
+    .set({
+      requesterAuth: sql`${schema.turns.requesterAuth}
+        || '{"carried_from":{"turn":"1","reason":"boundary_stop"}}'::jsonb`,
+    })
+    .where(
+      and(eq(schema.turns.sessionId, at.id), eq(schema.turns.sequence, 2)),
+    );
+  await at.says("go on with it");
+  expect((await at.takes())?.message).toBe("go on with it");
+});
+
 describe("a message in Slack", () => {
   test("[보안] deleted once its request was stopped is not told, though the session has not heard of it yet", async () => {
     const at = await thread();
@@ -456,6 +473,28 @@ describe("a message in Slack", () => {
     await at.stops["while it waited"]();
     await at.edits(ts, "make the table in CSV", 10);
     await at.edits(ts, null, 20);
+    await at.says("go on with it");
+    expect((await at.takes())?.message).toBe(
+      `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\ngo on with it`,
+    );
+  });
+
+  test("[보안] edited, of a request made of several, does not stand for them all", async () => {
+    const at = await thread();
+    const ts = await at.says("make the table\n\nand the chart");
+    await db
+      .update(schema.turns)
+      .set({
+        sources: sql`jsonb_set(${schema.turns.sources}, '{direct}',
+          ${schema.turns.sources} -> 'direct' || ${JSON.stringify([
+            { team_id: SLACK_TEAM, channel_id: SLACK_CHANNEL, ts: "1.000100" },
+          ])}::jsonb)`,
+      })
+      .where(
+        and(eq(schema.turns.sessionId, at.id), eq(schema.turns.sequence, 2)),
+      );
+    await at.stops["while it waited"]();
+    await at.edits(ts, "make the table in CSV", 10);
     await at.says("go on with it");
     expect((await at.takes())?.message).toBe(
       `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\ngo on with it`,

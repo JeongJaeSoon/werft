@@ -180,7 +180,7 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
   /** The folders of a turn in the channel that answers a post of each writer. */
   const readsOf = async (
     writers: readonly {
-      kind: "slack_user" | "bot" | "agent" | "unknown";
+      kind: "slack_user" | "bot" | "agent" | "unknown" | "unkept";
       is?: "member" | "guest" | "external";
     }[],
     audience: SlackAudience = { kind: "channel", ...AT },
@@ -195,6 +195,7 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
     );
     const posts = writers.map((_, at) => `170000000${at}.000200`);
     for (const [at, { kind, is }] of writers.entries()) {
+      if (kind === "unkept") continue;
       const id = kind === "unknown" ? null : `U0WRITER${at}`;
       await client.query(
         "INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts, author_kind, author_id) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -241,6 +242,7 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
     ["another company's", "agent", { kind: "slack_user", is: "external" }],
     ["someone's Slack told nothing of", "agent", { kind: "slack_user" }],
     ["one whose writer is not known", "agent", { kind: "unknown" }],
+    ["one nobody kept the writer of", "agent", { kind: "unkept" }],
   ] as const)(
     "are none in a members' channel when one is %s, asked by the %s",
     async (_what, asker, other) => {
