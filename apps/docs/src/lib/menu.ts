@@ -161,11 +161,7 @@ export const sections: MenuSection[] = [
     groups: [
       {
         title: START,
-        pages: [
-          "getting-started/quickstart",
-          "run-server/dev-server",
-          "api-keys",
-        ],
+        pages: ["getting-started/quickstart", "api-keys"],
       },
       {
         title: { ko: "API 쓰기", en: "Use the API", ja: "API を使う" },
@@ -206,7 +202,6 @@ export const sections: MenuSection[] = [
           "upgrade-kubernetes",
           "backup-and-restore",
           "capacity",
-          "docker-host-maintenance",
           "stop-and-remove",
         ),
       },
@@ -219,7 +214,6 @@ export const sections: MenuSection[] = [
         pages: selfHosted(
           "observability",
           "collect-metrics",
-          "diagnose-database",
           "recover",
           "incident-response",
         ),

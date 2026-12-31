@@ -1,115 +1,68 @@
 ---
 title: "백업과 복원"
-description: "별도 대상에서 백업본의 데이터와 포인터를 대조한다"
+description: "DB와 checkpoint를 백업하고, 다른 곳에 복원해 쓸 수 있는지 확인한다"
 pageId: "P13"
 docType: "작업"
 audience: "Compose 데이터 운영자"
-outcome: "별도 대상에서 백업본의 데이터와 포인터를 대조한다"
+outcome: "백업을 만들고 복원 훈련으로 확인한다"
 ---
 
 ## 무엇을 하게 되나
 
-Compose 설치의 DB와 checkpoint object를 백업하고, 별도 project와 새 빈 bucket에 복원해 모든 포인터 version을 대조한다. API 기동과 실제 세션 재개는 격리된 환경에서 따로 확인한다.
+DB와 checkpoint를 함께 백업하고, 다른 곳에 복원해 쓸 수 있는지 확인한다. 1~3단계는 단일 서버 설치의 순서다. Kubernetes는 [아래 절](#kubernetes-설치)을 따른다.
+
+<Callout type="warn" title="복원하면 백업한 뒤에 폐기한 API 키와 내보낸 멤버가 다시 살아난다">
+  삭제한 연결도 마찬가지다. 복원한 뒤 확인해 다시 폐기하고, 내보내고, 삭제한다.
+</Callout>
 
 ## 준비물
 
-- 정상 실행 중인 Compose 설치와 설치 커밋의 저장소 checkout (`backup`·`reseed`·`restore-drill`은 릴리스 번들에서 거부된다)
-- 최근 release 파일과 비밀키의 별도 보관본
-- 백업 저장 공간과 writer 서비스를 잠시 중지할 유지보수 시간
-- 백업 파일은 DB 전체와 API key hash를 포함하므로 권한 `0700`과 전송·보관 암호화를 적용하고, 복원 훈련에는 운영 bucket이 아닌 새 빈 bucket을 준비한다
+- 설치한 커밋의 저장소 checkout. 릴리스 번들로는 백업하거나 복원할 수 없다
+- release 파일과 `PLATFORM_SECRET_KEY`를 백업과 다른 곳에 둔 사본. 이 키가 없으면 복원해도 저장한 자격 증명을 읽지 못한다
+- 백업을 둘 공간. **백업 파일에는 DB 전체와 API 키의 hash, 감사 기록의 내보내기 키가 들어 있으므로 권한을 `0700`으로 두고 암호화한다**
+- 복원 훈련에 쓸 새 빈 bucket
 
-## 단계
+<a id="단계" />
 
-### 1. 백업
+## 1. 백업
 
-백업은 매일 사용이 적은 시간대와 매 업그레이드 직전에 실행한다.
-
-1. 진행 중인 세션 턴이 없는지 확인한다. 백업이 시작되면 실행 중인 턴은 중단되어 이후 회수 대상이 될 수 있다.
-2. 설치 커밋의 checkout 디렉터리에서 백업 명령을 실행한다.
+매일 사용이 적은 시간과 업그레이드 직전에 백업한다. **백업하는 동안 서비스가 멈추고 진행 중인 턴은 중단되므로**, 먼저 도는 턴이 없는지 확인한다.
 
 ```bash
 scripts/test-ops.sh backup
 ```
 
-이 명령은 `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, `worker`를 중지하고, DB와 object를 상태 디렉터리의 `backups/backup-<시각>`에 묶은 뒤, 백업 전에 실행 중이던 서비스만 다시 시작한다. 꺼 두었던 서비스는 꺼진 채로 둔다. `stop`으로 설치를 내려 둔 상태에서는 백업이 실패하고 아무것도 켜지 않는다. DB dump가 끝까지 받아지지 않았으면 dump 명령이 성공을 돌려줘도 백업은 실패한다. 백업이 끝났어도 서비스를 다시 열지 못하면 명령은 실패한다. 실패본(`.failed`)과 미완성본(`.partial`)은 성공본으로 쓰지 않는다.
+백업은 상태 디렉터리의 `backups/backup-<시각>`에 생기고, 돌던 서비스는 다시 시작한다. 이름이 `.failed`나 `.partial`로 끝나는 것은 쓰지 않는다. 명령이 실패하거나 26시간 동안 새 백업이 없으면 알림이 오게 해 둔다.
 
-DB에는 HTTPS 풀기에 쓰는 설치 CA 행(`egress_cas`)도 있다. API가 처음 필요할 때 스스로 만들어 master key로 봉해 둔 것이다. 백업과 복원에서 이 표를 빼지 않는다. 빠진 채 복원하면 API가 새 CA를 만들고, 옛 CA를 믿고 시작한 세션은 풀어 보는 주소에서 인증서 오류를 본다. 봉한 키는 백업할 때의 master key로만 열리므로 비밀키의 별도 보관본도 함께 지킨다.
+## 2. 별도 대상 복원
 
-예시 보존 정책은 호스트 14일, 암호화한 외부 보관소 90일이다. 새 성공본이 26시간 동안 없거나 명령이 non-zero로 종료하거나 서비스 재개에 실패하면 알림을 보내도록 설정한다.
-
-### 2. 별도 대상 복원
-
-복원 훈련은 월 1회와 업그레이드 직후 첫 백업마다 실행한다. S3는 매번 새 빈 훈련 bucket을 준비한다. 원본 bucket이나 object version·delete marker가 남아 있는 bucket은 거부된다.
-
-1. 다른 설치와 겹치지 않는 `--port-base`와 새 빈 훈련 bucket을 지정해 복원 훈련을 실행한다(LocalStack 시험에서는 `--bucket`을 생략한다).
+한 달에 한 번, 그리고 업그레이드한 뒤 첫 백업으로 복원 훈련을 한다. 운영 설치와 겹치지 않는 `--port-base`와 새 빈 bucket을 준다. LocalStack 시험 설치에서는 `--bucket`을 뺀다.
 
 ```bash
 # Restore a backup into a throwaway project and a new, empty bucket, then verify it
 scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timestamp> --bucket <drill-bucket> --port-base 25432
 ```
 
-이 명령은 별도 project에 PostgreSQL과 object store를 복원하고 모든 checkpoint pointer를 version 단위로 대조한다(API는 띄우지 않는다).
+별도 project에 DB와 object를 복원하고 모든 checkpoint가 읽히는지 대조한다. API는 띄우지 않는다. 종료 코드 3은 백업과 checkout의 버전이 맞지 않는다는 뜻이다. 그 백업을 만든 release의 `source_commit`을 checkout해 복원한 뒤, migration은 따로 실행한다. 업그레이드했다가 되돌린 뒤에 만든 백업이면 올렸던 새 release의 `source_commit`을 쓴다.
 
-백업에 기록된 migration 목록은 현재 checkout과 정확히 일치해야 한다. 백업이 오래됐거나 checkout이 모르는 migration이 들어 있으면 종료 코드 3으로 거부한다. 업그레이드 이전에 뜬 백업은 그 백업을 만든 release의 `source_commit`을 checkout해 복원하고 검증한다. migration은 그 뒤에 별도 단계로 실행한다. 업그레이드했다가 앞선 release로 되돌린 뒤에 뜬 백업은, 되돌려도 DB의 migration이 남으므로 올렸던 새 release의 `source_commit`으로 복원한다.
+### 백업 뒤에 지운 내용
 
-#### 백업 뒤에 지운 내용
+지운 대화, 에이전트의 기억, Slack에서 지운 글, 삭제한 Slack 앱의 기록은 bucket의 `deletions/`에 남는다. 복원한 설치의 API가 시작할 때 이 기록대로 다시 지우고, 그동안 다른 서비스는 기다린다. 기록에는 id와 시각만 있고 내용은 없다.
 
-다음을 지우면 그 기록이 checkpoint bucket의 `deletions/`에 남는다. API는 시작할 때 요청을 받기 전에 이 기록을 읽어, 복원한 DB에 되살아난 내용을 다시 지운다.
+<Callout type="warn" title="이 기록이 없으면 지운 내용이 복원으로 되살아난다">
+  원본 bucket을 잃어 `--allow-missing-deletions`로 복원했거나, object store를 끈 설치(`CHECKPOINT_OBJECT_STORE=disabled`)가 그렇다. `deletions/`에는 만료나 이동 규칙을 두지 않는다.
+</Callout>
 
-- 에이전트 기억(에이전트가 파일을 지우거나 사람이 [옛 판의 내용을 지움](/agents/memory#옛-판-내용-지우기))
-- [삭제한 에이전트](/agents/create#에이전트-보관)의 기억 전체. 에이전트를 삭제하기 전의 백업이면 에이전트는 다시 있고, 기억은 비어 있다
-- [안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)가 완전 삭제한 세션의 내용. 복원 직후에는 숨기고, 다음 완전 삭제 job이 마저 지운다
-- Slack에서 지운 글 가운데 Werft가 가지고 있던 것
-- [콘솔에서 삭제한 대화](/hidden-conversations). 숨긴 것, 되살린 것, 예약한 삭제를 취소한 것도 기록이 남아 복원한 DB에서 다시 적용한다. 이 기록에는 고른 이유도 있다
-- [예전에 오너가 지운 대화 기록](/hidden-conversations#deleted-earlier). 채널 요약은 삭제 뒤에 더해진 줄까지 모두 지운다. 다시 지운 대화에는 누가 지웠는지 남지 않는다
-- [Slack 앱을 삭제한 일](/integrations/slack-data)과 그때 정리한 내용. 연결을 다시 끊고, 아직 정리하지 않은 내용은 원래 정해진 날에 정리한다. 그날이 이미 지났으면 복원한 날부터 7영업일 뒤에 정리한다. 앱이 삭제돼 있던 때의 백업에는 정리하는 날이 이미 들어 있어, 그날이 지났으면 복원한 뒤 첫 정리에서 바로 지운다
+운영에 쓸 복원이면 이 차례로 한다.
 
-기록에는 id, 판 번호, Slack 글의 위치, 시각만 있고 제목, 경로, 본문, 지운 사람은 없다. API가 에이전트 기억을 다시 지우면 파일마다 감사 기록이 한 줄 남는다. 삭제한 에이전트의 기억은 에이전트마다 한 줄이다. 처음 지운 시각은 receipt에 있고, 지운 사람은 "알 수 없음"으로 보인다.
+1. 원본 DB가 살아 있으면 `SELECT count(*) FROM pending_deletion_records;`가 `0`인지 본다. 아니면 object store를 되살리고 `0`이 될 때까지 기다린다.
+2. 원본 설치의 API, worker, 정리 작업을 멈춘다. 이 뒤에 원본에서 지운 내용은 복사되지 않는다.
+3. 원본 bucket을 읽을 수 있는 채로 복원한다. 복원이 지운 기록을 새 bucket으로 복사한다.
+4. API 로그에 적용하지 못한 기록이 없는지 본다. 기록의 이름과 함께 경고나 오류가 나오면 그 대화가 다시 보이는지 콘솔에서 확인하고 숨긴다.
+5. 숨긴 대화의 예약한 삭제를 확인한다. **복원하면 예약이 풀릴 수 있고, DB와 object store를 함께 되돌렸으면 취소한 삭제가 다시 실행될 수 있다.** 프라이머리 오너가 **세션 관리 > 숨긴 대화**에서 하지 않을 것을 취소하고 필요한 것을 다시 예약한다.
+6. 삭제했던 Slack 앱을 다시 설치해 쓰고 있었다면 바로 다시 설치한다. 정리하는 날이 지나면 그 앱의 대화가 지워진다. 앱이 삭제돼 있던 때의 백업이면 `reconciler`를 띄우기 전에 설치한다.
 
-object store에 기록을 쓰지 못하면 다음과 같이 된다.
-
-- **object store가 기록을 거절하면** 지우지도 않는다.
-- **4초 안에 답이 없으면** 기록이 남았는지 알 수 없다. 바로 지우지 않고, 지웠는지 확인하지 못했다고 알린다. 기록이 남았으면 API가 다음에 시작할 때 지운다. 바로 지우려면 다시 지운다.
-- **정리 작업**은 다음 실행으로 미룬다. object store가 멈춘 동안에는 보관 기간이 지난 내용이 더 오래 남는다.
-- **Slack에서 지운 글, Slack 앱 삭제, 에이전트 삭제**는 기다리지 않고 바로 처리한다. 쓰지 못한 기록은 reconciler가 매 회차 다시 쓴다.
-
-API가 다시 지우기를 마칠 때까지 `slack`, `scheduler`, `reconciler`는 아무 일도 하지 않는다. 복원한 뒤 역할을 순서대로 띄우지 않아도 된다. 기다리는 동안의 모습은 다음과 같다.
-
-- 로그에 `waiting for the api to carry out the recorded deletions`가 1분마다 남고, 각 역할의 `--health`도 같은 까닭을 말하며 unhealthy다. API가 마치면 몇 초 안에 스스로 시작한다.
-- 기다림이 끝나지 않으면 API 로그를 본다. bucket이나 DB에 닿지 못하면 API가 시작하지 못하고, 그 까닭을 로그에 남긴다. 다시 지우기가 도중에 끊기면 API가 다음에 시작할 때 남은 것부터 이어서 한다.
-- DB 서버가 다시 시작하거나 다른 서버로 바뀌었을 때도 API가 5초 안에 기록을 다시 살피고, 그동안 세 역할이 잠깐 기다린다. API만 다시 시작했을 때는 기다리지 않는다.
-- [세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관) job은 그동안 아무것도 옮기지 않고 다음 실행으로 미룬다.
-
-기록에 적힌 워크스페이스가 DB에 있는 대상의 워크스페이스와 다르면 그 기록은 적용되지 않는다. 대화 기록 삭제와 Slack 앱 정리의 기록이면 API가 시작할 때마다 오류 로그를 남긴다. 이 로그가 있으면 다른 설치의 DB나 bucket을 붙인 것이 아닌지 확인한다. 에이전트 기억과 Slack 글의 기록이면 로그 없이 아무것도 지우지 않는다.
-
-읽지 못하거나 적용하지 못한 기록이 있어도 API는 시작하고, 나머지 기록은 그대로 적용한다. 시작할 때마다 기록의 이름과 함께 경고(읽지 못함)나 오류(적용하지 못함) 로그를 남긴다. 다음 두 로그가 있으면 그 기록에만 적힌 세션이 다시 보이는지 콘솔에서 확인하고, 필요하면 숨긴다.
-
-- `names a conversation in whose place another one is deleted`: 같은 Slack 스레드의 다른 대화가 이미 삭제돼 있어 그 기록을 적용하지 않았다. 스레드는 계속 닫혀 있다.
-- `names a conversation that was hidden again after it`: 그 기록 뒤에 같은 대화를 다시 숨겼으므로, 뒤에 숨긴 대로 두었다.
-
-**예약한 대화 삭제는 복원하면 풀릴 수 있다.** 대화는 삭제되지 않고 숨긴 채로 남으며, 프라이머리 오너에게 알린다. 필요하면 다시 예약한다. object store를 끈 설치에서는 DB 서버를 다시 시작할 때도 풀린다.
-
-**DB와 object store를 함께 옛 상태로 되돌렸으면** 프라이머리 오너가 콘솔의 **세션 관리 > 숨긴 대화**에서 예약된 삭제를 먼저 확인하고, 하지 않을 것을 취소한다.
-
-복원하기 전에 다음을 확인한다.
-
-- **원본 bucket을 읽을 수 있어야 한다.** 복원은 백업에 적힌 원본 bucket에서 백업 뒤의 기록을 새 bucket으로 복사한다. 읽지 못하면 아무것도 띄우지 않고 멈춘다. LocalStack 설치면 원본의 `localstack`이 떠 있어야 한다.
-- **원본 DB가 살아 있으면 아직 쓰지 못한 기록이 없는지 본다.** `SELECT count(*) FROM pending_deletion_records;`가 `0`이어야 한다. `0`이 아니면 object store를 되살리고 reconciler가 기록을 다 쓸 때까지 기다린다.
-- **그다음 원본 설치의 API, worker, 정리 작업을 멈춘다.** 복원이 기록을 읽은 뒤에 원본에서 지운 내용은 복사되지 않는다.
-- **원본 bucket을 잃었으면** `--allow-missing-deletions`를 붙여 기록 없이 복원한다. 백업 뒤에 지운 내용이 되살아날 수 있다.
-- **object store를 끈 설치**(`CHECKPOINT_OBJECT_STORE=disabled`)는 기록을 남기지 않는다. 백업 뒤에 지운 내용이 복원으로 되살아나며, API가 시작할 때마다 경고를 남긴다.
-
-백업할 때 정리 예고를 받았거나 숨겨져 있던 세션은 복원하면 다시 보인다. 여전히 정리 대상이면 `7`일 전 예고부터 새로 시작한다.
-
-기록이 없는 내용은 되살아날 수 있다. 이 기능이 없던 판에서 지운 것과, Slack에서 지울 때 Werft에는 이미 없었지만 백업에는 있던 글이 그렇다. 이런 글은 Werft의 보관 기간에 따라 다시 지워진다.
-
-삭제한 뒤 다시 설치한 Slack 앱은 어느 때의 백업으로 복원하는지에 따라 다르게 돌아온다.
-
-- **삭제 전이나 삭제돼 있던 때의 백업**: 앱의 연결이 끊긴 채로 시작한다. 복원한 뒤 바로 다시 설치한다. 정리하는 날이 지나면 그 앱의 대화 기록이 지워지는데, 그날이 복원하고 몇 시간 뒤일 수도 있다.
-- **삭제돼 있던 때의 백업**이면 `reconciler`를 멈춘 채 API를 먼저 띄워 앱을 다시 설치하고, 그다음 `reconciler`를 띄운다.
-- **이 기록이 없던 판에서 삭제한 앱**은 반대로 연결된 채로 돌아온다. 콘솔에서 다시 삭제한다.
-
-**옛 release의 checkout으로 복원했으면** API를 띄우기 전에 원본의 삭제 기록을 새 저장소로 직접 복사한다. `scripts/restore.sh --help`에 `--allow-missing-deletions`가 없는 release는 이 기록을 복사하지 않는다. 복원과 검증을 마친 뒤, 새로 올릴 release의 checkout에서 다음을 실행한다. `AWS_REGION`과 두 bucket을 읽고 쓸 자격 증명(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)을 먼저 환경에 둔다.
+`scripts/restore.sh --help`에 `--allow-missing-deletions`가 없는 옛 release로 복원했으면 이 기록이 복사되지 않는다. API를 띄우기 전에, 새로 올릴 release의 checkout에서 직접 복사한다. 두 bucket을 읽고 쓸 AWS 자격 증명을 환경에 먼저 둔다.
 
 ```bash
 # On AWS S3, leave AWS_ENDPOINT_URL out of both commands
@@ -120,25 +73,17 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
   bun run scripts/lib/object-store-cli.ts upload "$records"
 ```
 
-두 명령은 각각 받은 기록과 올린 기록의 수를 출력한다. 수가 같으면 migration을 실행하고 API를 띄운다.
+두 명령이 출력한 수가 같으면 API를 띄운다. [모델 호출을 옮긴](/run-server/self-hosting/reference/storage#모델-호출-보관) 설치는 옮긴 release나 그 뒤 release로만 복원한다.
 
-[옮긴 모델 호출](/run-server/self-hosting/reference/storage#모델-호출-보관)이 있는 설치는 백업과 복원에 호출을 옮긴 release나 그 뒤 release의 checkout을 쓴다. `v0.7.0`처럼 호출을 옮기지 않는 release의 `backup.sh`도 `model-call-archive/`의 파일을 모두 받는다. 하지만 `restore.sh`는 되돌려 넣은 파일의 새 version을 DB에 적지 않고 legal hold도 걸지 않아, 복원한 설치에서 옮긴 날을 읽지 못한다.
+### 감사 기록의 사본
 
-API 키 폐기, 멤버 내보내기, 연결 삭제는 기록을 남기지 않는다. 백업한 뒤에 했으면 복원할 때 백업한 때의 상태로 돌아가 다시 쓸 수 있게 된다. 복원한 다음 확인하고, 필요하면 다시 폐기하거나 내보내거나 삭제한다.
+[감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)을 켠 설치에서 DB만 되살렸으면 API와 reconciler를 띄우기 전에 migrate를 한 번 돌린다. Compose는 저절로 돌고, Kubernetes는 같은 버전으로 [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계)를 실행한다. **복원본을 운영 설치 옆에 띄울 때는 reconciler를 띄우기 전에 bucket을 복원본의 것으로 바꾼다.** 안 바꾸면 운영 bucket에 기록이 섞인다.
 
-#### 감사 기록의 사본
+## 3. checkpoint GC
 
-[감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)을 켠 설치에서 DB만 되살리면 행의 판 번호가 백업한 때로 돌아간다. migrate 단계가 이 번호를 앞으로 옮기므로, 복원한 뒤 API와 reconciler를 띄우기 전에 한 번 돌린다. DB 백업에는 사본을 만드는 내보내기 키도 들어 있으므로, 백업 파일은 비밀 값처럼 보관한다.
+쓰지 않는 checkpoint는 `maintenance` 서비스가 매주 정리한다. 처음 돌기 전에 무엇이 지워지는지 확인한다.
 
-- **Compose**: 서비스를 올릴 때마다 migrate가 먼저 돌므로 따로 할 일이 없다.
-- **Kubernetes**: API와 reconciler를 멈춘 채 DB를 되살리고, 같은 버전으로 [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계)를 한 번 실행한다.
-- **운영 설치 옆에 복원본을 따로 띄울 때**: 복원본도 켠 채로 시작한다. 설정이 운영 bucket을 가리키면 복원본의 행이 그 bucket에 섞인다. reconciler를 띄우기 전에 bucket을 복원본의 것으로 바꾸거나, API만 먼저 띄워 세션 규칙에서 끈다.
-
-### 3. checkpoint GC
-
-단일 서버 설치에서는 `maintenance` 서비스가 주 1회(604800초마다 고정) checkpoint GC와 session archive를 순서대로 실행한다. 첫 자동 실행 전에, 그리고 매주 백업과 겹치지 않는 시간에 dry-run으로 대상을 검토한다.
-
-1. 설치의 status와 project label로 `API_CONTAINER`를 확인하고 dry-run을 실행한다(기본 compose project의 다른 설치를 고르지 않도록 주의한다).
+1. 지울 대상을 본다.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -146,35 +91,30 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `--dry-run`을 빼고 같은 명령을 실행한다. 세션 규칙의 "저장본 정리: 삭제하지 않고 세어만 보기"가 켜져 있으면 인자 없이도 세기만 한다.
+2. 이상이 없으면 `--dry-run`을 빼고 실행한다.
 
-자동 실행도 dry-run으로만 돌리려면 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 "저장본 정리: 삭제하지 않고 세어만 보기"를 켠다. 다음 실행부터 따른다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
+자동 정리도 세기만 하게 하려면 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 "저장본 정리: 삭제하지 않고 세어만 보기"를 켠다.
 
 ## 확인
 
-- `backup` 종료 코드와 서비스 status가 정상인지 확인한다.
-- 훈련 로그에서 실제 대조한 checkpoint 수, version 수, checksum 결과를 기록해 보관한다. `nothing was compared`는 빈 대조이므로 복원 증거로 인정하지 않는다.
-- 복원한 DB·object store에 API와 worker를 붙여 세션이 실제로 이어지는지 별도 격리 환경에서 검증한다.
+- `backup`이 종료 코드 0으로 끝나고 서비스가 다시 떴는지 본다.
+- 훈련 로그에서 대조한 checkpoint의 수를 적어 둔다. **`nothing was compared`는 아무것도 확인하지 않은 것이다.**
+- 격리한 환경에서 복원본에 API와 worker를 붙여 세션이 실제로 이어지는지 본다. 훈련만으로는 알 수 없다.
 
 ## 자주 막히는 곳
 
-- **훈련 시작 즉시 거부**: 대상 bucket이 운영 bucket이거나 기존 version·delete marker가 남아 있으면 멈춘다. 새 빈 bucket을 만든다.
-- **`the deletion records of the original bucket … could not be read`**: 원본 bucket을 읽지 못했거나, 백업에 있는 기록이 원본에 없다. 원본의 주소와 자격 증명을 확인한다. 원본을 되찾을 수 없을 때만 `--allow-missing-deletions`를 쓴다([백업 뒤에 지운 내용](#백업-뒤에-지운-내용)).
-- **version 삭제 실패**: legal hold나 retention 때문에 삭제가 막히면 보호를 임의로 풀지 말고 대상 bucket과 보존 계약을 먼저 조사한다. 훈련 출력은 `restore-drills/`와 history에 남는다.
+- **훈련이 바로 거절된다**: bucket이 운영용이거나 안에 지난 version이 남아 있다. 새 빈 bucket을 만든다.
+- **`the deletion records of the original bucket … could not be read`**: 원본 bucket의 주소와 자격 증명을 고친다. 원본을 되찾을 수 없을 때만 `--allow-missing-deletions`를 쓴다.
+- **object가 지워지지 않는다**: legal hold나 보존 기간이 걸려 있다. 임의로 풀지 말고 어느 bucket의 무엇인지 먼저 확인한다.
+- **`slack`, `scheduler`, `reconciler`가 `waiting for the api to carry out the recorded deletions`에서 멈춰 있다**: API 로그를 본다. API가 bucket이나 DB에 닿지 못하면 끝나지 않는다.
 
 ## 되돌리기
 
-복원 훈련 도구는 끝날 때 이번 훈련 project를 자동으로 정리한다. 조사하려고 `--keep`을 썼다면 확인이 끝난 뒤 해당 project만 down하고, volume은 보존 정책에 따라 처리한다. 운영 백업본은 시험을 위해 지우지 않는다.
-
-훈련 bucket은 운영 bucket과 구분해 재사용할 데이터가 없음을 확인한 뒤 아래 순서로 정리한다. retention 기간이 남아 있으면 우회하지 않고 만료를 기다린다.
-
-1. 각 object version의 legal hold를 해제한다.
-2. 모든 object version과 delete marker를 삭제한다.
-3. 비어 있는 훈련 bucket을 삭제한다.
+훈련 project는 끝날 때 저절로 정리된다. `--keep`을 썼으면 확인한 뒤 그 project만 내린다. 훈련 bucket은 운영 bucket이 아닌지 확인한 뒤 legal hold를 풀고, 모든 version과 delete marker를 지우고, bucket을 지운다. 보존 기간이 남았으면 끝날 때까지 기다린다.
 
 ## Kubernetes 설치
 
-Kubernetes 설치는 Compose 백업 도구 대신 AWS 관리 기능과 chart CronJob을 사용한다.
+Kubernetes에서는 백업 스크립트 대신 AWS의 기능과 chart의 CronJob을 쓴다.
 
 | 구성요소 | 백업·보관 방식 |
 | --- | --- |
@@ -183,21 +123,23 @@ Kubernetes 설치는 Compose 백업 도구 대신 AWS 관리 기능과 chart Cro
 | checkpoint 정리 | chart `checkpointGc.schedule` CronJob(기본 `0 4 * * 0`) |
 | 세션 완전 삭제 | chart `sessionPurge.schedule` CronJob(기본 `0 6 * * *`) |
 
-- **checkpoint와 bucket 정본성**: 커밋된 checkpoint는 S3 version과 legal hold로 고정되어, 덮어쓰거나 삭제해도 version이 남는다. 복원은 bucket을 복사하지 않고 같은 bucket의 version을 가리킨다. 미수거 checkpoint가 있는 동안 bucket을 바꾸지 않는다. [세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)이 `session-archive/`로 옮긴 이벤트와 [모델 호출 보관](/run-server/self-hosting/reference/storage#모델-호출-보관)이 `model-call-archive/`로 옮긴 호출은 그 object가 유일한 사본이다. DB만 되살리고 bucket을 잃으면 읽을 수 없다.
-- **lifecycle 규칙**: S3 만료 규칙은 두지 않는다. lifecycle은 DB 상태를 모르므로 hold가 걸리기 전 객체나 GC가 hold를 푼 version을 먼저 지워 finalize나 GC를 깨뜨릴 수 있다.
-  - `session-archive/`와 `model-call-archive/`에는 API가 즉시 읽을 수 있는 storage class(`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, archive tier를 끈 `INTELLIGENT_TIERING`)로의 이동만 설정한다. `GLACIER`나 `DEEP_ARCHIVE`로 옮기면 해당 세션의 이벤트와 모델 호출을 읽지 못한다.
-  - `deletions/`에는 이동 규칙도 두지 않는다. 조직 정책 때문에 만료를 꼭 둬야 하면 가장 오래 남기는 백업이나 스냅샷의 보존 기간보다 길게 둔다. 그보다 먼저 사라진 기록의 내용은 그 백업을 복원할 때 되살아난다.
-- **지운 내용**: 같은 bucket을 그대로 쓰므로 기록을 옮길 필요가 없다. 다음 순서로 되돌린다.
-  1. 원본 DB가 살아 있으면 [아직 쓰지 못한 기록](#백업-뒤에-지운-내용)이 없는지 본다.
-  2. `api`, `slack`, `scheduler`, `reconciler` Deployment를 `kubectl scale --replicas=0`으로 내린다. API가 뜬 채로 DB를 바꾸면 다시 지우기 전 몇 초 동안 지운 내용이 화면과 API에 보일 수 있다.
-  3. RDS를 과거 시점으로 되돌리고, 설치가 되돌린 DB를 가리키게 한다.
-  4. 네 Deployment를 원래 수로 올린다. 순서는 상관없다. API가 `deletions/`의 기록대로 다시 지울 때까지 나머지 셋의 pod는 `Running`이지만 `Ready`가 아니며, 그 때문에 다시 시작하지는 않는다. 까닭은 `kubectl logs`와 `kubectl describe pod`에 나온다.
-- **정리 예고를 받은 세션**: 되돌린 시점이 하루보다 오래됐으면 reconciler가 정리 예고와 숨김을 풀고 `7`일 전 예고부터 새로 시작한다. 하루가 안 됐으면 되돌린 시점의 예고와 되살리기 기간이 그대로 이어진다.
-- **스냅샷과 GC 주기**: RDS 스냅샷은 찍은 때의 pointer를 담으므로, 스냅샷 보존 기간과 GC 주기를 함께 맞춘다.
-- **완전 삭제 일정**: `sessionPurge.schedule` CronJob은 스냅샷·백업 일정과 겹치지 않게 둔다. 객체를 먼저 지우고 DB 행을 나중에 지우므로, 겹친 때에 뜬 백업은 행만 남은 세션의 객체를 읽다가 실패할 수 있다. 복원할 때는 완전 삭제 중이거나 되살리기 기간이 지난 세션을 건너뛰고 건수를 알린다. 남은 것은 다음 job이 지운다.
+**bucket은 유일한 사본이다.** 복원은 같은 bucket을 그대로 쓰므로, DB만 되살리고 bucket을 잃으면 checkpoint와 [옮겨 둔 이벤트](/run-server/self-hosting/reference/storage#세션-이벤트-보관), [모델 호출](/run-server/self-hosting/reference/storage#모델-호출-보관)을 읽을 수 없다. 수거하지 않은 checkpoint가 있는 동안 bucket을 바꾸지 않는다.
+
+DB를 되돌릴 때는 이 차례로 한다.
+
+1. 원본 DB가 살아 있으면 [아직 쓰지 못한 기록](#백업-뒤에-지운-내용)이 없는지 본다.
+2. `api`, `slack`, `scheduler`, `reconciler`를 `kubectl scale --replicas=0`으로 내린다. API가 뜬 채로 바꾸면 지운 내용이 잠시 보일 수 있다.
+3. RDS를 되돌리고 설치가 그 DB를 가리키게 한다.
+4. 네 Deployment를 원래 수로 올린다. API가 지운 내용을 다시 지울 때까지 나머지는 `Ready`가 되지 않는다.
+
+일정과 규칙은 이렇게 정한다.
+
+- S3 만료 규칙을 두지 않는다. DB가 아직 쓰는 object를 지울 수 있다.
+- `session-archive/`와 `model-call-archive/`는 바로 읽을 수 있는 storage class(`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`)로만 옮긴다. `GLACIER`나 `DEEP_ARCHIVE`로 옮기면 읽지 못한다.
+- 조직 정책 때문에 `deletions/`에 만료를 꼭 둬야 하면 가장 오래 두는 백업보다 길게 둔다.
+- 스냅샷의 보존 기간은 checkpoint 정리 주기와 맞추고, `sessionPurge.schedule`은 스냅샷과 겹치지 않는 시간에 둔다.
 
 ## 다음에 읽을 곳
 
 - [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)
 - [저장소와 상한](/run-server/self-hosting/reference/storage)
-- Kubernetes DB·S3 복원은 위의 [Kubernetes 설치](#kubernetes-설치) 절을 따른다.

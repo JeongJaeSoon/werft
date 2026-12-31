@@ -197,7 +197,10 @@ describe("self-hosting public URL contract", () => {
       if (!/^docType: "(설치|작업)"$/m.test(text)) continue;
       const found = [...text.matchAll(/^## (.+)$/gm)]
         .map((match) => match[1] ?? "")
-        .filter((heading) => headings.includes(heading));
+        // Numbered headings are the steps themselves.
+        .map((heading) => (/^\d+\. /.test(heading) ? "단계" : heading))
+        .filter((heading) => headings.includes(heading))
+        .filter((heading, at, all) => heading !== all[at - 1]);
       expect(found, page).toEqual(headings);
     }
   });

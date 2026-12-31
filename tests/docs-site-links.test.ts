@@ -37,7 +37,7 @@ const ALLOWED: Record<string, string> = {
   "CHANGELOG.md":
     "the changelog is one repository file in Korean, holding what a release's generated notes cannot: security fixes and operator actions",
   "docs/quickstart.md":
-    "the full local-stack runbook (session lap, restart, scripted prompts) that CI runs as written; the site's dev-server page carries the reader steps and the site links there",
+    "the full local-stack runbook (session lap, restart, scripted prompts) that CI runs as written; the site's quickstart page carries the reader steps and the site links there",
 };
 
 const SCANNED = [

@@ -9,9 +9,9 @@ outcome: "영속 S3를 쓰는 서버의 ready 응답을 확인한다"
 
 ## 무엇을 하게 되나
 
-Linux 서버 한 대에 게시 이미지를 digest로 고정해 Docker Compose로 설치하고 `/readyz`와 `/docs` 응답을 확인한다. 기본은 [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest)에서 Latest로 표시된 `v*` 릴리스의 번들을 받아 checkout 없이 설치하는 것이다([릴리스 번들로 받기](#릴리스-번들로-받기)).
+Linux 서버 한 대에 Docker Compose로 Werft를 설치한다. [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest)의 최신 릴리스 번들을 받아 쓰면 저장소를 checkout하지 않아도 된다.
 
-영속 AWS S3만 지원한다. 다른 S3 호환 endpoint나 고가용성이 필요하면 [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다.
+checkpoint를 둘 AWS S3가 있어야 한다. 다른 S3 호환 저장소를 쓰거나 서버 여러 대가 필요하면 [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다.
 
 ## 준비물
 
@@ -29,28 +29,33 @@ Docker Engine과 Compose를 [Docker 공식 문서](https://docs.docker.com/engin
 | object store | 영속 AWS S3 bucket (사용자 정의 endpoint 미지원) |
 | 외부 네트워크 | `ghcr.io`·Docker Hub(무로그인 pull), `api.anthropic.com`, `github.com` |
 
-`preflight`는 Docker 데이터 루트의 quota를 직접 검사해 맞지 않으면 멈춘다. ext4 서버라면 먼저 [XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)를, S3는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)를 끝낸다. 콘솔을 원격에서 열 [접속 경로](/run-server/self-hosting/access)도 정해 둔다. 같은 호스트에 여러 설치를 두면 설치마다 project·설치 id·비밀 파일·상태 디렉터리를 따로 쓴다.
+설치하기 전에 세 가지를 끝낸다.
 
-설치 소스는 둘이다. 기본은 `v*` GitHub Release에 붙은 번들(`werft-test-ops-<tag>.tar.gz`)이고, checkout과 호스트 Bun이 필요 없다. `main-<12>` 태그를 설치하거나 아래 일을 할 때는 저장소 checkout을 쓴다. 어느 쪽이든 받은 디렉터리의 compose 파일과 `scripts/test-ops.sh`를 쓰고 이미지는 빌드하지 않는다.
+- 서버가 ext4면 [XFS 디스크를 준비한다](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버). Docker 데이터 루트에 quota가 없으면 설치가 멈춘다.
+- [checkpoint bucket을 준비한다](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비).
+- 콘솔을 원격에서 열 [접속 경로](/run-server/self-hosting/access)를 정한다.
 
-번들은 `upgrade`, `backup`, `reseed`, `restore-drill`을 거부하고, 저장소 `infra/`에만 있는 `compose.fake-model.yml`과 `compose.mock-slack.yml`이 없다. 업그레이드·백업·복원 훈련이나 fake 모델·mock Slack 시험은 해당 릴리스의 `source_commit`을 checkout한 저장소와 호스트 Bun으로 한다. env 파일과 상태 디렉터리는 그대로 쓴다([단일 서버 업그레이드](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)).
+받는 방법은 둘이다.
 
-## 단계
+| 방법 | 쓸 때 |
+| --- | --- |
+| 릴리스 번들(기본) | `v*` 릴리스를 설치할 때. 호스트에 Bun이 필요 없다 |
+| 저장소 checkout | `main-<12>` 태그를 설치할 때. [업그레이드](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업), 백업, 복원 훈련에도 쓴다. 번들로 설치했어도 이때는 그 릴리스의 `source_commit`을 checkout하고, env 파일과 상태 디렉터리는 그대로 쓴다 |
 
-### 1. 버전과 소스 고정
+<a id="단계" />
 
-기본 설치 대상은 [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases)의 Latest 릴리스다. 아래 명령으로 태그를 읽거나, 원하는 `v*` 태그를 `TAG`에 직접 넣는다.
+## 1. 버전과 소스 고정
+
+최신 릴리스의 태그를 읽는다. 다른 `v*` 릴리스를 설치하려면 `TAG`에 직접 넣는다.
 
 ```bash
 TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/latest | jq -er .tag_name)"
 echo "$TAG"
 ```
 
-`v`로 시작하는 태그가 나와야 한다. 빈 줄이면 함께 나온 `curl` 오류를 확인하고 다시 실행하거나 `TAG`를 직접 넣는다.
+### 릴리스 번들로 받기
 
-#### 릴리스 번들로 받기
-
-`TAG`를 정한 셸에서 번들을 받고 체크섬을 검증한다.
+`TAG`를 정한 셸에서 번들을 받아 푼다.
 
 ```bash
 BASE="https://github.com/JeongJaeSoon/werft/releases/download/$TAG"
@@ -63,11 +68,11 @@ tar -xzf "werft-test-ops-$TAG.tar.gz"
 cd "werft-test-ops-$TAG"
 ```
 
-`sha256sum`이 `OK`를 출력해야 한다. sha256은 전송 중 손상만 확인하고 출처는 증명하지 않으므로, 위 GitHub Release 주소에서 받은 파일만 쓴다. 이후 단계의 `infra/`와 `scripts/`는 이 디렉터리 기준이다.
+`sha256sum`이 `OK`를 출력해야 한다. 이 값은 받는 중에 깨졌는지만 알려 주고 출처는 증명하지 않으므로, 위 주소에서 받은 파일만 쓴다. 이후 명령은 이 디렉터리에서 실행한다.
 
-#### 저장소 checkout으로 받기
+### 저장소 checkout으로 받기
 
-`main-<12>`처럼 번들이 없는 게시 태그나 저장소 checkout으로 설치할 때는 번들 블록 대신 아래 두 블록을 실행한다. 두 placeholder는 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에서 확인한 실제 태그와 그 소스 commit으로 바꾼다(이미지의 main 태그는 Git 태그가 아니다).
+번들 대신 아래 두 블록을 실행한다. 태그와 그 소스 commit은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에서 확인한다.
 
 ```bash
 TAG='<published-image-tag>'
@@ -77,7 +82,7 @@ for app in control-host worker egress-proxy; do
 done
 ```
 
-세 이미지의 digest가 모두 나오면 저장소를 checkout하고 의존성을 설치한다. release 파일은 checkout을 깨끗하게 두려고 저장소 밖에 저장한다.
+세 이미지의 digest가 모두 나오면 저장소를 checkout한다.
 
 ```bash
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -86,18 +91,22 @@ git checkout "$SOURCE_REF"
 bun install --frozen-lockfile
 ```
 
-### 2. 비밀과 설정 문서
+## 2. 비밀과 설정 문서
 
-비밀 값은 저장소 밖의 `/etc/werft/test-ops.env`에만 둔다. `scripts/test-ops.sh init-config`가 예시 파일로 이 파일을 `0600` 권한으로 만들고 무작위 비밀 값과 인자 값을 채운다. 이미 있는 파일은 덮어쓰지 않는다. 이후 명령은 group·other에게 열린 env 파일을 거부한다.
+비밀 값은 `/etc/werft/test-ops.env`에만 둔다. `init-config`가 이 파일을 `0600` 권한으로 만들고 무작위 비밀 값을 채운다. 이미 있는 파일은 덮어쓰지 않는다.
 
-1. 설정 디렉터리와 상태 디렉터리를 운영자 소유로 만든다.
+<Callout type="warn" title="PLATFORM_SECRET_KEY를 잃으면 저장한 자격 증명을 읽지 못한다">
+  만든 뒤 이 값을 DB 백업과 다른 곳에 안전하게 백업한다.
+</Callout>
+
+1. 설정 디렉터리와 상태 디렉터리를 만든다.
 
 ```bash
 sudo install -d -m 755 -o "$USER" /etc/werft
 sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
 ```
 
-2. S3 API 자격 증명을 셸 기록에 남지 않게 `read -rs`로 읽어 `init-config`에 넘긴다.
+2. S3 자격 증명을 읽어 `init-config`에 넘긴다. 이렇게 읽으면 셸 기록에 남지 않는다.
 
 ```bash
 read -rs -p 'AWS_ACCESS_KEY_ID: ' AWS_ACCESS_KEY_ID; echo
@@ -115,16 +124,14 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 | `--console-origin` | 필수. `CONSOLE_ORIGIN`(`https://host[:port]`, 경로·끝 `/` 제외) |
 | `--aws-region`, `--s3-bucket` | S3 필수. `AWS_REGION`, `S3_BUCKET` |
 | `--installation-id` | 선택(기본 `test-ops`, `local` 불가, 배포 뒤 변경 불가) |
-| `--settings-document` | 선택(기본 `/etc/werft/settings.json`) |
+| `--settings-document` | 선택. `PLATFORM_SETTINGS_DOCUMENT`(기본 `/etc/werft/settings.json`) |
 | `--api-port`, `--postgres-port` | 선택(`TEST_OPS_API_PORT`, `TEST_OPS_POSTGRES_PORT`) |
 
-`--console-origin`은 브라우저가 여는 콘솔 origin이다. SSH tunnel로 열 때는 `http://127.0.0.1:<터널 포트>`처럼 넣는다. `http`는 `127.0.0.1`·`localhost`·`[::1]`에서만 된다. 이 값이 없으면 콘솔에서 GitHub App과 [SSO 로그인](/run-server/self-hosting/sso) 공급자를 만들 수 없고, Slack 계정 연결과 이벤트 URL 계산도 되지 않는다.
+`--console-origin`은 브라우저로 콘솔을 여는 주소다. SSH tunnel로 열면 `http://127.0.0.1:<터널 포트>`를 넣는다. `http`는 `127.0.0.1`, `localhost`, `[::1]`에서만 된다. 이 값이 없으면 GitHub App과 [SSO 로그인](/run-server/self-hosting/sso)을 만들 수 없고, Slack 계정 연결과 이벤트 URL도 동작하지 않는다.
 
-`init-config`는 `POSTGRES_PASSWORD`와 `POSTGRES_APP_PASSWORD`(각 32자 hex), `EGRESS_AUTHORIZER_TOKEN`(48자 hex), `PLATFORM_SECRET_KEY`(64자 hex)를 무작위로 채우고 `EXECUTION_WORKSPACE_QUOTA=on`은 그대로 둔다. `--aws-region`과 `--s3-bucket`을 주면 `AWS_REGION`과 `S3_BUCKET`, 환경에 둔 AWS key를 적는다. S3로 가는 길은 API가 이 값으로 열므로 허용 주소에 넣지 않는다.
+설치한 뒤에 이 주소나 포트를 바꾸려면 env 파일을 고치고 `scripts/test-ops.sh start`를 실행한다. 데이터는 그대로 남는다.
 
-`CONSOLE_ORIGIN`과 포트는 첫 `deploy` 전에 정한다. 설치 뒤에 바꾸려면 env 파일을 고치고 `scripts/test-ops.sh start`로 같은 release를 다시 적용한다. 번들과 checkout 모두 같고 `upgrade`는 필요 없다. `start`는 바뀐 값을 받는 api·scheduler·reconciler·slack·maintenance와 의존 서비스 컨테이너만 다시 만들고, volume과 기록된 release는 그대로 둔다. `start: done`이 나오면 끝난 것이다.
-
-env 파일을 직접 쓰려면 `infra/test-ops.env.example`을 `/etc/werft/test-ops.env`로 복사해 운영자 소유 `0600`으로 두고 아래 값을 채운다. 비밀 값은 명령줄이나 로그에 출력하지 않는다.
+`init-config`를 쓰지 않고 직접 만들려면 `infra/test-ops.env.example`을 `/etc/werft/test-ops.env`로 복사해 운영자 소유, `0600`으로 둔다. 아래 비밀 값을 만들어 넣고 bucket과 AWS 자격 증명도 채운다. 비밀 값은 명령줄이나 로그에 출력하지 않는다.
 
 | 변수 | 값 |
 | --- | --- |
@@ -134,35 +141,27 @@ env 파일을 직접 쓰려면 `infra/test-ops.env.example`을 `/etc/werft/test-
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`로 만든 64자 hex |
 | `CONSOLE_ORIGIN` | `--console-origin`과 같은 값(예시 파일에 없어 직접 추가) |
 | `EXECUTION_INSTALLATION_ID` | 같은 호스트의 다른 설치와 겹치지 않는 id(배포 뒤 변경 불가) |
-| `PLATFORM_SETTINGS_DOCUMENT` | `/etc/werft/settings.json` |
-| `EXECUTION_WORKSPACE_QUOTA` | `on` |
-| `AWS_REGION`, `S3_BUCKET` | 준비한 AWS bucket의 리전과 이름 |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | bucket 최소 권한 API 자격 증명 |
 
-`EGRESS_AUTHORIZER_TOKEN`이나 `POSTGRES_APP_PASSWORD`가 `infra/compose.core.yml`에 적힌 로컬 스택용 기본값이면 api가 시작을 거절한다. 로그에는 바꿀 변수와 새 값을 만드는 명령만 적고 값은 적지 않는다. DB 소유자 암호 `POSTGRES_PASSWORD`가 비었거나 그 파일의 기본값이면 migrate가 아무것도 바꾸지 않고 멈춘다. `INSTALLATION_PROFILE=test`인 시험 스택만 예외다. 이미 도는 설치는 [DB 안의 암호를 먼저 바꾸는 순서](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스)를 따른다.
+저장소에 적힌 로컬 스택용 기본값을 그대로 두면 시작을 거절한다. 이미 도는 설치라면 [DB 안의 암호를 먼저 바꾼다](/run-server/self-hosting/upgrade-compose#db-소유자-암호의-기본값을-거절하는-릴리스). `PLATFORM_SECRET_KEY_FILE`은 함께 두지 않는다. 모델 키는 설치한 뒤 콘솔에서 넣으므로 `ANTHROPIC_API_KEY`는 비워 둔다.
 
-`PLATFORM_SECRET_KEY`를 잃으면 저장한 자격 증명을 읽지 못하므로 따로 안전하게 백업한다. 파일 경로 변수 `PLATFORM_SECRET_KEY_FILE`은 함께 두지 않는다(둘 다 있고 값이 다르면 api와 slack이 뜨지 않는다). 모델 키는 설치 뒤 콘솔의 모델 연결에서 넣으므로 `ANTHROPIC_API_KEY`는 비워 둔다.
-
-호스트 포트가 이미 쓰이고 있으면 `init-config`의 포트 인자나 env 파일의 아래 변수로 바꾼다. 모든 포트는 `127.0.0.1`에만 열린다.
+포트가 이미 쓰이고 있으면 아래 변수로 바꾼다. 모든 포트는 `127.0.0.1`에만 열린다.
 
 | 변수 | 기본값 | 설명 |
 | --- | --- | --- |
 | `TEST_OPS_API_PORT` | `3000` | API·웹 콘솔 호스트 포트(1~65535) |
 | `TEST_OPS_POSTGRES_PORT` | `5432` | PostgreSQL 호스트 포트(1~65535) |
-| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 시험 설치](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험) 호스트 포트(1~65535, S3 설치에서는 무시) |
+| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 시험 설치](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험)에서만 쓴다. 바꾸면 object가 사라지므로 `backup --stop`으로 백업한 뒤 바꾸고 `reseed`한다 |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | `deploy`·`upgrade`·`status`가 `/readyz`를 확인하는 주소(`scheme://host[:port]`, 프록시 앞단에서만 지정) |
 
-`preflight`는 범위 밖 포트, 서비스 간 포트 충돌, 형식이 잘못된 URL을 거부한다. 포트를 바꾼 뒤에는 `scripts/test-ops.sh start`로 다시 적용하고 터널과 `curl`의 포트도 맞춘다. 단, `TEST_OPS_LOCALSTACK_PORT`를 바꾸면 LocalStack 컨테이너가 다시 만들어져 object가 사라지므로 `preflight`가 막는다. 꼭 바꿔야 하면 `scripts/test-ops.sh backup --stop`으로 백업하고 env 파일을 고친 뒤 그 백업으로 `reseed`한다.
+env 파일을 다른 곳에 두면 스크립트를 부를 때마다 `TEST_OPS_ENV_FILE`에 경로를 넣는다. 셸에서 `export`한 `S3_BUCKET` 같은 값은 쓰이지 않으므로 env 파일에 적는다.
 
-env 파일을 다른 경로에 두려면 스크립트를 부를 때마다 `TEST_OPS_ENV_FILE`에 그 경로를 넘긴다. `S3_BUCKET` 같은 값은 셸에 `export`해도 쓰이지 않으므로 env 파일에 적고 `scripts/test-ops.sh start`로 반영한다. 스크립트가 compose를 `env -i`로 실행해 `PATH`·`HOME`·설정된 `DOCKER_HOST`·`DOCKER_CONTEXT`·`DOCKER_CONFIG`·`DOCKER_CERT_PATH`·`DOCKER_TLS_VERIFY`와 release 이미지 변수(`API_IMAGE`·`WORKER_IMAGE`·`EGRESS_PROXY_IMAGE`, worker runtime 값)만 넘기기 때문이다.
-
-3. 설정 문서 `/etc/werft/settings.json`을 만든다. migrate 컨테이너가 읽어야 하므로 권한은 `0644`로 둔다.
+3. 설정 문서 `/etc/werft/settings.json`을 만든다. 여기에는 비밀을 넣지 않는다.
 
 ```bash
 sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 ```
 
-아래 JSON의 저장소 URL을 실제 공개 저장소로 바꾼다. 이 문서는 첫 `deploy`가 빈 설치에 한 번만 넣는다. 그 뒤로는 고쳐도 다시 읽지 않으므로 콘솔에서 바꾼다.
+에이전트가 작업할 저장소를 아래처럼 적는다. 첫 `deploy`만 이 문서를 읽으므로, 그 뒤에는 콘솔에서 바꾼다.
 
 ```json
 {
@@ -178,22 +177,18 @@ sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 }
 ```
 
-설정 문서에는 비밀을 넣지 않는다. 저장소 항목 하나라도 `"auth": { "kind": "github_app" }`가 없으면 `preflight`가 문서 전체를 거절한다. 비공개 저장소는 [2단계의 CONSOLE_ORIGIN](#2-비밀과-설정-문서)을 설정한 뒤 콘솔에서 GitHub App을 설치해 연결한다([GitHub](/integrations/github)).
+모든 저장소에 `"auth": { "kind": "github_app" }`가 있어야 한다. 비공개 저장소는 설치한 뒤 콘솔에서 [GitHub App](/integrations/github)을 연결한다.
 
-### 3. release 입력 생성
+## 3. release 입력 생성
 
-`TAG`를 정한 셸에서, 받은 디렉터리 밖의 `DEPLOYMENT_DIR`에 `release.json`을 만든다.
-
-릴리스 번들로 받았다면 번들 디렉터리에서 아래 명령을 실행한다. 번들의 `release-manifest.json`에 설정 문서 digest를 더해 release 파일을 만들므로 이미지 digest를 따로 조회하지 않는다.
+번들로 받았으면 번들 디렉터리에서 실행한다.
 
 ```bash
 DEPLOYMENT_DIR=/var/lib/werft/test-ops
 scripts/test-ops.sh manifest release-manifest.json /etc/werft/settings.json > "$DEPLOYMENT_DIR/release.json"
 ```
 
-4단계와 `setup-link`도 번들 디렉터리에서 실행한다. 번들의 `preflight`와 `deploy`는 release 파일의 commit이나 이미지가 번들과 다르면 거부한다.
-
-저장소 checkout으로 받았다면 위 명령 대신 checkout 디렉터리에서 아래를 실행하고, 세 이미지 digest가 모두 비어 있지 않은지 확인한다.
+checkout으로 받았으면 checkout 디렉터리에서 대신 아래를 실행하고, 세 이미지의 digest가 모두 채워졌는지 확인한다.
 
 ```bash
 DEPLOYMENT_DIR=/var/lib/werft/test-ops
@@ -210,34 +205,32 @@ jq -n \
     settings_digest: $settings}' > "$DEPLOYMENT_DIR/release.json"
 ```
 
-### 4. S3를 명시해 검사·설치
+## 4. S3를 명시해 검사·설치
 
-1. `preflight`로 bucket 보호 설정, scratch version의 쓰기/hold/읽기/해제/삭제, workspace quota를 검증한 뒤 `deploy`로 설치한다.
+1. `preflight`로 bucket의 보호 설정과 디스크 quota를 검사하고, 통과하면 설치한다.
 
 ```bash
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh preflight "$DEPLOYMENT_DIR/release.json"
 TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh deploy "$DEPLOYMENT_DIR/release.json"
 ```
 
-scheduler가 `deploy` 때 quota를 한 번 더 확인하고, 모든 서비스가 healthy가 돼야 끝난다. object store 방식은 첫 `deploy` 뒤 바꿀 수 없다.
+모든 서비스가 healthy가 돼야 끝난다. object store의 종류는 첫 `deploy` 뒤에 바꿀 수 없다.
 
-2. 첫 오너를 만드는 일회용 설정 링크를 파일로 발급한다. 출력 파일은 `DEPLOYMENT_DIR` 안에서 아직 없는 이름을 고른다. 번들 디렉터리 안은 `SHA256SUMS` 검증 때문에 거절된다. 파일은 `0600` 권한으로 만들어지고, 화면에는 파일 경로와 만료 시각만 나온다.
+2. 첫 오너를 만드는 링크를 파일로 받는다. 파일 이름은 `DEPLOYMENT_DIR` 안에서 아직 없는 것으로 고른다.
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 오너를 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 오너 만들기](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번만 쓸 수 있고 24시간 뒤 만료된다. 잃어버렸거나 만료됐으면 새 파일 이름으로 다시 발급하고, 그러면 앞 링크는 무효가 된다. 오너가 이미 있으면 링크를 만들지 않고 종료 코드 1로 끝난다.
+파일 안의 `accept_url`을 열어 오너를 만든다. `accept_url`이 없으면 콘솔 주소 뒤에 `accept_path`를 붙인다. 링크는 24시간 안에 한 번만 쓸 수 있고, 다시 발급하면 앞 링크는 무효가 된다. 브라우저가 없으면 [첫 오너 만들기](/run-server/self-hosting/users-and-keys)를 본다.
 
-3. 응답 서버도 함께 뜬다. Slack 멘션과 DM에 바로 답하는 프로세스이고, 설정과 명령에서는 conversation runtime이라고 부른다. 빼려면 `deploy`·`upgrade`·`start`에 `--no-conversation-runtime`을 붙이고, 다시 켜려면 `upgrade`나 `start`에 `--conversation-runtime`을 붙인다. 고른 값은 이후의 `start`·`upgrade`에도 적용된다. 런타임 때문에 `upgrade`가 멈췄으면 같은 manifest의 `upgrade`를 `--no-conversation-runtime`과 함께 다시 돌려 마친다.
+3. Slack 멘션과 DM에 바로 답하는 응답 서버도 함께 뜬다. 컨테이너마다 메모리 `2560m`를 쓴다. 메모리가 모자라 빼려면 아래처럼 실행하고, 다시 켜려면 `--conversation-runtime`을 붙인다.
 
 ```bash
 scripts/test-ops.sh start --no-conversation-runtime
 ```
 
-런타임은 컨테이너마다 메모리 `2560m`를 쓴다. `preflight`가 서버 메모리와 런타임 몫을 한 줄로 보이고, 모자라면 경고하지만 설치를 거절하지는 않는다. 비밀 값은 런타임이 api에 등록해 받으므로 env 파일에 넣을 값은 없다. `scripts/test-ops.sh status`에서 `conversation-runtime`이 healthy인지 확인한다. release의 worker 이미지가 Claude용이 아니면 런타임만 빠지고 까닭 한 줄이 남는다.
-
-런타임을 뺀 뒤에는 에이전트를 [응답 서버를 뺀 설치](/integrations/slack-use#no-response-server)의 방법으로 `off`로 내려야 세션을 열어 답한다. 런타임이 있는 동안 내린 에이전트는 저절로 다시 올라간다. 내릴 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾는다.
+뺀 뒤에는 에이전트를 [응답 서버를 뺀 설치](/integrations/slack#no-response-server)대로 바꿔야 답한다.
 
 ## 확인
 
@@ -247,11 +240,70 @@ curl --max-time 10 -fsS -w '\n%{http_code}\n' http://127.0.0.1:3000/readyz
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/docs
 ```
 
-`status`에서 각 서비스가 healthy이고, `/readyz`가 본문과 `200`을, `/docs`가 `200`을 돌려줘야 한다. PostgreSQL은 loopback에만 열려 있고 Docker TCP socket은 외부에서 닿지 않아야 한다.
+모든 서비스가 healthy이고 `/readyz`와 `/docs`가 `200`을 돌려주면 된다. PostgreSQL과 Docker socket이 바깥에서 닿지 않는지도 확인한다.
+
+## Docker 호스트 정비 [#docker-host]
+
+설치를 마친 서버에서 필요할 때만 한다.
+
+### 기존 workspace 이전 [#1-기존-workspace-이전]
+
+이전 quota 설정으로 만든 세션의 작업 폴더를 지금 설정의 volume으로 옮긴다.
+
+<Callout type="warn" title="이전에 성공하면 원본 volume을 삭제한다">
+  내용이 같은지 대조한 뒤에 삭제한다. xattr와 ACL은 대조하지 않으므로, 이것이 필요하면 먼저 백업한다. 실패하면 원본이 그대로 남는다.
+</Callout>
+
+1. 세션을 일시정지하고, 그 세션의 컨테이너가 멈춘 것까지 하나도 없는지 확인한다. 종료한 세션은 옮길 수 없다.
+2. 복사에 쓸 이미지를 받는다. 다른 이미지를 쓰려면 `EXECUTION_WORKSPACE_MIGRATION_IMAGE`로 정한다.
+
+```bash
+docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+```
+
+3. scheduler 컨테이너에서 이전 명령을 실행한다.
+
+```bash
+SCHEDULER_CONTAINER='<this-installation-scheduler-container-id>'
+docker exec "$SCHEDULER_CONTAINER" \
+  bun run apps/control-host/src/scheduler/migrate-workspace.ts <session-id>
+```
+
+4. 세션을 재개해 작업 파일이 그대로인지 확인한다.
+
+실패했으면 로그의 원인을 고치고 같은 명령을 다시 실행한다. 처음부터 다시 복사한다. 원본 이름의 volume이 다시 만들어졌다고 거절하면 남은 복사본이 유일한 데이터일 수 있으니, 직접 비교한 뒤 정리한다.
+
+### worker 네트워크 주소 풀 넓히기 [#2-worker-네트워크-주소-풀-확장]
+
+worker 하나가 Docker 네트워크 하나를 쓴다. Docker의 기본 주소 풀은 네트워크 30개를 채우지 못하고, 같은 서버의 다른 프로젝트와 나눠 쓴다. scheduler 로그에 `Execution waiting for room; nothing was built`가 나오면 풀을 넓힌다.
+
+1. `/etc/docker/daemon.json`을 백업하고, LAN과 VPN에 겹치지 않는 대역을 넣는다. 아래 값은 네트워크 256개다.
+
+```json
+{ "default-address-pools": [{ "base": "10.210.0.0/16", "size": 24 }] }
+```
+
+2. Docker daemon을 다시 시작한다. 이미 만든 네트워크의 주소는 바뀌지 않는다.
+3. proxy가 정상이고 새 worker 네트워크가 새 대역에서 만들어지는지 확인한다.
+
+```bash
+PROXY_CONTAINER='<this-installation-egress-proxy-container-id>'
+INSTALLATION_ID='<this-installation-id>'
+docker exec "$PROXY_CONTAINER" bun run /app/src/healthcheck.ts
+docker network ls --filter label=werft.worker-network=true \
+  --filter "label=werft.installation=$INSTALLATION_ID" \
+  --format '{{.Name}} {{.Labels}}'
+```
+
+되돌리려면 백업한 `daemon.json`을 넣고 daemon을 다시 시작한다.
+
+### worker 컨테이너를 멈출 때 [#stop-worker]
+
+`docker stop`이나 `docker restart`로 멈추면 worker는 진행 중인 턴을 최대 100초 기다려 저장하고 내려간다. `docker stop -t`로 120초보다 짧게 주면 턴이 잘린다.
 
 ## 자주 막히는 곳
 
-- **첫 `deploy`가 실패해 컨테이너만 남았다**: `current.json`이 없어 `stop`을 쓸 수 없다. 실패 로그에서 원인(quota·네트워크·Secret 등)을 확인하고 이번 설치의 project 이름으로 아래처럼 내린다(`-v`는 붙이지 않는다). 원인을 고친 뒤 같은 release 파일로 `deploy`를 다시 실행한다. 이미 성공한 설치를 다시 시작할 때는 `start`를 쓴다.
+- **첫 `deploy`가 실패해 컨테이너만 남았다**: 로그에서 원인을 고치고, 이번 설치의 project 이름으로 아래처럼 내린 뒤 `deploy`를 다시 실행한다. `-v`는 붙이지 않는다.
 
 ```bash
 PROJECT='<this-installation-project>'
@@ -259,9 +311,11 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 
-- **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres(uid 999)와 migrate(uid 1000)가 파일을 읽지 못한다. 제한적인 umask(`077`, `027`)에서 받은 디렉터리나 읽기 권한이 빠진 설정 문서가 원인이다. checkout·번들 디렉터리에 `chmod -R o+rX`, 설정 문서에 `chmod o+r`을 실행하거나 umask `022`에서 다시 받는다. 이미 돌던 설치도 `upgrade`·`start` 때 이 검사에서 멈출 수 있다.
-- **quota·bucket·env·digest 오류**: quota 오류는 [XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버), bucket 보호·권한 오류는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비), env 파일 권한 오류는 [2단계](#2-비밀과-설정-문서), settings digest 불일치는 [3단계](#3-release-입력-생성)를 본다. 첫 `deploy`가 실패했다면 정상 배포의 상태 파일이 있다고 가정하지 않는다.
-- **저장소 `auth` 누락 또는 `conflicts` 충돌**: 저장소 항목에 `"auth": {"kind": "github_app"}`가 없으면 `preflight`·`deploy`·`upgrade`가 이미지를 올리기 전에 거부하고, 컨테이너도 `pending.json`도 만들지 않는다. 문서를 고치면 release 파일의 `settings_digest`도 다시 계산한다. DB에 같은 id의 행이 있어 `conflicts`로 거부되면 문서에서 그 항목을 지우거나 새 id를 준다. 이 충돌로 `upgrade`가 `pending.json`을 남기고 멈췄다면, 고친 release 파일로 `pending.json`을 덮어쓴 뒤 다시 실행한다.
+- **`path(s) the containers mount cannot be read by the user their container runs as`**: 컨테이너가 파일을 읽지 못한다. 받은 디렉터리에 `chmod -R o+rX`, 설정 문서에 `chmod o+r`을 실행한다.
+- **quota 오류**: [XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)를 확인한다.
+- **bucket 보호·권한 오류**: [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)를 확인한다.
+- **settings digest 불일치**: 설정 문서를 고쳤으면 [3단계](#3-release-입력-생성)를 다시 한다.
+- **`conflicts`로 거절**: DB에 같은 id의 저장소가 이미 있다. 설정 문서에서 그 항목을 지우거나 새 id를 준 뒤 3단계를 다시 한다. `upgrade`가 `pending.json`을 남기고 멈췄으면 새 release 파일로 덮어쓰고 다시 실행한다.
 
 ```bash
 cp "$DEPLOYMENT_DIR/release.json" "$DEPLOYMENT_DIR/pending.json"
@@ -270,8 +324,11 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 되돌리기
 
-정상 설치는 [Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)로 데이터를 지키며 관리한다. 첫 `deploy`가 실패했다면 원인과 그 project가 만든 리소스부터 확인한다. reset이나 volume 삭제를 기본 정리로 쓰지 말고, 필요한 데이터가 없음을 확인했을 때만 제거 절차를 따른다.
+첫 `deploy`가 실패했으면 위의 방법으로 컨테이너만 내린다. 설치를 멈추거나 지우려면 [서버 멈추기와 지우기](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)를 따른다. reset과 volume 삭제는 데이터를 되돌릴 수 없게 지운다.
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 오너 만들기](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
+- [접속 경로](/run-server/self-hosting/access)
+- [첫 오너 만들기](/run-server/self-hosting/users-and-keys)
+- [모델 연결](/run-server/self-hosting/model-connections)
+- [백업과 복원](/run-server/self-hosting/backup-and-restore): 운영을 시작하기 전에 설정한다
