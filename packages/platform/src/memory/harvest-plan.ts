@@ -73,8 +73,6 @@ export function lineUpMemoryFile(input: {
   base: { body: string; erased: boolean } | null;
   active: boolean;
   merge: typeof mergeMemoryLines;
-  /** The stored text of a body whose lines are marked (`MarkedLines`). */
-  bare?: (body: string) => string;
 }): {
   body: string;
   verdict: MemoryFileVerdict;
@@ -100,10 +98,7 @@ export function lineUpMemoryFile(input: {
   }
   return {
     body: both.body,
-    verdict: checkMemoryFile({
-      path: input.path,
-      body: input.bare?.(both.body) ?? both.body,
-    }),
+    verdict: checkMemoryFile({ path: input.path, body: both.body }),
     unmerged: both.unmerged,
     merged: true,
     apart: false,

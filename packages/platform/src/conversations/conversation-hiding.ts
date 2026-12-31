@@ -94,7 +94,7 @@ const conversationView = (
     waiting_count: session.waiting,
   })) as HidingConversationView["sessions"],
   in_channel_summary: found.summarized,
-  memory_file_count: 0,
+  memory_file_count: found.memoryFiles,
   pull_request_urls: found.pullRequests,
   routine_count: found.routines.length,
   routines: found.routines
@@ -123,7 +123,6 @@ function hiddenView(
     delete_by_user_id:
       row.deleteByUserId as HiddenConversationView["delete_by_user_id"],
     delete_after: row.deleteAfter?.toISOString() ?? null,
-    delete_memory: row.deleteMemory,
     deleted_at: row.deletedAt?.toISOString() ?? null,
     deletion_released_at: row.deletionReleasedAt?.toISOString() ?? null,
     name_id: row.nameId,
@@ -348,7 +347,6 @@ export function createConversationHidingService(deps: {
       input: {
         hiddenId: string;
         reason: ConversationDeleteReason;
-        memory: boolean;
         sessionCount: number;
         proof: ReauthProof;
       },

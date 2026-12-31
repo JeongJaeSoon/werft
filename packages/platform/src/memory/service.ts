@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type {
   AttemptId,
   ConversationTurnId,
@@ -37,8 +36,6 @@ export type MemoryHandedFolders = {
   /** The index file over them, as the server writes it. */
   index: string;
   files: (MemoryFile & { directory: MemoryFolderDirectory })[];
-  /** The hidden sessions whose lines, or files, are not among them, if any. */
-  leftOut?: string[];
 };
 
 const NO_FOLDERS: MemoryHandedFolders = {
@@ -104,9 +101,7 @@ export function createMemoryService(
     const directories = folders.map(
       ({ key }) => MEMORY_FOLDER_DIRECTORIES[key.kind],
     );
-    const all = await store.files(folders.map(({ id }) => id));
-    const leftOut = new Set(all.flatMap((file) => file.leftOut ?? []));
-    const stored = all.filter(({ body }) => body !== "");
+    const stored = await store.files(folders.map(({ id }) => id));
     // Secret shapes found after a body was taken are masked on the way out.
     const bodies = await maskFileSecrets(stored.map(({ body }) => body));
     const files = folders.flatMap(({ id }, at) =>
@@ -129,7 +124,6 @@ export function createMemoryService(
         })),
       ),
       files,
-      ...(leftOut.size === 0 ? {} : { leftOut: [...leftOut].sort() }),
     };
   }
 
@@ -239,14 +233,13 @@ export function createMemoryService(
         ...new Set(read.files.map(({ folderId }) => folderId)),
       ]);
       if (folders.length === 0) return null;
-      const { leftOut, ...rest } = read;
-      const ids = folders.map(({ id }) => id).sort();
-      // A topic's session that was handed a line hidden since goes no further.
-      const hidden =
-        leftOut === undefined
-          ? []
-          : [createHash("sha256").update(leftOut.join()).digest("hex")];
-      return { ...rest, key: [...ids, ...hidden].join(",") };
+      return {
+        ...read,
+        key: folders
+          .map(({ id }) => id)
+          .sort()
+          .join(","),
+      };
     },
 
     /**

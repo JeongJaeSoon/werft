@@ -442,12 +442,11 @@ test("[보안] a deletion another owner books is told to the primary owner, and 
   if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
   const { hiddenId } = hidden;
   await db.execute(sql`DELETE FROM slack_member_notices`);
-  const book = (by: Caller, sessionCount: number, memory = false) =>
+  const book = (by: Caller, sessionCount: number) =>
     store.scheduleDeletion({
       ...actIn(world, by),
       hiddenId,
       reason: "requested",
-      memory,
       sessionCount,
       proof: { kind: "password", passwordHash: "argon2id$placeholder" },
     });
@@ -462,32 +461,30 @@ test("[보안] a deletion another owner books is told to the primary owner, and 
   expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
   await nobody();
 
-  const facts = {
-    agent_id: world.agentId,
-    agent_name: await agentName(world.agentId),
-    place: "dm",
-    short_id: dm.sessionId.slice(0, 8),
-    hidden_id: hiddenId,
-    booker_name: "Hider",
-    requester_name: "Asker",
-    reason: "requested",
-    delete_after: expect.any(String),
-  };
-  const scheduled = ["conversation_deletion_scheduled", facts];
+  const scheduled = [
+    "conversation_deletion_scheduled",
+    {
+      agent_id: world.agentId,
+      agent_name: await agentName(world.agentId),
+      place: "dm",
+      short_id: dm.sessionId.slice(0, 8),
+      hidden_id: hiddenId,
+      booker_name: "Hider",
+      requester_name: "Asker",
+      reason: "requested",
+      delete_after: expect.any(String),
+    },
+  ];
   expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
   expect(await told()).toEqual({ Owner: [scheduled] });
   // Their own second thoughts are no news to them.
   expect(await cancel(world.admin)).toEqual({ outcome: "done" });
   expect(await told()).toEqual({ Owner: [scheduled] });
 
-  // Said whether it wrote any or not, so it tells nobody that there is some.
-  expect(await book(world.admin, 0, true)).toEqual({ outcome: "done" });
+  expect(await book(world.admin, 0)).toEqual({ outcome: "done" });
   expect(await cancel(world.primaryOwner)).toEqual({ outcome: "done" });
   expect(await told()).toEqual({
-    Owner: [
-      scheduled,
-      ["conversation_deletion_scheduled", { ...facts, memory: true }],
-    ],
+    Owner: [scheduled, scheduled],
     Hider: [
       [
         "conversation_deletion_cancelled",
@@ -686,7 +683,6 @@ const deletionBooked = async () => {
       ...act(),
       hiddenId,
       reason: "requested",
-      memory: false,
       sessionCount: 0,
       proof: { kind: "password", passwordHash: "argon2id$placeholder" },
     });

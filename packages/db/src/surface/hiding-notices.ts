@@ -149,8 +149,6 @@ export async function tellOfBooking(
     bookerId: string;
     reason: ConversationDeleteReason;
     after: Date;
-    /** Whether what it wrote in memory is deleted with it. */
-    memory: boolean;
     place: HidingPlace;
     /** As the primary owner is shown it; null when nothing is there. */
     found: SeenPlace | null;
@@ -176,7 +174,6 @@ export async function tellOfBooking(
       booker_name: told.byName,
       reason: booking.reason,
       delete_after: booking.after.toISOString(),
-      ...(booking.memory ? { memory: true } : {}),
     },
   });
 }

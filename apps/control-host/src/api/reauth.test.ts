@@ -1404,24 +1404,17 @@ describe("deleting a hidden conversation after signing in again", () => {
           state: schema.hiddenConversations.state,
           reason: schema.hiddenConversations.deleteReason,
           by: schema.hiddenConversations.deleteByUserId,
-          memory: schema.hiddenConversations.deleteMemory,
         })
         .from(schema.hiddenConversations)
         .where(eq(schema.hiddenConversations.id, id))
     )[0];
-  const UNBOOKED = {
-    state: "hidden",
-    reason: null,
-    by: null,
-    memory: null,
-  } as const;
+  const UNBOOKED = { state: "hidden", reason: null, by: null } as const;
   const action = (id: string) => ({
     action: {
       kind: "delete_conversation",
       hidden_id: id,
       reason: "secret",
       session_count: 0,
-      delete_memory: true,
     },
   });
   const begin = (id: string, session = sam.session) =>
@@ -1444,8 +1437,6 @@ describe("deleting a hidden conversation after signing in again", () => {
       state: "delete_scheduled",
       reason: "secret",
       by: pat.id,
-      // Not asked for, so not done.
-      memory: false,
     });
     expect(await refusalOf(await byPassword(id, PAT_WORD))).toEqual({
       status: 409,
@@ -1489,7 +1480,6 @@ describe("deleting a hidden conversation after signing in again", () => {
     expect(await booked(id)).toMatchObject({
       state: "delete_scheduled",
       by: sam.id,
-      memory: true,
     });
   });
 

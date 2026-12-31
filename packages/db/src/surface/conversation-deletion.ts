@@ -19,11 +19,7 @@ import {
   recordDeletion,
 } from "../deletion-records.ts";
 import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
-import {
-  deleteMemoryOf,
-  deletionsReplayed,
-  forgetUntakenOf,
-} from "../memory/index.ts";
+import { deletionsReplayed, forgetUntakenOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   closeToPurge,
@@ -60,9 +56,8 @@ import { bookPostRemovals } from "./post-removals.ts";
 
 // Deleting a hidden conversation for good: carried out by the reconciler days
 // after it was booked, and again in a database restored from a backup. Its
-// row stays, so the thread it was in stays closed. What its sessions wrote in
-// memory goes with it only where that was booked too, and in Slack only
-// Werft's own notices do.
+// row stays, so the thread it was in stays closed. Memory files are not
+// reached, and in Slack only Werft's own notices are.
 
 const DELETIONS_PER_RUN = 20;
 
@@ -212,7 +207,6 @@ export function createPostgresConversationDeletion(
           place: placeOfHidden(workspaceId, row),
           reason: row.reason,
           deleteReason: row.delete_reason,
-          memory: row.delete_memory === true,
           sessions: await hiddenWith(tx, hiddenId),
         }),
       );
@@ -322,7 +316,6 @@ export function createPostgresConversationDeletion(
       const sessionIds = sessions.map((session) => session.id);
       const place = placeOfHidden(workspaceId, row);
       await deleteContents(tx, place, hiddenId, sessionIds, now);
-      if (row.delete_memory) await deleteMemoryOf(tx, workspaceId, sessionIds);
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;
       }
@@ -413,7 +406,6 @@ export function deleteConversationAgain(
         reason: record.delete_reason ?? "other",
         userId: null,
         after: new Date(record.at),
-        memory: record.delete_memory === true,
       });
     }
     return true;

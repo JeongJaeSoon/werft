@@ -9,7 +9,6 @@ import { type SQL, sql } from "drizzle-orm";
 import { folderOfFile, memoryFileReadBy } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { shownRows } from "./line-sessions.ts";
 
 /** A file as it stands, with the folder it is in; null for none. */
 export type FileRow = {
@@ -26,9 +25,6 @@ export type FileRow = {
   written_at: string;
 };
 
-/** A file's row with the hidden sessions whose lines its text is without. */
-export type ShownRow = FileRow & { leftOut: ReadonlySet<string> };
-
 /** As much of a body as its front matter is looked for in. */
 const HEAD_LENGTH = 8_192;
 
@@ -36,9 +32,8 @@ const isoSql = (at: SQL) =>
   sql`to_char(${at} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 /**
- * The agent's files that the reader may read, newest first, without the lines
- * of hidden sessions. Every read and every change of a memory file by a person
- * starts here. `body` is the whole text's in a file with lines left out.
+ * The agent's files that the reader may read, newest first. Every read and
+ * every change of a memory file by a person starts here.
  */
 export async function filesReadBy(
   db: Database,
@@ -47,7 +42,7 @@ export async function filesReadBy(
     where = sql``,
     body = sql`left(v.body, ${HEAD_LENGTH}::int)`,
   }: { where?: SQL; body?: SQL } = {},
-): Promise<ShownRow[]> {
+): Promise<FileRow[]> {
   const rows = rowsOf<FileRow>(
     await db.execute(sql`
       SELECT d.id, d.path, d.scope, ${folderOfFile(sql`d`)} AS folder_id,
@@ -67,15 +62,11 @@ export async function filesReadBy(
         ${where}
       ORDER BY v.created_at DESC, d.path`),
   );
-  return shownRows(
-    db,
-    reader.agentId,
-    rows.map((row) => ({
-      ...row,
-      revision: Number(row.revision),
-      last_revision: Number(row.last_revision),
-    })),
-  );
+  return rows.map((row) => ({
+    ...row,
+    revision: Number(row.revision),
+    last_revision: Number(row.last_revision),
+  }));
 }
 
 export const inNoFolder = sql`AND ${folderOfFile(sql`d`)} IS NULL`;
@@ -83,30 +74,19 @@ export const inFolder = sql`AND ${folderOfFile(sql`d`)} IS NOT NULL`;
 export const isFile = (documentId: string) =>
   sql`AND d.id = ${documentId}::uuid`;
 
-/**
- * The file as it was shown, or why it is not. Its folder's lock is held. The
- * same revision with other text (`text_sha256`) had lines hidden or shown
- * since.
- */
+/** The file as it was shown, or why it is not. Its folder's lock is held. */
 export async function fileShown(
   tx: Database,
   reader: MemoryFileReader,
-  file: {
-    document_id: string;
-    revision: number;
-    text_sha256?: string | undefined;
-  },
+  file: { document_id: string; revision: number },
   body?: SQL,
-): Promise<ShownRow | "changed" | "not_found"> {
+): Promise<FileRow | "changed" | "not_found"> {
   const [row] = await filesReadBy(tx, reader, {
     where: isFile(file.document_id),
     ...(body === undefined ? {} : { body }),
   });
   if (row === undefined) return "not_found";
-  return row.revision === file.revision &&
-    (file.text_sha256 === undefined || file.text_sha256 === row.body_sha256)
-    ? row
-    : "changed";
+  return row.revision === file.revision ? row : "changed";
 }
 
 export const summaryOf = (row: FileRow): MemoryFileSummary => ({

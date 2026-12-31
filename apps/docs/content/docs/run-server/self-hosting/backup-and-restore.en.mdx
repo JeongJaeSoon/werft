@@ -66,7 +66,7 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - All the memory of a [deleted agent](/agents/create#에이전트-보관). When the backup is from before the agent was deleted, the agent is there again and its memory is empty
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
-- [Conversations deleted in the console](/hidden-conversations). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. If the memory was deleted with the conversation, memory that came back is deleted again. This record also holds the reason chosen
+- [Conversations deleted in the console](/hidden-conversations). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
 - [Conversation records an owner deleted earlier](/hidden-conversations#deleted-earlier). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
 - [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 

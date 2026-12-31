@@ -139,12 +139,6 @@ export type ManagingTeamParts = {
       by: AgentRef & { userId: string; changeId: string },
     ): Promise<{ id: string; host: string; port: number }[]>;
   };
-  /** How many of these memory files are more than hidden lines. */
-  memoryShown(
-    db: Database,
-    agentId: string,
-    documentIds: readonly string[],
-  ): Promise<number>;
 };
 
 type Move = { actor: TeamActor; agentId: string; teamId: string };
@@ -332,29 +326,22 @@ async function previewMove(
   // Everyone's folder, and of the files in none those this person is told of.
   // That another folder has any is told to nobody here.
   const file = sql`${memoryDocuments}`;
-  const files = await tx
-    .select({ id: memoryDocuments.id })
-    .from(memoryDocuments)
-    .where(
-      and(
-        eq(memoryDocuments.workspaceId, workspaceId),
-        eq(memoryDocuments.agentId, input.agentId),
-        inArray(memoryDocuments.scope, ["agent", "folder"]),
-        eq(memoryDocuments.state, "active"),
-        sql`(${folderOfFile(file)} IS NULL OR ${memoryDocuments.folderId} IN (
-          SELECT mf.id FROM ${memoryFolders} mf
-          WHERE mf.agent_id = ${input.agentId}::uuid AND mf.kind = 'everyone'))`,
-        memoryFileToldTo(
-          tx,
-          { agentIds: [], ...input.sees, userId, apiKeyId: null },
-          file,
-        ),
+  const memory = await tx.$count(
+    memoryDocuments,
+    and(
+      eq(memoryDocuments.workspaceId, workspaceId),
+      eq(memoryDocuments.agentId, input.agentId),
+      inArray(memoryDocuments.scope, ["agent", "folder"]),
+      eq(memoryDocuments.state, "active"),
+      sql`(${folderOfFile(file)} IS NULL OR ${memoryDocuments.folderId} IN (
+        SELECT mf.id FROM ${memoryFolders} mf
+        WHERE mf.agent_id = ${input.agentId}::uuid AND mf.kind = 'everyone'))`,
+      memoryFileToldTo(
+        tx,
+        { agentIds: [], ...input.sees, userId, apiKeyId: null },
+        file,
       ),
-    );
-  const memory = await parts.memoryShown(
-    tx,
-    input.agentId,
-    files.map(({ id }) => id),
+    ),
   );
   const { member_count: _, ...from } = team(move.from);
   return {

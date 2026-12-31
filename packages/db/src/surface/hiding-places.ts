@@ -609,12 +609,15 @@ async function leftElsewhere(
   const { workspaceId, thread } = place;
   const ids = sessionIds.length === 0 ? sql`(NULL::uuid)` : idsIn(sessionIds);
   const [row] = rowsOf<{
+    memory_files: number;
     pull_requests: string[];
     summarized: boolean;
     routines: { id: string; agentId: string; name: string }[];
   }>(
     await db.execute(sql`
-      SELECT ARRAY(SELECT p.url FROM pull_requests p WHERE p.session_id IN ${ids}
+      SELECT (SELECT count(DISTINCT r.document_id)::int FROM memory_revisions r
+          WHERE r.author_session_id IN ${ids}) AS memory_files,
+        ARRAY(SELECT p.url FROM pull_requests p WHERE p.session_id IN ${ids}
           ORDER BY p.created_at, p.url) AS pull_requests,
         EXISTS (SELECT 1 FROM channel_summary_line_sources hs
           WHERE hs.workspace_id = ${workspaceId}::uuid
@@ -633,6 +636,7 @@ async function leftElsewhere(
             AND r.deleted_at IS NULL) AS routines`),
   );
   return {
+    memoryFiles: row?.memory_files ?? 0,
     pullRequests: row?.pull_requests ?? [],
     summarized: row?.summarized ?? false,
     routines: row?.routines ?? [],

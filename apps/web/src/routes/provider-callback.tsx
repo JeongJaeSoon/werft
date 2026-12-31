@@ -323,11 +323,7 @@ export function ProviderCallbackScreen() {
             state: (previous) => ({
               ...previous,
               hiddenConversations: {
-                refused: {
-                  key,
-                  reason: deleting.reason,
-                  memory: deleting.memory,
-                },
+                refused: { key, reason: deleting.reason },
               },
             }),
           })

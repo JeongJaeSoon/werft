@@ -177,7 +177,7 @@ function Hiding({
     staysRows(t, conversation, kept.length)
   ) : (
     <SettingRow
-      title={t("hiddenConversations.slack")}
+      title={t("hiddenConversations.staysUnseen")}
       description={t("hiddenConversations.staysUnseenHint")}
     />
   );
@@ -360,10 +360,6 @@ function Seen({
           <SettingRow
             title={t("hiddenConversations.files")}
             description={t("hiddenConversations.filesHint")}
-          />
-          <SettingRow
-            title={t("hiddenConversations.memoryToo")}
-            description={t("hiddenConversations.memoryTooHint")}
           />
           {conversation.in_channel_summary ? (
             <SettingRow

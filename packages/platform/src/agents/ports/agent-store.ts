@@ -11,7 +11,6 @@ import type {
   CountAgentsResponse,
   DockerPolicy,
   ListAgentsQuery,
-  MemoryAccess,
   RepositoryConfigStatus,
   SecurityLevel,
   UnreadableRelease,
@@ -239,11 +238,6 @@ export interface AgentStore {
     managingTeam: { id: string };
     /** Left out, the agent starts at 0. Who manages budgets alone may set one. */
     monthlyBudget?: { costUsd: number };
-    /**
-     * Left out, it reads and writes, even above the workspace's ceiling: a
-     * turn takes the lower of the two.
-     */
-    memoryAccess?: MemoryAccess;
     card: AgentCard;
     contentSha256: string;
     createdBy: string;

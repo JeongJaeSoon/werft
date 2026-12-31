@@ -210,7 +210,6 @@ test("deleting a conversation changes no row of its neighbours", async () => {
         ...actIn(world, world.primaryOwner),
         hiddenId,
         reason: "personal_data",
-        memory: false,
         sessionCount: 4,
         proof: { kind: "password", passwordHash: user?.hash ?? "" },
       }),

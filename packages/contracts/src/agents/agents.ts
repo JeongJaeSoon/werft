@@ -2,7 +2,6 @@ import { z } from "zod";
 import { authorizationActionSchema } from "../access-control/authorization.ts";
 import { AGENT_BUDGET_COST_USD_MAX } from "../domain/budget.ts";
 import { costUsdSchema } from "../domain/cost.ts";
-import { memoryAccessSchema } from "../domain/memory.ts";
 import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   AGENT_SAVE_WARNING_VALUES,
@@ -721,10 +720,6 @@ export const createAgentRequestSchema = z
         description:
           "USD a month, to six decimals. Only a workspace owner may send it. Left out, it is 0.",
       }),
-    memory_access: memoryAccessSchema.optional().meta({
-      description:
-        "Its memory setting. Left out, it is `read_write`. A turn takes the lower of this and the workspace's ceiling, so one above the ceiling is kept and not refused.",
-    }),
   })
   .strict();
 /**

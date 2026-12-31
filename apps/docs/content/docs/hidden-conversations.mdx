@@ -14,14 +14,12 @@ description: "오너가 대화를 숨기고 삭제할 때 달라지는 것과 �
 - 그 스레드에 새 글이 오면 에이전트는 새 스레드에서 말해 달라고 한 번만 답한다. 루틴은 다음 차례에 새 세션을 연다.
 - [코드 채널](/integrations/github-work#code-channel)로 옮긴 작업은 원래 스레드와 코드 채널이 한 대화다. 어느 쪽에서 숨기든 둘 다 숨기고, 코드 채널에서 새로 시작한 대화도 함께 숨긴다. 오너는 코드 채널에 있는 아무 글의 링크로 이 대화를 찾고, 숨겨 달라고 부탁하는 것은 원래 스레드를 시작한 사람만 한다. Slack의 코드 채널은 보관하지 않고 그대로 둔다. 코드 채널에서 에이전트를 부르면 이 채널에서는 답하지 않는다고 한 번만 답한다. 되살리면 코드 채널에서 이어지고, 그사이 누가 채널을 보관했으면 원래 스레드에서 이어진다.
 - 안 쓰는 세션 정리는 사람이 숨긴 대화를 건드리지 않는다.
-- **그 대화에서 적거나 고친 [기억](/agents/memory)도 함께 숨긴다.** 에이전트가 답에 쓰지 않고 기억 화면에도 나오지 않는다. 다른 대화나 사람이 나중에 고친 줄도 이 대화에서 적은 것이면 숨긴다. 되살리면 함께 돌아온다. 이미 읽은 세션은 다음 턴부터 그 기억 없이 답한다.
-- Slack에 올라간 글은 남는다. 숨기기만 한 동안에는 Werft의 안내도 그대로다. Slack의 글은 Slack에서 직접 삭제한다.
+- Slack에 올라간 글과 에이전트의 기억 파일은 남는다. 숨기기만 한 동안에는 Werft의 안내도 그대로다. Slack의 글은 Slack에서 직접 삭제하고, 기억은 [기억 화면](/agents/memory)에서 확인한다.
 - 이미 다른 스레드에서 쓴 답은 그 스레드의 것으로 남는다. 사용량과 비용의 합계에는 숨긴 대화의 것도 계속 들어간다.
 
 ## 삭제하면 [#once-deleted]
 
 - 오너가 자기의 **숨긴 대화** 목록에 있는 것을 콘솔에서 삭제한다. 이유를 고르고 지금 비밀번호나 다시 로그인으로 본인임을 확인하면 `7`일 뒤로 예약된다. 비밀번호가 없고 로그인 서비스가 방금 로그인한 시각을 보내지 않으면(Google 등) [먼저 비밀번호를 만든다](/run-server/self-hosting/reference/sso-providers#reauth).
-- **그 대화에서 적거나 고친 기억도 함께 삭제한다.** 다른 대화나 사람이 함께 고친 줄도 통째로 삭제하고, 볼 수 없는 기억이 있으면 그것도 삭제한다. 예약하는 화면에서 **이 대화에서 적거나 고친 기억도 삭제**를 끄면, 대화를 삭제한 뒤 에이전트가 그 기억을 다시 쓴다. 무엇을 골랐는지는 숨긴 대화의 줄에 나온다. 이 선택이 생기기 전에 예약한 삭제는 기억을 남긴다.
 - 자기가 숨긴 대화는 볼 수 없는 것이어도 삭제한다. 화면에는 세션 ID와 숨긴 시각만 나오고 내용과 제목은 나오지 않는다. 대화에서 나온 세션은 볼 수 없는 것도 함께 삭제한다.
 - `7`일이 지나기 전에는 예약한 사람과 프라이머리 오너가 취소할 수 있고, 취소하면 숨긴 채로 남는다. 프라이머리 오너가 아닌 오너가 예약하면 프라이머리 오너에게, 그 예약을 프라이머리 오너가 취소하면 예약한 오너에게 [Slack DM으로 알린다](/integrations/slack#werft-app). 워크스페이스의 Slack 앱을 연결하지 않았거나 프라이머리 오너가 Slack 계정을 연결하지 않았으면 알림이 가지 않고, 예약하는 화면이 그렇다고 말한다. 예약된 삭제는 **세션 관리 > 숨긴 대화**에서 본다.
 - 예약한 사람이 오너가 아니게 되어도 예약한 때에 삭제한다. 그때는 프라이머리 오너와, 이 대화가 자기의 **숨긴 대화** 목록에 있는 오너가 취소할 수 있다.
@@ -45,7 +43,7 @@ description: "오너가 대화를 숨기고 삭제할 때 달라지는 것과 �
 | --- | --- | --- |
 | 풀 리퀘스트의 제목 | `session_outcomes.metadata` | GitHub에도 있다. GitHub에서도 고친다 |
 | 브랜치 이름. 대화의 말로 지은 이름일 수 있다 | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub에 올라간 브랜치는 GitHub에서도 삭제한다. 거절된 push의 브랜치 이름은 Werft에만 있고 감사 기록이라 고칠 수 없다 |
-| 에이전트의 기억 파일 | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | 기억을 남기기로 했거나, 같은 내용을 다른 대화나 사람이 따로 적었을 때만 남는다. [기억 화면](/agents/memory)에서 확인하고 고친다 |
+| 에이전트의 기억 파일 | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | [기억 화면](/agents/memory)에서 확인하고 고친다 |
 | 대화에서 만든 루틴 | `routines.name`, `routines.instructions` | 루틴의 설정에서 고친다. 삭제하기 전의 화면이 그런 루틴을 알려 준다 |
 | 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
 | 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |

@@ -1,6 +1,5 @@
 import {
   type ListMemoryFilesResponse,
-  MEMORY_BODY_MAX_BYTES,
   MEMORY_DESTINATION_NAMES,
   MEMORY_INDEX_FILE,
   type MemoryAccess,
@@ -13,21 +12,13 @@ import {
   bodyBytes,
   type DeletionRecords,
   deleteMemoryLines,
-  followMemoryLines,
-  goneMemoryLines,
-  hiddenMemoryLines,
-  hidesMemoryLine,
   lowestMemoryAccess,
-  MarkedLines,
   MEMORY_FOLDER_TABLE,
   type MemoryAudience,
   type MemoryFileReader,
   type MemoryFileStore,
-  type MemoryLine,
-  memoryBodyOf,
   memoryFolderFull,
   memoryLineTexts,
-  mergeMemoryLines,
 } from "@werft-ai/platform";
 import { and, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import {
@@ -54,7 +45,6 @@ import {
   inFolder,
   inNoFolder,
   isFile,
-  type ShownRow,
   summaryOf,
   teamOf,
 } from "./file-rows.ts";
@@ -65,12 +55,6 @@ import {
   sha256,
   staysIn,
 } from "./folder.ts";
-import {
-  currentTexts,
-  linesOf,
-  memoryHiddenWith,
-  saveLineSessions,
-} from "./line-sessions.ts";
 import { createMemoryMoves, managingTeam } from "./memory-moves.ts";
 import { receiptTarget } from "./memory-store.ts";
 import type { MemoryChannels } from "./readers.ts";
@@ -243,8 +227,6 @@ export function createMemoryFileStoreWith(
             NULL::uuid AS folder
           FROM memory_revisions r
           WHERE r.document_id = ${documentId}::uuid AND r.scan_status = 'clean'
-            AND NOT r.author_system
-            AND NOT ${memoryHiddenWith(sql`r.author_session_id`)}
           UNION ALL
           SELECT CASE WHEN h.undoes IS NULL THEN 'moved' ELSE 'moved_back' END,
             h.created_at, NULL, NULL, h.moved_by, NULL, h.to_folder_id
@@ -279,34 +261,6 @@ export function createMemoryFileStoreWith(
   }
 
   /**
-   * The person's text as it is kept: with the lines that were not shown back
-   * where they stood, and what each line is from.
-   */
-  async function keptText(
-    tx: Database,
-    reader: MemoryFileReader,
-    row: ShownRow,
-    body: string,
-  ): Promise<MemoryLine[]> {
-    const { leftOut } = row;
-    const [current = []] = await linesOf(
-      tx,
-      reader.agentId,
-      await currentTexts(tx, [row.id]),
-    );
-    const marked = new MarkedLines(leftOut);
-    const text = marked.putBack(current, body, mergeMemoryLines);
-    const gone = goneMemoryLines(current, memoryLineTexts(body), leftOut);
-    return followMemoryLines({
-      next: marked.read(text),
-      current,
-      leftOut,
-      before: { known: new Map(), gone },
-      who: null,
-    });
-  }
-
-  /**
    * Writes a person's text as the file's next revision. It keeps what the text
    * it was made from is recorded to be from.
    */
@@ -314,10 +268,9 @@ export function createMemoryFileStoreWith(
     tx: Database,
     reader: MemoryFileReader,
     row: FileRow,
-    lines: readonly MemoryLine[],
+    body: string,
     removed: { parts: number; lines: string[] } | null,
   ): Promise<number> {
-    const body = memoryBodyOf(lines);
     const revision = row.last_revision + 1;
     await tx.execute(sql`
       INSERT INTO memory_revisions (document_id, revision, title, body,
@@ -327,7 +280,6 @@ export function createMemoryFileStoreWith(
         ${removed === null ? null : JSON.stringify(removed)}::jsonb, now()
       FROM memory_revisions v
       WHERE v.document_id = ${row.id}::uuid AND v.revision = ${row.revision}::int`);
-    await saveLineSessions(tx, [{ documentId: row.id, revision, lines }]);
     await tx
       .update(memoryDocuments)
       .set({
@@ -354,7 +306,7 @@ export function createMemoryFileStoreWith(
   return {
     async list(reader, { q }) {
       const needle = q?.toLowerCase();
-      const [folders, found, places] = await Promise.all([
+      const [folders, files, places] = await Promise.all([
         foldersReadBy(db, reader),
         filesReadBy(db, reader, {
           where:
@@ -365,13 +317,6 @@ export function createMemoryFileStoreWith(
         }),
         reader.manages ? placesOf(reader) : [],
       ]);
-      // The database looked at whole texts, hidden lines too.
-      const files = found.filter(
-        ({ leftOut, path, body }) =>
-          needle === undefined ||
-          leftOut.size === 0 ||
-          `${path}\n${body}`.toLowerCase().includes(needle),
-      );
       const shown = folders.filter(
         ({ id }) =>
           needle === undefined ||
@@ -422,7 +367,6 @@ export function createMemoryFileStoreWith(
             ...summaryOf(row),
             folder_id: row.folder_id as string,
             body: row.body,
-            text_sha256: row.body_sha256,
             changes: await changesOf(reader, row.id),
           };
     },
@@ -438,13 +382,12 @@ export function createMemoryFileStoreWith(
       return row === undefined ? null : { ...unplacedOf(row), body: row.body };
     },
 
-    edit: (reader, documentId, { revision, body, text_sha256 }) =>
+    edit: (reader, documentId, { revision, body }) =>
       db.transaction(async (tx) => {
         await lockFolder(tx, reader.agentId);
         const row = await fileShown(tx, reader, {
           document_id: documentId,
           revision,
-          text_sha256,
         });
         if (row === "changed") return { outcome: "changed" };
         if (row === "not_found" || row.folder_id === null) {
@@ -459,26 +402,22 @@ export function createMemoryFileStoreWith(
           reader.agentId,
           eq(memoryDocuments.folderId, row.folder_id),
         );
-        const kept = await keptText(tx, reader, row, body);
-        const bytes = bodyBytes(memoryBodyOf(kept));
         const full = memoryFolderFull(
           folder,
           folder.find(({ id }) => id === row.id),
-          bytes,
+          bodyBytes(body),
         );
-        if (full !== null || bytes > MEMORY_BODY_MAX_BYTES) {
-          return { outcome: "refused", reason: "folder_size" };
-        }
+        if (full !== null) return { outcome: "refused", reason: "folder_size" };
         return {
           outcome: "written",
-          revision: await write(tx, reader, row, kept, null),
+          revision: await write(tx, reader, row, body, null),
         };
       }),
 
-    deleteLines: (reader, documentId, { revision, lines, text_sha256 }) =>
+    deleteLines: (reader, documentId, { revision, lines }) =>
       db.transaction(async (tx) => {
         await lockFolder(tx, reader.agentId);
-        const file = { document_id: documentId, revision, text_sha256 };
+        const file = { document_id: documentId, revision };
         const row = await fileShown(tx, reader, file, sql`v.body`);
         if (row === "changed") return { outcome: "changed" };
         if (row === "not_found" || row.folder_id === null) {
@@ -487,15 +426,11 @@ export function createMemoryFileStoreWith(
         const left = deleteMemoryLines(row.body, lines);
         if (left === null)
           return { outcome: "refused", reason: "no_such_line" };
-        // With lines that were not shown, the file stays for those alone.
-        const text = await keptText(tx, reader, row, left.body ?? "");
-        if (left.body === null && !hidesMemoryLine(text, row.leftOut)) {
+        if (left.body === null) {
           await moves.deleteIn(tx, reader, [row]);
           return { outcome: "written", revision: null };
         }
-        const next =
-          left.body === null ? hiddenMemoryLines(text, row.leftOut) : text;
-        const kept = memoryLineTexts(memoryBodyOf(next));
+        const kept = memoryLineTexts(left.body);
         const earlier = await tx
           .select({
             revision: memoryRevisions.revision,
@@ -517,7 +452,7 @@ export function createMemoryFileStoreWith(
             if (!kept.has(said)) gone.add(removedLineKey(row.id, said));
           }
         }
-        const written = await write(tx, reader, row, next, {
+        const written = await write(tx, reader, row, left.body, {
           parts: left.parts,
           lines: [...gone],
         });
@@ -545,10 +480,7 @@ export function createMemoryFileStoreWith(
             up_to_revision: one.revision,
           })),
         });
-        return {
-          outcome: "written",
-          revision: left.body === null ? null : written,
-        };
+        return { outcome: "written", revision: written };
       }),
 
     preview: moves.preview,

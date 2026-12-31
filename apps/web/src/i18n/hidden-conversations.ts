@@ -54,8 +54,9 @@ export const hiddenConversationsKo = {
   "hiddenConversations.askTitle": "부탁받은 대화를 숨길까요?",
   "hiddenConversations.askWho": "{name} · {at} · 이유: {reason}",
   "hiddenConversations.askWhat":
-    "이 대화와 여기서 나온 세션, 이 대화에서 적거나 고친 기억을 모두 숨기고, 진행 중인 일이 있으면 멈춥니다.",
-  "hiddenConversations.askStays": "Slack에 올라간 글은 그대로 남습니다.",
+    "이 대화와 여기서 나온 세션이 모두 숨겨지고, 진행 중인 일이 있으면 멈춥니다.",
+  "hiddenConversations.askStays":
+    "Slack에 올라간 글과 에이전트의 기억은 그대로 남습니다.",
   "hiddenConversations.askTold":
     "부탁한 사람과 프라이머리 오너에게 알립니다. 내가 볼 수 없는 대화였다면 프라이머리 오너만 되살릴 수 있습니다.",
   "hiddenConversations.askToldOwner": "부탁한 사람에게 알립니다.",
@@ -79,9 +80,9 @@ export const hiddenConversationsKo = {
     "기다리던 승인이나 질문 1개가 취소됩니다.",
   "hiddenConversations.stopsStay": "되살려도 저절로 다시 시작하지 않습니다.",
   "hiddenConversations.lead":
-    "주고받은 말, 여기서 연 세션, 이 대화에서 적거나 고친 기억을 함께 숨깁니다. 에이전트도 더는 읽지 않습니다. 내가 볼 수 없는 세션이나 기억이 있으면 함께 숨깁니다.",
+    "주고받은 말과 여기서 연 세션이 숨겨지고, 에이전트도 더는 읽지 않습니다. 이 대화에서 나온 세션 가운데 내가 볼 수 없는 것도 있으면 함께 숨깁니다.",
   "hiddenConversations.leadOwner":
-    "주고받은 말, 여기서 연 세션, 이 대화에서 적거나 고친 기억을 함께 숨깁니다. 에이전트도 더는 읽지 않습니다.",
+    "주고받은 말과 여기서 연 세션이 숨겨지고, 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.all": "숨겨지는 것 모두 보기",
   "hiddenConversations.words": "주고받은 말",
   "hiddenConversations.wordsHint":
@@ -93,16 +94,13 @@ export const hiddenConversationsKo = {
   "hiddenConversations.files": "결과물과 첨부 파일",
   "hiddenConversations.filesHint":
     "세션에서 만든 파일과 콘솔에 올린 첨부도 보거나 내려받을 수 없습니다.",
-  "hiddenConversations.memoryToo": "이 대화에서 적거나 고친 기억",
-  "hiddenConversations.memoryTooHint":
-    "있으면 에이전트가 답에 쓰지 않고, 기억 화면에서도 보이지 않습니다. 대화를 되살리면 함께 돌아옵니다.",
   "hiddenConversations.summary": "채널 요약",
   "hiddenConversations.summaryHint": "이 스레드에서 온 줄만 숨겨집니다.",
   "hiddenConversations.unseenHint":
     "내가 볼 수 없는 대화입니다. 내용도, 누구의 대화인지도 보이지 않습니다. 링크가 맞는지 부탁한 사람에게 확인하세요.",
   "hiddenConversations.given": "받은 링크",
   "hiddenConversations.leadUnseen":
-    "이 대화와 여기서 나온 세션, 이 대화에서 적거나 고친 기억이 있으면 모두 함께 숨깁니다. 진행 중인 일이 있으면 멈춥니다. 숨긴 뒤에는 프라이머리 오너만 되살릴 수 있습니다.",
+    "이 대화와 여기서 나온 세션이 모두 숨겨집니다. 진행 중인 일이 있으면 멈춥니다. 숨긴 뒤에는 프라이머리 오너만 되살릴 수 있습니다.",
   "hiddenConversations.withCopies": "복제한 세션도 함께 숨기기",
   "hiddenConversations.withCopiesHint":
     "이 대화의 말을 이어받아 연 세션입니다. 함께 숨기면 그 뒤에 나눈 말까지 숨겨집니다.",
@@ -121,6 +119,11 @@ export const hiddenConversationsKo = {
   "hiddenConversations.slackHint":
     "멤버가 쓴 글과 에이전트의 답이 그대로 남습니다. Slack에서 따로 삭제하세요.",
   "hiddenConversations.slackOpen": "Slack에서 열기",
+  "hiddenConversations.memory": "이 대화에서 적은 기억 {count}곳",
+  "hiddenConversations.memory.one": "이 대화에서 적은 기억 1곳",
+  "hiddenConversations.memoryHint":
+    "에이전트가 계속 읽습니다. 고객 정보가 있으면 기억에서 그 줄을 삭제하세요.",
+  "hiddenConversations.memoryOpen": "기억 보기",
   "hiddenConversations.left": "함께 숨기지 않은 복제한 세션 {count}개",
   "hiddenConversations.left.one": "함께 숨기지 않은 복제한 세션 1개",
   "hiddenConversations.leftHint": "이어받은 말이 그 세션에 계속 보입니다.",
@@ -137,8 +140,9 @@ export const hiddenConversationsKo = {
   "hiddenConversations.routine": "루틴",
   "hiddenConversations.routineHint":
     "루틴은 그대로이고, 다음 차례에는 새 세션을 엽니다. 멈추려면 루틴을 끄세요.",
+  "hiddenConversations.staysUnseen": "Slack에 올라간 글과 에이전트의 기억",
   "hiddenConversations.staysUnseenHint":
-    "있으면 그대로 남습니다. 부탁한 사람에게 직접 삭제해 달라고 하세요.",
+    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너가 알림을 받고 확인합니다.",
   "hiddenConversations.foot":
     "서버의 데이터는 삭제되지 않고, 숨긴 일은 감사 기록에 남습니다. 프라이머리 오너와 이 대화를 하던 사람에게 알림이 갑니다.",
   "hiddenConversations.footOwner":
@@ -160,7 +164,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.restoreSet":
     "함께 숨긴 것이 돌아옵니다({set}). 따로 숨긴 세션은 숨겨진 채로 둡니다.",
   "hiddenConversations.restoreWho":
-    "지금 이 대화를 볼 권한이 있는 사람에게만 다시 보입니다. 에이전트도 이 대화와 여기서 적거나 고친 기억을 다시 읽습니다.",
+    "지금 이 대화를 볼 권한이 있는 사람에게만 다시 보이고, 에이전트도 다시 읽습니다.",
   "hiddenConversations.restoreStopped":
     "멈춘 세션은 누가 글을 쓰면 이어집니다. 취소된 승인과 질문은 돌아오지 않습니다.",
   "hiddenConversations.restored": "대화를 되살렸습니다.",
@@ -202,23 +206,14 @@ export const hiddenConversationsKo = {
   "hiddenConversations.lostSessionsUnseen": "여기서 나온 세션의 내용과 파일",
   "hiddenConversations.lostSessionsToo":
     "이 대화에서 나온 세션이면 내가 볼 수 없는 것도 함께 삭제합니다.",
-  "hiddenConversations.memory": "기억",
-  "hiddenConversations.memoryDelete": "이 대화에서 적거나 고친 기억도 삭제",
-  "hiddenConversations.memoryDeleteOn":
-    "내가 볼 수 없는 기억이 있으면 함께 삭제합니다. 다른 대화나 사람이 함께 고친 줄도 통째로 삭제합니다.",
-  "hiddenConversations.memoryDeleteOnOwner":
-    "다른 대화나 사람이 함께 고친 줄도 통째로 삭제합니다.",
-  "hiddenConversations.memoryDeleteOff":
-    "대화가 삭제되면 에이전트가 이 기억을 다시 씁니다. 개인정보나 비밀값이 있어도 그대로 남습니다.",
-  "hiddenConversations.memoryBooked": "적거나 고친 기억",
-  "hiddenConversations.memoryBookedOn": "대화와 함께 삭제",
-  "hiddenConversations.memoryBookedOff": "대화를 삭제한 뒤 다시 씀",
-  "hiddenConversations.copied": "다른 대화에서 새로 적은 글과 기억",
+  "hiddenConversations.copied": "다른 대화와 기억에 옮겨 적힌 내용",
   "hiddenConversations.copiedHint":
-    "같은 내용이라도 다른 대화의 답이나 기억에 따로 적혔으면 남습니다.",
+    "에이전트가 이 대화의 내용을 다른 대화의 답이나 기억에 옮겨 적었다면 그 글은 남습니다.",
   "hiddenConversations.copiesStay": "함께 숨기지 않은 복제한 세션",
   "hiddenConversations.copiesStayHint":
     "있으면 그대로 남습니다. 이어받은 말과 파일이 그 세션에 계속 보입니다.",
+  "hiddenConversations.staysUnseenDelete":
+    "있으면 그대로 남습니다. Slack의 글은 부탁한 사람에게 직접 삭제해 달라고 하세요. 기억은 프라이머리 오너에게 확인해 달라고 하세요.",
   "hiddenConversations.unsettledUnseen":
     "볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지 알려 드릴 수 없습니다.",
   "hiddenConversations.tellPrimary":
@@ -381,8 +376,9 @@ export const hiddenConversationsEn: Record<
     "Hide the conversation this person asked you to hide?",
   "hiddenConversations.askWho": "{name} · {at} · Reason: {reason}",
   "hiddenConversations.askWhat":
-    "This conversation, every session that came from it and the memory written or edited in it are hidden. Anything running stops.",
-  "hiddenConversations.askStays": "Messages in Slack stay.",
+    "This conversation and every session that came from it are hidden. Anything running stops.",
+  "hiddenConversations.askStays":
+    "Messages in Slack and the agent's memory stay.",
   "hiddenConversations.askTold":
     "The person who asked and the primary owner are notified. If it is one you cannot see, only the primary owner can restore it.",
   "hiddenConversations.askToldOwner": "The person who asked is notified.",
@@ -406,9 +402,9 @@ export const hiddenConversationsEn: Record<
     "1 pending approval or question is cancelled.",
   "hiddenConversations.stopsStay": "Restoring does not start them again.",
   "hiddenConversations.lead":
-    "What was said, the sessions opened from it and the memory written or edited in it are hidden together. The agent stops reading them. Sessions or memory you cannot see, if any, are hidden too.",
+    "What was said and the sessions opened from it are hidden, and the agent stops reading them. Sessions that came from it and that you cannot see, if any, are hidden too.",
   "hiddenConversations.leadOwner":
-    "What was said, the sessions opened from it and the memory written or edited in it are hidden together. The agent stops reading them.",
+    "What was said and the sessions opened from it are hidden, and the agent stops reading them.",
   "hiddenConversations.all": "See all that gets hidden",
   "hiddenConversations.words": "What was said",
   "hiddenConversations.wordsHint":
@@ -420,9 +416,6 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.files": "Outputs and attachments",
   "hiddenConversations.filesHint":
     "Files made in the sessions and attachments added in the console can no longer be viewed or downloaded.",
-  "hiddenConversations.memoryToo": "Memory written or edited in it",
-  "hiddenConversations.memoryTooHint":
-    "If there is any, the agent does not use it in answers and the memory page does not show it. Restoring the conversation brings it back.",
   "hiddenConversations.summary": "Channel summary",
   "hiddenConversations.summaryHint":
     "Only the lines that came from this thread are hidden.",
@@ -430,7 +423,7 @@ export const hiddenConversationsEn: Record<
     "You cannot see this conversation. Its content and the person it belongs to are not shown. Check the link with the person who asked.",
   "hiddenConversations.given": "The link you got",
   "hiddenConversations.leadUnseen":
-    "This conversation is hidden with every session that came from it and any memory written or edited in it. Anything running stops. Once hidden, only the primary owner can restore it.",
+    "This conversation and every session that came from it are hidden. Anything running stops. Once hidden, only the primary owner can restore it.",
   "hiddenConversations.withCopies": "Hide copied sessions too",
   "hiddenConversations.withCopiesHint":
     "These were opened with this conversation carried over. Hiding them also hides what was said in them afterwards.",
@@ -449,6 +442,11 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.slackHint":
     "What people wrote and the agent's answers stay. Delete them in Slack.",
   "hiddenConversations.slackOpen": "Open in Slack",
+  "hiddenConversations.memory": "{count} memories written from it",
+  "hiddenConversations.memory.one": "1 memory written from it",
+  "hiddenConversations.memoryHint":
+    "The agent keeps reading them. If they hold customer information, delete those lines from memory.",
+  "hiddenConversations.memoryOpen": "View memory",
   "hiddenConversations.left": "{count} copied sessions not hidden",
   "hiddenConversations.left.one": "1 copied session not hidden",
   "hiddenConversations.leftHint":
@@ -467,8 +465,9 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.routine": "Routine",
   "hiddenConversations.routineHint":
     "The routine stays and opens a new session next time. Turn the routine off to stop it.",
+  "hiddenConversations.staysUnseen": "Messages in Slack and the agent's memory",
   "hiddenConversations.staysUnseenHint":
-    "If there are any, they stay. Ask the person who made the request to delete them.",
+    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack. The primary owner is notified and checks the memory.",
   "hiddenConversations.foot":
     "The data stays on the server and hiding is recorded in the audit log. The primary owner and the people in this conversation are notified.",
   "hiddenConversations.footOwner":
@@ -490,7 +489,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.restoreSet":
     "What was hidden with it comes back ({set}). Sessions hidden separately stay hidden.",
   "hiddenConversations.restoreWho":
-    "Only people who have access to it now see it again. The agent reads it and the memory written or edited in it again.",
+    "Only people who have access to it now see it again, and the agent reads it again.",
   "hiddenConversations.restoreStopped":
     "Stopped sessions go on when someone writes. Cancelled approvals and questions do not come back.",
   "hiddenConversations.restored": "Conversation restored.",
@@ -534,26 +533,15 @@ export const hiddenConversationsEn: Record<
     "What the sessions that came from it hold, with their files",
   "hiddenConversations.lostSessionsToo":
     "Sessions that came from it are deleted too, including any you cannot see.",
-  "hiddenConversations.memory": "Memory",
-  "hiddenConversations.memoryDelete":
-    "Also delete the memory written or edited in it",
-  "hiddenConversations.memoryDeleteOn":
-    "Memory you cannot see, if any, is deleted too. Lines that other conversations or people also edited are deleted whole.",
-  "hiddenConversations.memoryDeleteOnOwner":
-    "Lines that other conversations or people also edited are deleted whole.",
-  "hiddenConversations.memoryDeleteOff":
-    "Once the conversation is deleted, the agent uses this memory again. Personal data or secrets in it stay.",
-  "hiddenConversations.memoryBooked": "Memory written or edited",
-  "hiddenConversations.memoryBookedOn": "Deleted with the conversation",
-  "hiddenConversations.memoryBookedOff":
-    "Used again after the conversation is deleted",
   "hiddenConversations.copied":
-    "What was written anew in other conversations and memory",
+    "What was copied into other conversations and memory",
   "hiddenConversations.copiedHint":
-    "The same content stays where it was written separately, in another conversation's answer or memory.",
+    "If the agent copied something from here into an answer in another conversation or into its memory, that text stays.",
   "hiddenConversations.copiesStay": "Copied sessions not hidden with it",
   "hiddenConversations.copiesStayHint":
     "If there are any, they stay. The words and files carried over still show in those sessions.",
+  "hiddenConversations.staysUnseenDelete":
+    "If there are any, they stay. Ask the person who made the request to delete their messages in Slack, and the primary owner to check the memory.",
   "hiddenConversations.unsettledUnseen":
     "You can't see this conversation, so we can't tell you whether it has work whose result nobody confirmed.",
   "hiddenConversations.tellPrimary":
@@ -721,9 +709,9 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.askTitle": "依頼された会話を非表示にしますか？",
   "hiddenConversations.askWho": "{name} · {at} · 理由: {reason}",
   "hiddenConversations.askWhat":
-    "この会話と、ここから生まれたセッション、この会話で書いた、または直したメモリをすべて非表示にし、実行中の作業があれば停止します。",
+    "この会話と、ここから生まれたセッションがすべて非表示になり、実行中の作業があれば停止します。",
   "hiddenConversations.askStays":
-    "Slack に投稿されたメッセージはそのまま残ります。",
+    "Slack に投稿されたメッセージとエージェントのメモリはそのまま残ります。",
   "hiddenConversations.askTold":
     "依頼した人とプライマリーオーナーに通知します。自分が閲覧できない会話の場合、元に戻せるのはプライマリーオーナーだけです。",
   "hiddenConversations.askToldOwner": "依頼した人に通知します。",
@@ -747,9 +735,9 @@ export const hiddenConversationsJa: Record<
     "待っていた承認や質問 1件が取り消されます。",
   "hiddenConversations.stopsStay": "元に戻しても自動では再開しません。",
   "hiddenConversations.lead":
-    "やり取りした内容、ここから開いたセッション、この会話で書いた、または直したメモリを一緒に非表示にします。エージェントも読まなくなります。自分が閲覧できないセッションやメモリがあれば、一緒に非表示にします。",
+    "やり取りした内容とここから開いたセッションが非表示になり、エージェントも読まなくなります。この会話から生まれたセッションのうち、自分が閲覧できないものがあれば、それも一緒に非表示になります。",
   "hiddenConversations.leadOwner":
-    "やり取りした内容、ここから開いたセッション、この会話で書いた、または直したメモリを一緒に非表示にします。エージェントも読まなくなります。",
+    "やり取りした内容とここから開いたセッションが非表示になり、エージェントも読まなくなります。",
   "hiddenConversations.all": "非表示になるものをすべて見る",
   "hiddenConversations.words": "やり取りした内容",
   "hiddenConversations.wordsHint":
@@ -761,9 +749,6 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.files": "成果物と添付ファイル",
   "hiddenConversations.filesHint":
     "セッションで作成したファイルとコンソールに添付したファイルも、閲覧やダウンロードができなくなります。",
-  "hiddenConversations.memoryToo": "この会話で書いた、または直したメモリ",
-  "hiddenConversations.memoryTooHint":
-    "ある場合、エージェントは返信に使わず、メモリ画面にも表示しません。会話を元に戻すと一緒に戻ります。",
   "hiddenConversations.summary": "チャンネル要約",
   "hiddenConversations.summaryHint":
     "このスレッドから来た行だけが非表示になります。",
@@ -771,7 +756,7 @@ export const hiddenConversationsJa: Record<
     "自分が閲覧できない会話です。内容も、誰の会話かも表示しません。リンクが正しいか、依頼した人に確認してください。",
   "hiddenConversations.given": "受け取ったリンク",
   "hiddenConversations.leadUnseen":
-    "この会話を、ここから生まれたセッションや、この会話で書いた、または直したメモリがあればすべて一緒に非表示にします。実行中の作業があれば停止します。非表示にした後は、プライマリーオーナーだけが元に戻せます。",
+    "この会話と、ここから生まれたセッションがすべて非表示になります。実行中の作業があれば停止します。非表示にした後は、プライマリーオーナーだけが元に戻せます。",
   "hiddenConversations.withCopies": "複製したセッションも一緒に非表示",
   "hiddenConversations.withCopiesHint":
     "この会話を引き継いで開いたセッションです。一緒に非表示にすると、その後の会話も非表示になります。",
@@ -790,6 +775,11 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.slackHint":
     "メンバーの書き込みとエージェントの返信はそのまま残ります。Slack で別に削除してください。",
   "hiddenConversations.slackOpen": "Slack で開く",
+  "hiddenConversations.memory": "この会話から書いたメモリ {count}件",
+  "hiddenConversations.memory.one": "この会話から書いたメモリ 1件",
+  "hiddenConversations.memoryHint":
+    "エージェントは引き続き読みます。顧客情報があれば、メモリからその行を削除してください。",
+  "hiddenConversations.memoryOpen": "メモリを見る",
   "hiddenConversations.left": "一緒に非表示にしない複製セッション {count}件",
   "hiddenConversations.left.one": "一緒に非表示にしない複製セッション 1件",
   "hiddenConversations.leftHint":
@@ -807,8 +797,10 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.routine": "ルーティン",
   "hiddenConversations.routineHint":
     "ルーティンはそのまま残り、次回は新しいセッションを開きます。止めるにはルーティンをオフにしてください。",
+  "hiddenConversations.staysUnseen":
+    "Slack に投稿されたメッセージとエージェントのメモリ",
   "hiddenConversations.staysUnseenHint":
-    "ある場合はそのまま残ります。依頼した人に自分で削除するよう頼んでください。",
+    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、通知を受けたプライマリーオーナーが確認します。",
   "hiddenConversations.foot":
     "サーバーのデータは削除されず、非表示にしたことは監査ログに残ります。プライマリーオーナーと、この会話をしていた人に通知されます。",
   "hiddenConversations.footOwner":
@@ -830,7 +822,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.restoreSet":
     "一緒に非表示にしたものが戻ります（{set}）。別に非表示にしたセッションはそのままです。",
   "hiddenConversations.restoreWho":
-    "現在この会話を見る権限がある人にだけ再び表示されます。エージェントも、この会話とここで書いた、または直したメモリを再び読みます。",
+    "現在この会話を見る権限がある人にだけ再び表示され、エージェントも再び読みます。",
   "hiddenConversations.restoreStopped":
     "停止したセッションは、誰かが書き込むと続きます。取り消された承認や質問は戻りません。",
   "hiddenConversations.restored": "会話を元に戻しました。",
@@ -874,24 +866,14 @@ export const hiddenConversationsJa: Record<
     "ここから生まれたセッションの内容とファイル",
   "hiddenConversations.lostSessionsToo":
     "この会話から生まれたセッションは、自分が閲覧できないものも一緒に削除します。",
-  "hiddenConversations.memory": "メモリ",
-  "hiddenConversations.memoryDelete":
-    "この会話で書いた、または直したメモリも削除",
-  "hiddenConversations.memoryDeleteOn":
-    "自分が閲覧できないメモリがあれば、一緒に削除します。ほかの会話や人が一緒に直した行も、行ごと削除します。",
-  "hiddenConversations.memoryDeleteOnOwner":
-    "ほかの会話や人が一緒に直した行も、行ごと削除します。",
-  "hiddenConversations.memoryDeleteOff":
-    "会話が削除されると、エージェントはこのメモリを再び使います。個人情報やシークレットがあっても、そのまま残ります。",
-  "hiddenConversations.memoryBooked": "書いた、または直したメモリ",
-  "hiddenConversations.memoryBookedOn": "会話と一緒に削除",
-  "hiddenConversations.memoryBookedOff": "会話を削除した後に再び使う",
-  "hiddenConversations.copied": "ほかの会話で新たに書かれた文章とメモリ",
+  "hiddenConversations.copied": "ほかの会話やメモリに書き写された内容",
   "hiddenConversations.copiedHint":
-    "同じ内容でも、ほかの会話の返信やメモリに別に書かれていれば残ります。",
+    "エージェントがこの会話の内容をほかの会話の返信やメモリに書き写していた場合、その文章は残ります。",
   "hiddenConversations.copiesStay": "一緒に非表示にしなかった複製セッション",
   "hiddenConversations.copiesStayHint":
     "ある場合はそのまま残ります。引き継いだ内容とファイルは、そのセッションに表示され続けます。",
+  "hiddenConversations.staysUnseenDelete":
+    "ある場合はそのまま残ります。Slack のメッセージは、依頼した人に自分で削除するよう頼んでください。メモリは、プライマリーオーナーに確認を頼んでください。",
   "hiddenConversations.unsettledUnseen":
     "閲覧できない会話のため、結果を確認できていない作業があるかどうかはお知らせできません。",
   "hiddenConversations.tellPrimary":

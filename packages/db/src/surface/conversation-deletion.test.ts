@@ -135,7 +135,6 @@ const book = async (hiddenId: string, by = world.primaryOwner) =>
     ...actIn(world, by),
     hiddenId,
     reason: "personal_data",
-    memory: false,
     sessionCount: await sessionsWith(hiddenId),
     proof: await passwordProof(by),
   });
@@ -593,7 +592,6 @@ describe("[보안] an owner books the deletion of what is in their list", () => 
       ...actIn(world, by),
       hiddenId,
       reason: "personal_data",
-      memory: false,
       sessionCount,
       proof: await passwordProof(by),
     });
@@ -699,7 +697,6 @@ test("[보안] a deletion is booked with the password the account has at that mo
       ...actIn(world, world.primaryOwner),
       hiddenId: id,
       reason: "personal_data",
-      memory: false,
       sessionCount: 1,
       proof: { kind: "password", passwordHash: "one changed since" },
     }),
@@ -728,7 +725,6 @@ test("[보안] one sign-in at the provider books one deletion", async () => {
       ...actIn(world, world.primaryOwner),
       hiddenId,
       reason: "personal_data",
-      memory: false,
       sessionCount: 1,
       proof: { kind: "provider", sessionId, ...account, confirmationId },
     });
@@ -861,7 +857,6 @@ describe("calling a deletion off", () => {
           ...actIn(world, world.admin),
           hiddenId: unseen,
           reason: "personal_data",
-          memory: false,
           sessionCount: 0,
           proof: await passwordProof(world.admin),
         }),
@@ -1402,7 +1397,6 @@ describe("a database restored from a backup", () => {
           ...actIn(world, world.primaryOwner),
           hiddenId: again.hiddenId,
           reason: "personal_data",
-          memory: false,
           sessionCount: 1,
           proof: await passwordProof(world.primaryOwner),
         }),

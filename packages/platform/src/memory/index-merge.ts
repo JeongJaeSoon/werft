@@ -121,32 +121,6 @@ function sharedLines(
   return pairs;
 }
 
-/**
- * The places of the lines `a` and `b` share, in order. Of two that are too
- * far apart to be lined up, those they begin with alike.
- */
-export function alignLines(
-  a: readonly string[],
-  b: readonly string[],
-): [number, number][] {
-  const ids = new Map<string, number>();
-  const idsOf = (lines: readonly string[]) =>
-    lines.map((line) => {
-      const id = ids.get(line) ?? ids.size;
-      ids.set(line, id);
-      return id;
-    });
-  const from = idsOf(a);
-  const to = idsOf(b);
-  const found = sharedLines(from, to, { steps: ALIGN_MAX_STEPS });
-  if (found !== null) return found;
-  const pairs: [number, number][] = [];
-  for (let at = 0; at < from.length && from[at] === to[at]; at++) {
-    pairs.push([at, at]);
-  }
-  return pairs;
-}
-
 /** Lines `start` to `end` of the base, and what one side has in their place. */
 type Change = { start: number; end: number; lines: number[] };
 

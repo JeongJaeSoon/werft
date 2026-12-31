@@ -192,7 +192,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "" : `${agent_name} `}에이전트와 나눈 ${KO.place[place]}`;
     const home = { link: "콘솔 열기", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다. 이 대화에서 적거나 고친 기억도 함께 숨겼습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${back(KO, restored_by)}`;
+      `이제 콘솔에서 볼 수 없고 에이전트도 읽지 않습니다.${place === "web" ? "" : " Slack에 쓴 글은 남아 있으니 필요하면 직접 삭제하세요."} ${back(KO, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -242,7 +242,7 @@ export const HIDING_WORDS: Readonly<
             : `, 요청한 사람 ${facts.requester_name}`;
         return {
           title: "대화 삭제가 예약됐습니다",
-          body: `${facts.booker_name} 님이 대화 삭제를 예약했습니다. ${of(facts)}${by}, 세션 ID ${facts.short_id}. 이유: ${KO.deleteReason[facts.reason]}. ${facts.memory ? "이 대화에서 적거나 고친 기억도 함께 삭제합니다. " : ""}`,
+          body: `${facts.booker_name} 님이 대화 삭제를 예약했습니다. ${of(facts)}${by}, 세션 ID ${facts.short_id}. 이유: ${KO.deleteReason[facts.reason]}. `,
           until: { at: facts.delete_after, after: "까지 취소할 수 있습니다." },
           link: "숨긴 대화 열기",
           path: `/sessions/hidden/${facts.hidden_id}`,
@@ -269,7 +269,7 @@ export const HIDING_WORDS: Readonly<
       `${EN.place[place]} with ${agent_name ?? "an agent"}`;
     const home = { link: "Open the console", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `You can no longer see it in the console, and the agent no longer reads it. The memory written or edited in it was hidden too.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${back(EN, restored_by)}`;
+      `You can no longer see it in the console, and the agent no longer reads it.${place === "web" ? "" : " What you wrote in Slack is still there, so delete it yourself if you need to."} ${back(EN, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -319,7 +319,7 @@ export const HIDING_WORDS: Readonly<
             : `, requested by ${facts.requester_name}`;
         return {
           title: "A conversation is set to be deleted",
-          body: `${facts.booker_name} scheduled the deletion of a conversation: ${of(facts)}${by}, session ID ${facts.short_id}. Reason: ${EN.deleteReason[facts.reason]}. ${facts.memory ? "The memory written or edited in it is deleted too. " : ""}You can cancel it until `,
+          body: `${facts.booker_name} scheduled the deletion of a conversation: ${of(facts)}${by}, session ID ${facts.short_id}. Reason: ${EN.deleteReason[facts.reason]}. You can cancel it until `,
           until: { at: facts.delete_after, after: "." },
           link: "Open the hidden conversation",
           path: `/sessions/hidden/${facts.hidden_id}`,
@@ -354,7 +354,7 @@ export const HIDING_WORDS: Readonly<
       `${agent_name === null ? "エージェント" : `${agent_name} `}との${JA.place[place]}`;
     const home = { link: "コンソールを開く", path: "/" };
     const now = ({ place, restored_by }: Told["facts"]) =>
-      `コンソールでは見られなくなり、エージェントも読みません。この会話で書いた、または直したメモリも一緒に非表示にしました。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${back(JA, restored_by)}`;
+      `コンソールでは見られなくなり、エージェントも読みません。${place === "web" ? "" : "Slack に書いたメッセージは残っているので、必要なら自分で削除してください。"}${back(JA, restored_by)}`;
     switch (notice.kind) {
       case "conversation_hidden": {
         const { facts } = notice;
@@ -404,7 +404,7 @@ export const HIDING_WORDS: Readonly<
             : `、依頼者 ${facts.requester_name}`;
         return {
           title: "会話の削除が予約されました",
-          body: `${facts.booker_name} さんが会話の削除を予約しました。${of(facts)}${by}、セッション ID ${facts.short_id}。理由: ${JA.deleteReason[facts.reason]}。${facts.memory ? "この会話で書いた、または直したメモリも一緒に削除します。" : ""}`,
+          body: `${facts.booker_name} さんが会話の削除を予約しました。${of(facts)}${by}、セッション ID ${facts.short_id}。理由: ${JA.deleteReason[facts.reason]}。`,
           until: { at: facts.delete_after, after: "まで取り消せます。" },
           link: "非表示の会話を開く",
           path: `/sessions/hidden/${facts.hidden_id}`,

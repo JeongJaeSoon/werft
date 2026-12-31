@@ -66,12 +66,6 @@ export const hiddenConversations = pgTable(
     hiddenAt: timestamp("hidden_at", { withTimezone: true }).notNull(),
     deleteReason: text("delete_reason").$type<ConversationDeleteReason>(),
     deleteByUserId: uuid("delete_by_user_id"),
-    /**
-     * Whether what its sessions wrote in memory is deleted with it. Null while
-     * no deletion is booked, and for one an earlier release booked, which said
-     * that memory stays.
-     */
-    deleteMemory: boolean("delete_memory"),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     /**

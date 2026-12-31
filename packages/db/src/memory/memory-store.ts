@@ -1,7 +1,6 @@
 import {
   type AgentId,
   type AttemptId,
-  MEMORY_BODY_MAX_BYTES,
   type MemoryAccess,
   type MemoryDocumentId,
   requesterKindSchema,
@@ -19,7 +18,6 @@ import {
   type MemoryRevisionErasure,
   type MemoryStore,
   type MemoryTurnReach,
-  memoryBodyOf,
   memoryFileMove,
   memoryFolderFull,
   mergeMemoryLines,
@@ -47,21 +45,14 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
 import {
   agentFiles,
-  type FolderRow,
   folderOfDocument,
   folderRows,
   lockFolder,
   lockFolderOfSession,
-  sha256,
+  nameTaken,
   staysIn,
 } from "./folder.ts";
 import { harvestIn } from "./harvest.ts";
-import {
-  linesBroughtBack,
-  nameKept,
-  saveLineSessions,
-  shownFiles,
-} from "./line-sessions.ts";
 import type { MemoryReaders } from "./readers.ts";
 
 /** The document, and the files that share its folder's room. */
@@ -70,15 +61,6 @@ async function lockedDocument(tx: Database, input: MemoryFileAction) {
   const all = await folderRows(tx, input.workspaceId, input.agentId);
   const doc = all.find((row) => row.id === input.documentId) ?? null;
   return { rows: all.filter((row) => row.folderId === doc?.folderId), doc };
-}
-
-/** Why the text has no room as the file's; null when it has. */
-function noRoomFor(rows: readonly FolderRow[], doc: FolderRow, body: string) {
-  const bytes = bodyBytes(body);
-  return (
-    memoryFolderFull(rows, doc, bytes) ??
-    (bytes > MEMORY_BODY_MAX_BYTES ? ("folder_size" as const) : null)
-  );
 }
 
 async function eraserOf(tx: Database, userId: string) {
@@ -236,7 +218,6 @@ export function createMemoryStoreWith(
       const rows = await db
         .select({
           documentId: memoryDocuments.id,
-          agentId: memoryDocuments.agentId,
           folderId: memoryDocuments.folderId,
           path: memoryDocuments.path,
           revision: memoryRevisions.revision,
@@ -260,28 +241,14 @@ export function createMemoryStoreWith(
           ),
         )
         .orderBy(memoryDocuments.path);
-      // The folders of one turn are one agent's.
-      const agentId = rows[0]?.agentId as string;
-      const shown = await shownFiles(
-        db,
-        agentId,
-        rows.map(({ documentId }) => documentId),
-        async (ids) =>
-          rows.filter(({ documentId }) => ids.includes(documentId)),
-      );
-      return rows.map(({ agentId: _, ...row }): MemoryFile => {
-        const file = {
+      return rows.map(
+        (row): MemoryFile => ({
           ...row,
           documentId: row.documentId as MemoryDocumentId,
           folderId: row.folderId as string,
           path: row.path as string,
-        };
-        const without = shown.get(row.documentId);
-        if (without === undefined) return file;
-        const body = without.body ?? "";
-        const leftOut = [...without.leftOut];
-        return { ...file, body, bodySha256: sha256(body), leftOut };
-      });
+        }),
+      );
     },
 
     harvest: (turn, files, unread) =>
@@ -349,7 +316,6 @@ export function createMemoryStoreWith(
               documentId: file.documentId,
               revision: file.revision,
               path: file.path,
-              leftOut: [...(file.leftOut ?? [])],
             })),
           )
           .onConflictDoNothing();
@@ -407,28 +373,24 @@ export function createMemoryStoreWith(
         if (!("current" in memoryFileMove(doc.state, "revert"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        if (await nameKept(tx, input.agentId, rows, doc)) {
+        if (nameTaken(rows, doc)) {
           return { outcome: "refused", reason: "name_taken" };
         }
-        const lines = await linesBroughtBack(tx, input.agentId, doc, target);
-        const body = memoryBodyOf(lines);
-        const bodySha256 = sha256(body);
-        const limit = noRoomFor(rows, doc, body);
+        const limit = memoryFolderFull(rows, doc, bodyBytes(target.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
         const revision = doc.lastRevision + 1;
         await tx.insert(memoryRevisions).values({
           documentId: doc.id,
           revision,
           title: target.title,
-          body,
-          bodySha256,
+          body: target.body,
+          bodySha256: target.bodySha256,
           scanStatus: "clean",
           authorUserId: userId,
           sources: target.sources,
           revertedTo: target.revision,
           adoptedAt: new Date(),
         });
-        await saveLineSessions(tx, [{ documentId: doc.id, revision, lines }]);
         await tx
           .update(memoryDocuments)
           .set({ ...staysIn(doc), state: "active", currentRevision: revision })
@@ -440,7 +402,7 @@ export function createMemoryStoreWith(
             document_id: doc.id,
             revision,
             reverted_to: target.revision,
-            body_sha256: bodySha256,
+            body_sha256: target.bodySha256,
           },
         });
         return { outcome: "done", receiptId };
@@ -470,32 +432,11 @@ export function createMemoryStoreWith(
         if (!("current" in memoryFileMove(doc.state, "release"))) {
           return { outcome: "refused", reason: "not_allowed" };
         }
-        if (await nameKept(tx, input.agentId, rows, doc)) {
+        if (nameTaken(rows, doc)) {
           return { outcome: "refused", reason: "name_taken" };
         }
-        const lines = await linesBroughtBack(tx, input.agentId, doc, held);
-        const body = memoryBodyOf(lines);
-        const limit = noRoomFor(rows, doc, body);
+        const limit = memoryFolderFull(rows, doc, bodyBytes(held.body));
         if (limit !== null) return { outcome: "refused", reason: limit };
-        // A revision's text never changes: hidden lines put back are the next.
-        let current = held.revision;
-        if (body !== held.body) {
-          current = doc.lastRevision + 1;
-          await tx.insert(memoryRevisions).values({
-            documentId: doc.id,
-            revision: current,
-            title: held.title,
-            body,
-            bodySha256: sha256(body),
-            scanStatus: "clean",
-            authorSystem: true,
-            sources: held.sources,
-            adoptedAt: new Date(),
-          });
-          await saveLineSessions(tx, [
-            { documentId: doc.id, revision: current, lines },
-          ]);
-        }
         await tx
           .update(memoryRevisions)
           .set({ scanStatus: "clean", adoptedAt: new Date() })
@@ -510,7 +451,7 @@ export function createMemoryStoreWith(
           .set({
             ...staysIn(doc),
             state: "active",
-            currentRevision: current,
+            currentRevision: held.revision,
           })
           .where(eq(memoryDocuments.id, doc.id));
         const receiptId = await writeSucceededReceipt(tx, input.principal, {

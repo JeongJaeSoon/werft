@@ -411,7 +411,7 @@ describe("숨기기 전 안내", () => {
 
   test("이유를 골라야 숨기고, 뺀 복제 세션과 아직 남은 것을 숨긴 뒤에 말한다", async () => {
     const [kept, taken] = [copyOf("환불 안내문"), copyOf("번역")];
-    const seen = conversationOf({ title: "환불 문의" });
+    const seen = conversationOf({ title: "환불 문의", memory_file_count: 1 });
     const conversation = {
       ...seen,
       sessions: [...seen.sessions, kept, taken],
@@ -438,7 +438,7 @@ describe("숨기기 전 안내", () => {
     await user.click(screen.getByRole("radio", { name: "잘못 만든 대화" }));
     await user.click(hide);
     await screen.findByText(
-      "아직 남아 있는 것: Slack에 올라간 글, 함께 숨기지 않은 복제한 세션 1개",
+      "아직 남아 있는 것: Slack에 올라간 글, 이 대화에서 적은 기억 1곳, 함께 숨기지 않은 복제한 세션 1개",
     );
     expect(app.history.location.pathname).toBe(PAGE);
     expect(sent(app)).toEqual([
@@ -466,34 +466,6 @@ describe("숨기기 전 안내", () => {
     expect(main).not.toContain("이준우");
     expect(main).not.toContain("진행 중인 세션");
     expect(screen.queryByRole("checkbox") === null).toBe(true);
-  });
-
-  test("[보안] 적은 기억이 있든 없든, 볼 수 있든 없든 묻지 않고 함께 숨긴다고 같은 말로 말한다", async () => {
-    for (const [conversation, self, says] of [
-      [conversationOf(), ADMIN, /내가 볼 수 없는 세션이나 기억이 있으면/],
-      [
-        conversationOf({ memory_file_count: 3 }),
-        ADMIN,
-        /내가 볼 수 없는 세션이나 기억이 있으면/,
-      ],
-      [conversationOf(), PRIMARY, /기억을 함께 숨깁니다\./],
-      [null, ADMIN, /적거나 고친 기억이 있으면 모두 함께 숨깁니다/],
-    ] as const) {
-      renderAt(`${PAGE}/new?conversation=x`, {
-        ...server(self, () => []),
-        ...shown(conversation),
-      });
-      await screen.findByText(says);
-      expect(screen.queryByText("이 대화에서 적거나 고친 기억") !== null).toBe(
-        conversation !== null,
-      );
-      const main = screen.getByRole("main").textContent ?? "";
-      expect(main).not.toMatch(/기억 \d|기억 보기/);
-      expect(main.includes("내가 볼 수 없는 세션")).toBe(
-        self === ADMIN && conversation !== null,
-      );
-      cleanup();
-    }
   });
 });
 
@@ -600,13 +572,8 @@ describe("한 대화와 삭제", () => {
           conversation: conversationOf({ sessions: [...sessions] }),
         })),
       );
-      await screen.findByText("다른 대화에서 새로 적은 글과 기억");
+      await screen.findByText("다른 대화와 기억에 옮겨 적힌 내용");
       expect(said()).toBe(told);
-      await screen.findByText(
-        told
-          ? /^내가 볼 수 없는 기억이 있으면 함께 삭제합니다\./
-          : /^다른 대화나 사람이 함께 고친 줄도/,
-      );
       cleanup();
     }
   });
@@ -679,32 +646,10 @@ describe("한 대화와 삭제", () => {
     );
     await screen.findByText(/^최민서 · .*12월 26일/);
     screen.getByText("삭제하는 이유");
-    // A server of the release before does not say, and neither does the screen.
-    expect(screen.queryByText("적거나 고친 기억") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "삭제 취소" }) === null).toBe(
       true,
     );
   });
-
-  test.each([
-    [true, "대화와 함께 삭제"],
-    [false, "대화를 삭제한 뒤 다시 씀"],
-  ])(
-    "예약한 삭제가 기억도 삭제하는지 말한다 (%p)",
-    async (delete_memory, said) => {
-      renderAt(
-        one,
-        oneServer(PRIMARY, () => ({
-          ...booked,
-          delete_by_user_id:
-            USER_ID as HiddenConversationView["delete_by_user_id"],
-          delete_memory,
-        })),
-      );
-      await screen.findByText("적거나 고친 기억");
-      screen.getByText(said);
-    },
-  );
 
   test("예약하면 되살리기와 삭제가 사라지고, 취소하면 숨긴 채로 돌아온다", async () => {
     let now = booked;
@@ -894,12 +839,7 @@ describe("한 대화와 삭제", () => {
       [wrong, right].map((current_password) => [
         "POST",
         DELETION,
-        {
-          reason: "requested",
-          session_count: 1,
-          delete_memory: true,
-          current_password,
-        },
+        { reason: "requested", session_count: 1, current_password },
       ]),
     );
   });
@@ -956,14 +896,6 @@ describe("한 대화와 삭제", () => {
     const user = await setupUser();
     const leave = await button("다시 로그인하고 7일 뒤 삭제");
     await user.click(screen.getByRole("radio", { name: "개인정보가 들어감" }));
-    const memory = screen.getByRole("checkbox", {
-      name: "이 대화에서 적거나 고친 기억도 삭제",
-    });
-    expect(memory.getAttribute("aria-checked")).toBe("true");
-    await user.click(memory);
-    await screen.findByText(
-      /^대화가 삭제되면 에이전트가 이 기억을 다시 씁니다/,
-    );
     await user.click(leave);
     await waitFor(() =>
       expect(app.left).toEqual(["https://keycloak.test/auth?state=flow-1"]),
@@ -978,7 +910,6 @@ describe("한 대화와 삭제", () => {
             hidden_id: row.id,
             reason: "personal_data",
             session_count: 1,
-            delete_memory: false,
           },
         },
       ],
@@ -999,8 +930,7 @@ describe("한 대화와 삭제", () => {
     screen.getByText("없어지는 것");
     for (const name of ["이유", "본인 확인"])
       expect(screen.queryByRole("heading", { name }) === null).toBe(true);
-    for (const role of ["radio", "checkbox"])
-      expect(screen.queryByRole(role) === null).toBe(true);
+    expect(screen.queryByRole("radio") === null).toBe(true);
     expect(screen.queryByText("취소") === null).toBe(true);
     expect(
       screen.queryByRole("button", { name: /7일 뒤 삭제$/ }) === null,
@@ -1023,12 +953,7 @@ describe("한 대화와 삭제", () => {
     const back = (search: string, answer: () => Response) => {
       sessionStorage.setItem(
         FLOW_KEY,
-        JSON.stringify({
-          state: "flow-1",
-          hiddenId: row.id,
-          reason: "secret",
-          memory: false,
-        }),
+        JSON.stringify({ state: "flow-1", hiddenId: row.id, reason: "secret" }),
       );
       return renderAt(`/auth/callback/${PROVIDER}${search}`, {
         ...oneServer(PRIMARY, () => now),
@@ -1115,9 +1040,6 @@ describe("한 대화와 삭제", () => {
             .getAllByRole("radio")
             .map((radio) => radio.getAttribute("aria-checked")),
         ).toEqual(["false", "true", "false", "false"]);
-        expect(screen.getByRole("checkbox").getAttribute("aria-checked")).toBe(
-          "false",
-        );
       },
     );
 

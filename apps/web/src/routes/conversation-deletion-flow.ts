@@ -10,8 +10,6 @@ const FLOW_KEY = "ap.conversationDeletion";
 export interface DeletionFlow {
   readonly hiddenId: string;
   readonly reason: ConversationDeleteReason;
-  /** Whether what it wrote in memory was to be deleted with it. */
-  readonly memory: boolean;
 }
 
 /** Kept under the `state` of that sign-in, so its callback, and no other, ends where it began. */
@@ -29,11 +27,7 @@ export function readDeletionFlow(
   try {
     const kept = JSON.parse(sessionStorage.getItem(FLOW_KEY) ?? "null");
     return kept?.state && kept.state === state
-      ? {
-          hiddenId: kept.hiddenId,
-          reason: kept.reason,
-          memory: kept.memory !== false,
-        }
+      ? { hiddenId: kept.hiddenId, reason: kept.reason }
       : null;
   } catch {
     return null;

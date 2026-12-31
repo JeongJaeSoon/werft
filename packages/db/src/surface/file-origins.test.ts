@@ -202,7 +202,6 @@ async function booked(
       ...actIn(world, world.primaryOwner),
       hiddenId: done.hiddenId,
       reason: "personal_data",
-      memory: false,
       sessionCount: 1,
       proof: { kind: "password", passwordHash: user?.hash ?? "" },
     }),

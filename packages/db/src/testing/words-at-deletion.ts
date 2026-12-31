@@ -157,8 +157,6 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_harvest_answers: "request_sha256 -answer",
   memory_harvest_refusals: "-path body_sha256 cause",
   memory_index_lines: "line_sha256 sources",
-  // Places in the row's list of sessions, no words.
-  memory_line_sessions: "lines",
   memory_promotions: "source_body_sha256 released_body_sha256",
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",

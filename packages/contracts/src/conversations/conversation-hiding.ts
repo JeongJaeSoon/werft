@@ -63,7 +63,6 @@ export const hidingConversationSchema = z
     ),
     /** Lines of the channel's summary came from it. */
     in_channel_summary: z.boolean(),
-    /** Always 0, for a console of an earlier release: memory goes with it. */
     memory_file_count: countSchema,
     pull_request_urls: z.array(z.string()),
     /** The routines made in it, which run on. */
@@ -105,11 +104,6 @@ export const hiddenConversationSchema = z
     /** The owner who booked its deletion; absent from an older server. */
     delete_by_user_id: userIdSchema.nullable().optional(),
     delete_after: timestampSchema.nullable(),
-    /**
-     * Whether the memory written or edited in it goes with the booked
-     * deletion; null where none is, absent from an older server.
-     */
-    delete_memory: z.boolean().nullable().optional(),
     deleted_at: timestampSchema.nullable(),
     /**
      * When its booked deletion was let go, as after a restore from a backup;

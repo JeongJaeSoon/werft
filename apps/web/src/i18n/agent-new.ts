@@ -74,10 +74,6 @@ export const agentNewKo = {
     "이 팀의 팀 관리자가 에이전트를 관리합니다. 활성 팀 관리자가 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
   "agents.flow.teamLocked": "만든 뒤에는 사람과 권한에서 바꿉니다.",
-  "agents.flow.memory": "기억을 켠 채로 시작하기",
-  "agents.flow.memoryHint":
-    "빈 기억으로 시작해, 일하며 알게 된 것을 적어 두고 다음 일에 씁니다. 나중에 기억 화면에서 바꿀 수 있습니다.",
-  "agents.flow.memoryLocked": "만든 뒤에는 기억 화면에서 바꿉니다.",
   "agents.flow.noTeam":
     "속한 팀이 없어 에이전트를 만들 수 없습니다. 오너나 팀 관리자에게 팀에 넣어 달라고 요청하세요.",
   "agents.flow.noTeamAdmin":
@@ -165,10 +161,6 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
     "This team's managers manage the agent. A team with no active team manager can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
   "agents.flow.teamLocked": "Once made, change it under People and access.",
-  "agents.flow.memory": "Start with memory on",
-  "agents.flow.memoryHint":
-    "It starts with an empty memory, writes down what it learns as it works and uses it next time. You can change this later on its Memory tab.",
-  "agents.flow.memoryLocked": "Once made, change it on the Memory tab.",
   "agents.flow.noTeam":
     "You are in no team, so you cannot make an agent. Ask an owner or a team manager to add you to a team.",
   "agents.flow.noTeamAdmin":
@@ -254,10 +246,6 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
     "このチームのチーム管理者がエージェントを管理します。有効なチーム管理者がいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は「人と権限」で変更します。",
-  "agents.flow.memory": "メモリをオンにして始める",
-  "agents.flow.memoryHint":
-    "空のメモリで始まり、作業で分かったことを書き留めて次の作業に使います。後からメモリ画面で変更できます。",
-  "agents.flow.memoryLocked": "作成後はメモリ画面で変更します。",
   "agents.flow.noTeam":
     "所属するチームがないため、エージェントを作成できません。オーナーかチーム管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":

@@ -148,15 +148,8 @@ export type MemoryText = {
   readonly body: string;
   /** Of the text read, which may be newer than the list's. */
   readonly revision: number;
-  readonly text_sha256?: string | undefined;
   readonly changes: MemoryFileResponse["changes"] | null;
 };
-
-/** The text a change is made from; a server that names no digest takes none. */
-export const asRead = ({ revision, text_sha256 }: MemoryText) => ({
-  revision,
-  ...(text_sha256 === undefined ? {} : { text_sha256 }),
-});
 
 const textKey = (client: ApiClient, agentId: string, documentId: string) =>
   scopedKey(client, "agent-memory-file", agentId, documentId);
@@ -180,10 +173,10 @@ export const memoryTextQuery = (
         )) as MemoryUnplacedFileResponse;
         return { body, revision, changes: null };
       }
-      const { body, revision, text_sha256, changes } = (await unwrap(
+      const { body, revision, changes } = (await unwrap(
         client.GET("/v1/agents/{id}/memory/files/{document_id}", { params }),
       )) as MemoryFileResponse;
-      return { body, revision, text_sha256, changes };
+      return { body, revision, changes };
     },
     retry: false,
   });

@@ -50,6 +50,7 @@ import { Check } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
+  AgentMemoryButton,
   amountText,
   type ConversationNames,
   counted,
@@ -194,9 +195,11 @@ function JustHidden({
   if (!row) return null;
   const conversation = row.conversation;
   const slack = conversation?.place.thread_url;
+  const memories = conversation?.memory_file_count ?? 0;
   const left = hid?.left ?? 0;
   const todo = [
     slack ? t("hiddenConversations.slack") : "",
+    memories > 0 ? counted(t, "hiddenConversations.memory", memories) : "",
     left > 0 ? counted(t, "hiddenConversations.left", left) : "",
   ].filter(Boolean);
   return (
@@ -220,9 +223,12 @@ function JustHidden({
           {t("hiddenConversations.todo", { what: todo.join(", ") })}
         </AlertDescription>
       ) : null}
-      {slack ? (
+      {slack || (memories > 0 && conversation?.agent_id) ? (
         <AlertActions>
-          <SlackThreadButton url={slack} />
+          {slack ? <SlackThreadButton url={slack} /> : null}
+          {memories > 0 && conversation?.agent_id ? (
+            <AgentMemoryButton agentId={conversation.agent_id} />
+          ) : null}
         </AlertActions>
       ) : null}
     </Alert>

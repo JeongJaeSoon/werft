@@ -19,7 +19,6 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { behindPrivateChannel } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import {
-  hiddenMemoryHandedTo,
   type MemoryReaders,
   memoryFolderKeys,
   memoryFoldersOf,
@@ -181,8 +180,7 @@ async function takenIn(
 
 /**
  * Whether a turn of the session, or of one it was forked from, was handed
- * memory other than the folders of `read`, or a line hidden by now: its
- * transcript still lists the files.
+ * memory other than the folders of `read`: its transcript still lists the files.
  */
 export async function handedOther(
   db: Database,
@@ -202,8 +200,7 @@ export async function handedOther(
         WHERE e.started_at IS NOT NULL AND e.memory_access <> 'off'
           AND (e.memory_folder_ids IS NULL OR EXISTS (
             SELECT 1 FROM unnest(e.memory_folder_ids) AS held(id)
-            WHERE NOT ${ids}::jsonb ? held.id::text)))
-        OR ${hiddenMemoryHandedTo(sql`a.session_id IN (SELECT id FROM source)`)} AS other`),
+            WHERE NOT ${ids}::jsonb ? held.id::text))) AS other`),
   );
   return row?.other === true;
 }
@@ -342,8 +339,8 @@ export async function markMemoryMounted(
  * What a turn's worker holds of the memory it is to read. The worker laid out
  * the folders it was handed as it started, and its engine keeps the index it
  * read then, so a turn that reads `other` ones is another worker's. One that
- * reads none stays with it: the worker takes the folders away. So is one after
- * a line it was handed was hidden. `none`: this worker was never handed any.
+ * reads none stays with it: the worker takes the folders away. `none`: this
+ * worker was never handed any.
  */
 export async function heldByWorker(
   db: Database,
@@ -354,14 +351,13 @@ export async function heldByWorker(
     .select({
       mountedAt: attempts.memoryMountedAt,
       folderIds: attempts.memoryFolderIds,
-      hidden: sql<boolean>`${hiddenMemoryHandedTo(sql`a.id = ${attemptId}`)}`,
     })
     .from(attempts)
     .where(eq(attempts.id, attemptId));
   if (attempt === undefined || attempt.mountedAt === null) return "none";
   if (memory.read.length === 0) return "same";
   // Null: handed the one folder of before, by a release that knew no others.
-  if (attempt.folderIds === null || attempt.hidden) return "other";
+  if (attempt.folderIds === null) return "other";
   const held = new Set(attempt.folderIds);
   return held.size === memory.read.length &&
     memory.read.every(({ id }) => held.has(id))

@@ -19,22 +19,11 @@ export const memoryFileParamsSchema = z
   .object({ id: z.uuid(), document_id: memoryDocumentIdSchema })
   .strict();
 
-/**
- * `text_sha256` of the file as it was read. With it, a text that is not the
- * one shown now is answered as changed, whatever its revision: lines of it
- * may have been hidden with a conversation, or shown again.
- */
-const textShaSchema = z
-  .string()
-  .regex(/^[0-9a-f]{64}$/)
-  .optional();
-
 export const editMemoryFileRequestSchema = z
   .object({
     /** The revision the text was made from. */
     revision: z.number().int().min(1),
     body: z.string().min(1).max(MEMORY_BODY_MAX_BYTES),
-    text_sha256: textShaSchema,
   })
   .strict();
 
@@ -43,7 +32,6 @@ export const deleteMemoryFileLinesRequestSchema = z
     revision: z.number().int().min(1),
     /** The lines of that revision's text to delete, counted from 1. */
     lines: z.array(z.number().int().min(1)).min(1).max(MEMORY_BODY_MAX_BYTES),
-    text_sha256: textShaSchema,
   })
   .strict();
 

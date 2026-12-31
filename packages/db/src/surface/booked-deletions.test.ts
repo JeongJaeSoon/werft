@@ -86,7 +86,6 @@ async function book(hiddenId: string, records: Records) {
     await storeOf(records).scheduleDeletion({
       ...act(hiddenId),
       reason: "personal_data",
-      memory: false,
       sessionCount: 1,
       proof: { kind: "password", passwordHash: user?.hash ?? "" },
     }),
