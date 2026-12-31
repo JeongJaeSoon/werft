@@ -114,12 +114,13 @@ const GUIDE_FOLDERS = [
 ];
 
 /**
- * The two statements the guide gives an operator before this upgrade, word
+ * The three statements the guide gives an operator before this upgrade, word
  * for word: what is tested is what they run.
  */
 export function keptValuesSql(guide: (typeof UPGRADE_GUIDES)[number]): {
   count: string;
   takeOut: string;
+  findOwn: string;
 } {
   const path = GUIDE_FOLDERS.map((folder) =>
     join(import.meta.dir, "../../../..", folder, guide),
@@ -130,9 +131,63 @@ export function keptValuesSql(guide: (typeof UPGRADE_GUIDES)[number]): {
   ].flatMap(([, sql = ""]) =>
     sql.includes("agent_pull_request_settings") ? [sql] : [],
   );
-  const [count, takeOut] = blocks;
-  if (!count || !takeOut || blocks.length > 2) {
-    throw new Error("one count and one way out are expected");
+  const [count, takeOut, findOwn] = blocks;
+  if (!count || !takeOut || !findOwn || blocks.length > 3) {
+    throw new Error("a count, a way out and a search are expected");
   }
-  return { count, takeOut };
+  return { count, takeOut, findOwn };
 }
+
+/**
+ * What an operator may have built on what goes, in the order the upgrade
+ * stops at it, and how the guide's search shows it.
+ */
+export const OWN_OBJECTS = [
+  {
+    make: "CREATE TABLE our_pods (pod text REFERENCES workers (pod_id))",
+    drop: "DROP TABLE our_pods",
+    shown: [
+      "constraint our_pods_pod_fkey on table our_pods",
+      "column pod_id of table workers",
+    ],
+  },
+  {
+    make: "CREATE FUNCTION our_pod(w workers) RETURNS text LANGUAGE sql AS 'SELECT w.pod_id'",
+    drop: "DROP FUNCTION our_pod(workers)",
+    shown: ["function our_pod(workers)", "type workers"],
+  },
+  {
+    make: "CREATE FUNCTION our_count(w workers[]) RETURNS int LANGUAGE sql AS 'SELECT cardinality(w)'",
+    drop: "DROP FUNCTION our_count(workers[])",
+    shown: ["function our_count(workers[])", "type workers[]"],
+  },
+  {
+    make: `CREATE FUNCTION our_watch() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE TRIGGER our_note_watch BEFORE UPDATE OF note ON agent_releases
+        FOR EACH ROW EXECUTE FUNCTION our_watch()`,
+    drop: "DROP FUNCTION our_watch() CASCADE",
+    shown: [
+      "trigger our_note_watch on table agent_releases",
+      "column note of table agent_releases",
+    ],
+  },
+  {
+    make: "CREATE VIEW our_notes AS SELECT id, note FROM agent_releases",
+    drop: "DROP VIEW our_notes",
+    shown: [
+      "rule _RETURN on view our_notes",
+      "column note of table agent_releases",
+    ],
+  },
+] as const;
+
+/**
+ * An operator's own things that do not stop the upgrade, so are not shown: an
+ * index and a CHECK go with their column, a function's body is only text, and
+ * a view on what stays is not touched.
+ */
+export const OWN_UNTOUCHED = `
+  CREATE INDEX our_note_index ON agent_releases (note) WHERE note IS NOT NULL;
+  ALTER TABLE agent_releases ADD CONSTRAINT our_note_check CHECK (length(note) < 1000);
+  CREATE FUNCTION our_total() RETURNS bigint LANGUAGE sql AS 'SELECT count(*) FROM workers';
+  CREATE VIEW our_agents AS SELECT id, name FROM agents`;

@@ -645,7 +645,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       // aliases keep the three tables' columns apart for the same reason.
       const rows = await db
         .select({
-          team: memberTeams,
+          team: memberTeamColumns,
           memberCount: sql<number>`(
             SELECT count(*)::int FROM ${memberTeamMembers} AS m
             JOIN ${memberships} AS ms

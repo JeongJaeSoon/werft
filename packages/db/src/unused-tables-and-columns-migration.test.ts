@@ -23,6 +23,8 @@ import {
   fillUnusedValues,
   KEPT_PLACES,
   keptValuesSql,
+  OWN_OBJECTS,
+  OWN_UNTOUCHED,
   UNUSED_GO,
 } from "./testing/unused-values.ts";
 import { UPGRADE_GUIDES } from "./testing/way-back.ts";
@@ -96,11 +98,31 @@ afterAll(async () => {
   }
 });
 
-test("the guide's SQL finds nothing where no one set a value", async () => {
+/** Each guide's search shows these objects, by name, and nothing else. */
+async function expectOwn(objects: readonly (typeof OWN_OBJECTS)[number][]) {
+  const shown = objects
+    .map(({ shown: [yours, uses] }) => ({ yours, uses }))
+    .sort((a, b) => (a.yours < b.yours ? -1 : 1));
+  for (const guide of UPGRADE_GUIDES) {
+    expect(await rows(old, keptValuesSql(guide).findOwn)).toEqual(shown);
+  }
+}
+
+test("the guide's SQL finds nothing where no one set a value or built anything", async () => {
   for (const { count, out } of await byGuide()) {
     expect(count).toEqual([]);
     expect(out).toEqual([]);
   }
+  await expectOwn([]);
+});
+
+test("the guide's search shows what someone built on the dropped tables and columns, on v0.6.21", async () => {
+  await old.exec("BEGIN");
+  await old.exec(OWN_UNTOUCHED);
+  await expectOwn([]);
+  for (const { make } of OWN_OBJECTS) await old.exec(make);
+  await expectOwn(OWN_OBJECTS);
+  await old.exec("ROLLBACK");
 });
 
 test("the guide's SQL finds every value someone set and takes it out, on v0.6.21 and on the release before this one", async () => {
@@ -133,25 +155,51 @@ test("the guide's SQL finds every value someone set and takes it out, on v0.6.21
   }
 }, 120_000);
 
-test("[보안] an upgrade stopped part way by someone's own view says so, takes nothing of theirs along, and finishes once the view is gone", async () => {
+test("the guide's search looks at every table and column the migration drops", () => {
+  const sql = readFileSync(join(MIGRATIONS_FOLDER, `${UNUSED_GO}.sql`), "utf8");
+  const dropped = sql.split("--> statement-breakpoint").flatMap((statement) => {
+    const table = /DROP TABLE IF EXISTS "(\w+)"/.exec(statement)?.[1];
+    const altered = /ALTER TABLE "(\w+)"/.exec(statement)?.[1];
+    return [
+      ...(table ? [table] : []),
+      ...[...statement.matchAll(/DROP COLUMN IF EXISTS "(\w+)"/g)].map(
+        ([, column]) => `${altered}.${column}`,
+      ),
+    ];
+  });
+  expect(dropped).toHaveLength(DROPPED_TABLES.length + 16);
+  for (const guide of UPGRADE_GUIDES) {
+    const list = /ARRAY\[([\s\S]*?)\]/.exec(keptValuesSql(guide).findOwn)?.[1];
+    const looked = [...(list ?? "").matchAll(/'([\w.]+)'/g)].map(([, n]) => n);
+    expect(looked.sort()).toEqual([...dropped].sort());
+  }
+});
+
+test("[보안] an upgrade stopped part way by someone's own objects says so, takes none of them along, and finishes once what the guide's search shows is gone", async () => {
   kept = await readKept();
-  await old.exec(
-    "CREATE VIEW our_notes AS SELECT id, note FROM agent_releases",
-  );
-  const stopped = await upTo(MIGRATIONS_FOLDER).then(
-    () => "",
-    (error: unknown) => String((error as { cause?: unknown }).cause ?? error),
-  );
-  expect(stopped).toContain("cannot drop");
-  expect(await rows(old, "SELECT note FROM our_notes")).toEqual([
-    { note: "before the spring launch" },
-  ]);
-  // The tables went before it: each statement had committed on its own.
-  expect(await rows(old, "SELECT to_regclass('workers') AS workers")).toEqual([
-    { workers: null },
-  ]);
-  await old.exec("DROP VIEW our_notes");
+  await old.exec(OWN_UNTOUCHED);
+  for (const { make } of OWN_OBJECTS) await old.exec(make);
+  for (const [i, { drop }] of OWN_OBJECTS.entries()) {
+    const stopped = await upTo(MIGRATIONS_FOLDER).then(
+      () => "",
+      (error: unknown) => String((error as { cause?: unknown }).cause ?? error),
+    );
+    expect(stopped).toContain("cannot drop");
+    // Also part way, with some of the tables gone.
+    await expectOwn(OWN_OBJECTS.slice(i));
+    if (i === OWN_OBJECTS.length - 1) {
+      expect(await rows(old, "SELECT note FROM our_notes")).toEqual([
+        { note: "before the spring launch" },
+      ]);
+      // The tables went before it: each statement had committed on its own.
+      expect(
+        await rows(old, "SELECT to_regclass('workers') AS workers"),
+      ).toEqual([{ workers: null }]);
+    }
+    await old.exec(drop);
+  }
   await upTo(MIGRATIONS_FOLDER);
+  await old.exec("DROP FUNCTION our_total(); DROP VIEW our_agents");
 }, 120_000);
 
 test("the schema ends as an empty database's does, with none of the dropped tables", async () => {

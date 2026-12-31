@@ -1,3 +1,5 @@
+**이 판의 롤백 하한은 `v0.8.0`이다.** `v0.7.0`이나 `v0.6.21`에서 바로 올리면 쓰던 판으로 되돌릴 수 없다. 돌아가는 길은 올리기 전에 받은 백업의 복원뿐이다. 업그레이드 하한은 `v0.6.21` 그대로다.
+
 #### 쓰지 않는 표와 열을 DB에서 지우는 릴리스
 
 앞선 판에서 없앤 기능이 DB에 남긴 표 10개와 열 16개를 지운다. **지운 값은 되살릴 수 없다.** `vPREVIOUS`로 되돌려도 돌아오지 않고, 올리기 전에 받은 백업에만 남는다. 값이 들어 있어도 업그레이드는 멈추지 않는다. 대화, 에이전트와 그 설정, 감사 기록, 사용량과 비용은 그대로 남는다.
@@ -53,7 +55,7 @@ docker exec -i '<postgres-container>' \
   sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < count.sql
 ```
 
-**나온 줄이 없으면 이 절에서 할 일은 없다.** 줄이 있고 그 값을 남기고 싶으면, 아래를 `take-out.sql`로 저장해 올리기 전에 꺼낸다. 한 줄에 하나씩, 어디의 값인지와 JSON이 나온다.
+**나온 줄이 없으면 꺼낼 값은 없다.** 줄이 있고 그 값을 남기고 싶으면, 아래를 `take-out.sql`로 저장해 올리기 전에 꺼낸다. 한 줄에 하나씩, 어디의 값인지와 JSON이 나온다.
 
 ```sql
 SELECT 'agent_pull_request_settings' AS place, to_jsonb(t) AS value FROM agent_pull_request_settings t
@@ -84,5 +86,44 @@ docker exec -i '<postgres-container>' \
   sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < take-out.sql > old-values.txt
 ```
 
-- `vPREVIOUS`로 되돌릴 수 있다. 지운 표와 열은 되돌린 판도 쓰지 않는다.
-- 직접 만든 view나 외래 키가 이 표와 열을 가리키면 migrate가 `cannot drop`으로 멈춘다. 그 view나 키를 지우고 같은 명령을 다시 돌리면 이어서 끝난다.
+**이 DB에 직접 만든 view, 외래 키, trigger, 함수가 있으면, 지우는 표와 열에 기대는 것을 찾는다.** 직접 만든 것이 없으면 할 일이 없다. 있으면 올리기 전에 아래를 `find-own.sql`로 저장해 돌린다.
+
+```sql
+WITH gone AS (
+  SELECT to_regclass('public.' || split_part(name, '.', 1)) AS rel, nullif(split_part(name, '.', 2), '') AS col
+  FROM unnest(ARRAY[
+    'agent_pull_request_settings', 'bootstrap_token_uses', 'judgment_buffer_overflows', 'memory_candidate_releases',
+    'memory_candidates', 'memory_derivations', 'memory_promotions', 'memory_tombstones', 'slack_thread_bot_turns', 'workers',
+    'agent_github_settings.push_approval', 'agent_releases.note', 'agents.auto_model_migration',
+    'agents.model_migration_failed_at', 'agents.model_migration_failed_revision', 'agents.model_migration_failure',
+    'github_workspace_settings.pull_request', 'github_workspace_settings.pull_request_revision',
+    'login_settings.operator_key_max_days', 'login_settings.org_admin_key_max_days',
+    'provider_connections.auto_mode', 'provider_connections.model_families', 'provider_usage.first_header_ms',
+    'session_event_archives.activity', 'session_event_archives.activity_through', 'session_links.visibility'
+  ]) AS name
+), target AS (
+  SELECT 'pg_class'::regclass AS class, rel::oid AS id, NULL::int AS sub FROM gone WHERE col IS NULL
+  UNION ALL
+  SELECT 'pg_class'::regclass, rel::oid, a.attnum FROM gone JOIN pg_attribute a ON a.attrelid = rel AND a.attname = col
+  UNION ALL
+  SELECT 'pg_type'::regclass, t.oid, NULL FROM gone JOIN pg_type r ON r.typrelid = rel JOIN pg_type t ON t.oid IN (r.oid, r.typarray) WHERE col IS NULL
+), held AS (
+  SELECT d.* FROM pg_depend d JOIN target ON d.refclassid = class AND d.refobjid = id AND (sub IS NULL OR d.refobjsubid = sub)
+)
+SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS yours, pg_describe_object(refclassid, refobjid, refobjsubid) AS uses
+FROM held h
+WHERE deptype = 'n' AND NOT EXISTS (
+  SELECT FROM held own WHERE (own.classid, own.objid, own.objsubid) = (h.classid, h.objid, h.objsubid) AND own.deptype <> 'n'
+)
+ORDER BY yours, uses;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < find-own.sql
+```
+
+- 한 줄에 하나씩, 직접 만든 것의 이름과 그것이 기대는 표나 열이 나온다. view는 `rule _RETURN on view <이름>`으로 나온다. 나온 줄이 없으면 할 일이 없다.
+- 나온 것은 올리기 전에 지우거나, 그 표와 열을 쓰지 않게 고친다. 남아 있으면 migrate가 `cannot drop`으로 멈춘다. 그때는 이 SQL로 찾아 고친 뒤 같은 명령을 다시 돌리면 이어서 끝난다.
+- 본문에서 이름만 부르는 함수는 나오지 않고 migrate도 멈추지 않는다. 그런 함수는 올린 뒤 부를 때 실패하므로 직접 고친다.
+- 지운 표와 열은 `v0.8.0`부터의 판이 쓰지 않는다. `v0.8.0`보다 앞선 판으로는 되돌릴 수 없다.

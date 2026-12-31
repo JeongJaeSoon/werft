@@ -148,11 +148,12 @@ integration(`migrations since ${data.release} on its rows`, () => {
       expect(before.sessions).toBe(data.tables.sessions?.length);
       expect(DROPPED_TABLES.filter((table) => !before[table])).toEqual([]);
       for (const guide of UPGRADE_GUIDES) {
-        const { count, takeOut } = keptValuesSql(guide);
+        const { count, takeOut, findOwn } = keptValuesSql(guide);
         for (const sql of [count, takeOut]) {
           const { rows } = await pool.query<{ place: string }>(sql);
           expect(rows.map(({ place }) => place).sort()).toEqual(KEPT_PLACES);
         }
+        expect((await pool.query(findOwn)).rows).toEqual([]);
       }
 
       const first = await migrateDatabase(url, quiet);

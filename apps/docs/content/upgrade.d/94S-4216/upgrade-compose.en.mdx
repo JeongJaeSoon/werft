@@ -1,3 +1,5 @@
+**The rollback floor of this release is `v0.8.0`.** If you upgrade straight from `v0.7.0` or `v0.6.21`, you cannot roll back to the release you ran. The only way back is to restore the backup you took before the upgrade. The upgrade floor is still `v0.6.21`.
+
 #### Release that drops unused tables and columns from the database [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
 
 This release drops 10 tables and 16 columns that features removed in earlier releases left in the database. **You cannot bring back what is dropped.** It does not return when you roll back to `vPREVIOUS`, and stays only in a backup you took before the upgrade. The upgrade does not stop when they hold values. Conversations, agents and their settings, audit records, usage, and cost all stay.
@@ -53,7 +55,7 @@ docker exec -i '<postgres-container>' \
   sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < count.sql
 ```
 
-**If it prints no line, there is nothing to do in this section.** If it prints lines and you want to keep those values, save this as `take-out.sql` and take them out before you upgrade. Each line is one value: where it was, and its JSON.
+**If it prints no line, there is no value to take out.** If it prints lines and you want to keep those values, save this as `take-out.sql` and take them out before you upgrade. Each line is one value: where it was, and its JSON.
 
 ```sql
 SELECT 'agent_pull_request_settings' AS place, to_jsonb(t) AS value FROM agent_pull_request_settings t
@@ -84,5 +86,44 @@ docker exec -i '<postgres-container>' \
   sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < take-out.sql > old-values.txt
 ```
 
-- You can roll back to `vPREVIOUS`. It does not use the dropped tables and columns either.
-- If a view or foreign key you made yourself points at one of these, migrate stops with `cannot drop`. Remove that view or key and run the same command again, and it goes on from there.
+**If you made views, foreign keys, triggers or functions of your own in this database, find the ones that depend on what is dropped.** If you made none, there is nothing to do. If you did, save this as `find-own.sql` and run it before you upgrade.
+
+```sql
+WITH gone AS (
+  SELECT to_regclass('public.' || split_part(name, '.', 1)) AS rel, nullif(split_part(name, '.', 2), '') AS col
+  FROM unnest(ARRAY[
+    'agent_pull_request_settings', 'bootstrap_token_uses', 'judgment_buffer_overflows', 'memory_candidate_releases',
+    'memory_candidates', 'memory_derivations', 'memory_promotions', 'memory_tombstones', 'slack_thread_bot_turns', 'workers',
+    'agent_github_settings.push_approval', 'agent_releases.note', 'agents.auto_model_migration',
+    'agents.model_migration_failed_at', 'agents.model_migration_failed_revision', 'agents.model_migration_failure',
+    'github_workspace_settings.pull_request', 'github_workspace_settings.pull_request_revision',
+    'login_settings.operator_key_max_days', 'login_settings.org_admin_key_max_days',
+    'provider_connections.auto_mode', 'provider_connections.model_families', 'provider_usage.first_header_ms',
+    'session_event_archives.activity', 'session_event_archives.activity_through', 'session_links.visibility'
+  ]) AS name
+), target AS (
+  SELECT 'pg_class'::regclass AS class, rel::oid AS id, NULL::int AS sub FROM gone WHERE col IS NULL
+  UNION ALL
+  SELECT 'pg_class'::regclass, rel::oid, a.attnum FROM gone JOIN pg_attribute a ON a.attrelid = rel AND a.attname = col
+  UNION ALL
+  SELECT 'pg_type'::regclass, t.oid, NULL FROM gone JOIN pg_type r ON r.typrelid = rel JOIN pg_type t ON t.oid IN (r.oid, r.typarray) WHERE col IS NULL
+), held AS (
+  SELECT d.* FROM pg_depend d JOIN target ON d.refclassid = class AND d.refobjid = id AND (sub IS NULL OR d.refobjsubid = sub)
+)
+SELECT DISTINCT pg_describe_object(classid, objid, objsubid) AS yours, pg_describe_object(refclassid, refobjid, refobjsubid) AS uses
+FROM held h
+WHERE deptype = 'n' AND NOT EXISTS (
+  SELECT FROM held own WHERE (own.classid, own.objid, own.objsubid) = (h.classid, h.objid, h.objsubid) AND own.deptype <> 'n'
+)
+ORDER BY yours, uses;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < find-own.sql
+```
+
+- Each line names one thing you made and the table or column it depends on. A view is shown as `rule _RETURN on view <name>`. If it prints no line, there is nothing to do.
+- Before you upgrade, remove what it prints, or change it so that it does not use that table or column. If one is left, migrate stops with `cannot drop`. Find it with this SQL, fix it, and run the same command again: the upgrade goes on from there.
+- A function that only names a table or column inside its body is not printed and does not stop migrate. It fails when it is called after the upgrade, so change it yourself.
+- Releases from `v0.8.0` on do not use what is dropped. You cannot roll back to a release before `v0.8.0`.
