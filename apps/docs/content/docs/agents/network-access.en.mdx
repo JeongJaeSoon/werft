@@ -17,6 +17,7 @@ Allowed addresses are managed only on the console screens. They are not for API 
 | --- | --- | --- | --- |
 | Workspace owner | Read, add, and remove all | Read all | Allow and decline |
 | Agent manager | Read addresses applying to their agent | Read for their agent | Submit and read status |
+| Team member | Read addresses applying to their agent | Read for their agent | Submit and read status, only for those refused in the turns they asked for |
 | Member who asked for the work | Not allowed (`403`) | Read those refused in the turns they asked for, [under the session's answers](#refused-under-answers) | Submit for those addresses and read status |
 | Other members · guests · people of other organizations · API keys | Not allowed (`403`) | Not allowed (`403`) | Not allowed (`403`) |
 
@@ -225,7 +226,7 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 
 | Scope | API |
 | --- | --- |
-| One session (owners and agent managers who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
+| One session (owners, agent managers and team members who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
 | Whole workspace (owners only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest date first; `agent_id: null` for sessions without an agent) |
 | One agent (owners · agent managers · team members) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
 
