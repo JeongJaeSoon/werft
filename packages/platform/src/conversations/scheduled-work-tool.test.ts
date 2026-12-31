@@ -765,7 +765,9 @@ describe("what one person's words do at once, and what waits for a button", () =
       const up = await use(asked(action));
       expect(up).toMatchObject({ state: "card_shown", action });
       // Only one whose times may be new has it said that none of them is a last.
-      expect(up.note?.includes("has no end date")).toBe(action === "change");
+      expect(String(up.note).includes("has no end date")).toBe(
+        action === "change",
+      );
       expect(seen).toMatchObject({
         stopped: [],
         ran: [],
