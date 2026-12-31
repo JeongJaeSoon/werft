@@ -52630,6 +52630,8 @@
       "SELECT rr.session_id AS \"sessionId\",",
       "r.id AS \"routineId\",",
       "r.name,",
+      "CASE",
+      "WHEN NOT r.name_hidden_from_writer THEN r.user_id END::text AS \"nameShownTo\",",
       "r.state = 'deleted' AS deleted",
       "FROM person_routine_runs rr",
       "JOIN person_routines r ON r.id = rr.routine_id",

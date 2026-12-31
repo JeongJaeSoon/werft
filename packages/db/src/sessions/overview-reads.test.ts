@@ -379,6 +379,7 @@ beforeAll(async () => {
   replyId.silent = await reply("open", 1, "no_reply");
   replyId.before = await reply("open", 200);
 
+  let madeAt = Date.now();
   for (const [name, of, pausedReason, shared] of [
     ["missed", "mine", "misses", false],
     ["ignored", "mine", "ignored", false],
@@ -406,6 +407,7 @@ beforeAll(async () => {
           }
         : {}),
       channelSharedAt: shared ? new Date() : null,
+      createdAt: new Date(madeAt++),
     });
   }
 }, 60_000);
@@ -606,15 +608,42 @@ describe("the overview", () => {
         ({ name, paused_reason }) => [name, paused_reason],
       );
     const mine = [
-      ["channel shared", "channel_shared"],
-      ["ignored", "ignored"],
       ["missed", "misses"],
+      ["ignored", "ignored"],
+      ["channel shared", "channel_shared"],
     ];
     expect(await stopped("keeper")).toEqual(mine);
     expect(await stopped("owner")).toEqual([
-      ...mine,
+      ...mine.slice(0, 2),
       ["team changed", "managing_team_changed"],
+      ...mine.slice(2),
     ]);
+  });
+
+  test("a stopped routine says who alone reads its name as written", async () => {
+    const named = eq(schema.routines.name, "missed");
+    const shownTo = async () =>
+      (await store().read(readerOf("keeper"), since)).stopped_routines.find(
+        ({ name }) => name === "missed",
+      )?.nameShownTo;
+    try {
+      expect(await shownTo()).toBeNull();
+      await db
+        .update(schema.routines)
+        .set({ nameByUserId: person.asker })
+        .where(named);
+      expect(await shownTo()).toBe(person.asker);
+      await db
+        .update(schema.routines)
+        .set({ nameHiddenFromWriter: true })
+        .where(named);
+      expect(await shownTo()).toBeNull();
+    } finally {
+      await db
+        .update(schema.routines)
+        .set({ nameByUserId: null, nameHiddenFromWriter: false })
+        .where(named);
+    }
   });
 
   test("a guest is told of no routine made of a package update, a member as before", async () => {
@@ -625,7 +654,7 @@ describe("the overview", () => {
       (await store().read({ ...owner, viewer }, since)).stopped_routines.map(
         ({ name }) => name,
       );
-    const all = ["channel shared", "ignored", "missed", "team changed"];
+    const all = ["missed", "ignored", "team changed", "channel shared"];
     const told = { work_id: randomUUID(), channel_ids: [], told_words: true };
     expect(await seenBy({ ...owner.viewer, guest })).toEqual(all);
     await db

@@ -260,6 +260,7 @@ describe("루틴 고치기", () => {
   test.each([
     ["hidden_part_unknown", /이 루틴에 없는 가림 표시가 글에 있어/],
     ["hidden_part_uncovered", /앞뒤 글이 바뀌어 가려진 부분이 드러날 수/],
+    ["name_too_long", /빼고도 이름이 너무 길어/],
   ])(
     "a save refused as %s says what to do, and offers no way past it",
     async (reason_code, words) => {
@@ -278,6 +279,24 @@ describe("루틴 고치기", () => {
       ).toBeNull();
     },
   );
+
+  test("a name is not measured by its marks here: the server says when it is too long", async () => {
+    const user = await setupUser();
+    const name = `${MARK} ${"가".repeat(79)}`;
+    const line = routine({ name, hidden_digest: digest });
+    const { api } = renderAt(detailAt(line.id), {
+      ...pageOver({ line }),
+      [`PUT ${routinePath(line.id)}`]: () =>
+        json(200, { routine: line, receipt_id: crypto.randomUUID() }),
+    });
+    await user.click(await screen.findByRole("button", { name: "고치기" }));
+    await user.click(await screen.findByRole("button", { name: "저장" }));
+    expect(await screen.findByText("저장했습니다.")).toBeDefined();
+    expect(api.calls.find((c) => c.method === "PUT")?.body).toMatchObject({
+      name,
+      hidden_digest: digest,
+    });
+  });
 
   test("a routine with nothing hidden says nothing of it", async () => {
     const user = await setupUser();

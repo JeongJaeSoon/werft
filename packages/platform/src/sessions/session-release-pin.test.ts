@@ -477,7 +477,7 @@ describe("a session pinned to an agent release", () => {
     expect(asked).toEqual([]);
   });
 
-  test("[보안] a title cut from a text hides what the workspace's rules find; one given stays", async () => {
+  test("[보안] a title cut from a text or a routine's name hides what the workspace's rules find; one given stays", async () => {
     const owners: unknown[] = [];
     const { service, caller, accepted } = setup({
       rulesOf: async (owner) => {
@@ -500,17 +500,22 @@ describe("a session pinned to an agent release", () => {
     await start({ titleFrom: "staff-2 leaves" });
     await start({ titleFrom: "<@U0MINA> leaves" });
     await start({ body: { ...body, title: "staff-4 leaves" } });
+    await start({
+      body: { ...body, title: "staff-6 leaves" },
+      titleOfRoutine: true,
+    });
     expect(accepted.map(({ title }) => title)).toEqual([
       "[Hidden value: 사번] leaves",
       "[Hidden value: 사번] leaves",
       "leaves",
       "staff-4 leaves",
+      "[Hidden value: 사번] leaves",
     ]);
     // What the store names a message of files alone by.
     expect(await accepted[0]?.titleIn?.("staff-5.csv")).toBe(
       "[Hidden value: 사번].csv",
     );
-    expect(owners).toEqual(Array(4).fill({ workspaceId: WORKSPACE }));
+    expect(owners).toEqual(Array(5).fill({ workspaceId: WORKSPACE }));
   });
 
   test("a start by agent_id runs the agent's active release as it is at that start", async () => {

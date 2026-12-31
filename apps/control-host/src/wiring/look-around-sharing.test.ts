@@ -178,6 +178,8 @@ const start: Way = (heard, sharing) => {
           id: press.proposalId,
           cardThreadTs: press.threadTs,
           draft: {
+            name: "Look around",
+            instructions: "",
             schedule: DAILY,
             timeZone: "UTC",
             sources: [{ kind: "past_tasks" }],

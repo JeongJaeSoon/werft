@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -24,8 +24,13 @@ import {
   type IdentityStore,
   type ResolvedWebSession,
 } from "@werft-ai/platform";
+import { ruleFileFinder } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  maskingRuleReader,
+  wireCompanyMasking,
+} from "../wiring/masking-rules.ts";
 import { createApiApp } from "./app.ts";
 import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
@@ -318,6 +323,7 @@ beforeAll(async () => {
           controls: unused,
           catalog: { connections: {}, repositories: {} },
           reader: createPostgresSessionReader(db),
+          rulesOf: wireCompanyMasking(db).rulesOf,
         }),
       );
     },
@@ -393,6 +399,39 @@ test.each(formerReceipts)(
     expect(filtered.items.map((row) => row.id)).toEqual([id]);
   },
 );
+
+test("[보안] a routine's name is written in the log, its export and its receipt as the masking rules leave it", async () => {
+  await client.query(
+    "INSERT INTO masking_rules (id, workspace_id, name, regex, blocks_push) VALUES ($1, $2, 'Digest', 'digest', false)",
+    [randomUUID(), WORKSPACE],
+  );
+  const finds = spyOn(maskingRuleReader, "find").mockImplementation(
+    ruleFileFinder.find,
+  );
+  await client.query(
+    "INSERT INTO masking_rule_sets (workspace_id) VALUES ($1)",
+    [WORKSPACE],
+  );
+  try {
+    const name = "alpha [Hidden value: Digest]";
+    for (const who of ["admin", "inside"] as const) {
+      for (const rows of await logs(who)) {
+        expect(rows.get(receipt.call)?.routine).toEqual({ id: ROUTINE, name });
+        expect(rows.get(receipt.routine)?.target).toMatchObject({ name });
+        expect(JSON.stringify([...rows.values()])).not.toContain(
+          "alpha digest",
+        );
+      }
+      const one = await read(who, `/v1/receipts/${receipt.routine}`);
+      expect(await one.json()).toMatchObject({ result: { name } });
+    }
+  } finally {
+    finds.mockRestore();
+    await client.exec(
+      "DELETE FROM masking_rules; DELETE FROM masking_rule_sets;",
+    );
+  }
+});
 
 const REVOCATION = { name: "laptop", reason: "left on a shared machine" };
 

@@ -332,7 +332,11 @@ describe("what a run's person reads", () => {
     };
     const talks = createPostgresDmTalkReadStore(db);
     const [talk, threads] = [await talks.talk(from), await talks.threads(from)];
-    return { items: talk.items, threads: threads.items };
+    return {
+      items: talk.items,
+      namesOwn: talk.namesOwn,
+      threads: threads.items,
+    };
   };
   const firstTurn = (sessionId: string) =>
     createPostgresSessionReader(db)
@@ -386,6 +390,26 @@ describe("what a run's person reads", () => {
       });
     },
   );
+
+  test("[보안] is theirs as written, unless a part of the name was hidden from them as it was made", async () => {
+    for (const nameHiddenFromWriter of [false, true]) {
+      const dm = await person({ linked: false });
+      const { sessionId } = await opened(dm, { nameHiddenFromWriter });
+      const { items, namesOwn } = await talkOf(dm);
+      const id = items[0]?.id ?? "";
+      expect(namesOwn.has(id)).toBe(!nameHiddenFromWriter);
+      const shownTo = nameHiddenFromWriter ? null : dm.userId;
+      expect((await firstTurn(sessionId))?.personRoutine).toMatchObject({
+        nameShownTo: shownTo,
+      });
+      const [named] = await namedPersonRuns(
+        db,
+        { workspaceId: world.workspaceId, userId: dm.userId },
+        [sessionId],
+      );
+      expect(named).toMatchObject({ nameShownTo: shownTo });
+    }
+  });
 
   test("[보안] is named to nobody else, even of a session that is theirs", async () => {
     const dm = await person({ linked: false });

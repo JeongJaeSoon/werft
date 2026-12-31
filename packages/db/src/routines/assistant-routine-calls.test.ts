@@ -196,6 +196,46 @@ describe("[보안] what the assistant writes for its person", () => {
     expect(await draft()).toMatchObject({ hidden: false });
   });
 
+  test("names a routine alike: told by its marks, and kept by them", async () => {
+    const mark = "[Hidden value: Customer]";
+    const { id } = await mine.routines.made(mine.dm, {
+      ...LATER,
+      name: `${customer} list`,
+    });
+    const told = await tools.list(mine.call);
+    expect(told.map(({ name }) => name)).toEqual([`${mark} list`]);
+    const named = async (name: string) => {
+      const answer = await tools.draft(mine.call, { ...WORDS, name }, id);
+      expect(JSON.stringify(answer)).not.toContain(customer);
+      const [row] = await db
+        .select({
+          name: routinesTable.name,
+          hidden: routinesTable.nameHiddenFromWriter,
+        })
+        .from(routinesTable)
+        .where(
+          and(
+            eq(routinesTable.state, "draft"),
+            eq(routinesTable.userId, mine.dm.userId),
+          ),
+        );
+      return [answer.outcome, row];
+    };
+    expect(await named(`${mark} news`)).toEqual([
+      "done",
+      { name: `${customer} news`, hidden: false },
+    ]);
+    expect(await named("[Hidden value: Staff] news")).toEqual([
+      "refused",
+      { name: `${customer} news`, hidden: false },
+    ]);
+    const other = `C-${randomInt(10_000, 100_000)}`;
+    expect(await named(`${other} news`)).toEqual([
+      "done",
+      { name: `${other} news`, hidden: true },
+    ]);
+  });
+
   test("keeps a part whose mark it repeats, and is refused with any other mark", async () => {
     const { id } = await mine.routines.made(mine.dm, {
       ...LATER,

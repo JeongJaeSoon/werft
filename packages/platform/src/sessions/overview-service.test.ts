@@ -5,7 +5,10 @@ import {
   actionAppliesTo,
   type ConversationTurnId,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit/callers";
+import { checkedWith } from "@werft-ai/system";
+import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
+import { companyRules } from "@werft-ai/testkit/company-rules";
+import { callerFor } from "../access-control/index.ts";
 import { createOverviewService } from "./overview-service.ts";
 import type { OverviewReader, OverviewStore } from "./ports/overview-store.ts";
 
@@ -17,7 +20,9 @@ const SINCE = "2026-10-12T00:00:00.000Z";
 type Overview = Awaited<ReturnType<OverviewStore["read"]>>;
 const OVERVIEW = { agents: [], stopped_routines: [] } as unknown as Overview;
 
-function service(manager: boolean) {
+const RULES = companyRules({ name: "Customer", regex: /C-\d+/g });
+
+function service(manager: boolean, answer = OVERVIEW) {
   const readers: OverviewReader[] = [];
   const places: unknown[] = [];
   const reply = (channelId: string | null) => ({
@@ -31,6 +36,7 @@ function service(manager: boolean) {
     },
   });
   const overview = createOverviewService({
+    checked: (_owner, run) => checkedWith({ rules: RULES }, run),
     authorization: {
       // A fake that allows an action on a resource it never applies to would
       // hide that the policy refuses it.
@@ -56,7 +62,7 @@ function service(manager: boolean) {
     store: {
       read: async (reader) => {
         readers.push(reader);
-        return OVERVIEW;
+        return answer;
       },
       replies: async (reader) => {
         readers.push(reader);
@@ -103,6 +109,36 @@ describe("the overview service", () => {
         },
       },
     ]);
+  });
+
+  test("[보안] a stopped routine's name is read as written by whoever wrote it alone", async () => {
+    const stopped = [PERSON, null].map((nameShownTo) => ({
+      id: randomUUID(),
+      name: "C-1234 digest",
+      nameShownTo,
+    }));
+    const { overview, caller } = service(false, {
+      ...OVERVIEW,
+      stopped_routines: stopped,
+    } as unknown as Overview);
+    const names = async (by: typeof caller, userId = PERSON) =>
+      (await overview.read(by, userId, { since: SINCE })).stopped_routines.map(
+        (routine) => {
+          expect(routine).not.toHaveProperty("nameShownTo");
+          return routine.name;
+        },
+      );
+    const signedIn = (id: string) =>
+      callerFor(
+        userPrincipal(id, WORKSPACE, "member"),
+        { kind: "web" },
+        randomUUID(),
+      );
+    const hidden = "[Hidden value: Customer] digest";
+    expect(await names(signedIn(PERSON))).toEqual(["C-1234 digest", hidden]);
+    const other = randomUUID();
+    expect(await names(signedIn(other), other)).toEqual([hidden, hidden]);
+    expect(await names(caller)).toEqual([hidden, hidden]);
   });
 
   test("a reply names its channel as the reader may be told it, and a DM none", async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
@@ -7,6 +7,7 @@ import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { StructuredLogger } from "@werft-ai/observability";
 import { type ConversationToolTurn, SecretKey } from "@werft-ai/platform";
+import { ruleFileFinder } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -16,6 +17,7 @@ import {
 import { wireAuthorization } from "./authorization.ts";
 import { consoleCallerOf } from "./chat-slack.ts";
 import { wireConsoleRoutines, wireRoutineCards } from "./console-routines.ts";
+import { maskingRuleReader } from "./masking-rules.ts";
 import { consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
@@ -939,4 +941,36 @@ test("a routine is told by its name and maker, not by what it is told to do", as
   const listed = JSON.stringify(await said(people.other, { action: "list" }));
   expect(listed).toContain("Named routine");
   expect(listed).not.toContain("what it is told");
+}, 30_000);
+
+test("[보안] a routine is told of with what the masking rules find in its name hidden, to whoever wrote it too", async () => {
+  const [one, two] = [
+    await routine("on", "Hush first"),
+    await routine("on", "Hush second"),
+  ];
+  await client.query(
+    "INSERT INTO masking_rules (id, workspace_id, name, regex, blocks_push) VALUES ($1, $2, 'Hush', 'Hush [a-z]+', false)",
+    [randomUUID(), stage.workspaceId],
+  );
+  const finds = spyOn(maskingRuleReader, "find").mockImplementation(
+    ruleFileFinder.find,
+  );
+  await client.query(
+    "INSERT INTO masking_rule_sets (workspace_id) VALUES ($1)",
+    [stage.workspaceId],
+  );
+  try {
+    for (const who of [people.maker, people.other]) {
+      const listed = JSON.stringify(await said(who, { action: "list" }));
+      expect(listed).toContain("[Hidden value: Hush]");
+      expect(listed).not.toContain("Hush first");
+      // Named alike, each is still one of its own by its id.
+      for (const id of [one, two]) expect(listed).toContain(id);
+    }
+  } finally {
+    finds.mockRestore();
+    await client.exec(
+      "DELETE FROM masking_rules; DELETE FROM masking_rule_sets;",
+    );
+  }
 }, 30_000);

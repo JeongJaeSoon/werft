@@ -50,7 +50,10 @@ let store: ReturnType<typeof schema.createPostgresPersonRoutineStore>;
 let agentId: string;
 
 const PATH = "/v1/assistant/routines";
-const RULES = companyRules({ name: "고객 번호", regex: /C-\d+/g });
+const RULES = companyRules(
+  { name: "고객 번호", regex: /C-\d+/g },
+  { name: "내선", regex: /(?<=내선 )\d+/g },
+);
 const WORDS = {
   name: "Quiet list",
   instructions: "Gather the quiet things due today.",
@@ -306,6 +309,58 @@ test("[보안] a person reads their own words as they wrote them, and what the a
   expect(saved.body.routine.instructions).toBe(`${hidden}, 매일`);
   const kept = (await store.find(personOf("member"), own.id))?.routine;
   expect(kept?.instructions).toBe(`고객 ${customer} 정리, 매일`);
+  expect((await ask("member", "DELETE", `/${own.id}`)).status).toBe(200);
+});
+
+test("[보안] a routine's name is read and kept as its words are, and a save that would uncover a part of either is refused and on record", async () => {
+  const customer = `C-${randomInt(1000, 10_000)}`;
+  const own = await made("member", { name: `${customer} 정리` });
+  expect(own.name).toBe(`${customer} 정리`);
+  const extension = String(randomInt(1000, 10_000));
+  const draft = await drafted("member", own.id, {
+    name: `내선 ${extension} 정리`,
+    nameHiddenFromWriter: true,
+  });
+  const mark = "[가린 값: 내선]";
+  const started = (
+    await ask("member", "POST", `/${draft.id}/start`, {
+      revision: draft.revision,
+    })
+  ).body.routine as PersonRoutine;
+  expect(started).toMatchObject({
+    name: `내선 ${mark} 정리`,
+    instructions: "The draft's words.",
+  });
+  const named = (name: string) =>
+    ask("member", "PUT", `/${own.id}`, {
+      ...WORDS,
+      name,
+      revision: started.revision,
+      hidden_digest: started.hidden_digest,
+    });
+  const refused = await named(`번호 ${mark} 정리`);
+  expect([refused.status, refused.body.error.details]).toEqual([
+    400,
+    { reason_code: "hidden_part_uncovered", uncovered: [mark] },
+  ]);
+  const onRecord = await db
+    .select()
+    .from(schema.receipts)
+    .where(eq(schema.receipts.status, "failed"));
+  expect(onRecord).toMatchObject([
+    {
+      operation: "edit_routine",
+      actor: { actor_user_id: people.member },
+      targetRef: { resource: { kind: "person_routine", id: own.id } },
+      result: { reason_code: "hidden_part_uncovered", uncovered: ["name"] },
+    },
+  ]);
+  expect(JSON.stringify(onRecord)).not.toContain(extension);
+  expect(JSON.stringify(onRecord)).not.toContain(mark);
+  const saved = await named(`내선 ${mark} 모음`);
+  expect(saved.body.routine.name).toBe(`내선 ${mark} 모음`);
+  const kept = (await store.find(personOf("member"), own.id))?.routine;
+  expect(kept?.name).toBe(`내선 ${extension} 모음`);
   expect((await ask("member", "DELETE", `/${own.id}`)).status).toBe(200);
 });
 

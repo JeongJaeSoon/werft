@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { routineRunSchema } from "./routines.ts";
+import { editPersonRoutineRequestSchema } from "./person-routines.ts";
+import { editRoutineRequestSchema, routineRunSchema } from "./routines.ts";
 
 const oldRun = () => ({
   id: crypto.randomUUID(),
@@ -32,4 +33,27 @@ test("a run from the server that wrote github_write_blocked_at still reads as it
     github_write_blocked_at: at,
   });
   expect(parsed.github_write_blocked_at).toBe(at);
+});
+
+test("an edited name is held to its length, unless what was read had hidden parts, whose marks the server does not count", () => {
+  const edit = {
+    instructions: "정리",
+    schedule: { kind: "daily", time: "09:00" },
+    time_zone: "Asia/Seoul",
+    revision: 1,
+  };
+  const digest = { hidden_digest: "a".repeat(64) };
+  const long = "가".repeat(81);
+  for (const schema of [
+    editRoutineRequestSchema,
+    editPersonRoutineRequestSchema,
+  ]) {
+    const takes = (over: object) =>
+      schema.safeParse({ ...edit, ...over }).success;
+    expect(takes({ name: "가".repeat(80) })).toBe(true);
+    expect(takes({ name: long })).toBe(false);
+    expect(takes({ name: long, ...digest })).toBe(true);
+    expect(takes({ name: "", ...digest })).toBe(false);
+    expect(takes({ name: "가".repeat(1025), ...digest })).toBe(false);
+  }
 });

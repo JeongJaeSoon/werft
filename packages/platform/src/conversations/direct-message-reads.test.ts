@@ -14,7 +14,9 @@ import {
   type Principal,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { checkedWith } from "@werft-ai/system";
 import { userPrincipal } from "@werft-ai/testkit/callers";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -114,6 +116,15 @@ const ANSWER: DmTalkItem = {
   status: "completed",
   text: "what the thread found",
 };
+const RULES = companyRules({ name: "Customer", regex: /C-\d+/g });
+const RUN: Extract<DmTalkItem, { kind: "routine" }> = {
+  kind: "routine",
+  id: randomUUID(),
+  topic_id: SECOND_TOPIC,
+  session_id: randomUUID(),
+  sent_at: new Date(0).toISOString(),
+  name: "C-1234 list",
+};
 const NO_TALKS: DmTalkReadStore = {
   talk: async () => {
     throw new Error("not expected");
@@ -152,6 +163,8 @@ function world(
   messages: () => DmMessage[] = () => [webMessage([endedTurn()])],
   options: {
     slackThread?: SourcePlace | null;
+    /** A run of a routine of the person's in the talk, and whether they named it. */
+    run?: { item: typeof RUN; own: boolean };
     /** What the topic's row says of it; a DM's unless given. */
     dm?: boolean;
     answer?: (ts: string) => ThreadPostText;
@@ -276,10 +289,11 @@ function world(
         }),
       );
       items.splice(1, 0, ANSWER);
+      if (options.run !== undefined) items.push(options.run.item);
       return {
         items,
         places,
-        namesOwn: new Set(),
+        namesOwn: new Set(options.run?.own ? [options.run.item.id] : []),
         nextCursor: null,
         topic_id: null,
         in_slack: null,
@@ -375,6 +389,7 @@ function world(
     },
     catalog: { connections: {} },
     runtimeKinds: [],
+    checked: (_owner, run) => checkedWith({ rules: RULES }, run),
     channelNames: async (reader, agentId, ids) =>
       new Set(
         reader.actor?.userId === USERS.member && agentId === AGENT
@@ -1249,6 +1264,48 @@ describe("a Slack message's text in a topic's read", () => {
       ),
     ).toBe("FORBIDDEN");
     expect(slackAsked).toEqual([]);
+  });
+
+  test("[보안] a routine's run is named as its person wrote it to them alone, and otherwise with what the rules find hidden", async () => {
+    const hidden = "[Hidden value: Customer] list";
+    for (const [own, name] of [
+      [true, "C-1234 list"],
+      [false, hidden],
+    ] as const) {
+      const { dmOf, service } = world(undefined, { run: { item: RUN, own } });
+      dmOf(AGENT, USERS.member);
+      const talk = await service.readTalk(caller("member"), AGENT, query);
+      expect(talk.items.at(-1)).toEqual({ ...RUN, name });
+    }
+    const conversationId = conversationIdSchema.parse(randomUUID());
+    const reads = createDirectMessageReads({
+      checked: (_owner, run) => checkedWith({ rules: RULES }, run),
+      talks: {
+        ...NO_TALKS,
+        talk: async () => ({
+          items: [RUN],
+          places: new Map(),
+          namesOwn: new Set([RUN.id]),
+          nextCursor: null,
+          topic_id: null,
+          in_slack: null,
+          hidden_topics: [],
+          open: true,
+        }),
+      },
+      postTexts: slackFake().postTexts,
+      store: {} as DirectMessageReadStore,
+      agents: { get: async () => null },
+      catalog: { connections: {} },
+      runtimeKinds: [],
+    });
+    const audit: ConversationReadGrant = {
+      action: "session.audit_read",
+      conversationId,
+      decision: { outcome: "allow", reason_code: "ok" },
+    };
+    const read = await reads.talk(audit, WORKSPACE, AGENT, query);
+    expect(read.items).toEqual([{ ...RUN, name: hidden }]);
   });
 
   test("an audit read's decision leaves Slack messages not loaded and asks Slack for nothing", async () => {

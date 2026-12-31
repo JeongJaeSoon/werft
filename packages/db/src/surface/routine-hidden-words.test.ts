@@ -30,10 +30,13 @@ import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
 import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
+import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentBudgetStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/index.ts";
+import { routineNameShownTo } from "../routines/shown-names.ts";
 import * as schema from "../schema.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import {
@@ -638,6 +641,39 @@ describe("[보안] a routine's name", () => {
     expect(wide.details).toMatchObject({
       reason_code: "hidden_part_uncovered",
     });
+  });
+
+  test("is told in every other read to be the same person's", async () => {
+    const { id } = await named(`${customer()} 현황`);
+    const agrees = async (expected: string | null) => {
+      const { namedByUserId, nameHiddenFromWriter } = await kept(id);
+      expect(nameHiddenFromWriter ? null : namedByUserId).toBe(expected);
+      const { rows } = await client.query<{ shown_to: string | null }>(
+        new PgDialect().sqlToQuery(
+          sql`SELECT ${routineNameShownTo("r")} AS shown_to FROM routines r WHERE r.id = ${sql.raw(`'${id}'`)}`,
+        ).sql,
+      );
+      expect(rows[0]?.shown_to ?? null).toBe(expected);
+    };
+    await agrees(people.writer);
+    await client.query(
+      "UPDATE routines SET name_by_user_id = NULL WHERE id = $1",
+      [id],
+    );
+    await agrees(people.writer);
+    await client.query("UPDATE routines SET revision = 1 WHERE id = $1", [id]);
+    await agrees(null);
+    await edit("editor", id, (text) => text, {
+      name: `${MARK} 새 이름`,
+    });
+    // Theirs, and with a part they never read.
+    expect((await kept(id)).namedByUserId).toBe(people.editor);
+    await agrees(null);
+    await edit("editor", id, (text) => text, {
+      name: "새 이름",
+      drop_hidden: true,
+    });
+    await agrees(people.editor);
   });
 
   test("of a routine from before its writer was kept is its maker's until anything of it is saved, and then nobody's", async () => {

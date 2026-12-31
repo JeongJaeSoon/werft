@@ -141,6 +141,7 @@ describe("a press of a routine draft's [Start]", () => {
         // 09:00 tomorrow in Seoul, not today's past one.
         nextRunAt: Date.parse("2026-12-18T00:00:00.000Z"),
         hiddenFromWriter: false,
+        nameHiddenFromWriter: false,
         audit: {
           principal: { ownerId: WORKSPACE },
           receiptId: expect.any(String),
@@ -221,12 +222,19 @@ describe("a press of a routine draft's [Start]", () => {
   });
 
   test("[보안] one whose card hid a part of the draft is kept as hiding it from the presser", async () => {
-    const instructions = "Sum up C-1234.";
-    const w = world({
-      proposal: { ...PROPOSAL, draft: { ...PROPOSAL.draft, instructions } },
-    });
-    expect(await w.press()).toBe("started");
-    expect(w.starts).toMatchObject([{ hiddenFromWriter: true }]);
+    const text = "Sum up C-1234.";
+    for (const [words, hidden] of [
+      [{ instructions: text }, [true, false]],
+      [{ name: text }, [false, true]],
+    ] as const) {
+      const w = world({
+        proposal: { ...PROPOSAL, draft: { ...PROPOSAL.draft, ...words } },
+      });
+      expect(await w.press()).toBe("started");
+      expect(w.starts).toMatchObject([
+        { hiddenFromWriter: hidden[0], nameHiddenFromWriter: hidden[1] },
+      ]);
+    }
   });
 
   test("a once whose time passed turns nothing on: no run is left to it", async () => {

@@ -6,6 +6,8 @@ import {
   scopesForRole,
   type TaskProposalId,
 } from "@werft-ai/contracts";
+import { checkedWith } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import type {
   OpenTaskProposal,
   TaskProposalStore,
@@ -218,6 +220,33 @@ describe("open task proposals, as the list shows them", () => {
         limit: 10,
       },
     ]);
+  });
+
+  test("[보안] a proposal's routine is named as written to whoever wrote the name alone", async () => {
+    const id = crypto.randomUUID();
+    const rules = companyRules({ name: "Customer", regex: /C-\d+/g });
+    const { authorization } = policy(AGENT);
+    const namesTo = async (nameShownTo: string | null) => {
+      const routine = {
+        id,
+        runId: null,
+        name: "C-1234 digest",
+        nameShownTo,
+      };
+      const { proposals } = store([{ ...row(SEEN), routine }]);
+      const service = createTaskProposalListService({
+        authorization,
+        proposals,
+        channelNames,
+        checked: (_owner, run) => checkedWith({ rules }, run),
+      });
+      const { items } = await service.list(person(MEMBER), { limit: 10 });
+      return items[0]?.routine;
+    };
+    const hidden = { id, name: "[Hidden value: Customer] digest" };
+    expect(await namesTo(MEMBER)).toMatchObject({ id, name: "C-1234 digest" });
+    expect(await namesTo(null)).toMatchObject(hidden);
+    expect(await namesTo(crypto.randomUUID())).toMatchObject(hidden);
   });
 
   test("narrowed to one agent, the store is asked for that agent alone", async () => {

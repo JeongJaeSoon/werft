@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/db/testing/spec-pins";
 import { StructuredLogger } from "@werft-ai/observability";
 import { SecretKey } from "@werft-ai/platform";
+import { ruleFileFinder } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { slackSessionServices } from "../slack/session-services.ts";
@@ -21,6 +22,7 @@ import {
   type ProposalPressStage,
   proposalPressStage,
 } from "../testing/proposal-press.ts";
+import { maskingRuleReader } from "./masking-rules.ts";
 import { slackHome } from "./slack-home.ts";
 
 let client: PGlite;
@@ -139,6 +141,29 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
   };
   expect(await shownTo(me)).toMatchObject([row]);
   expect(await shownTo(me, stage.agentId)).toEqual([]);
+  // One the assistant named with a part hidden from them stays so here.
+  await client.query(
+    "INSERT INTO masking_rules (id, workspace_id, name, regex, blocks_push) VALUES ($1, $2, 'List', 'list', false)",
+    [randomUUID(), stage.workspaceId],
+  );
+  const finds = spyOn(maskingRuleReader, "find").mockImplementation(
+    ruleFileFinder.find,
+  );
+  await client.query(
+    "INSERT INTO masking_rule_sets (workspace_id) VALUES ($1)",
+    [stage.workspaceId],
+  );
+  expect(await shownTo(me)).toMatchObject([row]);
+  const hiddenFromThem = (hidden: boolean) =>
+    client.query("UPDATE person_routines SET name_hidden_from_writer = $1", [
+      hidden,
+    ]);
+  await hiddenFromThem(true);
+  expect(await shownTo(me)).toMatchObject([
+    { ...row, name: "Quiet [Hidden value: List]" },
+  ]);
+  await hiddenFromThem(false);
+  finds.mockRestore();
   for (const person of [other, owner]) {
     expect(await shownTo(person)).toEqual([]);
     expect(

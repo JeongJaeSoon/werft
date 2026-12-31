@@ -13332,7 +13332,6 @@ export interface components {
             time_zone: string;
         };
         EditPersonRoutineRequest: {
-            /** @description Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that. */
             name: string;
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
             instructions: string;
@@ -13368,9 +13367,9 @@ export interface components {
             };
             time_zone: string;
             revision: number;
-            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            /** @description The `hidden_digest` read with the routine. The mark of each hidden part is sent back where it stands in the name or the instructions, and the part is kept there. */
             hidden_digest?: string;
-            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            /** @description Saves though the mark of a hidden part is not in what was sent, which takes the part out. Without it such a save is refused as `hidden_part_missing`. */
             drop_hidden?: boolean;
         };
         StartPersonRoutineRequest: {
@@ -24727,7 +24726,7 @@ export interface components {
                 id: string;
                 name: string;
                 instructions: string;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 schedule: {
                     /** @constant */
@@ -24791,7 +24790,7 @@ export interface components {
                 id: string;
                 name: string;
                 instructions: string;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 schedule: {
                     /** @constant */
@@ -31080,7 +31079,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
@@ -31344,7 +31343,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
@@ -31485,7 +31484,7 @@ export interface components {
                 agent_id: string | null;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
@@ -31627,7 +31626,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
@@ -31783,7 +31782,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
@@ -31925,13 +31924,12 @@ export interface components {
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
             instructions: string;
             revision?: number;
-            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            /** @description The `hidden_digest` read with the routine. The mark of each hidden part is sent back where it stands in the name or the instructions, and the part is kept there. */
             hidden_digest?: string;
-            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            /** @description Saves though the mark of a hidden part is not in what was sent, which takes the part out. Without it such a save is refused as `hidden_part_missing`. */
             drop_hidden?: boolean;
         };
         EditRoutineRequest: {
-            /** @description Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that. */
             name: string;
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
             instructions: string;
@@ -31969,9 +31967,9 @@ export interface components {
             /** @description Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is. */
             includes_dependabot_alerts?: boolean;
             revision: number;
-            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            /** @description The `hidden_digest` read with the routine. The mark of each hidden part is sent back where it stands in the name or the instructions, and the part is kept there. */
             hidden_digest?: string;
-            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            /** @description Saves though the mark of a hidden part is not in what was sent, which takes the part out. Without it such a save is refused as `hidden_part_missing`. */
             drop_hidden?: boolean;
         };
         RunRoutineResponse: {
@@ -31993,7 +31991,7 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                /** @description Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save. */
                 hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {

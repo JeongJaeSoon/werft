@@ -238,6 +238,12 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "type.name",
     "type_name",
   ],
+  "a masking rule": [
+    "deleteMaskingRuleFile.names",
+    "listMaskingRules.name",
+    "rule.name",
+    "rules.name",
+  ],
   "a file or a folder": [
     "files.name",
     "folder.name",

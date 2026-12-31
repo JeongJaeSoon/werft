@@ -3,6 +3,7 @@ import type {
   AuthorizationRequest,
   RoutineLocalTime,
 } from "@werft-ai/contracts";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { callerFor } from "../access-control/policy.ts";
 import type { StartingRoutine } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
@@ -34,13 +35,16 @@ const routines = [
 
 const WITHHELD = { withheld: true };
 
-function readsOf(starting: typeof routines) {
+function readsOf(starting: typeof routines, more: object[] = []) {
   const asked: string[] = [];
-  const items = starting.map((startingRoutine, index) => ({
-    turn_id: String(index + 1),
-    message: "build it",
-    ...(startingRoutine !== undefined && { startingRoutine }),
-  }));
+  const items = [
+    ...starting.map((startingRoutine, index) => ({
+      turn_id: String(index + 1),
+      message: "build it",
+      ...(startingRoutine !== undefined && { startingRoutine }),
+    })),
+    ...more,
+  ];
   const reads = sessionReads(
     {
       authorization: {
@@ -51,6 +55,7 @@ function readsOf(starting: typeof routines) {
         },
       },
       catalog: { repositories: {} },
+      rulesOf: async () => companyRules({ name: "Customer", regex: /C-\d+/g }),
       reader: {
         listTurns: async () => ({ items, next_cursor: null }),
         getTurn: async (_owner: string, _session: string, turnId: string) =>
@@ -96,6 +101,56 @@ describe("a turn's routine", () => {
       expect("startingRoutine" in turn).toBe(false);
     }
   });
+});
+
+test("[보안] whoever wrote a routine's name alone reads it as written, in a turn and a session", async () => {
+  const named = (nameShownTo: string | null) => ({
+    ...routine("open"),
+    name: "C-1234 digest",
+    nameShownTo,
+  });
+  const own = (nameShownTo: string | null) => ({
+    turn_id: "1",
+    message: "build it",
+    personRoutine: {
+      routineId: "own",
+      name: "C-1234 list",
+      nameShownTo,
+      deleted: false,
+    },
+  });
+  const { reads } = readsOf([named("person"), named("another"), named(null)]);
+  const hidden = "[Hidden value: Customer] digest";
+  const key = callerFor(
+    { kind: "api_key", id: "key", owner_id: "workspace", scopes: [] } as never,
+    { kind: "api" },
+    "request",
+    { creatorId: "person" },
+  );
+  for (const [by, names] of [
+    [caller, ["C-1234 digest", hidden, hidden]],
+    [key, [hidden, hidden, hidden]],
+  ] as const) {
+    const turns = await reads.listTurns(by, "session", { limit: 10 });
+    const sessions = await reads.listSessions(by, { limit: 10 } as never);
+    const nameIn = (shown: unknown) => (shown as { name?: string }).name;
+    expect(turns.items.map((turn) => nameIn(turn.routine))).toEqual([...names]);
+    expect(sessions.items.map((item) => nameIn(item.routine_source))).toEqual([
+      ...names,
+    ]);
+    for (const [index, name] of names.entries()) {
+      const turn = await reads.getTurn(by, "session", String(index + 1));
+      expect(nameIn(turn.routine)).toBe(name);
+    }
+  }
+  for (const [shownTo, name] of [
+    ["person", "C-1234 list"],
+    [null, "[Hidden value: Customer] list"],
+  ] as const) {
+    const personal = readsOf([], [own(shownTo)]).reads;
+    const page = await personal.listTurns(caller, "session", { limit: 10 });
+    expect(page.items[0]?.routine).toEqual({ id: "own", name });
+  }
 });
 
 test("a session says its routine was deleted only to who may read its agent", async () => {

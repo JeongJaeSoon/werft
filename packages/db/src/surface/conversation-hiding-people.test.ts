@@ -9,6 +9,8 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { checkedWith } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -246,16 +248,27 @@ test("a routine made there is named only to who may see its agent, and work nobo
         : decided;
     },
   };
+  const rules = companyRules({ name: "Weekday", regex: /monday/g });
   const told = async (of: typeof authorization) => {
     const found = await createConversationHidingService({
       authorization: of,
       store,
+      checked: (_owner, run) => checkedWith({ rules }, run),
     }).preview(world.admin, topic.sessionId);
     if (found.state !== "shown") throw new Error(found.state);
     const { routine_count, routines, unsettled_work } =
       found.conversation ?? {};
     return [routine_count, routines?.map(({ name }) => name), unsettled_work];
   };
+  const named = (userId: string | null) =>
+    db.update(schema.routines).set({ nameByUserId: userId });
+  await named(idOf(world.member));
+  expect(await told(authorization)).toEqual([
+    1,
+    ["[Hidden value: Weekday] pull requests"],
+    false,
+  ]);
+  await named(idOf(world.admin));
   expect(await told(authorization)).toEqual([
     1,
     ["monday pull requests"],
