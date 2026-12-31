@@ -85,20 +85,13 @@ describe("SideNav, from 1024px", () => {
     expect(getByRole("button").className.split(" ")).toContain("lg:hidden");
   });
 
-  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 글자는 왼쪽 끝에 맞춘다", () => {
+  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 둔다", () => {
     const { getByRole } = render(settings());
     const list = getByRole("navigation", { name: "설정" }).querySelector(
       "[data-slot=side-nav-list]",
     );
     expect(list?.className.split(" ")).toEqual(
-      expect.arrayContaining([
-        "lg:overflow-y-auto",
-        "lg:p-1",
-        "lg:-my-1",
-        "lg:-mr-1",
-        // Further left by the row's own 10, so the words start on the edge.
-        "lg:-ml-3.5",
-      ]),
+      expect.arrayContaining(["lg:overflow-y-auto", "lg:p-1", "lg:-m-1"]),
     );
   });
 

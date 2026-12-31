@@ -11,7 +11,6 @@ export const agentGitHubKo = {
   "agentGitHub.table.remove": "빼기",
   "agentGitHub.table.did": "한 일",
   "agentGitHub.table.at": "시각",
-  "agent.tabs.github": "GitHub",
   "agentGitHub.section.repositories": "저장소",
   "agentGitHub.section.features": "쓸 수 있는 기능",
   "agentGitHub.section.allowlist": "실행할 수 있는 workflow",
@@ -117,7 +116,7 @@ export const agentGitHubKo = {
   "agentGitHub.featureReason.no_reviewer_app": "리뷰용 App이 없습니다.",
   "agentGitHub.featureReason.github_host_unsupported":
     "고른 저장소가 모두 GitHub Enterprise에 있어 기본 작업만 할 수 있습니다.",
-  "agentGitHub.settingsLink": "앱 연동 > GitHub",
+  "agentGitHub.settingsLink": "워크스페이스의 {menu.github} 설정",
   "agentGitHub.appNotInstalled": "App 미설치",
   "agentGitHub.reviewerNotInstalled":
     "리뷰용 App이 설치되지 않은 저장소: {repositories}. 그 저장소의 리뷰는 GitHub가 거절합니다.",
@@ -200,16 +199,16 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.ambiguous_app": "App 선택 필요",
   "agentGitHub.refusal.pinned_app_removed": "고정된 App 삭제됨",
   "agentGitHub.refusal.merge_off":
-    "이 에이전트는 PR 병합이 꺼져 있습니다. 에이전트의 GitHub 설정과 앱 연동 > GitHub에서 모두 켜져 있어야 합니다.",
+    "이 에이전트는 PR 병합이 꺼져 있습니다. 에이전트의 GitHub 설정과 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}에서 모두 켜져 있어야 합니다.",
   "agentGitHub.refusal.review_off":
     "이 에이전트는 리뷰 승인이 꺼져 있습니다. 에이전트 관리자나 오너가 에이전트 GitHub 설정에서 켤 수 있습니다.",
   "agentGitHub.refusal.not_own_pull_request": "이 세션이 열지 않은 PR",
   "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
   "agentGitHub.refusal.session_stopped": "정지된 세션",
   "agentGitHub.refusalNext.ambiguous_app":
-    "설정 > 연결·도구 > 앱 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
+    "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > 저장소 관리에서 이 저장소를 맡을 App을 고르세요",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "설정 > 연결·도구 > 앱 연동 > GitHub > 저장소 관리에서 이 저장소를 맡을 다른 App을 고르세요",
+    "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > 저장소 관리에서 이 저장소를 맡을 다른 App을 고르세요",
   "agentGitHub.saveRefused": "저장하지 못했습니다: {reason}",
   "agentGitHub.refused": "거절",
 };
@@ -225,7 +224,6 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.table.remove": "Remove",
   "agentGitHub.table.did": "Action",
   "agentGitHub.table.at": "When",
-  "agent.tabs.github": "GitHub",
   "agentGitHub.section.repositories": "Repositories",
   "agentGitHub.section.features": "Features it may use",
   "agentGitHub.section.allowlist": "Workflows it can run",
@@ -332,7 +330,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.featureReason.no_reviewer_app": "There is no reviewer App.",
   "agentGitHub.featureReason.github_host_unsupported":
     "Every chosen repository is on GitHub Enterprise, which takes the default work only.",
-  "agentGitHub.settingsLink": "App integrations > GitHub",
+  "agentGitHub.settingsLink": "Workspace {menu.github} settings",
   "agentGitHub.appNotInstalled": "App not installed",
   "agentGitHub.reviewerNotInstalled":
     "The reviewer App is not installed on: {repositories}. GitHub refuses reviews there.",
@@ -417,7 +415,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.ambiguous_app": "App choice needed",
   "agentGitHub.refusal.pinned_app_removed": "Pinned App removed",
   "agentGitHub.refusal.merge_off":
-    "Merging PRs is off for this agent. It must be on both in the agent's GitHub settings and in App integrations > GitHub.",
+    "Merging PRs is off for this agent. It must be on both in the agent's GitHub settings and in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "agentGitHub.refusal.review_off":
     "Approving reviews is off for this agent. An agent manager or an owner can turn it on in the agent's GitHub settings.",
   "agentGitHub.refusal.not_own_pull_request":
@@ -425,9 +423,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.agent_deleted": "Agent deleted",
   "agentGitHub.refusal.session_stopped": "Session stopped",
   "agentGitHub.refusalNext.ambiguous_app":
-    "Choose the App that handles this repository under Settings > Connections & tools > App integrations > GitHub > Manage repositories",
+    "Choose the App that handles this repository under {menu.workspaceSettings} > {menu.group.connections} > {menu.github} > Manage repositories",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "Choose another App to handle this repository under Settings > Connections & tools > App integrations > GitHub > Manage repositories",
+    "Choose another App to handle this repository under {menu.workspaceSettings} > {menu.group.connections} > {menu.github} > Manage repositories",
   "agentGitHub.saveRefused": "Not saved: {reason}",
   "agentGitHub.refused": "Refused",
 };
@@ -443,7 +441,6 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.table.remove": "外す",
   "agentGitHub.table.did": "したこと",
   "agentGitHub.table.at": "日時",
-  "agent.tabs.github": "GitHub",
   "agentGitHub.section.repositories": "リポジトリ",
   "agentGitHub.section.features": "使える機能",
   "agentGitHub.section.allowlist": "実行できるワークフロー",
@@ -549,7 +546,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.featureReason.no_reviewer_app": "レビュー用 App がありません。",
   "agentGitHub.featureReason.github_host_unsupported":
     "選んだリポジトリがすべて GitHub Enterprise にあるため、基本の作業だけができます。",
-  "agentGitHub.settingsLink": "アプリ連携 > GitHub",
+  "agentGitHub.settingsLink": "ワークスペースの {menu.github} 設定",
   "agentGitHub.appNotInstalled": "App 未インストール",
   "agentGitHub.reviewerNotInstalled":
     "レビュー用 App がインストールされていないリポジトリ: {repositories}。そこでのレビューは GitHub が拒否します。",
@@ -635,16 +632,16 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.ambiguous_app": "App の選択が必要",
   "agentGitHub.refusal.pinned_app_removed": "固定した App は削除済み",
   "agentGitHub.refusal.merge_off":
-    "このエージェントは PR のマージがオフです。エージェントの GitHub 設定とアプリ連携 > GitHub の両方でオンにする必要があります。",
+    "このエージェントは PR のマージがオフです。エージェントの GitHub 設定と{menu.workspaceSettings} > {menu.group.connections} > {menu.github} の両方でオンにする必要があります。",
   "agentGitHub.refusal.review_off":
     "このエージェントはレビュー承認がオフです。エージェント管理者かオーナーがエージェントの GitHub 設定でオンにできます。",
   "agentGitHub.refusal.not_own_pull_request": "このセッションが開いていない PR",
   "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
   "agentGitHub.refusal.session_stopped": "停止中のセッション",
   "agentGitHub.refusalNext.ambiguous_app":
-    "設定 > 連携・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
+    "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > リポジトリを管理 で、このリポジトリを担当する App を選んでください",
   "agentGitHub.refusalNext.pinned_app_removed":
-    "設定 > 連携・ツール > アプリ連携 > GitHub > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
+    "{menu.workspaceSettings} > {menu.group.connections} > {menu.github} > リポジトリを管理 で、このリポジトリを担当する別の App を選んでください",
   "agentGitHub.saveRefused": "保存できませんでした: {reason}",
   "agentGitHub.refused": "拒否",
 };

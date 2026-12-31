@@ -545,9 +545,7 @@ describe("성과 규칙", () => {
 
   test("왼쪽 목차가 네 묶음과 그 수를 보이고, 누르면 그 묶음으로 간다", async () => {
     await opened();
-    const nav = within(
-      screen.getByRole("navigation", { name: "이 쪽의 구역" }),
-    );
+    const nav = within(screen.getByRole("navigation", { name: "목차" }));
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "AI 판정 설정",
       "구분3",
@@ -826,7 +824,7 @@ describe("성과 규칙", () => {
       "긴급 수정 PR",
     );
     await user.type(
-      within(dialog).getByRole("textbox", { name: "식별 이름(key)" }),
+      within(dialog).getByRole("textbox", { name: "식별자" }),
       "hotfix_pr",
     );
     await user.selectOptions(
@@ -843,8 +841,7 @@ describe("성과 규칙", () => {
     );
     dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).queryByRole("textbox", { name: "식별 이름(key)" }) ===
-        null,
+      within(dialog).queryByRole("textbox", { name: "식별자" }) === null,
     ).toBe(true);
     const name = within(dialog).getByRole("textbox", { name: "이름" });
     await user.clear(name);
@@ -1161,7 +1158,7 @@ describe("성과 규칙", () => {
       "긴급 수정 PR",
     );
     await user.type(
-      within(dialog).getByRole("textbox", { name: "식별 이름(key)" }),
+      within(dialog).getByRole("textbox", { name: "식별자" }),
       "hotfix_pr",
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -1406,13 +1403,13 @@ describe("성과 규칙", () => {
 
     const type = await inDialog("종류 추가");
     await user.type(type.field("이름"), "회의록");
-    await user.type(type.field("식별 이름(key)"), "Notes");
+    await user.type(type.field("식별자"), "Notes");
     await withheld(
       type.save(),
       "식별 이름(key)은 영어 소문자로 시작하고, 영어 소문자·숫자·밑줄(_)로 2~41자입니다.",
     );
-    await user.clear(type.field("식별 이름(key)"));
-    await user.type(type.field("식별 이름(key)"), "pull_request");
+    await user.clear(type.field("식별자"));
+    await user.type(type.field("식별자"), "pull_request");
     await withheld(type.save(), "같은 식별 이름(key)이 이미 있습니다.");
     await type.close();
 
@@ -1460,7 +1457,7 @@ describe("성과 규칙", () => {
       "긴급 수정 PR",
     );
     await user.type(
-      within(dialog).getByRole("textbox", { name: "식별 이름(key)" }),
+      within(dialog).getByRole("textbox", { name: "식별자" }),
       "hotfix_pr",
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -1551,7 +1548,7 @@ describe("성과 규칙", () => {
       "긴급 수정 PR",
     );
     await user.type(
-      within(dialog).getByRole("textbox", { name: "식별 이름(key)" }),
+      within(dialog).getByRole("textbox", { name: "식별자" }),
       "hotfix_pr",
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));

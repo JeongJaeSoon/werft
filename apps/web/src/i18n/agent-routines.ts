@@ -1,6 +1,4 @@
 export const agentRoutinesKo = {
-  "agent.tabs.routines": "루틴",
-  "agent.routines.title": "루틴",
   "agent.routines.intro": "정해진 시각마다 새 세션을 열어 하는 일입니다.",
   "agent.routines.openProposals": "열린 제안 {count}",
   "agent.routines.digest.title": "밤사이 루틴 모음",
@@ -24,14 +22,14 @@ export const agentRoutinesKo = {
   "agent.routines.column.schedule": "일정",
   "agent.routines.column.next": "다음",
   "agent.routines.column.state": "상태",
-  "agent.routines.column.place": "보고하는 곳",
+  "agent.routines.column.place": "보고 채널",
   "agent.routines.column.maker": "만든 사람",
   "agent.routines.kind.task": "일정",
   "agent.routines.kind.look_around": "둘러보기",
   "agent.routines.open": "{name} 열기",
   "agent.routines.state.on": "켜짐",
   "agent.routines.state.paused": "멈춤",
-  "agent.routines.state.ended": "끝남",
+  "agent.routines.state.ended": "완료",
   "agent.routines.detail.ended":
     "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요.",
   "agent.routines.state.unknown": "알 수 없음",
@@ -107,15 +105,15 @@ export const agentRoutinesKo = {
   "agent.routines.refused.channel_guests":
     "게스트나 다른 조직 사람이 있거나, 있는지 확인하지 못한 채널입니다. 다른 채널을 고르세요.",
   "agent.routines.detail.tokenMaxNone": "정하지 않음",
-  "agent.routines.detail.instructions": "할 일",
+  "agent.routines.detail.instructions": "작업 내용",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
   "agent.routines.detail.madeFromSearch":
     "검색으로 찾은 글에서 만듦: {channels} ({day})",
   "agent.routines.detail.readOnly": "읽기만 합니다",
   "agent.routines.detail.nextRun": "다음 회차",
-  "agent.routines.detail.pausedWhy": "멈춘 까닭",
-  "agent.routines.detail.sources": "볼 곳",
+  "agent.routines.detail.pausedWhy": "멈춘 이유",
+  "agent.routines.detail.sources": "확인 대상",
   "agent.routines.source.code": "{repository}의 코드",
   "agent.routines.source.issues": "{repository}의 이슈와 PR",
   "agent.routines.source.ci": "{repository}의 CI 결과",
@@ -132,8 +130,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.column.result": "결과",
   "agent.routines.run.column.session": "세션",
   "agent.routines.run.column.cost": "비용",
-  "agent.routines.run.state.open": "도는 중",
-  "agent.routines.run.state.ended": "끝남",
+  "agent.routines.run.state.open": "실행 중",
+  "agent.routines.run.state.ended": "완료",
   "agent.routines.run.state.skipped": "건너뜀",
   "agent.routines.run.state.failed": "실패",
   "agent.routines.run.state.unknown": "알 수 없음",
@@ -218,7 +216,7 @@ export const agentRoutinesKo = {
     "회차 {runs} · 제안 {proposals} · 시작됨 {started}",
   "agent.routines.month.cost": "회차에 든 비용 {cost}",
   "agent.routines.month.teamSince": "담당 팀이 바뀐 {at}부터 셈",
-  "agent.routines.proposals.title": "열린 제안",
+  "agent.routines.proposals.title": "대기 중인 제안",
   "agent.routines.proposals.expires": "만료",
   "agent.routines.proposals.doneWhen": "끝났다고 볼 때:",
   "agent.routines.proposals.inInbox": "수신함에서 보기",
@@ -272,7 +270,7 @@ export const agentRoutinesKo = {
   "agent.routines.channel.outsiders_here":
     "이 실행의 채널에 게스트나 다른 회사 사람이 있거나, 있는지 확인하지 못함",
   "agent.routines.channel.unavailable": "제때 읽지 못함",
-  "agent.routines.unposted.title": "올리지 못한 제안",
+  "agent.routines.unposted.title": "게시 실패한 제안",
   "agent.routines.unposted.no_home":
     "홈 채널이 없어 Slack에 올리지 못했습니다. 홈 채널을 정하면 다음 실행부터 올립니다.",
   "agent.routines.unposted.home_off":
@@ -294,7 +292,7 @@ export const agentRoutinesKo = {
     "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 고친 대로 돕니다. 이미 도는 회차는 앞의 할 일로 끝납니다.",
   "agent.routines.form.now": "지금 저장된 내용",
   "agent.routines.form.name": "이름",
-  "agent.routines.form.instructions": "할 일",
+  "agent.routines.form.instructions": "작업 내용",
   "agent.routines.form.instructionsHint":
     "회차마다 에이전트에게 보내는 글입니다.",
   "agent.routines.form.kind": "반복",
@@ -303,20 +301,20 @@ export const agentRoutinesKo = {
   "agent.routines.form.kind.weekdays": "평일",
   "agent.routines.form.kind.weekly": "매주 고른 요일",
   "agent.routines.form.kind.monthly": "매월 고른 날",
-  "agent.routines.form.kind.every_hours": "몇 시간마다",
+  "agent.routines.form.kind.every_hours": "실행 간격(시간)",
   "agent.routines.form.date": "날짜",
   "agent.routines.form.startDate": "시작 날짜",
   "agent.routines.form.time": "시각",
   "agent.routines.form.days": "요일",
-  "agent.routines.form.day": "매월 며칠",
-  "agent.routines.form.hours": "몇 시간마다",
+  "agent.routines.form.day": "매월 실행일",
+  "agent.routines.form.hours": "실행 간격(시간)",
   "agent.routines.form.zone": "시간대",
   "agent.routines.form.zoneHint": "날짜와 시각은 이 시간대의 현지 시각입니다.",
   "agent.routines.form.channel": "채널",
   "agent.routines.form.channelPick": "채널을 고르세요",
   "agent.routines.form.noChannels":
     "이 에이전트에 연결된 Slack 채널이 없습니다. Slack 화면에서 채널을 연결하세요.",
-  "agent.routines.form.tokenMax": "한 회차 최대 토큰",
+  "agent.routines.form.tokenMax": "회차당 최대 토큰",
   "agent.routines.form.tokenMaxHint":
     "비워 두면 정하지 않습니다. 넣으면 회차가 이 수를 넘겼을 때 하던 턴을 마치고 멈추고, 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.form.start": "시작",
@@ -335,8 +333,6 @@ export const agentRoutinesKo = {
 } as const;
 
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "Routines",
-  "agent.routines.title": "Routines",
   "agent.routines.intro":
     "Work it does by opening a new session at each scheduled time.",
   "agent.routines.openProposals": "Open proposals {count}",
@@ -362,14 +358,14 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.column.schedule": "Schedule",
   "agent.routines.column.next": "Next",
   "agent.routines.column.state": "Status",
-  "agent.routines.column.place": "Reports to",
+  "agent.routines.column.place": "Report channel",
   "agent.routines.column.maker": "Created by",
   "agent.routines.kind.task": "Scheduled",
   "agent.routines.kind.look_around": "Look-around",
   "agent.routines.open": "Open {name}",
   "agent.routines.state.on": "On",
   "agent.routines.state.paused": "Paused",
-  "agent.routines.state.ended": "Ended",
+  "agent.routines.state.ended": "Finished",
   "agent.routines.detail.ended":
     "This one-time run is over. To run it again, make a new one.",
   "agent.routines.state.unknown": "Unknown",
@@ -457,7 +453,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
   "agent.routines.detail.pausedWhy": "Paused because",
-  "agent.routines.detail.sources": "Looks at",
+  "agent.routines.detail.sources": "Sources",
   "agent.routines.source.code": "The code of {repository}",
   "agent.routines.source.issues": "Issues and pull requests of {repository}",
   "agent.routines.source.ci": "CI results of {repository}",
@@ -475,7 +471,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.column.session": "Session",
   "agent.routines.run.column.cost": "Cost",
   "agent.routines.run.state.open": "Running",
-  "agent.routines.run.state.ended": "Ended",
+  "agent.routines.run.state.ended": "Finished",
   "agent.routines.run.state.skipped": "Skipped",
   "agent.routines.run.state.failed": "Failed",
   "agent.routines.run.state.unknown": "Unknown",
@@ -562,7 +558,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.month.cost": "Cost of the runs {cost}",
   "agent.routines.month.teamSince":
     "Counted from {at}, when the responsible team changed",
-  "agent.routines.proposals.title": "Open proposals",
+  "agent.routines.proposals.title": "Pending proposals",
   "agent.routines.proposals.expires": "Expires",
   "agent.routines.proposals.doneWhen": "Done when:",
   "agent.routines.proposals.inInbox": "View in inbox",
@@ -617,7 +613,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.channel.outsiders_here":
     "The channel of this run has guests or people from another company, or that could not be checked",
   "agent.routines.channel.unavailable": "Could not be read in time",
-  "agent.routines.unposted.title": "Proposals not posted",
+  "agent.routines.unposted.title": "Proposals that failed to post",
   "agent.routines.unposted.no_home":
     "There is no home channel, so it wasn't posted to Slack. Set one and the next run posts there.",
   "agent.routines.unposted.home_off":
@@ -647,13 +643,13 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.kind.weekdays": "Weekdays",
   "agent.routines.form.kind.weekly": "Chosen days of the week",
   "agent.routines.form.kind.monthly": "A day of each month",
-  "agent.routines.form.kind.every_hours": "Every few hours",
+  "agent.routines.form.kind.every_hours": "Interval (hours)",
   "agent.routines.form.date": "Date",
   "agent.routines.form.startDate": "Start date",
   "agent.routines.form.time": "Time",
   "agent.routines.form.days": "Days",
   "agent.routines.form.day": "Day of the month",
-  "agent.routines.form.hours": "Every how many hours",
+  "agent.routines.form.hours": "Interval (hours)",
   "agent.routines.form.zone": "Time zone",
   "agent.routines.form.zoneHint":
     "The date and time are local time in this zone.",
@@ -682,8 +678,6 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
 };
 
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
-  "agent.tabs.routines": "ルーティン",
-  "agent.routines.title": "ルーティン",
   "agent.routines.intro":
     "決めた時刻ごとに新しいセッションを開いて行う作業です。",
   "agent.routines.openProposals": "未対応の提案 {count}",
@@ -709,14 +703,14 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.column.schedule": "スケジュール",
   "agent.routines.column.next": "次回",
   "agent.routines.column.state": "状態",
-  "agent.routines.column.place": "報告先",
+  "agent.routines.column.place": "報告チャンネル",
   "agent.routines.column.maker": "作成者",
   "agent.routines.kind.task": "定期",
   "agent.routines.kind.look_around": "見回り",
   "agent.routines.open": "{name} を開く",
   "agent.routines.state.on": "有効",
   "agent.routines.state.paused": "停止中",
-  "agent.routines.state.ended": "終了",
+  "agent.routines.state.ended": "完了",
   "agent.routines.detail.ended":
     "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
   "agent.routines.state.unknown": "不明",
@@ -795,7 +789,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.refused.channel_guests":
     "ゲストや他の組織の人がいるか、いるかどうかを確認できなかったチャンネルです。別のチャンネルを選んでください。",
   "agent.routines.detail.tokenMaxNone": "未設定",
-  "agent.routines.detail.instructions": "タスク",
+  "agent.routines.detail.instructions": "作業内容",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
   "agent.routines.detail.madeFromSearch":
@@ -803,7 +797,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.readOnly": "読み取りのみ",
   "agent.routines.detail.nextRun": "次回の実行",
   "agent.routines.detail.pausedWhy": "停止の理由",
-  "agent.routines.detail.sources": "確認する場所",
+  "agent.routines.detail.sources": "確認対象",
   "agent.routines.source.code": "{repository} のコード",
   "agent.routines.source.issues": "{repository} の Issue と PR",
   "agent.routines.source.ci": "{repository} の CI 結果",
@@ -821,7 +815,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.column.session": "セッション",
   "agent.routines.run.column.cost": "コスト",
   "agent.routines.run.state.open": "実行中",
-  "agent.routines.run.state.ended": "終了",
+  "agent.routines.run.state.ended": "完了",
   "agent.routines.run.state.skipped": "スキップ",
   "agent.routines.run.state.failed": "失敗",
   "agent.routines.run.state.unknown": "不明",
@@ -904,7 +898,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "実行 {runs} · 提案 {proposals} · 開始済み {started}",
   "agent.routines.month.cost": "実行にかかった費用 {cost}",
   "agent.routines.month.teamSince": "担当チームが変わった{at}から集計",
-  "agent.routines.proposals.title": "未対応の提案",
+  "agent.routines.proposals.title": "対応待ちの提案",
   "agent.routines.proposals.expires": "期限",
   "agent.routines.proposals.doneWhen": "完了とみなす条件:",
   "agent.routines.proposals.inInbox": "受信トレイで見る",
@@ -958,7 +952,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.channel.outsiders_here":
     "この実行のチャンネルにゲストまたは他社の人がいるか、確認できませんでした",
   "agent.routines.channel.unavailable": "時間内に読めませんでした",
-  "agent.routines.unposted.title": "投稿できなかった提案",
+  "agent.routines.unposted.title": "投稿に失敗した提案",
   "agent.routines.unposted.no_home":
     "ホームチャンネルがないため、Slack に投稿できませんでした。設定すると、次の実行から投稿します。",
   "agent.routines.unposted.home_off":
@@ -980,7 +974,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "保存すると、このタスクは保存した人の依頼になり、次回の実行から変更した内容で動きます。すでに実行中の回は前のタスクのまま終わります。",
   "agent.routines.form.now": "今保存されている内容",
   "agent.routines.form.name": "名前",
-  "agent.routines.form.instructions": "タスク",
+  "agent.routines.form.instructions": "作業内容",
   "agent.routines.form.instructionsHint": "回ごとにエージェントへ送る文です。",
   "agent.routines.form.kind": "繰り返し",
   "agent.routines.form.kind.once": "1回",
@@ -988,13 +982,13 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.kind.weekdays": "平日",
   "agent.routines.form.kind.weekly": "毎週、選んだ曜日",
   "agent.routines.form.kind.monthly": "毎月、選んだ日",
-  "agent.routines.form.kind.every_hours": "数時間ごと",
+  "agent.routines.form.kind.every_hours": "実行間隔（時間）",
   "agent.routines.form.date": "日付",
   "agent.routines.form.startDate": "開始日",
   "agent.routines.form.time": "時刻",
   "agent.routines.form.days": "曜日",
-  "agent.routines.form.day": "毎月の日",
-  "agent.routines.form.hours": "何時間ごと",
+  "agent.routines.form.day": "毎月の実行日",
+  "agent.routines.form.hours": "実行間隔（時間）",
   "agent.routines.form.zone": "タイムゾーン",
   "agent.routines.form.zoneHint":
     "日付と時刻はこのタイムゾーンの現地時刻です。",

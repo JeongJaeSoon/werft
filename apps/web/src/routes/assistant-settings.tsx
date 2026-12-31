@@ -96,15 +96,13 @@ export function AssistantSettingsScreen(): ReactNode {
   const assistant = read.data?.assistant;
   return (
     <Page
-      title={
-        <span className="inline-flex items-baseline gap-3">
-          <span data-page-name="">{t("assistant.name")}</span>
-          {assistant === undefined ? null : (
-            <span className="font-normal text-control">
-              <AssistantState assistant={assistant} />
-            </span>
-          )}
-        </span>
+      title={<span data-page-name="">{t("assistant.name")}</span>}
+      titleAside={
+        assistant === undefined ? undefined : (
+          <span className="max-md:hidden">
+            <AssistantState assistant={assistant} />
+          </span>
+        )
       }
       description={t("assistant.settings.about")}
     >

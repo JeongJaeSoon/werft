@@ -407,7 +407,7 @@ describe("GitHub에서 돌아온 화면", () => {
       await screen.findByText(/만료되었거나 이미 쓰였습니다/),
     ).toBeDefined();
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-    const back = screen.getByRole("link", { name: "앱 연동 > GitHub로" });
+    const back = screen.getByRole("link", { name: "GitHub 설정으로" });
     expect(back.getAttribute("href")).toBe(
       "/settings/workspace/integrations/github",
     );

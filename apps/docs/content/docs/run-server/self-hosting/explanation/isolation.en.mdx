@@ -9,7 +9,7 @@ outcome: "Choose the isolation level that fits an agent and know what it does no
 
 A worker does the work an agent is given. Each session has a worker of its own, which runs isolated from the other programs on the server. A harmful command therefore has little effect on other sessions and on the server.
 
-**Standard is right for most work.** It is the default for new agents, and you change it under **Settings → Execution isolation level** on the agent.
+**Standard is right for most work.** It is the default for new agents, and you change it under **Isolation and Docker → Execution isolation level** on the agent.
 
 <IsolationLevels />
 
@@ -27,7 +27,7 @@ A worker does the work an agent is given. Each session has a worker of its own, 
 | **Standard** | Most work | gVisor |
 | Dedicated VM | Running code you have not seen before or received from outside | Nodes that can use KVM, and Kata Containers |
 
-1. Open **Settings → Execution isolation level** on the agent.
+1. Open **Isolation and Docker → Execution isolation level** on the agent.
 2. Choose a level and save. A level this installation cannot offer is grayed out, with the reason.
 
 The new level applies from the next worker that starts. A worker already at work keeps its level until it ends. An API key cannot change it.
@@ -39,7 +39,7 @@ Standard can be chosen even on a server that has not prepared it, and the server
 | Standard | Runs as Light. The settings screen says so. |
 | Dedicated VM | Runs as Standard if gVisor is there, and says so on the session screen and in a Slack DM to the agent's managers. Without gVisor either, the session waits until one is prepared. |
 
-Whoever installs the server can set the **lowest level** every agent must keep, with a [configuration value](/run-server/self-hosting/reference/configuration). An agent set below it runs at that level. The console only shows it, under **Settings > Session rules > Execution isolation level**. To prepare Standard and Dedicated VM, see [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
+Whoever installs the server can set the **lowest level** every agent must keep, with a [configuration value](/run-server/self-hosting/reference/configuration). An agent set below it runs at that level. The console only shows it, under **Workspace settings > Runtime > Session rules > Execution isolation level**. To prepare Standard and Dedicated VM, see [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
 
 <Callout type="warn" title="Do not set a level you have not prepared as the lowest one">
   Sessions that cannot run at that level do not start, and wait.
@@ -85,7 +85,7 @@ Keys and secrets that appear in answers, tool results and approval cards are hid
 
 ### Sessions that use Docker [#docker-session]
 
-[Sessions with Docker on](/agents/create#docker) run inside a dedicated VM. Commands in it are root, so they can read the tokens that work only for this session. Those tokens cannot change another session, and neither the real keys for models, repositories, MCP servers, packages and the object store nor the registered secrets are in the VM.
+[Sessions with Docker on](/sessions/repository-config) run inside a dedicated VM. Commands in it are root, so they can read the tokens that work only for this session. Those tokens cannot change another session, and neither the real keys for models, repositories, MCP servers, packages and the object store nor the registered secrets are in the VM.
 
 ## Differences by installation [#installations]
 

@@ -1,115 +1,71 @@
 ---
 title: "Memory"
-description: Configure an agent's .memory access level and limits, and inspect harvesting, merging, refusals, and held revisions.
+description: "Let an agent remember between sessions, and read, edit and delete what it remembers."
 ---
 
-This page explains how workspace owners and agent managers configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
+Memory is off by default. Set it to `read_write` on the agent's **Memory** page, and the agent writes what it learns to files and reads them in later sessions.
 
-An agent's memory is [divided into folders by who may read it](#folders). A turn is given only the folders that everyone who sees its answer may read, laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions.
+## Turn it on and off [#access]
 
-Each run attempt initializes `.memory` from the server's current revisions, so a long session sees changes from other sessions on its next attempt. Workers read only `.memory`. Files copied or moved elsewhere under HOME are not harvested, and moving the entire `.memory` folder to another name submits its files as deleted (server revisions stay intact).
+| Level | What the agent does |
+| --- | --- |
+| `off` | Neither reads nor writes |
+| `read_only` | Reads only |
+| `read_write` | Reads, and writes when a turn ends |
+
+1. A workspace owner sets the ceiling for every agent in **Memory** under **Workspace settings > Basics > General**. The default is `read_write`.
+2. An agent manager or an owner picks the level on the agent's **Memory** page.
+
+The lower of the two applies from the next turn. Turning it `off` does not delete the memory already there.
 
 ## Folders [#folders]
 
-Which folders a turn reads, and where it writes, follow from **who can see the answer**, not from who asked. When someone on the managing team asks in a public channel, the team's folder is not read.
+Which folders a turn reads, and where it writes, follow from **who can see the answer**, not from who asked.
 
 The folders each place reads and writes are in the table of [What the agent uses and who sees it, by where you ask](/agents/access-by-place#places-table).
 
 - **When someone from outside the company joins a channel**, only a separate folder is used while they are there. It starts empty. Once they have all left, the folder used before is used again.
-- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place. Work moved to a [code channel](/integrations/github-work#code-channel) and [work done with your own account from a channel's thread](/agents/mcp-servers#slack-account-card) are judged this way too.
-- **Routines** follow the place they post to. A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
-- **Sessions started with [Start update](/integrations/slack#guest-use)** write to no folder a guest may read: everyone's, the managing team's, or that of a channel with someone from outside the company. The same holds for a session copied from one or carried on from one, and for a session told the answers or results of one, from then on. Asked to remember something, the agent answers why it was not saved.
+- **When an answer goes to several places**, only folders that all of them may read are read, and memory is written only when they are all the same place.
+- A routine a guest created, or whose instructions a guest changed, writes nothing until a member checks and saves it.
+- **Sessions started with [Start update](/integrations/slack#guest-use)** write to no folder a guest may read: everyone's, the managing team's, or that of a channel with someone from outside the company.
 - **When the managing team changes**, the old team's folder is not shown to the new team or used in answers. Everyone's folder stays in use ([When the responsible team changes](/agents/managers#change-team)).
 
-Inside a session the folders are directories named `everyone`, `team` (managing team), `me` and `channel` (that channel). The server writes the index, `MEMORY.md`, from the names of the files in those folders and the `description` in each file's front matter. Changes the agent makes to the index are not saved.
+A turn that took in words from someone outside the company, or someone who could not be identified, reads no memory even where only members look. Turns started with an API key, and turns the agent carries on by itself, only read.
 
-Once a session has read the managing team's folder or another person's "me" folder, people who may not see that folder can only view the session, even when it was shared for them to continue or they started it. If you left the managing team, for example, start a new session. You can go on with the old one once you may see the folder again. Whoever started a session can always stop and end it.
+A session that read the managing team's folder, or someone's "Me" folder, is view-only for people who cannot see that folder. To carry on, start a new session.
 
-### Asking it to remember
+## Asking it to remember
 
-When you say "remember this" in a short conversation, the agent opens a task that writes it to the folder of that place, and tells you in words which memory it is in once it is saved. If it could not be saved, the agent says so, and asks you to say it again in a new thread when one could save it. If memory is off, it says that.
+When you say "remember this" in a short conversation, the agent opens a task that writes it to the folder of that place, and tells you in words which memory it is in once it is saved. If it could not write it, or memory is off, it says so.
 
-### Read and edit memory files [#memory-files]
+## Read and edit memory files [#memory-files]
 
-On the agent's **Memory** page you read the files of each folder, find them by name or text, edit them and delete them. Only a person signed in on the web can do this; an API key cannot. You can edit every file in a folder you can see.
+On the agent's **Memory** page you read the files of each folder, find them by name or text, edit them and delete them. Only a person signed in on the web can do this; an API key cannot.
 
 | Person | Folders they see |
 | --- | --- |
 | Workspace owners and the agent's managers | Everyone, managing team, channels they are in now, their own "me" |
 | Other members who talk with the agent | Their own "me" |
 
-A folder you cannot see is not there by name or by file count. Another person's "me" folder, and the folder of a channel you are not in, are not shown to an owner either.
+Another person's "me" folder, and the folder of a channel you are not in, are not shown to an owner either.
 
-- **Edit**: saves a new revision and keeps the earlier ones. Text that looks like a secret, or a file over the [limits](#파일과-폴더-한도), is not saved. You are told every line that has text like a secret. An example value of a setting can be refused too, so write a placeholder such as `<your-password>` instead. If the file changed while you were reading it, nothing is saved and you are asked to read it again.
+- **Edit**: saves a new revision and keeps the earlier ones. Text that looks like a secret, or a file over the [limits](#파일과-폴더-한도), is not saved. An example value of a setting can be refused too, so write a placeholder such as `<your-password>` instead.
 - **Delete a part**: saves a new revision without the lines you picked, and deletes the text of every earlier revision. When no line is left, the file is deleted.
 - **Delete file**: every revision goes, with the file's changes.
 
-A deletion cannot be undone. A session that was handed the file before the deletion cannot save it again, and a restored backup does not bring it back. After a backup is restored, a file you deleted a part of may leave its folder together with the lines you kept. A session that already read the text knows it until it ends, and the text can remain in that session's records, in the folder of a session running now, and in backups.
+<Callout type="warn" title="Deleted memory cannot be brought back">
+  Deleting a file removes every revision and its change record. **Delete a part** also clears the text of every earlier revision. The text can remain in the records of sessions that already read it, in the folders of running sessions, and in backups.
+</Callout>
 
-[Deleting an agent](/agents/create#archive-an-agent) deletes its memory in every folder, at once and for good. The `delete_agent` entry in the audit log keeps who deleted it, when, and how many files went, without a file's name or text. Only the primary owner is shown the number of files, so that it does not tell anyone else whether there was memory they could not see.
+[Deleting an agent](/agents/create#archive-an-agent) deletes its memory in every folder, at once and for good.
 
-#### Move to another folder [#move-memory]
+### Move to another folder [#move-memory]
 
 Managers can move a file from the folder of everyone, the managing team or a channel to everyone or the managing team. A file in a "me" folder cannot be moved. Before the move you see who newly hears it and who no longer does. New sessions read it from the new folder; a session running now knows what it read before until it ends.
 
-When a file learned in a private channel is moved out of it, or moved back, the agent tells the channel. It says who moved how many files to which folder, and never a file's name. When someone from outside the company is in the channel, or that cannot be confirmed, it leaves out the names of the person and the folder too. Nothing is posted when the agent is not in the channel. Nor is anything posted in a [channel shared with another organization](/integrations/slack#shared-channels) while **Call agents** is off in workspace settings, or while the channel, the agent or the workspace is under an [emergency stop](/agents/create#emergency-stop). You can still move the file or move it back, and both the window and the result say the channel is not told. The setting and the stops are checked again just before posting.
+When a file learned in a private channel is moved out of it, or moved back, the agent tells the channel.
 
-Editing, deleting a part, deleting a file, moving and moving back are kept in the audit log as `edit_memory_file`, `delete_memory_file_lines`, `purge_memory_file`, `move_memory_file` and `move_memory_file_back`, without the file's name or text. A move out of a channel, or back, also keeps how many channels were told (`told_channels`) and how many were not because calling agents is off (`posting_off_channels`). A channel not told for another reason, such as an emergency stop, is counted in neither. The two numbers are shown only to those who are now in every private channel the file came from. Each act is one line saying who did what and when. Which file and folder it was (`document_id`, `folder_id` and the like on the receipt) is told only to those who can read that file and folder now. For a file that is gone it is told to nobody, and the audit log export leaves it out. **Changes** on a file shows who did what and when, and names the session it happened in only to those who can see that session.
-
-### Memory from before folders [#earlier-memory]
-
-No existing memory is deleted or changed. A file confirmed to come from one place is put in that place's folder when the API starts. The rest, and the `MEMORY.md` the agent used to write, are put in no folder and not used in answers. Files that could not be confirmed are looked at again the next time the API starts.
-
-The files that remain are under **Needs a folder**, at the top of the agent's **Memory** page. Workspace owners and the agent's managers place them, signed in on the web; an API key cannot read, move or delete them. Nothing is moved by itself, and the place is not there once no file remains.
-
-1. Press the line to unfold it and pick a file to read it. For several, press **Pick all** and take out the ones you do not want.
-2. Press **Move to a folder** (**Move** for several) and choose the managing team or everyone. You see who newly hears it, and you can open each text in that window. New sessions read it from that folder.
-3. **Undo**, right after, puts it back as it was. A file whose text changed after the move is not moved back. Answers already given cannot be taken back.
-4. Delete a file you do not want to use. Every revision goes, this cannot be undone, and neither a running session nor a restored backup brings it back.
-
-- A file that came from a private channel or an only-me session is shown only to a manager who can see that place now. A file from a one-to-one conversation is shown only to the person in it, who can read it, move it to their "me" folder or delete it without being a manager. With several sources, all of them must be visible to that person. When it cannot be confirmed who may see a source, the file is not shown.
-- A file from a session that was cleaned up or deleted is shown the same way: to the person of a one-to-one conversation, or to the managers who are in the private channel now. For any other session it is shown to the person who started it, if they are a manager now. A file from a session with no record of who could see it is not shown.
-- A file from a private channel can be moved to the managing team or everyone, and to that channel's own folder if it was learned in one channel only. Moving it out of the channel is [told to the channel](#move-memory).
-- The `MEMORY.md` the agent used to write cannot be moved: it can only be read and deleted.
-- When the chosen folder has a file of the same name or no room, only that file is left as it was, with the reason.
-- Moving, undoing and deleting are kept in the audit log as `move_memory_file`, `move_memory_file_back` and `purge_memory_file`, without the file's name or text.
-
-## Access levels and the ceiling
-
-Memory reaches a turn at one of three levels.
-
-| Level | Behavior in turn |
-| --- | --- |
-| `off` | Memory folder is not laid out |
-| `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
-| `read_write` | Folder is laid out and changed files are harvested when the turn ends |
-
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
-
-### Per-turn judgment
-
-The agent still answers a turn that may not use memory. Asked for something that is not in the memory that conversation can read, it says that it is not in that memory and that it cannot tell from there. It does not know whether another folder holds it, and is told the same either way. A turn with no folder to read is `off`, one that only reads is `read_only`, and one with a folder to write is `read_write`.
-
-Even where the [folder table](#folders) gives a folder to write, these turns only read.
-
-- **Turns no person asked for directly**: API key turns, turns the agent carries on by itself, turns of a short conversation, and test runs. A member's routine does write.
-- **Turns of a session that already read something not everyone there may see**: one that holds another folder or words from a 1:1 conversation. For a session forked from another or carrying it on, what its source read counts too.
-- **Turns of a session that was ever given a message from someone outside the company**: these do write to a channel's folder for when someone from outside is there.
-
-Where only members can see the answer, a turn reads no folder at all when someone from outside the company, or someone who could not be identified, asked for it, or when a message, answer or approval of theirs is part of it.
-
-When a turn reads other folders than the one before it, a new worker takes it, and folders that turn may not read are not laid out. What was already read cannot be taken back.
-
-### Configure access levels
-
-Workspace owners change the workspace ceiling; workspace owners and the agent's managers change the agent setting. Both require a signed-in web session (API keys are refused).
-
-1. To set the workspace ceiling, open **Settings > Organization > General** and update **Agent memory** (writes `set_memory_ceiling` receipt; console screen only).
-2. To set an agent's level, open the agent's **Memory** page and choose the level (writes `set_agent_memory_access` receipt; console screen only).
-
-Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCESS_ABOVE_CEILING` in the API. Lowering the ceiling preserves each agent's saved setting (it resumes once the ceiling is raised again). Setting memory to `off` does not delete stored files, and saving an unchanged value writes no receipt.
-
-### File and folder limits [#파일과-폴더-한도]
+## File and folder limits [#파일과-폴더-한도]
 
 | Item | Limit |
 | --- | --- |
@@ -117,68 +73,31 @@ Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCES
 | Path depth · length | Up to 3 segments from folder (`a/b/c.md`), max 200 characters |
 | Single file size | Max 32 KiB |
 | Each folder | Max 200 files, total 1 MiB |
-| The index, `MEMORY.md` | 200 lines, 24,000 characters (UTF-16 code units) |
 
-The server keeps the index within what the engine loads when a session starts. Files that do not fit are given as a count for each folder, and the agent opens the folder to find them. There is no index file to measure, so `index` in `GET /v1/agents/{id}/memory/index` is always `null`.
+A file past a limit is not saved, and the agent is told on its next turn.
 
-## Harvesting and discarding
+## See what was not saved [#not-saved]
 
-Only turns that finish normally (`completed`) or pause waiting for human input are harvested. Changes from failed, `interrupted`, unknown-outcome, or unaccepted-finalize turns are discarded and the folder is reverted.
+What the agent tried to write but was not saved is in the table **Not saved** on the **Memory** page, with the reason: files holding a secret, files past a limit, files with text that looks like instructions or hidden characters, and what a failed or stopped turn wrote. Only owners and agent managers see this table.
 
-When a discarded turn was `read_write` (or its harvest was refused or unanswered), the next turn—or the first turn of the next attempt if the attempt ended first—is notified once with up to 20 unsaved file paths plus a count of any remaining paths (up to 1,000 paths retained per session, cleared when closed, not shown in the API or console). Control, format, and line-separator characters in paths are escaped as UTF-8 `%XX` bytes. If a worker is killed abruptly before releasing the session, undelivered paths from that attempt are lost; `read_only` turns are never notified.
+When two sessions change the same file, both changes are merged. A version that cannot be merged is kept in this table, not thrown away. Read it with **View text**.
 
-Harvested files are validated individually so refusing one file does not block other files from the same turn.
+### Clear the text of an old revision [#clear-old-revision]
 
-- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
-- **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
-- **Other refusals and unreadable folders**: Files refused for other reasons are removed from the folder after harvest. If the folder itself cannot be read, no files are submitted as deleted and one turn-level refusal is recorded.
+Owners and agent managers click **Delete** on a row to clear the text of a revision that is not current. The current revision cannot be cleared.
 
-## Concurrent edits and line merging
+<Callout type="warn" title="Some of it remains after you clear it">
+  The text's SHA-256 hash stays, and the text can remain in the records of sessions that already read it, in the copies of running sessions, and in database backups. A short text can be guessed from its hash.
+</Callout>
 
-When two sessions edit the same file from the same base revision, the server performs a three-way merge by line position. Because lines are tracked by position rather than text, deleting one of several identical lines removes only that line, and merged files always end with a newline.
+## Memory from before folders [#earlier-memory]
 
-- **New files with the same name**: If two sessions each create a file with the same name at the same time, the files are not merged and both are kept. The file harvested first keeps the name, and the later one is saved in the same folder with a number added, such as `logs-2.md`. If their contents are identical, only one is kept. On its next turn, the later session is told the names of both files, and asks a person which is right if they disagree. The later file goes through the same checks and [limits](#파일과-폴더-한도). If the folder has no room, the file is not saved and the session is told. The **Memory** page tells files with the same name apart by their descriptions, or by their paths if the descriptions match too.
-- **Same-line conflict**: If both sessions change the same line differently, the later session's line is placed right after the earlier session's line and the later session is notified once on its next turn (skipped if the attempt ends first). If the merged file exceeds 32 KiB, it is refused and the current revision stays.
-- **Unmergeable edits**: When changes are too large to align lines (for example, one session rewrites all lines of a 1,155-line file, roughly 5 KiB with short lines; by contrast, two sessions each rewriting all lines of an 800-line file still merge), the earlier revision stays. The later text is preserved under [Held outside the folder](#held-outside-the-folder), recorded as a size refusal (`held_apart`), and reported to the later session on its next turn.
-- **Delete conflicts**: A deletion succeeds only if the session's base revision is still current. If another session edited the file meanwhile, the newer revision is kept, restored to the deleting session's folder, and reported on its next turn.
-- **Retry idempotency**: If a worker retries an unanswered harvest request, the server replays its stored response for the session's last turn without merging or deleting again.
+When memory from before folders remains, **Unsorted memory** appears at the top of the **Memory** page. It is not used in answers until you give it a folder.
 
-## Refused records
-
-Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace owners and the agent's managers can view them (API keys cannot). A whole-turn refusal is shown only to those who may see its session, a file meant for a folder only to those who may see that folder, and a file with no folder only to those who may now see every place it came from. Records are not automatically pruned. Deleting the agent deletes them with its memory.
-
-- **Console**: **Not written down** table on the agent's **Memory** page, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
-- **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).
-
-Paths are stored sanitized up to 200 characters (longer paths truncate and drop `.md`, displayed with `…`). Control, format, line-separator, and non-UTF-8 bytes are written as `%XX` (directories end with `/`; `%` in non-UTF-8 names becomes `%25`, while `%` in valid UTF-8 stays as-is), and the UI renders format characters by name such as `⟨U+202E⟩`. File sizes are not stored. Size-refusal rows set API `cause` as below (other reasons have `null`):
-
-| `cause` value | Meaning |
-| --- | --- |
-| `handed_in` | Body submitted by the turn exceeded 32 KiB |
-| `merged` | Body merged with another session exceeded 32 KiB |
-| `held_apart` | Changes could not be line-aligned and were held apart |
-
-## Held outside the folder
-
-Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
-
-- **Console**: Held revisions appear in the same **Not written down** table on the **Memory** page, with their path, reason, and time. Click **View text** to read one revision and, for a session you can see, follow the link to its turn (format characters display as names like `⟨U+202E⟩`).
-- **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
-
-<a id="옛-판-내용-지우기" />
-### Erase an earlier revision's text
-
-Workspace owners and the agent's managers can erase the text of any non-current revision. Other members, team members included, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
-
-1. In the **Not written down** table on the agent's **Memory** page, click **Delete** on the row (console screen only).
-2. Review what remains after erasure and confirm.
-
-Erasing overwrites the body and unmerged content with empty values in the database, writes a receipt, displays who erased it and when, and strips the text from future harvest retries. The following still retain traces:
-
-- Revision number, timestamp, erasure metadata, and the body's SHA-256 hash (short text can be tested against the hash)
-- Records of sessions that already read the revision (removed via session deletion or retention)
-- Copies already laid out in a running attempt's `.memory` folder
-- Database backups, WAL, and unvacuumed old rows
+1. Press the line to unfold it and pick a file to read it.
+2. Press **Move to a folder** (**Move** for several) and choose the managing team or everyone. You see who newly hears it, and you can open each text in that window.
+4. Delete a file you do not want to use. Every revision goes, this cannot be undone, and neither a running session nor a restored backup brings it back.
+3. Answers already given cannot be taken back.
 
 ## Read next
 

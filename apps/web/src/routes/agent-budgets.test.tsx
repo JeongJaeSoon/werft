@@ -165,7 +165,7 @@ describe("에이전트 예산 탭", () => {
     expect(figures).toEqual([
       `스스로 하는 일 멈춤${inState("스스로 하는 일 멈춤")}예산의 80%를 넘김`,
       `멈춤${inState("멈춤", "예산을 기다리는 중")}예산을 다 썼거나 0`,
-      `이번 달 안에 다 쓸 에이전트${dated.length}가장 먼저 또 멈춘 이, 12월 18일`,
+      `이번 달 소진 예상 에이전트${dated.length}가장 먼저 또 멈춘 이, 12월 18일`,
     ]);
     expect([inState("스스로 하는 일 멈춤"), dated.length]).toEqual([2, 3]);
   });
@@ -188,12 +188,12 @@ describe("에이전트 예산 탭", () => {
       [...summary.children].map((line) => line.textContent).filter(Boolean),
     );
     expect(summaries).toEqual([
-      ["$0.00 / $0.00", "청구된 비용 $0.00 · 환산한 비용 $0.00"],
+      ["$0.00 / $0.00", "청구 비용 $0.00 · 환산 비용 $0.00"],
       // Already spent: no day is left to name.
-      ["$50.00 / $50.00 · 100%", "청구된 비용 $50.00 · 환산한 비용 $0.00"],
+      ["$50.00 / $50.00 · 100%", "청구 비용 $50.00 · 환산 비용 $0.00"],
       [
         "$60.00 / $100.00 · 60%",
-        "청구된 비용 $40.00 · 환산한 비용 $20.00",
+        "청구 비용 $40.00 · 환산 비용 $20.00",
         "다 쓰는 날 12월 27일",
       ],
     ]);
@@ -278,10 +278,10 @@ describe("에이전트 예산 탭", () => {
       "에이전트",
       "팀",
       "예산",
-      "쓴 예산",
-      "청구된 비용",
-      "환산한 비용",
-      "쓴 정도",
+      "사용한 예산",
+      "청구 비용",
+      "환산 비용",
+      "사용률",
       "상태",
     ]);
     expect(cellsOf(budgets)[0]?.slice(2, 6)).toEqual([
@@ -292,7 +292,7 @@ describe("에이전트 예산 탭", () => {
     ]);
     expect(
       document.querySelector('[data-card="budget"]')?.textContent,
-    ).toContain("청구된 비용 $10.00 · 환산한 비용 $20.00");
+    ).toContain("청구 비용 $10.00 · 환산 비용 $20.00");
   });
 
   test("다 쓰는 날 열은 이번 달에 다 쓰거나 이미 다 쓴 에이전트가 있을 때만 있다", async () => {
@@ -308,7 +308,7 @@ describe("에이전트 예산 탭", () => {
       });
       expect(
         within(await table()).queryByRole("columnheader", {
-          name: "이 속도면 다 쓰는 날",
+          name: "예상 소진일",
         }) !== null,
       ).toBe(there);
       cleanup();
@@ -375,7 +375,7 @@ describe("에이전트 예산 탭", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/agent-budgets": () => new Promise<Response>(() => {}),
     });
-    await screen.findByText("에이전트의 월 예산");
+    await screen.findByRole("heading", { name: "에이전트 예산" });
     expect(screen.queryAllByRole("button", { name: /다시 시도/ })).toHaveLength(
       0,
     );

@@ -21,6 +21,7 @@ import {
   formatTimestamp,
   IntegrationHeader,
   Link,
+  Page,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -48,7 +49,6 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -81,7 +81,6 @@ import {
   unapproved,
 } from "./github-permission-table.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
-import { IntegrationsLayout } from "./integrations.tsx";
 import {
   FeatureList,
   featureName,
@@ -132,7 +131,7 @@ export function gitHubSetupSearch(
 const dateOf = (iso: string, locale: TimestampLocale) =>
   formatTimestamp(iso, locale).replace(/,? \d{2}:\d{2}$/, "");
 
-/** App integrations > GitHub: the Apps agents reach GitHub with and where they are installed. */
+/** The workspace's GitHub: the Apps agents reach GitHub with and where they are installed. */
 function WorkspaceGitHubScreen() {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -155,7 +154,6 @@ function WorkspaceGitHubScreen() {
       ) : (
         <IntegrationSections
           sections={[
-            "github",
             ...(connected
               ? ([
                   "github-apps",
@@ -191,13 +189,16 @@ function WorkspaceGitHubScreen() {
 }
 
 export function WorkspaceGitHubRoute() {
+  const { t } = useI18n();
   // Owners only; a member's request is not sent.
   if (!useHasPermission("workspace.manage"))
     return <StatusScreen kind="forbidden" />;
   return (
-    <IntegrationsLayout tab="github">
-      <WorkspaceGitHubScreen />
-    </IntegrationsLayout>
+    <Page title={t("menu.github")}>
+      <div className={SECTIONS}>
+        <WorkspaceGitHubScreen />
+      </div>
+    </Page>
   );
 }
 
@@ -287,8 +288,7 @@ function GitHubCard({
     setAdding(step);
   };
   const [removing, setRemoving] = useState<NamedConnection | null>(null);
-  const titleId = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const appsHeadingRef = useRef<HTMLHeadingElement>(null);
   const connections = namedConnections(settings);
   const accounts = new Set(
@@ -312,14 +312,13 @@ function GitHubCard({
     <>
       <section
         {...sectionTarget("github")}
-        aria-labelledby={titleId}
+        ref={cardRef}
+        aria-label="GitHub"
         className={cn(SECTION_TARGET, SECTIONS)}
       >
         <IntegrationHeader
           icon={GitHubTileMark}
           title="GitHub"
-          titleId={titleId}
-          titleRef={headingRef}
           summary={
             empty
               ? t("github.card.none")
@@ -382,7 +381,7 @@ function GitHubCard({
           onOutcome={onOutcome}
           onAdded={() => {
             // The first App replaces the empty state and the button with it.
-            setOpener(headingRef.current);
+            setOpener(cardRef.current);
             void refresh();
           }}
         />
@@ -421,7 +420,7 @@ function GitHubCard({
           await refresh();
           // The row and its button are gone; the App list (or, with the
           // last App gone, the card) takes the focus.
-          (appsHeadingRef.current ?? headingRef.current)?.focus();
+          (appsHeadingRef.current ?? cardRef.current)?.focus();
         }}
       />
     </>

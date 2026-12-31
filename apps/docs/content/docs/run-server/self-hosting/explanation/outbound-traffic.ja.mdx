@@ -16,7 +16,7 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 登録したかオンにしたもののうち、次は[許可するアドレス](/agents/network-access)に行がなくても開きます。
 
 - GitHub をオンにしたエージェントのセッションが呼び出す GitHub API（`api.github.com`。GitHub Enterprise Server は登録したアドレス）。Werft が付けるのは [GitHub App の読み取り専用 token](/integrations/github-work#session-github) です。
-- ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connection-addresses)
+- ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connections)
 - [公開 Web の読み取り](/agents/web-reading#public-web-read)をオンにした場合の公開アドレス（読み取り専用、既定はオフ）
 - モデル接続、リポジトリ、MCP サーバーのように Werft が[専用の経路で開くアドレス](/agents/network-access#credential-addresses)
 
@@ -47,7 +47,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | キーは誰が付けるか | 誰も付けません。人がセッションにキーを入れた場合、エージェントはそのキーを使えます。 |
 | 何が記録されるか（どこで見るか） | 許可された接続は[接続記録 API](/agents/network-access)（`GET /v1/sessions/{id}/egress-accesses` など）、遮断された接続はコンソールの**アクセス記録**、egress proxy ログの `Egress allowed` と `Egress denied` の行で確認します。パス、ヘッダー、本文は残りません。 |
 | 既定のオン・オフ | オフです。接続先を登録するか公開 Web の読み取りをオンにしなければ、この経路では外へ出られません。キーが付く API 接続と GitHub は[下](#brokered)にあります。 |
-| オーナーが止める方法 | **設定 > システム設定 > 外部サイトへのアクセス**で行を削除します。 |
+| オーナーが止める方法 | **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**で行を削除します。 |
 
 コンソールで接続先を追加するときの既定は**読み取りのみ**（`GET`、`HEAD`、`OPTIONS`）です。オーナーが書き込みを開くと（**すべてのリクエスト**、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。**読み取りのみ**でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。許可申請を承認するときも、メソッドを選ばなければ読み取りだけが開きます。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
 
@@ -73,7 +73,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 
 GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub の接続](/integrations/github)）。セッション内の `git push` は Werft サーバーが受け取り、[検査してから](/integrations/github-work#git-push) App の名前で送ります。登録したリポジトリの Git ホストへセッションが直接 push する経路はありません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
 
-ワークスペースのオーナーが [API 接続](/agents/secrets#api-connections)を登録すると、そのアドレスが開きます。ワークスペースの接続はすべてのエージェントに、エージェントの接続はそのエージェントだけに適用されます。エージェント管理者が登録した接続は[新しいアドレスを開きません](/agents/secrets#api-connection-addresses)。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。
+ワークスペースのオーナーが [API 接続](/agents/secrets#api-connections)を登録すると、そのアドレスが開きます。ワークスペースの接続はすべてのエージェントに、エージェントの接続はそのエージェントだけに適用されます。エージェント管理者が登録した接続は[新しいアドレスを開きません](/agents/secrets#api-connections)。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。
 
 ## モデル通信 [#model]
 
@@ -85,7 +85,7 @@ GitHub ツールは、App に与えた権限と、エージェントでオンに
 | キーは誰が付けるか | egress proxy が接続のキーを付けます。 | egress proxy が接続のキーを付けます。 | 付けません。 | egress proxy が接続のキーを付けます。 |
 | 何が記録されるか（どこで見るか） | セッション使用量（`GET /v1/sessions/{id}/usage`）と egress proxy ログです。 | モデル接続の呼び出しに含まれます。 | 接続記録と `Egress allowed`・`Egress denied` の行です。 | 成果の `judgment_count` と `judge_cost_usd` です。 |
 | 既定のオン・オフ | オフです。接続の登録が必要です。 | Claude モデルではオンです。 | オフです。設定をオンにし、接続先を許可したときに実際に通信します。 | オフです。判定用の接続を作って選びます。 |
-| オーナーが止める方法 | 接続を無効にするか削除します（[モデル接続](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**設定 > システム設定 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
+| オーナーが止める方法 | 接続を無効にするか削除します（[モデル接続](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
 
 エンジンは付随する通信（telemetry など）を切った状態で起動します。モデルリクエストと auto モードの判定リクエストには、会話と作業の内容が含まれます。成果判定の設定 `transcript` が `recent` の場合、判定リクエストにも直近の会話が含まれることがあります。
 
@@ -142,7 +142,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
 | 外向き | api、egress proxy | `drivemcp.googleapis.com`、`docsmcp.googleapis.com`、`sheetsmcp.googleapis.com`、`slidesmcp.googleapis.com` | `443` | [Google Drive](/integrations/google-drive) を登録したとき |
 | 外向き | api | `accounts.google.com`、`oauth2.googleapis.com`（ログイン情報の取得、token の発行と取り消し） | `443` | Google Drive にアカウントを接続したとき |
-| 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
+| 外向き | api | [モニタリング](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
 | 内向き | GitHub | api の webhook アドレス | 入口のポート | GitHub App を登録したとき |
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |

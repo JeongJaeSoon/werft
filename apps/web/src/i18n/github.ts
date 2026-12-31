@@ -1,6 +1,4 @@
 export const githubKo = {
-  "github.description":
-    "에이전트가 저장소를 clone하고, 작업한 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
   "github.newTab": "(새 탭에서 열림)",
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
@@ -144,7 +142,7 @@ export const githubKo = {
   "github.newApp.working": "GitHub에서 만든 App을 저장하는 중…",
   "github.newApp.done": "App을 저장했습니다. 설치 화면으로 이동합니다.",
   "github.newApp.stateInvalid":
-    "이 링크는 만료되었거나 이미 쓰였습니다. 앱 연동 > GitHub에서 다시 시작하세요.",
+    "이 링크는 만료되었거나 이미 쓰였습니다. {menu.workspaceSettings} > {menu.group.connections} > {menu.github}에서 다시 시작하세요.",
   "github.newApp.codeRejected":
     "GitHub가 이 요청을 받지 않았습니다(만료되었거나 이미 쓰였습니다). 다시 시작하세요.",
   "github.newApp.changed":
@@ -152,13 +150,13 @@ export const githubKo = {
   "github.newApp.storeFailed":
     "App은 GitHub에 만들어졌지만 키를 저장하지 못했습니다. App 설정에서 새 개인 키를 만들어 '이미 있는 App 연결'로 연결하세요.",
   "github.newApp.openApp": "GitHub에서 App 열기",
-  "github.newApp.back": "앱 연동 > GitHub로",
+  "github.newApp.back": "{menu.github} 설정으로",
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 {menu.workspaceSettings} > {menu.group.connections} > {menu.github}의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -344,8 +342,6 @@ export const githubKo = {
 };
 
 export const githubEn: Record<keyof typeof githubKo, string> = {
-  "github.description":
-    "The GitHub connection agents use to clone repositories, push their work and open pull requests. Each agent picks its repositories on its own GitHub page.",
   "github.newTab": "(opens in a new tab)",
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
@@ -490,7 +486,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "Saving the App created on GitHub…",
   "github.newApp.done": "Saved the App. Going to the install screen.",
   "github.newApp.stateInvalid":
-    "This link has expired or was already used. Start again from App integrations > GitHub.",
+    "This link has expired or was already used. Start again from {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "github.newApp.codeRejected":
     "GitHub did not accept this request (it expired or was already used). Start again.",
   "github.newApp.changed":
@@ -498,13 +494,13 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "The App was created on GitHub but its key could not be stored. Generate a new private key in the App's settings and connect it with 'Connect an existing App'.",
   "github.newApp.openApp": "Open the App on GitHub",
-  "github.newApp.back": "Back to App integrations > GitHub",
+  "github.newApp.back": "Back to {menu.github} settings",
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
-    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the address that receives GitHub events in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in {menu.workspaceSettings} > {menu.group.connections} > {menu.github}.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -694,8 +690,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 };
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
-  "github.description":
-    "エージェントがリポジトリを clone し、作業した結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
   "github.newTab": "(新しいタブで開きます)",
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
@@ -840,7 +834,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "GitHub で作成した App を保存中…",
   "github.newApp.done": "App を保存しました。インストール画面に移動します。",
   "github.newApp.stateInvalid":
-    "このリンクは期限切れか、すでに使われています。アプリ連携 > GitHub からやり直してください。",
+    "このリンクは期限切れか、すでに使われています。{menu.workspaceSettings} > {menu.group.connections} > {menu.github} からやり直してください。",
   "github.newApp.codeRejected":
     "GitHub がこのリクエストを受け付けませんでした (期限切れか使用済み)。やり直してください。",
   "github.newApp.changed":
@@ -848,13 +842,13 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "App は GitHub に作成されましたが、鍵を保存できませんでした。App 設定で新しい秘密鍵を作成し、「既存の App を接続」で接続してください。",
   "github.newApp.openApp": "GitHub で App を開く",
-  "github.newApp.back": "アプリ連携 > GitHub に戻る",
+  "github.newApp.back": "{menu.github} 設定に戻る",
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに {menu.workspaceSettings} > {menu.group.connections} > {menu.github} の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",

@@ -116,12 +116,11 @@ function Repositories() {
     return <StatusScreen kind="forbidden" />;
   return (
     <Page
-      title={t("skills.title")}
+      title={t("menu.skills")}
       description={t("skills.repos.description")}
       actions={
         <Button
           type="button"
-          variant="outline"
           onClick={(event) => {
             setOpener(event.currentTarget);
             setAdding(true);
@@ -161,7 +160,7 @@ function RepositoryTable({
   if (repositories.data.items.length === 0)
     return <EmptyState framed title={t("skills.repos.empty")} />;
   return (
-    <TableContainer label={t("skills.repos.table")} framed>
+    <TableContainer label={t("skills.repos.table")}>
       <Table aria-label={t("skills.repos.table")} stackOnPhone>
         <TableHeader>
           <TableRow>

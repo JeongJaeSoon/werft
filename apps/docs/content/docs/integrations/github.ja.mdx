@@ -1,78 +1,105 @@
 ---
 title: "GitHub の接続"
-description: GitHub App を接続し、ワークスペースの機能の上限、エージェントのリポジトリ、スキルリポジトリを設定する方法
+description: "GitHub App を接続し、エージェントが使う機能とリポジトリを決め、ブランチを守ります。"
 ---
 
-ワークスペースオーナーが GitHub App を接続してリポジトリと権限上限を設定し、エージェントでリポジトリをオンにする方法を説明します。エージェントが push して PR を開く方法は、[コードの作業を任せる・push](/integrations/github-work) にあります。
-
-Werft はリポジトリの資格情報を worker に渡さない。clone は worker が API の egress プロキシ経由で行う。`git push` は API（control-host）が受け取って検査してから GitHub へ送り、PR 操作も API が直接実行する。
+オーナーが App を接続してワークスペース全体の上限を決め、エージェントごとに使うリポジトリをオンにします。push に人の承認はないため、先に[既定ブランチの保護](#default-branch-protection)を行います。リポジトリの資格情報は、エージェントが動く worker に渡しません。
 
 ## GitHub App の接続とワークスペース設定
 
-ワークスペースオーナーは **設定 > 連携・ツール > アプリ連携 > GitHub** で App・組織インストール・機能上限を管理する。この画面を開けるのはワークスペースオーナーだけである。
+オーナーが**ワークスペース設定 > 接続 > GitHub**で行います。
 
-1. **App を追加**: **GitHub App を作成** で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続する。作成用 App とレビュー承認用 App は複数登録でき、鍵の入れ替えは行の ⋯ メニューから **新しい鍵を登録** を使う。
-2. **組織・アカウントへインストール**: **組織を追加** から対象の組織または個人アカウントにインストールする。既存 App を接続した場合は、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせる。
-3. **機能上限を設定**: **エージェントが使える機能** のスイッチを切り替える。変更は即座に保存され、App の権限が不足している場合は行に **GitHub で権限を追加** が表示される。
+1. **GitHub App を作成**で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続します。新しく作るには、サーバーに `CONSOLE_ORIGIN` が必要です（[単一サーバー設置](/run-server/self-hosting/single-server)）。
+2. **組織を追加**で、組織か個人アカウントに App をインストールします。既存の App なら、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせます。
+3. **エージェントが使える機能**でワークスペースの上限を決めます。App の権限が足りなければ、その行の**GitHub で権限を追加**を押します。
 
-**エージェントが使うリポジトリ** の表には、リポジトリごとに使っているエージェントと最終使用の時刻が表示される。名前と数に入るのは、自分が見られるエージェントだけである。リポジトリの既定ブランチや担当 App は **リポジトリを管理** で変える。
-
-コンソールから新規 App を作るにはサーバーに `CONSOLE_ORIGIN`（例: `https://werft.internal.example`）が必要である（[単一サーバー設置](/run-server/self-hosting/single-server)）。GitHub が passkey 確認（sudo mode）を求めて空のフォームへ遷移した場合は、確認後にコンソールへ戻って **GitHub で作成** をもう一度押す。
+GitHub が passkey の確認を求めて空のフォームになったら、確認を終えてコンソールで**GitHub で作成**をもう一度押します。
 
 | スイッチ | 既定値 | 必要な App 権限 |
 | --- | --- | --- |
 | 基本リポジトリ操作（clone・push・PR） | 常に必要 | `contents: write`、`pull_requests: write`（issue を読むには `issues: read` も） |
-| **workflow ファイルの編集と CI 結果の閲覧** | オン | `workflows: write`、`actions: read`、`checks: read` |
-| **workflow の直接実行（実行・再実行・キャンセル）** | オフ | `actions: write` |
+| **ワークフローファイルの変更と CI 結果の確認** | オン | `workflows: write`、`actions: read`、`checks: read` |
+| **ワークフローの直接実行 (実行・再実行・キャンセル)** | オフ | `actions: write` |
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **PR のマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
-**Dependabot アラートの読み取り** にはスイッチがなく、作成用 App に `vulnerability_alerts: read`（GitHub の画面での名前は **Dependabot alerts**）があればオンになる。Dependabot が見つけた脆弱性を[パッケージセキュリティ](#dependabot-alerts)の画面に一緒に表示するためだけに使い、なくてもほかの機能はそのまま動く。
+機能は、ワークスペースとエージェントの両方でオンにしたときだけ使えます。エージェントごとには、エージェント管理者かオーナーがエージェントの**GitHub**画面でオンにします。オフにすると、次の呼び出しから拒否されます。
 
-各機能は 2 か所の両方がオンのときだけ動く。ワークスペース全体はオーナーが **アプリ連携 > GitHub** で、エージェントごとはエージェント管理者かオーナーがエージェントの **GitHub** 画面で切り替える。ワークスペースでオフの機能はエージェントの GitHub 画面ではオンにできず、その理由とオンにする場所がスイッチの横に表示される。オフにすると次の呼び出しから、オンにすると同じ会話の次のメッセージから適用され、セッションはそのまま続く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。エージェントは、このエージェントではできないことと、オンにする場所を答えるよう指示されている。
+**PR のマージ**をオンにすると、エージェントは、人がその会話で文章で頼んだ PR だけをマージします。ほかの人が開いた PR もマージします。GitHub の ruleset は回避せず、[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしません。
 
-**PR のマージ** がオンのエージェントは、人がその会話で頼んだ PR をマージする。ほかの人やほかのセッションが開いた PR も対象である。GitHub の ruleset は回避しない（`bypass_rules: false`）。マージの方式は GitHub のリポジトリ設定に従う。指定がなければ squash、squash がオフなら merge commit、それもオフなら rebase を使う。どの方式でマージしたかは、ツールの答えと receipt に残る。[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしない。
-
-[自動で続けるターン](/autonomy/waiting-and-handoffs#opened-reviews)では、**PR のマージ** がオンでもマージせず、開いている PR の commit をその PR のマージ先のブランチに push することもできない。マージするには、人がその会話に文章で頼む。エージェントの質問にボタンで選んだ答えは、マージの依頼ではない。
-
-**PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできない。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守る。
-
-### Dependabot アラート [#dependabot-alerts]
-
-サーバーは Dependabot アラートを読み、[パッケージセキュリティの更新一覧](/agents/web-reading#vulnerable-packages)にまとめる。コンソールから新しく作る App にはこの権限が入っている。すでに使っている App には次のように追加する。
-
-1. 作成用 App の GitHub 設定で **Permissions & events → Repository permissions → Dependabot alerts** を `Read-only` に変えて保存する。パッケージセキュリティ画面の **GitHub で権限を追加** がこの画面を開く。
-2. App をインストールした組織やアカウントのオーナーが、GitHub で新しい権限を承認する。承認するまで、パッケージセキュリティ画面に「承認待ち」と表示される。
-3. リポジトリの **Settings → Advanced Security** で Dependabot alerts がオンになっているかを確認する。オフのリポジトリには読むアラートがない。
-
-権限は読み取りだけである。Werft はアラートを閉じたり変更したりしない。
+**PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできません。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守ります。
 
 ### 既定ブランチの保護 [#default-branch-protection]
 
-**どのブランチに push できるかは、GitHub のルールが決めます。** Werft はブランチの名前では止めません。ルールのないリポジトリでは、エージェントは既定ブランチへ直接 push し、タグを作り、ブランチを削除し、強制 push できます。守りたいブランチ（既定ブランチ、`release/*` など）とタグは GitHub の ruleset に入れてください。Werft は、ルールがオンになっているかを確認せず、代わりにオンにすることもありません。
+<Callout type="warn" title="ルールがなければ、エージェントは既定ブランチに直接 push し、強制 push できます">
+  Werft はブランチの名前では止めず、ルールがオンかどうかの確認も、代わりにオンにすることもしません。タグの作成とブランチの削除も GitHub のルールが決めます。
+</Callout>
 
-1. リポジトリの **Settings → Rules → Rulesets → New branch ruleset** で Target を `Include default branch` にする。守りたいほかのブランチもここに加える。
-2. **Restrict deletions**、**Block force pushes**、**Require a pull request before merging** をオンにする。誰にも直接変更させない場合は **Restrict updates** もオンにする。
-3. タグを守るには **New tag ruleset** で同じルールをオンにする。
-4. **Bypass list** に Werft の GitHub App を入れない。
+1. リポジトリの **Settings → Rules → Rulesets → New branch ruleset** で Target を `Include default branch` にします。守りたいほかのブランチもここに加えます。
+2. **Restrict deletions**、**Block force pushes**、**Require a pull request before merging** をオンにします。誰にも直接変更させない場合は **Restrict updates** もオンにします。
+3. タグを守るには **New tag ruleset** で同じルールをオンにします。
+4. **Bypass list** に Werft の GitHub App を入れません。
 
-デプロイを守るには、GitHub のブランチのルールと environment のルールをオンにしてください。push で自動的に始まる workflow は GitHub が動かすもので、Werft の **workflow の直接実行** スイッチとは関係ありません。一部のブランチへの push で CI を動かさない場合は、workflow の `on.push.branches-ignore` にその名前を書きます。
+デプロイを守るには、GitHub の environment のルールもオンにします。push で自動的に始まる workflow は、**ワークフローの直接実行**スイッチに関係なく GitHub が動かします。
 
-### トークン発行が失敗するとき
+## エージェントでリポジトリをオンにする [#agent-repositories]
 
-clone・push・PR でインストールトークンの発行に失敗すると、リポジトリ経路は `503` になりセッションの attention は `STARTUP_FAILED` になる。API ログの `GitHub request failed` 行で `status` を確認する。
+エージェント管理者が、エージェントの**GitHub**画面で使うリポジトリをオンにします。すぐに保存されます。push を止めるには、リポジトリのスイッチをオフにするか、GitHub のルールを使います。以前に push をブロックしたエージェントには、案内と**停止を解除**が表示されます。一度解除すると、この画面ではブロックし直せません。
 
-| `status` | 確認すること |
+<Callout title="オンにしたリポジトリは、エージェントが提案を書く前にも読みます">
+  社内チャンネルで先に提案するとき、非公開リポジトリのファイル、PR、CI の結果を読み取り専用で見ます。env ファイル、鍵、証明書に見えるパスは読みません。サーバーには読んだ場所だけが残り、エージェントの**会話ログ**で見られます。止めるには、リポジトリのスイッチをオフにします。
+</Callout>
+
+## メンバーの GitHub アカウント連携 [#member-accounts]
+
+メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーの GitHub アカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
+
+## スキルリポジトリ
+
+オーナーが `github.com` リポジトリのスキルを取り込みます。非公開リポジトリには作成用 App のインストールが必要です。承認してエージェントに付ける方法は[スキル](/agents/skills)にあります。
+
+1. **ワークスペース設定 > 基本 > スキル > リポジトリ**で**リポジトリを追加**を押し、`owner/name` とブランチかタグを入力します。空なら既定ブランチを読みます。
+2. 使うスキルのスイッチをオンにします。検査を経て承認を待ちます。
+
+1 日に 1 回ほど新しいバージョンを確認し、**今すぐ確認**を押すとすぐに確認します。リポジトリが App から外れると（`access_lost`）、承認済みのバージョンだけが使われ続けます。公開として追加したリポジトリに後から App がインストールされると（`access_changed`）、**App のインストールで読む**を押します。
+
+## GitHub の通知をすぐに受け取る [#follow-events]
+
+オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。
+
+1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**GitHub の通知を受け取るアドレス**に、GitHub から届く API の `https` アドレスを保存します。
+2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。
+3. App をインストールした組織やアカウントの所有者が、GitHub で権限の依頼を承認します。
+
+App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保存したアドレス>/v1/github/webhook`）と Secret を入れ、オーナーのログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` に同じ secret を登録します。Checks ではなく commit status だけを使う外部 CI の失敗は分かりません。
+
+### 通知が届いているか確認する [#webhook-deliveries]
+
+**GitHub の通知を受け取るアドレス** の下に、App ごとに通知が届いているかが表示されます。
+
+| 状態 | 意味 |
 | --- | --- |
-| `401` | App ID と秘密鍵が一致しているか |
-| `404` | 対象リポジトリがその App インストールに含まれているか |
-| `422` | リポジトリ名の形式 |
+| **受信なし** | 直近7日間に届いた通知がない。App の Webhook が有効で URL が正しいかを GitHub で確認する |
+| **正常** | 最後の通知を処理した |
+| **失敗** | 最後の通知を処理できなかったか、その後に署名が一致しないリクエストが届いた。表示された原因を直してから、GitHub の App 設定の Advanced で再送する |
 
-API コンテナと egress プロキシの両方から、`api.github.com:443` と `github.com:443` への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
+署名が一致しないリクエストが増え続けるなら、App の webhook secret が Werft に保存した値と同じかを確認します。Werft は通知の時刻、イベント名、リポジトリ、結果だけを 7 日間残し、本文、署名、送信元の IP は保存しません。
 
-### GitHub Enterprise Server
+## Dependabot アラート [#dependabot-alerts]
 
-コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、オーナーが **設定 > システム設定 > 設定の書き出し・取り込み** の **まだ設定が必要なもの** で RSA 秘密鍵の PEM ファイルを入力する。
+作成用 App に読み取り権限を加えると、Dependabot が見つけた脆弱性が[パッケージセキュリティ](/agents/web-reading#vulnerable-packages)の画面に一緒に表示されます。新しく作った App にはすでに入っています。Werft はアラートを閉じたり変更したりしません。
+
+1. 作成用 App の GitHub 設定で **Permissions & events → Repository permissions → Dependabot alerts** を `Read-only` に変えて保存します。
+2. App をインストールした組織やアカウントのオーナーが、GitHub で新しい権限を承認します。
+3. リポジトリの **Settings → Advanced Security** で Dependabot alerts がオンになっているかを確認します。
+
+## GitHub Enterprise Server
+
+コンソールの App は `github.com` だけを扱います。GitHub Enterprise Server のリポジトリは次のように追加します。
+
+1. 下のように書いた設定文書を[取り込みます](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)。
+2. オーナーが**ワークスペース設定 > 基本 > 一般 > 設定の書き出し・取り込み**の**追加設定が必要**で RSA 秘密鍵（PEM）を入力します。
+3. API と egress プロキシから `<ghes-host>:443` への経路を開きます。プライベートアドレスなら、API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` にも `<ghes-host>:443` を入れて再起動します。
 
 ```json
 {
@@ -94,99 +121,30 @@ API コンテナと egress プロキシの両方から、`api.github.com:443` �
 }
 ```
 
-API と egress プロキシから `<ghes-host>:443` への経路を開く。プロキシはリポジトリ行によってそのホストに資格情報を付ける。プライベートアドレスの GHES は、API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に `<ghes-host>:443` を置くと、API が次の起動時にそのリポジトリをプライベートとして残す。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
+`app_id`、`installation_id`、`api_base` を変えると、そのリポジトリを使っていたセッションは `CATALOG_MISMATCH` で止まります。レビュー承認と workflow の実行はここでは使えません。
 
-セッションの中では `github.com` と同じように `git push` できる。issue、PR、CI は `gh api --hostname <ghes-host>` で読む。レビュー承認と workflow の実行は GHES では使えない。
+## トークン発行が失敗するとき
 
-## エージェントでリポジトリをオンにする [#agent-repositories]
+clone、push、PR が `503` か `STARTUP_FAILED` で失敗したら、運用者が API ログの `GitHub request failed` 行で `status` を確認します。
 
-エージェント管理者がエージェントの **GitHub** 画面で許可するリポジトリをオンにする。この画面での変更はすぐに保存される。最初のリポジトリをオンにすると、付けたリポジトリへの push の既定ポリシー（`allow`）も一緒に保存される。push に人の承認はないため、禁止するにはリポジトリのスイッチをオフにするか、GitHub のリポジトリルールを使う。以前に push をブロックしたエージェントには、その旨が理由とともに表示される。記録から理由が分からないときは、確認できないと表示される。エージェント管理者とオーナーには **停止を解除** があり、ほかの人にはだれに依頼するかが表示される。一度解除すると、この画面ではブロックし直せない。
-
-リポジトリをオンにしたエージェントへの作業の任せ方は、[コードの作業を任せる・push](/integrations/github-work) にあります。
-
-## 提案前の準備が読むリポジトリ
-
-エージェントがチャンネルの投稿を自ら見て作業を提案する前に、エージェントの **GitHub** 画面で許可したリポジトリを読み取り専用トークンで読む。リポジトリ一覧、既定ブランチのフォルダとファイル、PR とその PR で変わったファイルの一覧と patch、CI の状態と CI job の log（特に選ばなければ失敗した job）を見て、提案する計画を書く。別に切り替えるスイッチはない。リポジトリを許可リストから外すか、エージェントの GitHub をオフにすると、次の読み取りから読まない。
-
-- エージェントが結び付いた社内チャンネルで自ら動くターンだけが読む。人が呼んだターン、DM、ルーティン、他の組織と共有中または招待中のチャンネル、Slack が共有の有無を答えなかったチャンネルでは読まない。社内チャンネルでは非公開リポジトリも読む。
-- ワークスペース設定の外のリポジトリは読まない。CI の状態と CI の log は、ワークスペースとエージェントの両方で **workflow ファイルの編集と CI 結果の閲覧** がオンのときだけ読む。
-- env ファイル、鍵、証明書に見えるパスは読まず（PR でそのパスの patch や、そのパスから名前を変えたファイルも読まない）、読んだファイル・patch・log の秘密値の形をした行は隠す。
-- サーバーに残るのは読んだ場所（リポジトリ、種類、パスや PR 番号、commit）だけで、読んだ内容は残らない。内容は会話 runtime にだけあり、その会話のトピックが 10 分静かになると消える。場所はターンを削除すると一緒に消える。
-- 読んだ場所は、エージェントの **会話ログ** 画面でターンを開くと **読んだリポジトリの場所** に表示される。ターンの文と同じく、DM は本人だけ、非公開チャンネルは今のメンバーだけが見る。API キーでは見られない。
-- 運用者はツールごとの読み取りと拒否の理由をメトリクス `werft_conversation_repository_reads_total`（ラベル `tool`、`outcome`）で見る（[メトリクス](/run-server/self-hosting/reference/metrics)）。
-
-## メンバーの GitHub アカウント連携 [#member-accounts]
-
-ワークスペースオーナーが **設定 > 連携・ツール > アプリ連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
-
-メンバーが自分のアカウントを連携する方法と commit に残るものは、[自分のアカウントと連携](/my-account#github)にあります。
-
-<a id="스킬-저장소" />
-## スキルリポジトリ
-
-ワークスペースオーナーは `github.com` リポジトリのスキルを取り込み、承認してからエージェントへ割り当てられる。公開リポジトリは作成用 App の有効なインストールがいずれかのアカウント・組織にあれば読め、非公開リポジトリはそのリポジトリへの App インストールが必要である。管理 API は Web ログインセッション専用で、API キーは `403`（`web_session_required`）になる。
-
-1. **リポジトリ追加**: **設定 > 連携・ツール > スキルライブラリ > リポジトリ** で **リポジトリを追加** を押し、`owner/name` または URL と任意の ref（省略時は現在の既定ブランチ）を入力する。ルートに `.claude-plugin/marketplace.json` があればその一覧、なければ `SKILL.md` を含むディレクトリを列挙する。スキル名は `<ソース名>:<SKILL.md の名前>` になる。
-2. **有効化と承認**: スキルのスイッチをオンにすると自動検査（許可ファイル・不可視 Unicode・秘密値・外部ホスト・ライセンス）を経て **承認待ち** に入る。オーナーが **確認して承認** で差分と警告を見て承認すると現在バージョンになる。
-3. **エージェントへ割り当て**: エージェントの **設定 > スキル** でスキルを追加し、スイッチでオン・オフを切り替える。API で `follow: true` を指定すると最新承認版を追う。開始済みセッションも次のターンから変わったバージョンを受け取る（[セッションのスキル一覧](/agents/skills#skills-in-a-session)）。
-4. **更新**: ブランチ・タグを追うリポジトリは 1 日 1 回ほど自動確認し、**今すぐ確認** で即時更新できる。GitHub レート制限に当たると `github_waiting` で待機して再試行する。
-5. **オフと削除**: スイッチをオフにするか **リポジトリを削除** すると新規セッションから外れ、実行中セッションも次のターンから外れる。
-
-非公開リポジトリが App インストールから外れると `access_lost` になり、既存承認版のみ使われ続ける。公開として追加したリポジトリを App インストールが覆うようになると `access_changed` になり、**App インストールで読む** で切り替える。
-
-| 追加時のエラー | 意味 |
+| `status` | 確認すること |
 | --- | --- |
-| 400 `no_installation` | 有効な作成用 App インストールがない |
-| 400 `repository_not_reachable` | リポジトリが存在しない、または非公開で App 権限がない |
-| 400 `repository_not_public` | App インストール外の private・internal リポジトリである |
-| 400 `ref_not_found` | 指定したブランチ・タグ・コミットが存在しない |
-| 400 `listing_refused` | ツリー切り詰めまたは `marketplace.json` の誤り（`details.issues` を確認） |
-| 409 `repository_already_registered` | すでに登録済みのリポジトリである |
-| 409 `source_name_taken` | 別リポジトリが同じソース名を使用中（`details.holders` を確認） |
-| 502 `GITHUB_UNAVAILABLE` | GitHub 呼び出し失敗または App 拒否 |
+| `401` | App ID と秘密鍵が一致しているか |
+| `404` | 対象リポジトリがその App インストールに含まれているか |
+| `422` | リポジトリ名の形式 |
 
-リファレンス: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository)、[`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch)、[`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion)、[`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment)、[`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository)、[`POST …/{id}/access`](/reference/http-api/workspace-settings/setSkillRepositoryAccess)
+API と egress プロキシから `api.github.com:443` と `github.com:443` に出られる必要があります。`github.com` はワークスペースの[許可アドレス](/agents/network-access)に入れません。
 
-<a id="git-스킬-webhook" />
-### Git スキルの webhook
+スキルリポジトリを追加できないときは、エラーコードを確認します。
 
-App インストールで読むスキルリポジトリの更新を数秒以内に検知するには webhook を設定する。
-
-1. オーナーが **設定 > 連携・ツール > アプリ連携 > GitHub** の **GitHub の通知を受け取るアドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
-2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行** で再送する。
-3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret をオーナーが登録する。この登録画面は準備中で、それまでは例外として、オーナーがログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` を呼ぶ。
-
-`POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、1 MiB 超 `413`）。署名が正しい通知は、いくら届いても拒否しない。Werft が知らない App のリクエストが集中すると `429` を返す。
-
-#### エージェントが開いた PR の知らせをすぐに受け取る [#follow-events]
-
-エージェントが開いた PR に[レビューが付くか CI が失敗すると、そのセッションが続けて直す](/autonomy/waiting-and-handoffs#opened-reviews)。この通知がなくても、Werft が約 1 分ごとに GitHub を読んで続ける。通知があれば数秒以内に続ける。
-
-コンソールの **GitHub App を作成** で新しく作った App には最初から入っている。以前に作った App には自動では追加されない。足りないものがあれば、**アプリ連携 > GitHub** の App の行に名前と **GitHub で追加** のリンクが表示される。App の所有者が GitHub で追加する。
-
-1. GitHub の **Settings → Developer settings → GitHub Apps** で App の **Edit** を押し、**Permissions & events** を開く。組織の App なら、組織の **Settings** から始める。
-2. **Repository permissions** で **Issues** と **Checks** を **Read and write** に変える。
-3. **Subscribe to events** で **Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite** を有効にする。**Push** は有効のままにする。
-4. **Save changes** を押す。
-5. App をインストールした組織のオーナー、またはアカウントの所有者が、GitHub から届いた権限の依頼を承認する。承認する前も、これまでできていたことはそのままできる。
-
-読むのは GitHub Actions のように Checks で結果を出す CI だけである。古い方式の commit status だけを使う外部 CI の失敗では動かない。
-
-#### 通知が届いているか確認する [#webhook-deliveries]
-
-**GitHub の通知を受け取るアドレス** の下に、App ごとに通知が届いているかが表示される。
-
-| 状態 | 意味 |
+| エラーコード | すること |
 | --- | --- |
-| **受信なし** | 直近7日間に届いた通知がない。App の Webhook が有効で URL が正しいかを GitHub で確認する |
-| **正常** | 最後の通知を処理した |
-| **失敗** | 最後の通知を処理できなかったか、その後に署名が一致しないリクエストが届いた。表示された原因を直してから、GitHub の App 設定の Advanced で再送する |
+| `no_installation`, `repository_not_public` | 作成用 App をインストールします。非公開リポジトリならそのリポジトリに入れます |
+| `repository_not_reachable`, `ref_not_found` | リポジトリ、ブランチ、タグの名前と App の読み取り権限を確認します |
+| `listing_refused` | `marketplace.json` を直します。詳細は `details.issues` にあります |
+| `repository_already_registered`, `source_name_taken` | すでにあるリポジトリか名前です。既存のものを使うか、名前を変えます |
 
-署名が一致しないリクエストは、直近24時間の回数と最後の時刻だけを表示する。回数が増え続ける場合は、App の webhook secret が Werft に保存した値と同じかを確認する。
+## 次に読む
 
-Werft は通知の時刻、イベント名、リポジトリ、結果だけを7日間残す。ワークスペースごとに直近1,000件まで残し、超えると成功した記録から消す。本文、署名、送信元の IP は残さない。1 MiB を超えるリクエストや署名ヘッダーのないリクエストは記録しない。
-
-## 次のステップ
-
-- [コードの作業を任せる・push](/integrations/github-work): 作業の任せ方、push が拒否される場合、push の記録とコマンドの結果
-- [Slack の接続と設定](/integrations/slack): Slack アプリのインストールとチャンネル接続
+- [コードの作業を任せる・push](/integrations/github-work): 作業を任せ、push が拒否されたときに直す
+- [スキル](/agents/skills): 取り込んだスキルを承認してエージェントに付ける

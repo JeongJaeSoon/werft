@@ -1,3 +1,19 @@
+export {
+  ACCOUNT_ROW,
+  ADMIN_MENU,
+  AGENT_MENU,
+  CONSOLE_GROUPS,
+  CONSOLE_NAMES,
+  CONSOLE_ROLES,
+  type ConsoleGroup,
+  type ConsoleName,
+  type ConsoleRow,
+  type ConsoleScreen,
+  type ConsoleSee,
+  UNDER_MENU,
+  WORK_MENU,
+  WORKSPACE_MENU,
+} from "@werft-ai/contracts/console-menu";
 export { type QueryScope, queryScopeOf } from "@werft-ai/core";
 export { useAttachments } from "./attachments.ts";
 export {

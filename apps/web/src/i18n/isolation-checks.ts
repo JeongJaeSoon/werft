@@ -1,7 +1,7 @@
 import { DOCKER_NOT_YET } from "@werft-ai/react/components";
 
 /**
- * Settings > System > Session rules, the isolation checks: `state` names a
+ * The isolation checks of the session rules: `state` names a
  * result, `gate` says why the Docker check did not pass, by its reason code,
  * and `place` names what a check reached.
  */

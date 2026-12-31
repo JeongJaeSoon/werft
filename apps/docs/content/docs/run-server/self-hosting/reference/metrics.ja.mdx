@@ -7,95 +7,39 @@ audience: "監視ルール作成者"
 outcome: "メトリクス名、label、集計基準を確認します"
 ---
 
+**値は、scrape のたびに DB から読む設置全体の合計です。** そのため Pod が再起動しても counter は 0 に戻りません。コレクターのつなぎ方とアラートルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics)にあります。
+
 <a id="계약" />
-## 契約
-
-設置環境全体の Prometheus メトリクスの名前、型、label、集計基準を定めます。コレクターの接続は[メトリクス収集](/run-server/self-hosting/collect-metrics)に従います。
-
+<a id="契約" />
 <a id="값을-만드는-방식" />
-## 値の生成方法
+<a id="値の生成方法" />
+## `metrics` ロールを動かすとき [#metrics-역할을-둘-때]
 
-- **scrape 時に DB から計算します。** `metrics` role（`bun run apps/control-host/src/main.ts metrics`）は状態を持ちません。要求ごとに DB を読み、メトリクスに変換します。そのため Pod が再起動しても counter は 0 に戻りません。
-- **target は一つです。** 値は環境全体の合計なので、replica が二つなら同じ値を二度返します。chart は replica を 1 に固定し、`Recreate` で置き換えます。
-- **読み取り専用の接続です。** DB 接続は `default_transaction_read_only=on` で開くため、誤って送った書き込みは DB が拒否します。ただしセッション設定であり DB 権限ではありません。`DATABASE_URL` のアカウントは他の role と同じで書き込み権限があり、接続内で設定を戻せば書き込めます。この設定は接続開始パラメーターの `options` で送るため、`options` を拒否する接続 pooler（`ignore_startup_parameters` に `options` がない PgBouncer など）を経由すると metrics role だけが接続できません。
-- **同時 scrape では一度だけ読み取ります。** 読み取り中に来た要求には同じ結果を返します。読み取りに失敗すると 503 を返し、以前の値は返しません（コレクターでは scrape 失敗、Prometheus の `up` = 0）。
-- **`/healthz`** はプロセスが応答するかだけを確認します。probe は DB を読みません。
-
-scrape ごとに DB を読んで集計します。scrape 間隔を短くするほど DB 負荷が増えます。収集時間が scrape 間隔の半分を超えたら、間隔を延ばすことを検討します。
+- **一つだけ動かします。** 二つあると同じ値を二度数えます。chart は replica を 1 に固定します。
+- **scrape 間隔は収集時間の二倍より長くします。** 間隔が短いほど DB の負荷が増えます。
+- **読めなければ 503 です。** 以前の値は返さないため、コレクターには scrape の失敗として見えます。
+- **DB アカウントには書き込み権限もあります。** 接続を読み取り専用（`default_transaction_read_only=on`）で開くだけです。他のロールと同じアカウントなので、`DATABASE_URL` を同じように保護します。
+- **接続 pooler は開始パラメーター `options` を受け付ける必要があります。** PgBouncer では `ignore_startup_parameters` に `options` を入れます。ないと、このロールだけが接続できません。
 
 <a id="지표" />
 ## メトリクス
 
-接頭辞は `werft_` です。コードでは一箇所で定めます。
+### セッションとターン [#세션과-턴]
 
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
-| `werft_sessions` | gauge | `state`、`status`、`admission` | セッション数。`state` は下の状態表で決まります。`status` は API が示す状態（`needs_input` を含む）、`admission` は `sessions.admission_state` です |
-| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション（`admission` が `stopping`・`stopped`・`closing`・`closed` ではないもの）の数を、エージェントの slug と保持しているもの別に数えます。セッションは次の順で最初に当てはまる値ひとつにだけ入ります。`seat`（launch が worker の枠を保持）、`paused`（`admission` が `pausing`・`paused`）、`checkpoint`（タスクの時間ルールが休止させたもの。保存点が作業を覆えば volume を回収できます）、`volume`（それ以外: worker なしで作業領域の volume を保持）。四つの値の合計が開いているセッション数です。開いているセッションがあるエージェントだけが出ます。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読み戻せないセッションです。チームのラベルはありません。scrape のたびに開いているセッションをすべて一度読みます |
-| `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後の launch が選んだ worker イメージ別に数えます。launch したことのないセッションは数えません。series がないイメージは、そのイメージで最後に launch したセッションがもう残っていないことを示します |
+| `werft_sessions` | gauge | `state`、`status`、`admission` | セッション数。`state` は下の状態表に従う。`status` は API が示す状態、`admission` は `sessions.admission_state` |
+| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション数。`holding` はセッションが持つもの: `seat`（worker の枠）、`paused`（一時停止）、`checkpoint`（タスクの時間ルールが休止）、`volume`（worker なしで作業領域だけ）。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読めないセッション |
+| `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後に使った worker イメージ別に。起動したことのないセッションは数えない |
 | `werft_turns_total` | counter | `status` | `completed`・`failed`・`interrupted`・`cancelled` で終了した turn 数 |
-| `werft_turns_failed_total` | counter | `code` | `failed` で終了した turn 数をエラーコード別に数えます。合計は `werft_turns_total{status="failed"}` と同じです。コードはログの `error.code`、API のターンの `error_code` と同じです。モデル側の失敗は `PROVIDER_BUSY`（混雑）、`PROVIDER_FAILED`（モデルのエラー）、`PROVIDER_INTERRUPTED`（回答が途中で切れた）、`PROVIDER_REFUSED`（key・権限・支払いなどで拒否された）、`PROVIDER_UNREACHED`（接続できなかった）です。`code="none"` はコードのない失敗です。`v0.7.0` より前のリリースが終えた turn はすべてここに数えます |
+| `werft_turns_failed_total` | counter | `code` | 失敗したターン数を API の `error_code` 別に。モデル側の失敗は `PROVIDER_BUSY`（混雑）、`PROVIDER_FAILED`（モデルのエラー）、`PROVIDER_INTERRUPTED`（回答が途中で切れた）、`PROVIDER_REFUSED`（key・権限・支払いで拒否）、`PROVIDER_UNREACHED`（接続できない）。`code="none"` はコードのない失敗 |
 | `werft_turn_duration_seconds` | histogram | `status`、`le` | 上記 turn のうち開始したものの開始から終了までの時間。bucket は 1、5、15、30、60、120、300、600、1800、3600 秒 |
-| `werft_turns_outcome_unknown` | gauge | なし | execution が消失し、結果が不明な turn 数。運用者の復旧判断を待ちます |
-| `werft_tool_calls_total` | counter | `tool` | エンジンが呼び出したツールの呼び出し数 |
-| `werft_tool_calls` | gauge | `tool`、`outcome` | 現在の結果別ツール呼び出し数。`ok`、`failed`、`denied`、`unknown`（結果がまだない） |
-| `werft_provider_tokens_total` | counter | `model`、`priced_by`、`kind` | provider 呼び出しで測定したトークン数。`kind` は `input`・`output`・`cache_read`・`cache_creation` |
-| `werft_provider_cost_usd_total` | counter | `model`、`priced_by` | provider の推定費用（USD）。Kubernetes インフラ費用ではありません |
-| `werft_provider_throttled` | gauge | `connection`、`model` | provider が最後に混んでいると答えた 429・529・503 の待ち時間がまだ過ぎていなければ 1、過ぎていれば 0。`model="other"` ではその状態のまとめたモデルの数。1 の間、その接続とモデルの呼び出しは列に並んで順番を待ちます。上限が平均の需要に近いか下回ると列が解消せず、バックグラウンドの作業が遅れるか失敗します。モデル提供元のレート上限のティアを上げてください |
-| `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに混んでいると答えた 429・529・503 の数 |
-| `werft_provider_line_waiting` | gauge | `connection`、`model`、`grade` | その接続とモデルの列に並び、まだ送り出されておらず、呼び出し側がまだ問い合わせているモデル呼び出しの数を等級別に。`grade` は `first`（人が待つ作業）と `second`（それ以外：バックグラウンドの作業、聞こえた投稿の判断、要約）です。`werft_provider_throttles_total` にある接続とモデルごとに二つの等級が常に出て、列が空なら 0 です |
-| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`、`model`、`grade` | 上の呼び出しのうち最も長く待った呼び出しが、最初に問い合わせてから待った秒数。送り直した呼び出しも最初の問い合わせから測ります。空なら 0 |
-| `werft_provider_line_agent_waiting` | gauge | `connection`、`model`、`grade`、`agent` | `werft_provider_line_waiting` をエージェント別に。列に呼び出しが並んでいるエージェントだけが出て、待ちが終わるとその series は消えます。`agent="_none"` はエージェントのないセッションの呼び出し、`agent="_unknown"` はエージェントを読み戻さない呼び出し（会話の判断・要約の呼び出し）です |
-| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`、`model`、`grade`、`agent` | `werft_provider_line_oldest_wait_seconds` をエージェント別に。出る series はすぐ上のメトリクスと同じです |
-| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`、`model`、`agent` | 列が立っている間にその接続とモデルの列が直近 1 分に送り出した `second` 等級の呼び出しのうち、エージェント自身の作業（予約、聞こえた投稿、判断、要約、エージェントキーで始めた作業など）の数をエージェント別に。人が頼んだ作業を引き継いで回る呼び出しと、エージェントのないセッションの呼び出しは数えません。provider に断られて列がもう一度送り出した呼び出しはもう一度数えます。直近 1 分に送り出した呼び出しのあるエージェントだけが出ます。`agent="_unknown"` はもう読み戻せないエージェントです |
-| `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
-| `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
-| `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した）、`failed`（いずれかの段階が失敗し、pass が 0 以外のコードで終わった。`more` より優先） |
-| `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
-| `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
-| `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |
-| `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
-| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
-| `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
-| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用。印が一致して復元しなかった起動を含む）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
-| `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（スロット確保から worker の claim まで、DB の時計。ウォームシートはセッションが受け取ったときから）、`workspace`（作業フォルダの準備から復元と追加リポジトリまで）、`engine`（そこからエンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
-| `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
-| `werft_sessions_unsaved` | gauge | `reason` | 実行枠を持つセッションのうち、前回の保存が失敗したものの数。`background_writer` はバックグラウンド作業が終われば解消します。それ以外の値が 0 より大きいままなら、そのセッションの worker が止まるときに失われる作業があります（[保存できない worker](/run-server/self-hosting/capacity)） |
-| `werft_warm_seats` | gauge | `state` | 先に起動し、まだセッションを受け取っていない[ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)の数。`starting`（Pod が起動中、または入れる node を待っている）、`ready`（worker がセッションを求めている）、`failed`（起動できなかった、または終了した。10 分後に起動し直します）。三つの値が常に出ます |
-| `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っているターン（人のものかルーチンのもの）にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
-| `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
-| `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じターンのために次の worker に求めます |
-| `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
-| `werft_unasked_answers_resumed` | gauge | `result` | エージェントが自分から答えると決めたのに答えを始められなかった、または Slack が送信を確認できなかった投稿の数を結果別に。元の投稿から 10 分以内に限って続けます。`judged_again`(投稿とスレッドを読み直して判断した)、`too_late`(10 分を過ぎた)、`source_deleted`(元の投稿が削除された)、`text_gone`(エージェントがそのチャンネルをもう聞いていないなどで本文が残っていない)、`sent_again`(Slack のスレッドに答えがないことを確認して送り直した)、`unconfirmed`(確認できず送り直さなかった)、`stopped`(緊急停止または会話を非表示にしたため取りやめた)。七つの値は常に出ます。エージェントの記録が削除されると減ることがあります |
-| `werft_slack_uninstall_purges_overdue` | gauge | なし | 削除した Slack インストールから来た内容を消す予約のうち、14 営業日を過ぎても終わっていない数。0 より大きければ 14 営業日で消す約束を守れない恐れがあるので、アラートを設定します。reconciler のログの `Removed Slack install purge is overdue` を見て、`session-purge` ジョブが動いているか、そのインストールのセッションが空になっているかを確認します |
-| `werft_slack_outbox_row_errors` | gauge | なし | Werft 内部のエラーが 1 時間続いて送れずにあきらめ、いまも記録に残っている Slack 投稿の数。Slack が拒否した投稿は数えません。セッションや会話を削除すると減ります。増えるときは slack ロールのログの `Slack send threw` でエラーの種類を確認します。投稿の内容はログに残りません |
-| `werft_slack_outbox_oldest_wait_seconds` | gauge | なし | Slack に送る投稿のうち、最も長く待っているものの待ち時間（秒）。待っている投稿がなければ 0。チャンネルの承認や先に送る投稿を待っていて、まだ送れないものは数えません。増え続けるときは slack ロールが動いているかと、ログの `Slack send not delivered` を確認します |
-| `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
-| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
-| `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
-| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否。`auto` モードの分類器が人に確認せず止めた呼び出しを含む）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
-| `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（ルーティンの回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
-| `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
-| `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
-| `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなったため（チャンネルをオフ、聞き取りを狭める、緊急停止、チャンネルからの退出・削除・アーカイブ、API で呼ばれたら答える設定を `off` にした、エージェントの削除、Slack アプリの削除）、判断を待っていた聞き取った投稿を判断なしで削除した数。全チャンネルの合計。チャンネルごとの数はコンソールの Slack 画面の判断表に出ます |
-| `werft_conversation_malformed_answers_total` | counter | なし | エージェントが答えるかを判断するため、またはチャンネルを要約するためにモデルを呼んだものの、答えが決めた形ではなく読めなかった数。聞き直して読めたものも数えます。全チャンネルの合計で、人の投稿とモデルの答えは残しません。増え続けるなら、エージェントの判断モデルが JSON で答えるか確認してください |
-| `werft_conversation_repository_reads_total` | counter | `tool`、`outcome` | エージェントが自ら動く会話ターンが提案の前にリポジトリを読んだ数を、読み取りツールごとに。`outcome` は読んだなら `read`、そうでなければ拒否の理由（`private_repository`、`repository_not_allowed`、`blocked_path`、`unavailable` など）。全エージェントの合計（[提案前の準備が読むリポジトリ](/integrations/github)） |
-| `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
-| `werft_input_storage_limit_bytes` | gauge | なし | 保存容量の上限（`STORAGE_LIMIT_BYTES`）。環境の設定を読めない間はない |
-| `werft_input_storage_limit_reached` | gauge | `threshold` | 使った bytes が上限の `threshold` 分（`0.8`、`1`）以上なら 1、それ以外は 0。上限を読めない間はない。`threshold="1"` が 1 なら、上限を守る新しい入力（セッション API・Slack）は `413 STORAGE_LIMIT_EXCEEDED` で拒否される。プラットフォームが自分で書く turn は数えるだけ |
-| `werft_package_advisory_list_age_seconds` | gauge | なし | 使用中の悪意のあるパッケージの一覧が作られてからの秒数。api が 6 時間ごとに新しい一覧を取得する。一覧がなければこのメトリクスもない。何日も増え続けるなら、api ログの `Newer package advisory list not taken; the one held stays` で理由を見る。その間もインストールはでき、前の一覧で防ぐ |
-
-保存容量の上限に達する前に知るには、`werft_input_storage_limit_reached{threshold="0.8"} == 1` にアラートを設定します。api は 1 日 1 回（03:30 UTC）カウンターと `turns` に残る message の実際の bytes を照合します。違えばカウンターを実際の bytes に合わせ、警告ログ `The storage counter differed from the turns and was corrected` に、合わせる前の `counter_bytes`・`actual_bytes`・`difference_bytes` と合わせた後の `corrected_bytes` を残します。同じなら info ログを残します。合わせている間も message の受け付けと削除は続き、それぞれ一度だけ数えます。replica が複数あっても、二つが同時に `turns` を読むことはありません。`turns` を最後まで読む文は 15 秒を過ぎると止まり、点検は警告ログを残します。
-
-`tool_calls` が counter ではなく gauge なのは、ツールの結果が後で変わることがあるためです。結果イベントが遅れて届くと `unknown` が `ok` や `failed` になり、より早い結果が後から届くと既存結果を置き換えます。counter の値が減るとコレクターは reset と解釈し、増分が跳ねます。呼び出し数の増分は `tool_calls_total`、結果別の比率は `tool_calls` で確認します。
-
-`outcome_unknown` の turn を `turns_total` に含めない理由も同じです。運用者が復旧すると `completed` または `cancelled` に変わり、終了時刻もその時点に変わります。変更された turn はその時点で `turns_total` と histogram に入ります。
+| `werft_turns_outcome_unknown` | gauge | なし | 実行が消えて結果が分からないターン数。運用者の復旧判断を待ち、決めた後に `werft_turns_total` に入る |
 
 <a id="세션-상태표" />
 ### セッション状態表
 
-上から最初に一致する行が `state` です。各セッションは必ず一行だけに入るため、`state` 別の合計は全セッション数に等しくなります。
+上から最初に一致する行が `state` です。
 
 | `state` | 条件 | 利用者に見える状態 |
 |---|---|---|
@@ -106,73 +50,141 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `awaiting_answer` | API status が `needs_input` で、人が回答できる要求は question だけです | — |
 | `running`・`queued`・`idle`・`failed` | API status のまま | 実行中は `running` |
 
-`needs_input` は DB に保存しません。実行中または turn を park したセッションに、人が回答できる要求があれば、読み取り時に `needs_input` になります。メトリクスも同じ規則を使います。`ended` は閉じたセッションを削除しないため増え続けます。現在の負荷は `ended` を除いた合計で見ます。
+`ended` は増え続けます。今の負荷は `ended` を除いた合計で見ます。
 
 <a id="도구-결과와-거절" />
 ### ツールの結果と拒否
 
-- `ok`・`failed`・`unknown` は `tool_calls.outcome`（ツール結果ブロックの `is_error`）です。
-- `denied` は人が permission 要求に `deny` と回答した呼び出しです。`pending_requests`（`kind = 'permission'`、`answer.decision = 'deny'`）と `tool_calls` を `(session_id, tool_use_id)` で結びます。tool_use id は provider が与える一意の値なので、park した要求に次の attempt が回答した場合も同じ呼び出しとして結びます。同じ tool_use に一つでも `deny` 回答があれば、その後再許可されて実行されても `denied` に数えます。
-- エージェントのツールポリシーによる `deny`、期限切れやキャンセルされた要求、`tool_use_id` を送らない以前の worker による拒否は、`denied` ではなく結果ブロックどおり（`failed` など）に数えます。
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_tool_calls_total` | counter | `tool` | エンジンが呼び出したツールの呼び出し数 |
+| `werft_tool_calls` | gauge | `tool`、`outcome` | 現在の結果別ツール呼び出し数。`ok`、`failed`、`denied`、`unknown`（結果がまだない） |
+
+- 増えた呼び出し数は `werft_tool_calls_total`、結果別の割合は `werft_tool_calls` で見ます。結果は後で変わることがあるため counter ではありません。
+- `denied` は人が拒否した呼び出しだけです。エージェントのツールポリシーによる拒否と、期限切れや取り消しになったリクエストは、`failed` などの結果のとおりに数えます。
 
 <a id="비용과-토큰" />
 ### 費用とトークン
 
-- 費用は `provider_usage.cost_usd` の合計です。呼び出しの記録時にプラットフォーム価格表が計算した値です。メトリクスは単価を再計算せず、別の単価設定も持ちません。
-- `priced_by` はその呼び出しの価格根拠です。`table`（価格表にあるモデル）、`litellm`（v0.6.15 までのリリースが、価格表にないモデルをリリースに含まれる LiteLLM snapshot の単価で計算した呼び出し。v0.6.16 からは記録されません）、`unknown`（どこにもないモデル、または表にあるモデルが自分の項目の範囲を外れた呼び出しのため金額なし。費用は 0 のままでトークンだけを数えます。この値ができる前のリリースはこのような呼び出しを最高単価で計算し、`fallback` と記しました）、`unmetered`（接続が `billing: none` のため費用 0）があります。セルフホストモデルなど費用 0 の呼び出しの使用量は、`priced_by="unmetered"` のトークン数で確認します。
-- **期間の基準は呼び出しの記録時刻（`provider_usage.recorded_at`）です。** 期間費用は `increase(werft_provider_cost_usd_total[1h])` のように counter の増分で見ます。
-- `GET /v1/usage/summary` とは三点異なります。期間内に作成して期間内に課金したセッションだけなら、両者は一致します。
-  - summary は期間内に**作成した**セッション（`sessions.created_at`）を選び、そのセッションの費用全体を足します。期間前に作成したセッションが期間内に使った費用はメトリクスにだけ入ります。
-  - summary は `sessions.cost_usd` を足します。この値はセッション費用欄の上限（99,999,999.999999 USD）で止まりますが、呼び出し別費用は止まりません。
-  - summary には呼び出し単位の記録ができる前（migration 0169 より前）のセッション費用（`session_pre_metering_cost`）が含まれますが、メトリクスには含まれません。
-- トークンは `provider_usage` の呼び出し別の値を足します。`cache_creation` は 1 時間 cache の書き込みを含む、全 cache 書き込みです。
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_provider_tokens_total` | counter | `model`、`priced_by`、`kind` | provider 呼び出しで測定したトークン数。`kind` は `input`・`output`・`cache_read`・`cache_creation` |
+| `werft_provider_cost_usd_total` | counter | `model`、`priced_by` | provider の推定費用（USD）。Kubernetes インフラ費用ではありません |
+
+| `priced_by` | 意味 |
+| --- | --- |
+| `table` | 内蔵の単価表の単価で計算した |
+| `admin` | 運用者が書いた単価で計算した |
+| `unmetered` | 接続が `billing: none` なので費用は 0。使用量はトークン数で見る |
+| `unknown` | 単価が分からず費用は 0。トークンだけを数える |
+| `litellm`、`fallback` | 以前のリリースが書いた値。今は書かれない |
+
+- 期間の費用は `increase(werft_provider_cost_usd_total[1h])` のように増加量で見ます。基準は呼び出しを記録した時刻です。
+- `GET /v1/usage/summary` と違うことがあります。summary は期間内に作ったセッションの費用全体を足します。期間前に作ったセッションが期間内に使った費用は、メトリクスにだけあります。
+- `cache_creation` は 1 時間 cache の書き込みを含みます。
 
 <a id="provider-429" />
 ### provider の 429
 
-- egress-proxy が provider の status と `retry-after`、503 の本文が示すエラー種別、一つの呼び出しで混んでいるという応答が何回続いたかを control-host に渡し、control-host が呼び出しの接続とモデルごとに一行で残します。セッションの呼び出しと会話の呼び出しをどちらも数えます。
-- 混んでいるという応答だけを数えます。429 と 529、そして `retry-after` を返すか本文のエラー種別が `overloaded_error`・`rate_limit_error` の 503 です。それ以外の 503 と 5xx は失敗なので数えません。
-- 待ち時間は、`retry-after` が秒単位の整数ならその長さで、続けて二度目からは少なくとも 10 秒です。`retry-after` がないか日付形式なら、続けて最初は 10 秒、その後は倍ずつ延びて 5 分までです。
-- egress-proxy は呼び出しを留めているあいだに待ちが終わる混んでいるという応答をワーカーに渡しません。`retry-after` の秒数のあと、なければ 1 秒後に列へもう一度尋ね、同じリクエストを送り直します。
-- 列が立っている間、`second` 等級の呼び出しは、その呼び出しの持ち主の `second` 呼び出しを直近 1 分にその列が送り出した 1 件ごとに、最初に尋ねた時より 10 秒遅く来たものとみなし、その順に出ます。持ち主はエージェント自身の作業ならそのエージェント、人が頼んだ作業を引き継いで回る呼び出しならその人です。多く送ったエージェントのバックグラウンドの呼び出しは後ろに並ぶだけで、止められたり断られたりせず、後ろに並ぶ幅が決まっているのでいずれ出ます。`first` 等級は常に先で、最初に尋ねた順に出ます。エージェント別の数は `werft_provider_line_agent_sent_last_minute` で見ます。
-- 待つ時刻は DB の時計で測ります。より早く終わる 429 が後から来ても、すでに残っているより遅い時刻は縮めません。
-- 残すことに失敗しても、呼び出しとその応答は変わりません。control-host のログに `Provider 429 not kept`（warn）が残ります。
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_provider_throttled` | gauge | `connection`、`model` | モデル提供元が混んでいると答えて待っている間は 1、そうでなければ 0。`model="other"` ではそうしたモデルの数。1 が続くとバックグラウンドの作業が遅れるか失敗するため、提供元のレート上限のティアを上げる |
+| `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに混んでいると答えた 429・529・503 の数 |
+| `werft_provider_line_waiting` | gauge | `connection`、`model`、`grade` | 順番を待つモデル呼び出しの数。`grade` は `first`（人が待つ作業）と `second`（バックグラウンドの作業、聞こえた投稿の判断、要約） |
+| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`、`model`、`grade` | 上の呼び出しのうち最も長く待つものが待った秒数。空なら 0 |
+| `werft_provider_line_agent_waiting` | gauge | `connection`、`model`、`grade`、`agent` | 待っている呼び出しの数をエージェント別に。待っている呼び出しのあるエージェントだけが出る。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` は会話の判断・要約の呼び出し |
+| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`、`model`、`grade`、`agent` | 最も長く待った秒数をエージェント別に |
+| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`、`model`、`agent` | 列ができている間、直近 1 分に送り出したエージェント自身の `second` の呼び出し数をエージェント別に。人が頼んだ作業を続ける呼び出しは数えない |
+
+- 混んでいるという答えは、429、529、そして `retry-after` があるかエラーの種類が `overloaded_error`・`rate_limit_error` の 503 です。それ以外の 503 と 5xx は失敗で、ここには数えません。
+- `first` の呼び出しが常に先に出ます。`second` を多く送ったエージェントは順番が後ろに下がりますが、止められたり拒否されたりはしません。
 
 <a id="대기열" />
-### キュー
+<a id="キュー" />
+### キューと worker [#대기열과-worker]
 
-- **launch キュー**：scheduler が次の pass に worker を起動できるセッションです。scheduler と同じ SQL 条件で数えます。launch 可能な admission、execution 回収・takeover なし、費用・トークン上限以内、restore 再試行時刻を経過、slot を取得した launch なし、が条件です。上限は scheduler と同じ `config.limits` から読みます。待ち時間は `unassigned_sessions.signaled_at` から測ります。
-- **入力キュー**：`queue_messages` のうち、どの worker も取得しておらず、可視時刻を過ぎた入力です。compose の `werft.queue.oldest_age_seconds` と同じ意味です。
-- **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。枠を返してから 15 分の間は、列に並ぶほかのセッションが短い作業でも長い作業でも先に枠を受け取り、このセッションはほかのセッションがすべて受け取って残った空き枠を受け取ります。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
-- **scheduler pass**：pass ロックを取って回った pass だけが、終わるときに DB の一行に足します。ロックを取れずに飛ばした pass、DB が止まっている間の pass、180 秒で打ち切られた pass は書かれません。そのときは `time() - werft_scheduler_last_pass_end_timestamp_seconds` が伸びます。10 秒を超えた pass の数は `_count` から `_bucket{le="10"}` を引いた値で、その pass は scheduler のログに `Scheduling pass ran long`（warn）を一行残します。すべての pass の `Scheduling pass completed` に `duration_ms` と `phase_ms` があります。まだどの pass も書いていなければ（古い scheduler を含む）、これらのメトリクスは 0 ではなく series がありません。
-- **worker の起動**：worker はエンジンが最初に応答したあと、起動を一度だけ api に伝え、api が起動の種類ごとに DB の一行に足します。起動に失敗した worker（作業フォルダを拒否した場合など）は数えません。報告された起動がない種類には series がありません（古い worker や古い api を含む）。`workspace` と `engine` は worker が測った時間で、`launch` は DB が記録した二つの時刻の差です。そのため launch の行が残っていない起動や、時刻が逆になっている起動は `launch` からだけ外れます。`phase="launch"` の `_count` が `werft_worker_startups_total` より小さくなることがあります。復元が遅いかどうかは `start_kind="restore"`、`phase="workspace"` の分位数で見ます。
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
+| `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
+| `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間切れで列を残した）、`failed`（いずれかの段階が失敗した） |
+| `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
+| `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
+| `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |
+| `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ）、`make_room`（空き worker を止めて枠を空ける）、`fill`（起動）、`workspaces`（volume の回収） |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
+| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数。`start_kind` は作業フォルダの得方: `restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（残ったフォルダをそのまま使用）、`recreate`（壊れたフォルダを取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
+| `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（枠を得て worker がセッションを受け持つまで）、`workspace`（作業フォルダの準備）、`engine`（エンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
+| `werft_sessions_waiting_for_capacity` | gauge | なし | worker を入れる node がなく（`Unschedulable`）、開始を待つセッション数。Docker では、worker ネットワークが `EXECUTION_NETWORK_LIMIT` に達して待つセッションも数える |
+| `werft_sessions_unsaved` | gauge | `reason` | 実行枠を持つセッションのうち、前回の保存が失敗したものの数。`background_writer` はバックグラウンド作業が終われば解消します。それ以外の値が 0 より大きいままなら、そのセッションの worker が止まるときに失われる作業があります（[保存できない worker](/run-server/self-hosting/capacity)） |
+| `werft_warm_seats` | gauge | `state` | 先に起動し、まだセッションを受け取っていない[ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)の数。`starting`（Pod が起動中、または入れる node を待っている）、`ready`（worker がセッションを求めている）、`failed`（起動できなかった、または終了した。10 分後に起動し直します）。三つの値が常に出ます |
+| `werft_seat_handover_requested_total` | counter | なし | 枠がすべて埋まったとき、待っているターンに枠を渡すためバックグラウンド作業を止めるよう伝えた待機中の worker の数。枠を保持した worker はログに `worker.handover.kept` を残す |
+| `werft_seat_handover_duration_seconds` | histogram | `le` | 要求から枠が戻るまでの時間。bucket 5、15、30、60、120、300 秒 |
+| `werft_seat_handover_late_total` | counter | なし | 伝えてから 120 秒を過ぎて枠が戻った数 |
+| `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
+
+- **pass が止まったかどうか**は `time() - werft_scheduler_last_pass_end_timestamp_seconds` で見ます。打ち切られた pass や飛ばした pass は他のメトリクスに残りません。
+- **復元が遅いかどうか**は `start_kind="restore"`、`phase="workspace"` の分位数で見ます。失敗した起動は数えません。
+- **node を待つセッション**は、`werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。15 分を過ぎると枠を返して列の後ろに並び直すため、値が一時的に減ることがあります。待つ理由は scheduler ログの `fields.unschedulable_reason` にあります。
+- まだ一度も書かれていない pass と起動のメトリクスは、0 ではなく series がありません。
+
+### Slack と会話 [#slack과-대화]
+
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_held_replies_unanswered` | gauge | なし | 答えると決めたのに 10 分たっても答えていない Slack の返信の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見る |
+| `werft_unasked_answers_resumed` | gauge | `result` | エージェントが自分から答えると決めたのに終えられなかった投稿がどうなったか。`judged_again`（判断し直した）、`too_late`（10 分を過ぎた）、`source_deleted`（元の投稿が削除された）、`text_gone`（本文が残っていない）、`sent_again`（送り直した）、`unconfirmed`（確認できず送らなかった）、`stopped`（緊急停止か非表示で取りやめた） |
+| `werft_slack_uninstall_purges_overdue` | gauge | なし | 削除した Slack インストールの内容の削除が、14 営業日を過ぎても終わっていない数。**0 より大きければ 14 営業日で消す約束を守れない恐れがあるので、アラートを設定する。** reconciler のログの `Removed Slack install purge is overdue` を見て、`session-purge` ジョブが動いているか確認する |
+| `werft_slack_outbox_row_errors` | gauge | なし | Werft 内部のエラーで送れずにあきらめた Slack 投稿の数。Slack が拒否した投稿は数えない。増えるときは slack ロールのログの `Slack send threw` を見る |
+| `werft_slack_outbox_oldest_wait_seconds` | gauge | なし | Slack に送る投稿のうち最も長く待った秒数。承認や先の投稿を待つものは数えない。増え続けるときは slack ロールが動いているかと、ログの `Slack send not delivered` を見る |
+| `werft_conversation_turns_waiting` | gauge | `class` | 応答サーバーがまだ受け取っていない会話ターンの数。`class` は `called`（人が呼んだ投稿）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（ルーティンの回） |
+| `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | 上のターンのうち最も長く待った秒数。空なら 0 |
+| `werft_conversation_turns_running` | gauge | `class` | 応答サーバーがいま動かしている会話ターンの数 |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなり、判断せずに削除したチャンネル投稿の数。チャンネルごとの数はコンソールの Slack 画面にある |
+| `werft_conversation_malformed_answers_total` | counter | なし | 答えるかの判断やチャンネルの要約で、モデルの答えが決めた形ではなく読めなかった数。増えるなら、エージェントの判断モデルが JSON で答えるか確認する |
+| `werft_conversation_repository_reads_total` | counter | `tool`、`outcome` | エージェントが提案の前にリポジトリを読んだ数。`outcome` は読めたら `read`、そうでなければ拒否の理由（[提案前の準備が読むリポジトリ](/integrations/github)） |
 
 <a id="막힌-연결과-거절" />
 ### ブロックされた接続と拒否
 
-- これらのメトリクスは counter ではなく、直近 10 分の窓の gauge です。窓はコードで固定されています。
-- ブロック先の一行は接続一回ではありません。同じ turn で同じ host・port が再びブロックされても一度だけ記録し、実行の試行一つにつき 50 行で止まります。
-- セッション id はラベルではありません。アラートが出たら、セッションはブロック先の記録と監査記録から探します。セッションごとのブロック先、ワークスペース・エージェントごとの集計（[ネットワークアクセス](/agents/network-access)の API とコンソールのタブ）、`tool_call_audits` の `decision = 'deny'` の行、そして proxy のブロック報告を記録した api ログ `Egress denial reported` です。このログに `session_id` があるのは記録された報告だけです。
-- 自動で切断したり隔離したりする動作はありません。止めるかどうかは人が決めます。
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に遮断されたリクエストの数。同じターンで同じ宛先がまた遮断されても一度だけ数える |
+| `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションで最も多い数 |
+| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook か `auto` モードが止めた）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し） |
 
-chart はアラートルールを含みません。Prometheus ルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시)にあります。
+- **値が増えても、Werft が自動で切断や隔離をすることはありません。** 切るかどうかは人が決めます。
+- **どのセッションかはメトリクスにありません。** [ネットワークアクセス](/agents/network-access)の遮断先の記録、監査記録、api ログの `Egress denial reported` で探します。
 
-**api プロセスが数えるメトリクス。** 次のメトリクスは `metrics` ロールではなく api プロセスがメモリ上で数えます。DB が遅いか止まっている間に Slack へ返した 503・500 も数えるためです。`api.metrics.enabled` を有効にすると、api Pod ごとに `METRICS_PORT`（chart の既定は 9464）で `/metrics` と `/healthz` を開きます。公開ポート 3000 と `/internal` の 3200 には `/metrics` がありません。Pod ごとに別々に数え、Pod が再起動すると 0 から数え直します。そのため Service `<fullname>-api-metrics` の後ろの Pod をすべて scrape し、`sum(rate(...))` で合計します。
+### 保存容量とパッケージの一覧 [#저장-용량과-패키지-목록]
 
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
-| `werft_slack_event_responses_total` | counter | `code` | Slack Events API のリクエスト URL（`/v1/slack/events/{agent_id}`）に返した応答の数を HTTP status 別に数えます。記録前の 2.5 秒の上限に達したときの 503 と、リクエスト時間の上限による 503 も数えます |
-| `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
-| `werft_model_call_records_dropped_total` | counter | なし | モデル呼び出しがどう終わったかの記録のうち、egress proxy が破棄した数。proxy は api が受け取れない間、記録を 10,000 件までメモリに置き、超えると新しい記録を破棄します。破棄した数は次の記録と一緒に届きます。呼び出しと費用は変わりません |
-| `werft_model_call_days_unlike_total` | counter | なし | モデル呼び出しの30日分の読み取りのうち、日ごとに集計しておいた値が呼び出しと合わなかった数。その場合は呼び出しを直接数えて答えるので、画面の値は正しいままです。一日を集計した直後に遅れて書かれた呼び出しがあると何回か増え、reconciler がその日を集計し直すと止まります。増え続ける場合は、集計しておいた値を信頼できません |
-| `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエスト用プールで DB 接続を受け取るために並んだ時間。空いている接続をすぐに受け取れば 0 で、待つのをやめたものも数えます。worker の heartbeat 用プールは数えません。この時間が延びたら、リクエストは DB ではなく接続を待っています。プールの大きさは[データベース接続](/run-server/self-hosting/reference/database#api-풀의-크기)にあります |
-| `werft_malicious_packages_blocked_total` | counter | なし | セッションが取得しようとして拒否された、[悪意があると知られているパッケージ](/agents/web-reading#malicious-packages)のバージョンの数。セッションの実行試行一つにつき、同じバージョンは一度だけ数えます。どのパッケージかは失敗した `fetch_package` receipt にあります |
-| `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンのエンジンを別の応答サーバーが持っていたため、新しいエンジンで始めたスレッドの次のターンの数。その応答サーバーが再起動した場合も数えます。答えは変わらず、エンジンの起動時間が余分にかかります |
+| `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限に数える、受け取ったメッセージの bytes |
+| `werft_input_storage_limit_bytes` | gauge | なし | 保存容量の上限（`STORAGE_LIMIT_BYTES`）。環境の設定を読めない間はない |
+| `werft_input_storage_limit_reached` | gauge | `threshold` | 使った bytes が上限の `threshold`（`0.8`、`1`）以上なら 1。`threshold="1"` が 1 なら新しい入力を `413 STORAGE_LIMIT_EXCEEDED` で拒否する。`0.8` にアラートを設定して事前に知る |
+| `werft_package_advisory_list_age_seconds` | gauge | なし | 悪意のあるパッケージの一覧が作られてからの秒数。6 時間ごとに取得し直す。何日も増え続けるなら api ログの `Newer package advisory list not taken; the one held stays` を見る。その間は前の一覧で防ぐ |
+
+### api プロセスが数えるメトリクス [#api-프로세스가-세는-지표]
+
+これらは `metrics` ロールではなく、api Pod ごとに別々に数えます。`api.metrics.enabled` を有効にすると `METRICS_PORT`（chart の既定は 9464）で返します。Service `<fullname>-api-metrics` の後ろの Pod をすべて scrape し、`sum(rate(...))` で合計します。Pod が再起動すると 0 から数えます。
+
+| 名前 | 型 | label | 意味 |
+|---|---|---|---|
+| `werft_slack_event_responses_total` | counter | `code` | Slack のイベントのリクエスト（`/v1/slack/events/{agent_id}`）に返した応答の数を HTTP status 別に |
+| `werft_egress_authorizer_refusals_total` | counter | `code` | 外部通信の判定を拒否した数。401 は proxy か worker のトークンが誤っているか期限切れの場合、409 は前の報告と違う報告が再び来た場合。api ログに `event: egress.authorizer.refused` を残す |
+| `werft_model_call_records_dropped_total` | counter | なし | egress proxy が破棄したモデル呼び出しの記録の数。api が受け取れない間は 10,000 件まで置き、超えると破棄する。呼び出しと費用は変わらない |
+| `werft_model_call_days_unlike_total` | counter | なし | 日ごとに集計しておいた値が実際の呼び出しと合わず、直接数えた読み取りの数。画面の値は正しい。増え続けるなら、集計しておいた値は信頼できない |
+| `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエストが DB 接続を待った時間。延びるなら[プールの大きさ](/run-server/self-hosting/reference/database#api-풀의-크기)を見る |
+| `werft_malicious_packages_blocked_total` | counter | なし | [悪意があると知られているパッケージ](/agents/web-reading#malicious-packages)を取得しようとして拒否された数。どのパッケージかは失敗した `fetch_package` receipt にある |
+| `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンと違う応答サーバーが受け持ち、エンジンを新しく始めたターンの数。答えは同じで、起動の時間が余分にかかる |
 
 <a id="otlp-이름" />
 ## OTLP の名前
 
-コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)は、同じ定義の指標を下の名前で送ります。label は同じ名前の属性です。単位は UCUM です。API が 60 秒ごとに計算して送り、API が複数でもインストール全体の値は一度だけ送られます。プロセスごとに数える指標は `service.instance.id` で分かれます。
+コンソールの[モニタリング](/run-server/self-hosting/observability#모니터링-연동)は、同じメトリクスを下の名前で 60 秒ごとに送ります。label は同じ名前の属性になります。プロセスごとに数えるメトリクスは `service.instance.id` で分かれます。
 
 | `/metrics` | OTLP | 単位 |
 |---|---|---|
@@ -242,19 +254,17 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 <a id="라벨-규칙" />
 ## label の規則
 
-- セッション id、turn id、利用者 id、API key id、エージェント id、attempt id は label にしません。エージェント別費用は `GET /v1/usage/*` で確認します。
-- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le`・`grade`・`basis`・`start_kind` には定義済みの値だけが出ます。
-- `agent` はエージェントの slug です。エージェント id は使いません。slug は一つのワークスペースの中でだけ一意なので、ワークスペースが複数あるインストールでは別のワークスペースの同じ slug が一つの series にまとまります。削除したエージェントの slug を新しいエージェントが使うと、同じ series として続きます。`_none` と `_unknown` は slug になれない値です（slug は英小文字か数字で始まります）。値の数は同じ時点で列に呼び出しが並んでいるエージェントの数と同じです。
-- `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。`werft_egress_authorizer_refusals_total` の `code` は `401`・`409` だけで、ほかの status は数えません。
-- `image` はインストール設定の worker イメージ参照です。値の数は、まだセッションが残っているイメージの数に収まります。
-- `connection` はインストール設定の provider 接続名です。値の数は設定した接続の数に収まります。
-- `tool` と `model` はデータに由来します。MCP ツールの `mcp__<server>__<tool>` は `mcp__<server>` にまとめます。その後、初出順に `tool` は 100 個、`model` は 50 個まで名前を保持し、残りは `other` にまとめます。行を削除しないため、名前を得た値は通常そのまま残ります。ただし上限到達後、projection が遅れて追加した行（`tool`）や遅れて commit された行（`model`、`recorded_at` は transaction 開始時刻）の時刻がより早いと、名前が一つ `other` と入れ替わる場合があります。そのとき押し出された名前の series は途切れ、入った名前は新しい series として始まり、`other` は一度跳ねるか reset として読まれます。
-- テスト：cardinality のテストで、label 名の一覧、id 形式の値がないこと、上限を確認します。
+- セッション、ターン、利用者、API key、エージェントの id は label にありません。エージェント別の費用は `GET /v1/usage/*` で見ます。
+- `agent` はエージェントの slug です。ワークスペースが複数あると、同じ slug が一つの series にまとまります。
+- `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。`werft_egress_authorizer_refusals_total` は `401`・`409` だけです。
+- `tool` は 100 個、`model` は 50 個まで名前が出て、残りは `other` にまとめます。MCP ツールはサーバーごとに `mcp__<server>` 一つとして数えます。
 
+<a id="compose-지표와의-대응" />
+<a id="compose-メトリクスとの対応" />
 <a id="로그로-세는-지표" />
 ## ログから数える指標
 
-次の値は Prometheus ではなくログにあります。ログ行の `metric` が名前、`value` が値です。worker と control-host のログを集めるツールで `metric` を条件にして数えます。
+次の値は Prometheus ではなく、worker と control-host のログにあります。ログ行の `metric` が名前、`value` が値です。
 
 | `metric` | 記録する側 | 値 | 分けて見るフィールド |
 |---|---|---|---|
@@ -267,7 +277,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
 | `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
 
-`workspace_reuse_declined` の `reason` は次の値だけです。そのまま使った起動はこの行を残さず、`start_kind="reuse"` としてだけ数えます。
+`workspace_reuse_declined` の `reason` は次の値だけです。
 
 | `reason` | 意味 |
 |---|---|
@@ -283,16 +293,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `attach_failed` | そのまま使ったあと追加リポジトリを取得できず、保存点から復元した |
 | `error` | 確認や整理に失敗した（worker ログの `worker.workspace.reuse_failed`） |
 
-<a id="compose-지표와의-대응" />
-## compose メトリクスとの対応
+## 次に読む [#다음에-읽을-곳]
 
-compose の Datadog overlay は PostgreSQL custom query で類似の値を出します（[Datadog の監視基準](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)、`infra/datadog/conf.d/postgres.d/conf.yaml`）。Kubernetes 環境ではこのメトリクスを読み取れます。
-
-| compose（DB query） | このメトリクス |
-|---|---|
-| `werft.queue.oldest_age_seconds` | `werft_input_queue_oldest_age_seconds`（同じ意味） |
-| `werft.provider.cost_usd_1h` | `increase(werft_provider_cost_usd_total[1h])` |
-| `werft.provider.unmetered_tokens_1h` | `increase(werft_provider_tokens_total{priced_by="unmetered"}[1h])` の合計 |
-| `werft.provider.fallback_pricing_count_1h` | 対応なし（呼び出し数ではなく `priced_by="unknown"` のトークンと、以前の値 `fallback` の費用・トークンを見ます） |
-| `werft.turn.outcome_unknown_count` | 対応なし。`werft_turns_outcome_unknown` は直近 5 分の発生数ではなく、現在残っている数です |
-| `werft.checkpoint.pending_age_seconds`、`werft.lease.stale_count` | 対応なし |
+- [Kubernetes メトリクスの収集](/run-server/self-hosting/collect-metrics): Prometheus がメトリクスを読めるようにします
+- [ログと監視](/run-server/self-hosting/observability): アラートとログを確認します
